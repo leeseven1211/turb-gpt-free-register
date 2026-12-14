@@ -1,5 +1,4 @@
 """注册与历史任务的兼容投影。"""
-from tests.storage_support import internal_diagnostic_probes as probes
 import json
 from core import account_task_store, db, operation_task_store
 from core.storage.operations import store as operation
@@ -8,6 +7,7 @@ from tests.operations.support_operation_store import OperationStoreFixture
 from tests.storage_support import record_fixtures
 from tests.storage_support import operations_registration_facts as fixture
 from tests.storage_support import operations_retention_facts as retention_fixture
+from tests.storage_support import projection_queue_mapped_probe
 
 
 class OperationTaskStoreTests(OperationStoreFixture):
@@ -124,23 +124,13 @@ class OperationTaskStoreTests(OperationStoreFixture):
         self.assertEqual("unknown", operation_task_store.get_run(run_id)["data"]["remote_intent"]["receipt_state"])
 
     def test_existing_projection_queue_is_locked_before_batch_sync(self):
-        class RecordingCursor:
-            def __init__(self):
-                self.calls = []
+        row, calls = projection_queue_mapped_probe.lock_request(9)
 
-            def execute(self, query, params=()):
-                self.calls.append((query, params))
-
-            def fetchone(self):
-                return {"id": 9}
-
-        cur = RecordingCursor()
-        probes.lock_projection_queue(cur, 9)
-
-        self.assertEqual(1, len(cur.calls))
-        self.assertIn("operation_projection_queue", cur.calls[0][0])
-        self.assertIn("FOR UPDATE", cur.calls[0][0])
-        self.assertEqual((9,), cur.calls[0][1])
+        self.assertEqual({'id': 9}, row)
+        self.assertEqual(1, len(calls))
+        self.assertEqual({'operation_projection_queue'}, calls[0]['tables'])
+        self.assertTrue(calls[0]['locked'])
+        self.assertEqual((9,), calls[0]['parameters'])
 
     def test_registration_unknown_projection_keeps_confirmed_response_and_safe_cause(self):
         job = db.create_job("outlook")
