@@ -40,6 +40,9 @@ def wrapper_error(node, tainted=None):
         parameters = (*member.args.posonlyargs, *member.args.args, *member.args.kwonlyargs)
         if member.name in {"execute", "executemany", "query", "scalars"} and any(item.arg in {"sql", "statement", "query", "params"} for item in parameters):
             return "通用数据库执行"
+        from .capabilities import caller_escape
+        if caller_escape(member, tainted, fields):
+            return "调用方回调接收原始句柄"
         parameter_names = {parameter.arg for parameter in parameters}
         for item in ast.walk(member):
             if isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute) and item.func.attr in {"execute", "executemany", "query", "scalars"} and item.args:
@@ -172,7 +175,7 @@ def finite_guard_names(root, module, declaration):
     bindings = declarations(root, module)
     result = {}
     for node in ast.walk(declaration):
-        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Call):
+        if not isinstance(node, (ast.If, ast.IfExp)) or not isinstance(node.test, ast.Call):
             continue
         test = node.test
         if not isinstance(test.func, ast.Name) or test.func.id != "isinstance" or len(test.args) != 2 or not isinstance(test.args[0], ast.Name) or not isinstance(test.args[1], ast.Name):
@@ -183,7 +186,8 @@ def finite_guard_names(root, module, declaration):
         if not isinstance(type_node, ast.ClassDef) or not finite_type(root, reference):
             continue
         name = test.args[0].id
-        for branch in node.body:
+        branches = node.body if isinstance(node, ast.If) else [node.body]
+        for branch in branches:
             for value in ast.walk(branch):
                 result.setdefault(id(value), set()).add(name)
     return result

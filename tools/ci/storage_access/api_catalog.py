@@ -8,6 +8,7 @@ from .contracts import DRIVERS, GENERIC, RAW_NAMES, forbidden
 from .catalog_flow import constructor_taint, finite_annotations, finite_guard_names, raw_expression, unit_adapter, unit_factory, wrapper_error
 from .returns import raw_result
 from .effects import exception_symbol
+from .capabilities import caller_statement, derived, parameter_names, raw_value
 
 
 class CatalogError(ValueError):
@@ -66,15 +67,20 @@ def check_symbol(root: Path, module: str, name: str, seen=None):
     aliases = set() if unit_adapter(root, full) else set(RAW_NAMES) - finite_annotations(root, module, declaration)
     guarded = finite_guard_names(root, module, declaration)
     bindings = {name: value for name, value in declarations(root, module).items() if isinstance(value, str)}
-    parameters = {arg.arg for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)} if arguments else set()
+    parameters = parameter_names(declaration) if arguments else set()
+    dynamic = set(parameters)
+    if arguments and caller_statement(declaration, aliases):
+        raise CatalogError(f"公开 API 接收调用方SQL：{full}")
     for node in ast.walk(declaration):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in parameters and any(
-                raw_expression(argument, aliases)
+        if isinstance(node, ast.Call) and derived(node.func, dynamic) and any(
+                raw_value(argument, aliases)
                 for argument in [*node.args, *(keyword.value for keyword in node.keywords)]):
             raise CatalogError(f"公开 API 回调暴露原始句柄：{full}")
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             value = node.value
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if derived(value, dynamic):
+                dynamic.update(target.id for target in targets if isinstance(target, ast.Name))
             if isinstance(value, ast.Name) and value.id in aliases:
                 aliases.update(target.id for target in targets if isinstance(target, ast.Name))
             if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in {"connect", "_connect", "cursor", "Session"}:

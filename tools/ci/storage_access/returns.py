@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from .catalog_flow import constructor_taint, finite_annotations, finite_guard_names, raw_expression, wrapper_error
 from .contracts import DRIVERS, RAW_NAMES
+from .capabilities import orm_kind
 from .symbols import canonical, declarations
 
 
@@ -49,11 +50,23 @@ def raw_result(root, full, depth=0):
             return any(capability(item) for item in expression.elts)
         if isinstance(expression, ast.Dict):
             return any(capability(item) for item in expression.values)
+        if isinstance(expression, ast.IfExp):
+            return capability(expression.body) or capability(expression.orelse)
+        if isinstance(expression, ast.BoolOp):
+            return any(capability(item) for item in expression.values)
+        if isinstance(expression, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            return capability(expression.elt)
+        if isinstance(expression, ast.DictComp):
+            return capability(expression.value) or capability(expression.key)
         if not isinstance(expression, ast.Call):
             return False
         origin = reference(expression.func)
         if origin.split(".")[0] in DRIVERS:
             return origin.rsplit(".", 1)[-1] in {"connect", "Connection", "Session", "sessionmaker", "create_engine"} or ".orm.models." in origin
+        if orm_kind(root, origin):
+            return True
+        if isinstance(expression.func, ast.Attribute) and capability(expression.func.value) and expression.func.attr in {"get", "get_one", "query", "scalars", "execute"}:
+            return True
         actual, factory = canonical(root, origin)
         if isinstance(factory, ast.ClassDef):
             return wrapper_error(factory, constructor_taint(factory, expression, raw)) is not None
