@@ -67,7 +67,16 @@ def save_binding(lease, *, base, address, credential_ref, client_id, acquisition
 class LeaseBindingWork:
     """供存储反调租约核验时使用，避免把物理连接传入业务。"""
     def __init__(self, connection):
-        self.__connection = connection
+        self.__current = connection
+
+    @property
+    def __connection(self):
+        if self.__current is None:
+            raise RuntimeError('email_work_scope_closed')
+        return self.__current
+
+    def close(self):
+        self.__current = None
 
     def address_bindings(self, base, address):
         return identity_reads.address_bindings(base, address, conn=self.__connection)

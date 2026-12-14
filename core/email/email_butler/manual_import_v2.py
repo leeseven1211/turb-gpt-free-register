@@ -102,8 +102,9 @@ def _finish(item, profile, lease, receipt, *, client_id):
         changes = {'address_norm': address, 'candidate': {'email': address, 'provider': lease['provider']},
                    'lease': lease, 'receipt': receipt}
         service._patch_item(item['id'], changes, conn=conn)
-        conn.save_binding(lease, profile=profile, client_id=client_id,
-            acquisition_id=item['acquisition_id'],
+        lease_bindings.save(lease, api_base=profile['inbox_locator']['api_base'],
+            credential_ref=profile['credential_ref'], client_id=client_id,
+            acquisition_id=item['acquisition_id'], conn=conn.bindings(),
             original_ref_verified=bool(receipt.get('original_ref_verified')))
         if conn.conflicts([address], exclude_item_id=item['id']):
             service._patch_item(item['id'], {'status': 'unknown', 'error_code': 'local_email_conflict'}, conn=conn)
@@ -119,7 +120,12 @@ def _item(batch, item, profile, connection):
     from core.email.email_butler import lease_bindings, manual_import as service
 
     def claim(work, execution_id):
-        return work.claim_item(item['id'], execution_id)
+        current = work.item(item['id'])
+        if current['status'] == 'imported':
+            return None
+        service._patch_item(item['id'], {'status': 'submitting', 'error_code': None,
+            'first_submitted_at': current.get('first_submitted_at') or datetime.now(timezone.utc).isoformat()}, conn=work)
+        return {'execution_id': execution_id}
 
     context = service._wait_import_execution(batch, f"item:{item['id']}", claim)
     if context is None:

@@ -9,6 +9,7 @@ from core.storage.email.collections import insert_many
 class EmailImportWork:
     def __init__(self, connection, batch_id=None):
         self.__current = connection
+        self.__children = []
         self.__batch_id = batch_id
         if batch_id:
             records.advisory_xact_lock(connection, 'butler-manual-import:' + batch_id)
@@ -20,6 +21,9 @@ class EmailImportWork:
         return self.__current
 
     def close(self):
+        for child in self.__children:
+            child.close()
+        self.__children.clear()
         self.__current = None
 
     def batch(self):
@@ -69,24 +73,16 @@ class EmailImportWork:
     def patch_item(self, item_id, changes):
         return imports.patch_item(item_id, changes, conn=self.__connection)
 
-    def claim_item(self, item_id, execution_id):
-        current = self.item(item_id)
-        if current['status'] == 'imported':
-            return None
-        self.patch_item(item_id, {'status': 'submitting', 'error_code': None,
-            'first_submitted_at': current.get('first_submitted_at') or datetime.now(timezone.utc).isoformat()})
-        return {'execution_id': execution_id}
 
     def pool_email(self, address, *, lower=True):
         return records.get_row_by(records.EMAIL_BUTLER_POOL, 'email', address, lower=lower,
                                   conn=self.__connection)
 
-    def save_binding(self, lease, *, profile, client_id, acquisition_id, original_ref_verified):
-        from core.storage.email.butler_bindings import save_binding
-        return save_binding(lease, base=profile['inbox_locator']['api_base'],
-            address=str(lease['email']).strip().lower(), credential_ref=profile['credential_ref'],
-            client_id=client_id, acquisition_id=acquisition_id,
-            original_ref_verified=original_ref_verified, conn=self.__connection)
+    def bindings(self):
+        from core.storage.email.butler_bindings import LeaseBindingWork
+        work = LeaseBindingWork(self.__connection)
+        self.__children.append(work)
+        return work
 
     def conflicts(self, addresses, *, exclude_item_id):
         return imports.conflicts(addresses, exclude_item_id=exclude_item_id, conn=self.__connection)
