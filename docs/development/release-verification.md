@@ -10,6 +10,7 @@
 | Vue 组件测试 | `npm --prefix frontend test -- src/features/bulk/BulkPageShell.test.ts` |
 | 页面入口测试 | `npm --prefix frontend test -- src/features/bulk/bulkEntry.test.ts` |
 | 前端构建 | `npm --prefix frontend run build` |
+| 存储边界（无项目依赖） | `python tools/ci/check_storage_access.py --root .` |
 | 文档标题、链接与锚点 | `python tools/ci/check_docs.py` |
 | 检查待提交内容 | `git status --short`、`git diff --check`、`git diff --cached --check` |
 
@@ -18,6 +19,14 @@ Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环�
 数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
 
 正式前端产物在工作副本自身安装的 `frontend/node_modules` 下构建，依赖使用 `npm --prefix frontend ci` 准备。当前 library 构建会在源码注释中记录模块路径；跨工作副本复用的依赖软链接会使注释包含外部路径，并连带改变 chunk 哈希，导致 CI 重建校验失败。
+
+## 存储边界检查
+
+所有变更（含纯文档）在选测前执行标准库存储检查器，扫描当前工作区新增源文件及嵌入命令，工具与普通测试同样受约束。公开仓储符号、必要兼容符号、专用数据层和历史基线见[边界契约](../../tools/ci/storage_access/README.md)。诊断只给文件、行号、限定函数、规则与不可逆指纹。
+
+从仓库根执行 `python tools/ci/check_storage_access.py --root .`。迁移每批清理后执行 `python tools/ci/check_storage_access.py --root . --shrink-baseline`，再复跑并提交缩减。新增、复制、改写或跨函数/文件移动命中都会失败；基线缺失不会自动建立。门禁不按命中总数或整个业务文件豁免。
+
+CI 的 `plan/storage` 无条件先从受信任前置提交导出旧检查器，再核对当前基线只能缩减。首次基线和检查器须独立复审，前置版本缺少门禁时从其 Git 源码重建精确命中上限，当前基线仍只能缩减，不能把工作树当作可信基准。静态检查辅以隔离数据库回归与代码审阅，不替代真实业务验收。
 
 ## 当前 CI 策略
 
@@ -38,7 +47,7 @@ Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环�
 
 | 作业 | 执行条件与职责 |
 | --- | --- |
-| `plan` | 每次运行，输出选择结果；`docs_enabled` 为真时执行无依赖文档检查器，不访问网络，并以 `docs_checked` 输出该步骤的实际结果 |
+| `plan` | 每次先执行无条件存储边界检查，再输出选择结果；`docs_enabled` 为真时执行无依赖文档检查器，不访问网络，并以 `docs_checked` 输出该步骤的实际结果 |
 | `checks` | `python_enabled` 为真时安装已审查依赖锁，单次核对锁元数据、`pip check` 和 Ruff |
 | `postgres-extended` | `python_enabled` 为真时展开动态矩阵，保留原作业 ID；每组使用 PostgreSQL 16 独立 CI 库与 `test_ci` schema，经隔离入口以 `all` 一次覆盖目标内的普通、扩展用例 |
 | `frontend` | `frontend_enabled` 为真时只运行选中的 Vitest 目标，再完整 `build` 一次；构建包含生成契约、元数据与类型核对，随后核对已提交页面产物、未跟踪产物及既有生成契约差异 |

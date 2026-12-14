@@ -53,6 +53,18 @@ def command_capture(root: Path, name: str) -> Path:
 
 
 class CiWorkflowTests(unittest.TestCase):
+    def test_storage_guard_is_unconditional_before_selection_and_uses_trusted_source(self):
+        plan = job_source("plan")
+        self.assertLess(plan.index("- id: storage"), plan.index("- id: select"))
+        step = plan.split("- id: storage", 1)[1].split("- id: select", 1)[0]
+        self.assertNotIn("if:", step)
+        script = step_script("plan", "storage")
+        self.assertNotIn("${{", script)
+        self.assertIn('os.environ["TRUSTED_REF"]', script)
+        self.assertIn('"git", "show"', script)
+        self.assertIn(":tools/ci/run_storage_guard.py", script)
+        self.assertIn("github.event.pull_request.base.sha", step)
+
     def test_manual_dispatch_forces_full_without_inputs_or_shell_interpolation(self):
         """手动入口丢失 --full，或把提交上下文展开为 shell 命令时失败。"""
         source = WORKFLOW.read_text(encoding="utf-8")

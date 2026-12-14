@@ -11,7 +11,7 @@ permissions:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       mode: ${{ steps.select.outputs.mode }}
       reasons: ${{ steps.select.outputs.reasons }}
@@ -31,6 +31,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - id: storage
+        name: 无条件检查存储边界
+        env:
+          TRUSTED_REF: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          python - <<'PYGUARD'
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+
+          ref = subprocess.run(
+              ["git", "rev-parse", "--verify", os.environ["TRUSTED_REF"] + "^{commit}"],
+              check=True, capture_output=True, text=True,
+          ).stdout.strip()
+          historical = subprocess.run(
+              ["git", "show", ref + ":tools/ci/run_storage_guard.py"], capture_output=True,
+          )
+          # 首次引入的扫描器须独立复核；基线仍从 Git 旧源码重建上限。
+          source = historical.stdout if historical.returncode == 0 else Path("tools/ci/run_storage_guard.py").read_bytes()
+          with tempfile.TemporaryDirectory() as directory:
+              runner = Path(directory) / "guard.py"
+              runner.write_bytes(source)
+              subprocess.run([sys.executable, "-B", str(runner), "--root", ".", "--trusted-ref", ref], check=True)
+          PYGUARD
       - id: select
         name: 按 Git 差异选择检查范围
         env:
