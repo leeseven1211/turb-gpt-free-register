@@ -170,5 +170,3 @@ class HmeReportingCases:
                 ("preflight", "running"), ("preflight", "success"), ("mailbox_scan", "running"),
             ], self._states(scenario))
             scenario.finish.assert_not_called()
-
-

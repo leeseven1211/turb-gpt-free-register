@@ -1,5 +1,6 @@
 """账号停用、执行所有权和租约失效用例。"""
 from __future__ import annotations
+from tests.storage_support import internal_storage_hooks as storage_hooks
 
 import threading
 from unittest.mock import patch
@@ -74,7 +75,7 @@ class GatewayAccountFenceCases:
         operation.finish_run(int(task["run"]["id"]), status="failed", error="temporary failure")
         self.assertTrue(db.mark_account_deactivated(account_id, reason="account_deleted"))
 
-        with patch.object(record_store, "get_row", wraps=record_store.get_row) as get_row:
+        with storage_hooks.observe_account_owner_reads() as get_row:
             with self.assertRaisesRegex(ValueError, "账号已废号"):
                 operation.retry_runtime_task(int(task["id"]))
 

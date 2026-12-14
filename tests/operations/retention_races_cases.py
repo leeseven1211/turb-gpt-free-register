@@ -1,4 +1,5 @@
 """流式归档的races回归。"""
+from tests.storage_support import internal_storage_hooks as storage_hooks
 import gzip
 import json
 import threading
@@ -26,14 +27,12 @@ class RetentionRacesCases:
         task_id = self._seed_task()
         batch_id = self._seed_batch()
         fixture.mark_history_batch_running(batch_id)
-        select_events = history._event_piece
 
         def attach_to_batch(task_ids):
             fixture.attach_batch_reference("task", batch_id, task_id, None)
-            return select_events(task_ids)
 
         snapshots = []
-        with patch.object(history, "_event_piece", side_effect=attach_to_batch):
+        with storage_hooks.observe_event_piece(before=attach_to_batch):
             first = store.cleanup_terminal_history(retention_days=7, archive=snapshots.append)
         self.assertTrue(first.get("retry"))
         self.assertEqual([], snapshots)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from core.storage.operations.bulk_work import BulkChunk
 
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -97,7 +98,7 @@ class BulkMutationWorkerTests(BulkMutationReceiptCases, BulkMutationWorkerFixtur
         submitted = self._submit([1, 2])
         context = self._claim(submitted)
 
-        def crash(chunk, parameters, *, conn):
+        def crash(chunk, parameters, *, conn: BulkChunk):
             increment(chunk, parameters, conn=conn)
             raise KeyboardInterrupt("simulated crash before receipt")
 
@@ -118,7 +119,7 @@ class BulkMutationWorkerTests(BulkMutationReceiptCases, BulkMutationWorkerFixtur
         submitted = self._submit(list(range(501)))
         context = self._claim(submitted)
 
-        def crash_second(chunk, parameters, *, conn):
+        def crash_second(chunk, parameters, *, conn: BulkChunk):
             if chunk[0] == 500:
                 raise KeyboardInterrupt("worker restart")
             return increment(chunk, parameters, conn=conn)
@@ -177,7 +178,7 @@ class BulkMutationWorkerTests(BulkMutationReceiptCases, BulkMutationWorkerFixtur
 
     def test_failed_chunk_rolls_back_mutation_and_records_stable_reason(self):
         increment = self._register()
-        def fail(chunk, parameters, *, conn):
+        def fail(chunk, parameters, *, conn: BulkChunk):
             increment(chunk, parameters, conn=conn)
             raise worker.BulkChunkFailed()
         self._register(handler=fail)
@@ -192,7 +193,7 @@ class BulkMutationWorkerTests(BulkMutationReceiptCases, BulkMutationWorkerFixtur
     def test_database_failure_does_not_become_a_permanent_failed_receipt(self):
         from psycopg import OperationalError
         increment = self._register()
-        def fail(chunk, parameters, *, conn):
+        def fail(chunk, parameters, *, conn: BulkChunk):
             increment(chunk, parameters, conn=conn)
             raise OperationalError("synthetic connection failure")
         self._register(handler=fail)

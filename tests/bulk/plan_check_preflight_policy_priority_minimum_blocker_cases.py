@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_execution_work import BulkExecutionWork
 from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from copy import deepcopy
 from datetime import datetime
@@ -58,7 +59,7 @@ class PlanCheckPreflightPolicyTestsPart1:
 
         saved = self.rows(selection)[0]["config_snapshot"]
 
-        def preflight(targets, conn):
+        def preflight(targets, conn: BulkExecutionWork):
             if chunk_sizes is not None:
                 chunk_sizes.append(len(targets))
             return adapters.preflight_many(targets, operation_key="plan_check", settings=saved, conn=conn)

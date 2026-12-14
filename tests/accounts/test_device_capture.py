@@ -1,5 +1,6 @@
 """Device observations keep raw facts separate and never carry credentials."""
 from copy import deepcopy
+from unittest.mock import Mock
 
 from core.accounts import device_capture
 
@@ -90,7 +91,7 @@ def test_external_transaction_has_a_savepoint_around_best_effort_capture(monkeyp
         def __exit__(self, kind, error, traceback):
             events.append("rollback" if kind else "release")
 
-    connection = type("Connection", (), {"transaction": lambda self: Savepoint()})()
+    connection = Mock(transaction=lambda: Savepoint())
     def fail(*args, **kwargs):
         events.append("write")
         raise RuntimeError("fixture")

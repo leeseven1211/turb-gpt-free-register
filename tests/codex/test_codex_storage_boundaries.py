@@ -1,4 +1,5 @@
 """Codex 受限工作单元保留原事务、动态替换点和提交后通知。"""
+from tests.storage_support import internal_storage_hooks as storage_hooks
 from unittest.mock import patch
 
 from core.codex import bulk_submission, operation_service
@@ -25,13 +26,7 @@ class CodexSubmissionBoundaryTests(PostgresTestCase):
 
     def test_projection_failure_rolls_back_tasks_runs_events_batch_and_account(self):
         before = submission_facts()
-        project = storage.project_queued
-
-        def fail_after_projection(*args, **kwargs):
-            project(*args, **kwargs)
-            raise RuntimeError("fixture-after-projection")
-
-        with patch.object(storage, "project_queued", side_effect=fail_after_projection), \
+        with storage_hooks.abort_after_codex_projection(), \
                 patch.object(task_gateway, "notify_dispatch") as notify:
             with self.assertRaisesRegex(RuntimeError, "fixture-after-projection"):
                 bulk_submission.submit_reauthorization(account_ids=self.ids)

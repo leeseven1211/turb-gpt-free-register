@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from tests.storage_support import internal_storage_hooks as storage_hooks
 from contextlib import contextmanager
 import uuid
 from unittest.mock import patch
@@ -60,22 +61,20 @@ class ProxyExpirySettlementPostgresTestsPart3:
         resource_before = self._operation_resource(case)
         proxy_before = self._proxy_snapshot()
         business_before = self._business_snapshot(case)
-        original_execute = settlements._execute_cleanup
         stolen_token = uuid.uuid4().hex
         captured = {}
 
-        def invalidate_claim(job, **kwargs):
+        def invalidate_claim(job):
             if job["action_kind"] != "resource_release":
-                return original_execute(job, **kwargs)
+                return
             with facts.scope_7():
                 observed_13 = facts.invalidate_claim_facts_13(job, stolen_token)
                 self.assertEqual(1, observed_13)
             captured["job"] = dict(job)
-            return original_execute(job, **kwargs)
 
         try:
             with self._owner_state("exited"), self._passive_only():
-                with patch("core.storage.operations.settlement_cleanup_worker._execute_cleanup", side_effect=invalidate_claim):
+                with storage_hooks.observe_cleanup_execution(invalidate_claim):
                     outcome = self._run_resource(case)
                 self.assertIn(outcome["state"], {"pending", "claim_lost"})
                 self.assertIn("job", captured)

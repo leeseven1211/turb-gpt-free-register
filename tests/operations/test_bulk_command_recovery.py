@@ -1,4 +1,5 @@
 """Bulk command recovery uses the durable gateway and the original receipts."""
+from core.storage.operations.bulk_work import BulkChunk
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -25,7 +26,7 @@ class BulkCommandRecoveryTests(PostgresTestCase):
         commands.init()
         fixture.initialize_counters()
 
-    def _increment(self, chunk, parameters, *, conn):
+    def _increment(self, chunk, parameters, *, conn: BulkChunk):
         fixture.increment(conn, chunk)
         return [BulkItemResult(key, "updated") for key in chunk]
 
@@ -47,7 +48,7 @@ class BulkCommandRecoveryTests(PostgresTestCase):
         operation_store.init()
         install_native_settlement_fixture(self)
 
-        def first_chunk_then_crash(chunk, parameters, *, conn):
+        def first_chunk_then_crash(chunk, parameters, *, conn: BulkChunk):
             if chunk == (2,):
                 raise KeyboardInterrupt("simulated worker exit")
             return self._increment(chunk, parameters, conn=conn)

@@ -1,4 +1,5 @@
 """流式归档的evidence回归。"""
+from tests.storage_support import internal_storage_hooks as storage_hooks
 import gzip
 import json
 from pathlib import Path
@@ -36,15 +37,12 @@ class RetentionEvidenceCases:
     def test_promoting_selected_event_before_run_snapshot_retries_partial_piece(self):
         _, run_id, ids = self._seed_diagnostic_history()
         self._record_primary_events(run_id, ids[-1:])
-        select_events = history._event_piece
 
-        def select_then_correct(task_ids):
-            versions, partial = select_events(task_ids)
+        def select_then_correct(versions, partial):
             self.assertTrue(partial)
             self._record_primary_events(run_id, [versions[0][0]])
-            return versions, partial
 
-        with patch.object(history, '_EVENT_ROWS', 1), patch.object(history, '_event_piece', side_effect=select_then_correct):
+        with patch.object(history, '_EVENT_ROWS', 1), storage_hooks.observe_event_piece(after=select_then_correct):
             result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
         self.assertTrue(result.get('retry'))
         self.assertEqual((1, 5), self._retained_rows())

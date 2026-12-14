@@ -1,4 +1,6 @@
 """批量回执、幂等和提交后通知的行为回归。"""
+from core.storage.operations.bulk_work import BulkChunk
+from tests.storage_support import internal_storage_hooks as storage_hooks
 from unittest.mock import patch
 from core.operations import bulk_mutation_worker as worker
 from core.operations.bulk_mutations import BulkItemResult
@@ -65,7 +67,7 @@ class BulkMutationReceiptCases:
         from psycopg import OperationalError
         increment = self._register()
         armed = False
-        def increment_before_commit(chunk, parameters, *, conn):
+        def increment_before_commit(chunk, parameters, *, conn: BulkChunk):
             nonlocal armed
             values = increment(chunk, parameters, conn=conn)
             armed = True
@@ -87,7 +89,7 @@ class BulkMutationReceiptCases:
     def test_note_business_text_is_preserved_and_receipt_diagnostics_are_redacted(self):
         note = '用户记录 https://user:password@example.test 和 eyJabcdefghijklm.abcdefghijklmn.abcdefghijklmn'
         observed = []
-        def handler(chunk, parameters, *, conn):
+        def handler(chunk, parameters, *, conn: BulkChunk):
             observed.append(parameters['note'])
             return [BulkItemResult(1,'failed','explicit_failure',reason=note,
                 data={'note':note,'access_token':'should-not-persist'})]
@@ -115,11 +117,7 @@ class BulkMutationReceiptCases:
 
     def test_submission_rollback_leaves_neither_command_nor_task(self):
         self._register()
-        actual_attach = commands.attach_task
-        def reject(*args, **kwargs):
-            actual_attach(*args, **kwargs)
-            raise RuntimeError('abort queue transaction')
-        with patch.object(commands, 'attach_task', reject):
+        with storage_hooks.abort_after_command_attach():
             with self.assertRaisesRegex(RuntimeError, 'abort queue transaction'):
                 self._submit([1])
         self.assertEqual((0, 0), fixture.mutation_persistence_counts())

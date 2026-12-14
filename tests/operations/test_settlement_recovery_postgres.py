@@ -1,5 +1,7 @@
 """结算恢复的 PostgreSQL 事务和并发回归。"""
 from __future__ import annotations
+from tests.storage_support import internal_storage_hooks as storage_hooks
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 import os
 import uuid
 from unittest.mock import patch
@@ -156,7 +158,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                 selection = bulk.create_selection(
                     request_key=uuid.uuid4().hex, source={"kind": "ids", "ids": [account_id]},
                     operation_key="plan_check", parameters={}, config_revision="test-v1")
-                selection = bulk.freeze_selection(selection["id"])
+                selection = freeze_account_selection(selection["id"])
                 batch = bulk.create_batch(
                     request_key=uuid.uuid4().hex, selection_id=selection["id"], selection_revision=1,
                     operation_key="plan_check", parameters={}, config_revision="test-v1", max_concurrency=1)
@@ -188,12 +190,6 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             ticket = self._claim_dead()
             started, done = threading.Event(), threading.Event()
             errors = []
-            native_lock = settlements._lock_origin
-
-            def lock_origin(*args, **kwargs):
-                started.set()
-                return native_lock(*args, **kwargs)
-
             def recover():
                 try:
                     recovery.recover_participating_executions()
@@ -203,7 +199,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                     done.set()
 
             worker = threading.Thread(target=recover, name="test-unmanaged-recovery-order", daemon=True)
-            with patch.object(settlements, "_lock_origin", side_effect=lock_origin):
+            with storage_hooks.signal_before_original_lock(started):
                 with isolated_facts.transaction_1():
                     isolated_facts.read_or_mutate_1(ticket)
                     worker.start()
