@@ -11,7 +11,7 @@ def facts__team_1(fixture_manager_id, workspace_id):
 
 
 def facts_initializer_is_idempotent_and_creates_all_domain_tables_2(fixture_schema):
-    require_isolated()
+    require_isolated(fixture_schema)
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute('SELECT tablename FROM pg_tables WHERE schemaname=%s', (fixture_schema,))
         actual = {row[0] for row in cur.fetchall()}
@@ -155,7 +155,7 @@ def facts_ownership_absence_counter_starts_at_zero_and_rejects_negative_27(fixtu
 
 
 def facts_processing_index_covers_only_active_execution_states_28(fixture_schema):
-    require_isolated()
+    require_isolated(fixture_schema)
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute('SELECT indexdef FROM pg_indexes WHERE schemaname=%s AND indexname=%s', (fixture_schema, 'team_invitations_processing_idx'))
         row = cur.fetchone()
@@ -163,7 +163,7 @@ def facts_processing_index_covers_only_active_execution_states_28(fixture_schema
 
 
 def facts_unlinked_email_indexes_match_account_normalization_29(fixture_schema):
-    require_isolated()
+    require_isolated(fixture_schema)
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute('SELECT indexname,indexdef FROM pg_indexes WHERE schemaname=%s AND indexname=ANY(%s::text[])', (fixture_schema, ['team_members_unlinked_email_idx', 'team_invitations_unlinked_email_idx']))
         definitions = dict(cur.fetchall())

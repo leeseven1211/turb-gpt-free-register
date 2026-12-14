@@ -6,7 +6,7 @@ from tests.storage_support.isolation import require_isolated
 
 
 def facts_membership_enrichment_does_not_create_missing_tables_1(fixture_schema):
-    require_isolated()
+    require_isolated(fixture_schema)
     with postgres.connect(row_factory=dict_row) as conn:
         with conn.cursor() as cur:
             cur.execute('SET TRANSACTION READ ONLY')
