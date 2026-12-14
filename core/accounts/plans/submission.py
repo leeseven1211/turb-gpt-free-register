@@ -57,45 +57,30 @@ def bulk_operation_data(*, parameters: Mapping, snapshot: Mapping) -> dict:
     )
 
 
-def _queued_fields(queued_at: str) -> dict:
-    return {
-        "plan_check_status": "queued", "plan_check_trigger": "manual_bulk", "plan_check_queued_at": queued_at,
-        "plan_check_started_at": None, "plan_check_deadline_at": None,
-        "plan_check_completed_at": None, "plan_check_error": None,
-    }
-
-
 def queued_changes(queued_at: str, *, retry: bool = False) -> dict:
-    return {
-        **_queued_fields(queued_at), "plan_check_ok": False, "updated_at": queued_at,
-        **({"plan_check_http_status": None} if retry else {}),
-    }
+    from core.storage.accounts.plan_claims import queued_changes as changes
+
+    return changes(queued_at, retry=retry)
 
 
 def claim_many(conn, account_ids: Sequence[int], *, queued_at: str, retry: bool = False) -> tuple[set[int], str, dict]:
-    """以一次条件更新抢占套餐查询，沿用批量重跑的 HTTP 状态清理。"""
-    from core.storage import records
-    from core.storage.accounts import stage_claims
+    """沿用受理事务并返回实际占用的账号 ID。"""
+    from core.storage.accounts import plan_claims
 
-    guard, params = stage_claims.stage_claim_guard("plan_check")
-    rows = records.patch_rows_where_returning(
-        records.ACCOUNTS, changes=queued_changes(queued_at, retry=retry),
-        where=f"id=ANY(%s) AND ({guard})", params=(list(account_ids), *params), conn=conn, id_only=True,
-    )
-    return {int(row["id"]) for row in rows}, STAGE_BUSY_REASON, {}
+    return plan_claims.claim_many(account_ids, queued_at=queued_at, retry=retry, conn=conn), STAGE_BUSY_REASON, {}
 
 
 def claim_retry_fallback(conn, account_id: int, *, queued_at: str) -> tuple[bool, dict]:
-    from core.storage.accounts import stage_claims
+    from core.storage.accounts import plan_claims
 
-    return stage_claims.claim_account_stage(account_id, "plan_check", _queued_fields(queued_at), conn=conn), {}
+    return plan_claims.claim_retry_fallback(account_id, queued_at=queued_at, conn=conn), {}
 
 
 def restore_retry_marker(conn, account_id: int, *, queued_at: str, submitted_at: str) -> None:
     """历史单项兼容重跑以成功提交时刻记录套餐排队。"""
-    from core.storage import records
+    from core.storage.accounts import plan_claims
 
-    records.patch_row(records.ACCOUNTS, account_id, changes=queued_changes(submitted_at), conn=conn)
+    plan_claims.restore_retry_marker(account_id, submitted_at=submitted_at, conn=conn)
 
 
 def _numeric_batch_id(value: str | int | None) -> int | None:
