@@ -1,26 +1,40 @@
-"""账号查询语句观测的固定驱动替换点。"""
+"""账号语句与连接计数的有限动态适配器，不返回驱动或原始执行函数。"""
+from contextlib import contextmanager
+from types import MethodType
+
 from psycopg import Cursor
+from core.storage import postgres
+from tests.storage_support.isolation import require_isolated
 
 
-def cursor_target():
-    return Cursor
+class StatementTrace:
+    def __init__(self, on_statement=None):
+        self._original = Cursor.execute
+        self._on_statement = on_statement
+
+    def __get__(self, instance, _owner):
+        return self if instance is None else MethodType(self, instance)
+
+    def __call__(self, cursor, query, *args, **kwargs):
+        require_isolated()
+        if self._on_statement is not None:
+            self._on_statement(str(query))
+        return self._original(cursor, query, *args, **kwargs)
 
 
-def original_execute():
-    return Cursor.execute
+class ConnectionTrace:
+    def __init__(self):
+        self._original = postgres.connect
+
+    def __call__(self, *args, **kwargs):
+        require_isolated()
+        return self._original(*args, **kwargs)
 
 
-def postgres_target():
-    from core.storage import postgres
-
-    return postgres
-
-
-def original_connect():
-    return postgres_target().connect
-
-
+@contextmanager
 def task_query_scope():
     from core.storage.task_query_context import task_query
 
-    return task_query()
+    require_isolated()
+    with task_query():
+        yield

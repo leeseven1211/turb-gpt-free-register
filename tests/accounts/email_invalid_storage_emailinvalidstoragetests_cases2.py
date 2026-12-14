@@ -15,14 +15,12 @@ class EmailInvalidStorageTestsCases2:
         account_id = self.account("old@example.test", email_source="outlook")
         paused, resume, changed = threading.Event(), threading.Event(), threading.Event()
         failures = []
-        original = account_record_hooks.original_patch()
 
-        def pause_pool(spec, *args, **kwargs):
-            if account_record_hooks.is_icloud_table(spec) and threading.current_thread().name == "换绑标记线程":
+        def pause_pool(entity, _changes):
+            if entity == "icloud" and threading.current_thread().name == "换绑标记线程":
                 paused.set()
                 if not resume.wait(8):
                     raise RuntimeError("等待测试放行超时")
-            return original(spec, *args, **kwargs)
 
         def mark():
             try:
@@ -38,7 +36,7 @@ class EmailInvalidStorageTestsCases2:
             except BaseException as exc:
                 failures.append(exc)
 
-        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=pause_pool):
+        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(pause_pool)):
             marker = threading.Thread(target=mark, name="换绑标记线程", daemon=True)
             writer = threading.Thread(target=change, daemon=True)
             marker.start()
@@ -61,14 +59,12 @@ class EmailInvalidStorageTestsCases2:
         self.pool()
         paused, resume, inserted = threading.Event(), threading.Event(), threading.Event()
         failures = []
-        original = account_record_hooks.original_patch()
 
-        def pause_pool(spec, *args, **kwargs):
-            if account_record_hooks.is_icloud_table(spec) and threading.current_thread().name == "标记线程":
+        def pause_pool(entity, _changes):
+            if entity == "icloud" and threading.current_thread().name == "标记线程":
                 paused.set()
                 if not resume.wait(8):
                     raise RuntimeError("等待测试放行超时")
-            return original(spec, *args, **kwargs)
 
         def mark():
             try:
@@ -83,7 +79,7 @@ class EmailInvalidStorageTestsCases2:
             except BaseException as exc:
                 failures.append(exc)
 
-        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=pause_pool):
+        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(pause_pool)):
             marker = threading.Thread(target=mark, name="标记线程", daemon=True)
             writer = threading.Thread(target=register, daemon=True)
             marker.start()

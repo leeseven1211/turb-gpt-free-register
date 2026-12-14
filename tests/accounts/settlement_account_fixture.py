@@ -14,13 +14,12 @@ Pending = task_gateway.OperationSettlementPending
 
 @pytest.fixture(autouse=True)
 def offline_only(monkeypatch):
-    from tests.storage_support import account_offline_hooks
 
     def forbidden(*args, **kwargs):
         raise AssertionError("offline adapter test attempted database access")
 
-    monkeypatch.setattr(account_offline_hooks.postgres_target(), "connect", forbidden)
-    monkeypatch.setattr(account_offline_hooks.postgres_target(), "connect_dedicated", forbidden)
+    monkeypatch.setattr("core.storage.postgres.connect", forbidden)
+    monkeypatch.setattr("core.storage.postgres.connect_dedicated", forbidden)
     monkeypatch.setattr(operation_task_store, "register_resource", lambda *args, **kwargs: {
         "id": 901, "resource_uuid": "fixture-resource",
     })

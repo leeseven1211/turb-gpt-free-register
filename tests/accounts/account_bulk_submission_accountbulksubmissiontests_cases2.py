@@ -15,14 +15,12 @@ class AccountBulkSubmissionTestsCases2:
             self.account(account_id)
         schema.init_operation_schema()
         settings = {"live_check_driver": "protocol"}
-        original = account_statement_capture.original_execute()
         calls = []
-        def count_sql(cursor, query, *args, **kwargs):
-            calls.append(str(query))
-            return original(cursor, query, *args, **kwargs)
+        def count_sql(query):
+            calls.append(query)
         with patch.object(bulk_submission, "_capture", return_value=(settings, tuple(settings), settings)), \
                 patch("core.accounts.liveness.service.deployment_unavailable", return_value=None), \
-                patch("core.operations.task_gateway.notify_dispatch"), patch.object(account_statement_capture.cursor_target(), "execute", count_sql):
+                patch("core.operations.task_gateway.notify_dispatch"), patch("psycopg.Cursor.execute", account_statement_capture.StatementTrace(count_sql)):
             one = bulk_submission.submit_accounts([21], operation="live")
             first_count = len(calls)
             calls.clear()

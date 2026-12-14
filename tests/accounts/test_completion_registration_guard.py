@@ -59,7 +59,7 @@ class CompletionRegistrationGuardTests(PostgresTestCase):
             "job_type": "registration_resume", "status": "running", "account_id": 4104,
             "email": "original@example.test",
         })
-        with patch.object(account_record_hooks.patch_target(), "list_rows", wraps=account_record_hooks.patch_target().list_rows) as read:
+        with patch("core.storage.records.list_rows", wraps=account_record_hooks.RegistrationRowsObserver()) as read:
             self.assertEqual(completion.active_registration_job(4103, "original@example.test"),
                              {"id": latest, "status": "running", "job_type": "registration_resume"})
         read.assert_called_once()

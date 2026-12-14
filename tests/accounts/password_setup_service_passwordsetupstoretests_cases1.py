@@ -60,12 +60,10 @@ class PasswordSetupStoreTestsCases1:
     def test_session_failure_rolls_back_original_password_confirmation(self):
         self.existing_password()
         cp = self.prepare()
-        original_patch = account_record_hooks.original_patch()
-        def fail_session(collection, row_id, values, **kwargs):
+        def fail_session(_entity, values):
             if "access_token" in values:
                 raise RuntimeError("fixture session persistence failed")
-            return original_patch(collection, row_id, values, **kwargs)
-        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_session):
+        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(fail_session)):
             with self.assertRaisesRegex(RuntimeError, "fixture session persistence failed"):
                 store.save_password_recovery_session(cp.recovery_id, **self.owner,
                     access_token="fresh-token", session_info=matching_session(self.email),

@@ -20,15 +20,14 @@ class _OwnershipObserved(BaseException):
 
 @pytest.fixture(autouse=True)
 def offline_only(monkeypatch):
-    from tests.storage_support import account_offline_hooks
     from core.network.wreq_transport import WreqHttpSession
     import requests
 
     def forbidden(*args, **kwargs):
         raise AssertionError("actor scope test attempted external I/O")
 
-    monkeypatch.setattr(account_offline_hooks.postgres_target(), "connect", forbidden)
-    monkeypatch.setattr(account_offline_hooks.postgres_target(), "connect_dedicated", forbidden)
+    monkeypatch.setattr("core.storage.postgres.connect", forbidden)
+    monkeypatch.setattr("core.storage.postgres.connect_dedicated", forbidden)
     monkeypatch.setattr(requests.sessions.Session, "request", forbidden)
     monkeypatch.setattr(WreqHttpSession, "request", forbidden)
     monkeypatch.setattr(subprocess, "run", forbidden)

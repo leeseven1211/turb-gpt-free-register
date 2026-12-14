@@ -158,16 +158,14 @@ class AccountGroupedFacetPayloadTestsCases1:
     def test_account_facet_cache_hits_and_invalidates_when_rows_change(self):
         admin.clear_account_facet_cache()
         facet_queries = 0
-        execute = account_statement_capture.original_execute()
 
-        def trace(cursor, statement, params=None, **kwargs):
+        def trace(statement):
             nonlocal facet_queries
             if "GROUP BY GROUPING SETS" in str(statement):
                 facet_queries += 1
-            return execute(cursor, statement, params, **kwargs)
 
         request = admin.PageRequest(page=1, page_size=50, filters={})
-        with patch.object(account_statement_capture.cursor_target(), "execute", trace):
+        with patch("psycopg.Cursor.execute", account_statement_capture.StatementTrace(trace)):
             first = admin.list_accounts(request, include_facets=True)
             second = admin.list_accounts(request, include_facets=True)
             self.assertEqual(facet_queries, 1)

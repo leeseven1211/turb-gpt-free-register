@@ -112,14 +112,12 @@ class EmailInvalidStorageTestsCases1:
         parent_id = self.pool()
         account_id = self.account("parent+child@example.test")
         binding_id = self.allocation(parent_id, account_id=account_id, state="used")
-        original = account_record_hooks.original_patch()
 
-        def fail_pool(spec, *args, **kwargs):
-            if account_record_hooks.is_icloud_table(spec):
+        def fail_pool(entity, _changes):
+            if entity == "icloud":
                 raise RuntimeError("模拟母邮箱写入失败")
-            return original(spec, *args, **kwargs)
 
-        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_pool):
+        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(fail_pool)):
             with self.assertRaisesRegex(RuntimeError, "模拟母邮箱"):
                 self.command(invalid=True, icloud_account_id="old-subaccount-4")
         self.assertIs(account_record_fixtures.snapshot_account(account_id)["email_invalid"], False)

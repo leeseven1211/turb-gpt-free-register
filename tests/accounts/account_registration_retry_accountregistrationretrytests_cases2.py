@@ -36,13 +36,13 @@ class AccountRegistrationRetryTestsCases2:
         linked_account = self._account()
         root, _ = self._chain(linked_account)
         extra_accounts = [self._account(f"extra-{i}@example.test") for i in range(7)]
-        execute = account_statement_capture.original_execute()
+        execute = account_statement_capture.StatementTrace()
 
         def read(ids):
             with (
                 account_statement_capture.task_query_scope(),
-                patch.object(account_statement_capture.cursor_target(), "execute", autospec=True, side_effect=execute) as statements,
-                patch.object(account_statement_capture.postgres_target(), "connect", wraps=account_statement_capture.original_connect()) as connections,
+                patch("psycopg.Cursor.execute", autospec=True, side_effect=execute) as statements,
+                patch("core.storage.postgres.connect", side_effect=account_statement_capture.ConnectionTrace()) as connections,
             ):
                 result = read_account_retry_sources(
                     ids,
@@ -69,10 +69,10 @@ class AccountRegistrationRetryTestsCases2:
             self._chain(account, email=email)
             accounts.append({"id": account})
         module.project_accounts(accounts)
-        with patch.object(account_statement_capture.postgres_target(), "connect", wraps=account_statement_capture.original_connect()) as connections:
+        with patch("core.storage.postgres.connect", side_effect=account_statement_capture.ConnectionTrace()) as connections:
             small = module.project_accounts(accounts[:1])
             small_count = connections.call_count
-        with patch.object(account_statement_capture.postgres_target(), "connect", wraps=account_statement_capture.original_connect()) as connections:
+        with patch("core.storage.postgres.connect", side_effect=account_statement_capture.ConnectionTrace()) as connections:
             large = module.project_accounts(accounts)
             large_count = connections.call_count
         self.assertTrue(small[accounts[0]["id"]]["available"])

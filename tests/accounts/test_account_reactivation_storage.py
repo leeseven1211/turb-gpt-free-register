@@ -113,14 +113,12 @@ class AccountReactivationStorageTests(PostgresTestCase):
     def test_credential_failure_rolls_back_account_and_history(self):
         account_id = self._account()
         credential_id = self._credential()
-        original = account_record_hooks.original_patch()
 
-        def fail_credential(table, *args, **kwargs):
-            if account_record_hooks.is_codex_table(table):
+        def fail_credential(entity, _changes):
+            if entity == "codex":
                 raise RuntimeError("凭证写回失败")
-            return original(table, *args, **kwargs)
 
-        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_credential):
+        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(fail_credential)):
             with self.assertRaisesRegex(RuntimeError, "凭证写回失败"):
                 self._restore(account_id)
         self.assertTrue(db.account_is_deactivated(db.get_account(account_id)))
@@ -140,14 +138,12 @@ class AccountReactivationStorageTests(PostgresTestCase):
         credential_id = self._credential()
         self._restore(account_id)
         before = db.get_account(account_id)
-        original = account_record_hooks.original_patch()
 
-        def fail_credential(table, *args, **kwargs):
-            if account_record_hooks.is_codex_table(table):
+        def fail_credential(entity, _changes):
+            if entity == "codex":
                 raise RuntimeError("邮件停用凭证写回失败")
-            return original(table, *args, **kwargs)
 
-        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_credential):
+        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(fail_credential)):
             with self.assertRaisesRegex(RuntimeError, "邮件停用凭证写回失败"):
                 db.update_account_deactivation_mail(account_id, {
                     "status": "success", "detected": True, "message_id": "fresh-signal",
