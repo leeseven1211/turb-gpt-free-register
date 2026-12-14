@@ -15,6 +15,15 @@ def lease_fault(handle, *, rollbacks, ack_losses):
         rollbacks=rollbacks, ack_losses=ack_losses)
 
 
+def acquired_step_lease_fault(captured, *, rollbacks, ack_losses):
+    """等原生回调捕获租约后，仅对该 run/token 的删除注入故障。"""
+    require_isolated()
+    def matches(sql, params):
+        handle = captured.get("lease")
+        return handle is not None and matchers.lease_delete(sql, params, handle.run_id, handle.token)
+    return TransactionFault(common._connect, matches, rollbacks=rollbacks, ack_losses=ack_losses)
+
+
 def permit_fault(execution):
     require_isolated()
     return TransactionFault(postgres.connect, lambda sql, params:

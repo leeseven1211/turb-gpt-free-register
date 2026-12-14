@@ -1,6 +1,7 @@
 """未启动回滚的固定内部SQL错误，保留原事务内已写Run证据。"""
 from contextlib import contextmanager
 from unittest.mock import patch
+from psycopg.rows import dict_row
 from core.storage.operations import common
 from tests.storage_support.isolation import require_isolated
 from tests.storage_support.settlement_fault_matchers import targets
@@ -12,8 +13,9 @@ def fail_after_run_update():
     original = common._connect
     observed = []
     class CursorProxy:
-        def __init__(self, cursor):
+        def __init__(self, cursor, connection):
             self.cursor = cursor
+            self.connection = connection
         def __getattr__(self, name):
             return getattr(self.cursor, name)
         def __enter__(self):
@@ -27,9 +29,10 @@ def fail_after_run_update():
                 # The prior native Run UPDATE is already visible inside
                 # this transaction. Abort through a real PostgreSQL SQL
                 # error before the Task projection can be applied.
-                self.cursor.execute(f"SELECT status,execution_id FROM {common._table('operation_runs')}")
-                observed.extend(dict(row) for row in self.cursor.fetchall())
-                self.cursor.execute("SELECT 1 / 0")
+                with self.connection.cursor(row_factory=dict_row) as probe:
+                    probe.execute(f"SELECT status,execution_id FROM {common._table('operation_runs')}")
+                    observed.extend(dict(row) for row in probe.fetchall())
+                    probe.execute("SELECT 1 / 0")
                 raise AssertionError("PostgreSQL division by zero did not fail")
             self.cursor.execute(query, params, **kwargs)
             return self
@@ -39,7 +42,7 @@ def fail_after_run_update():
         def __getattr__(self, name):
             return getattr(self.connection, name)
         def cursor(self, *args, **kwargs):
-            return CursorProxy(self.connection.cursor(*args, **kwargs))
+            return CursorProxy(self.connection.cursor(*args, **kwargs), self)
     @contextmanager
     def connect():
         with original() as connection:

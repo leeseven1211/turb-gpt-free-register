@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from core.operations import task_gateway as gateway
 from core.storage import postgres
+from tests.storage_support import settlement_fault_seam_probe as seam_probe
 from tests.operations.settlement_resource_faults_support import (
     ROLLBACK_SQL,
     TransactionFault,
@@ -13,7 +14,6 @@ from tests.operations.settlement_resource_faults_support import (
 
 def test_fault_seam_rollback_occurs_inside_transaction_and_ack_after_commit():
     """Offline seam oracle checks transaction ordering, not product success."""
-    from psycopg import OperationalError
     trace = []
 
     class Cursor:
@@ -45,19 +45,16 @@ def test_fault_seam_rollback_occurs_inside_transaction_and_ack_after_commit():
     fault = TransactionFault(original, lambda sql, params: sql == "DELETE original",
                              rollbacks=1, ack_losses=1)
     with pytest.raises(ArithmeticError):
-        with fault.connect() as conn, conn.cursor() as cur:
-            cur.execute("DELETE original")
+        seam_probe.attempt_original(fault)
     assert trace == ["begin", "DELETE original", ROLLBACK_SQL, "rollback"]
     trace.clear()
-    with pytest.raises(OperationalError):
-        with fault.connect() as conn, conn.cursor() as cur:
-            cur.execute("DELETE original")
+    with pytest.raises(seam_probe.AckLossError):
+        seam_probe.attempt_original(fault)
     assert trace == ["begin", "DELETE original", "commit"]
     assert fault.events == ["matched_sql", "sql_rollback", "matched_sql",
                             "transaction_committed", "committed_ack_lost"]
     trace.clear()
-    with fault.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT successor")
+    seam_probe.read_successor(fault)
     assert trace == ["begin", "SELECT successor", "commit"]
 
 

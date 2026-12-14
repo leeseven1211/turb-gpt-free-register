@@ -19,8 +19,9 @@ def native_connection_fault(*, boundary):
     original=common._connect
     fired=[]
     class CursorProxy:
-        def __init__(self,cur):
+        def __init__(self,cur,connection):
             self._cur=cur
+            self.connection=connection
         def __getattr__(self,name):
             return getattr(self._cur,name)
         def __enter__(self):
@@ -46,7 +47,7 @@ def native_connection_fault(*, boundary):
         def __getattr__(self,name):
             return getattr(self._conn,name)
         def cursor(self,*args,**kwargs):
-            return CursorProxy(self._conn.cursor(*args,**kwargs))
+            return CursorProxy(self._conn.cursor(*args,**kwargs), self)
     @contextmanager
     def connect():
         with original() as conn:

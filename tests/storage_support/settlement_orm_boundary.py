@@ -5,7 +5,7 @@ import re
 from unittest.mock import patch
 from sqlalchemy.dialects.postgresql import psycopg
 from sqlalchemy.sql.elements import quoted_name
-from core.storage.orm import runtime_access
+from core.storage.orm import runtime_access, session as orm_sessions
 from core.storage.operations import common
 
 
@@ -35,6 +35,14 @@ def _session(connection, **schemas):
             return iter(self.__cursor.fetchall())
 
     class Session:
+        def scalar(self, statement):
+            row = self.execute(statement).first()
+            if row is None:
+                return None
+            model = statement.column_descriptions[0]["entity"]
+            fields = {column.key for column in model.__table__.columns}
+            return model(**{key: value for key, value in row.items() if key in fields})
+
         def execute(self, statement, **options):
             domain = common.current_settlement_domain()
             operation_schema = schemas.get("operation_schema") or (domain.operation_schema if domain else "test_origin")
@@ -51,7 +59,8 @@ def _session(connection, **schemas):
 
 @contextmanager
 def compiled_boundary():
-    with patch.object(runtime_access, "runtime_session", _session):
+    with patch.object(runtime_access, "runtime_session", _session), \
+            patch.object(orm_sessions, "orm_session", _session):
         yield
 
 

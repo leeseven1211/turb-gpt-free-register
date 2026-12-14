@@ -23,8 +23,9 @@ class TransactionFault:
         matched = False
 
         class Cursor:
-            def __init__(self, cursor):
+            def __init__(self, cursor, connection):
                 self.cursor = cursor
+                self.connection = connection
 
             def __getattr__(self, name):
                 return getattr(self.cursor, name)
@@ -62,7 +63,7 @@ class TransactionFault:
                 return getattr(self.connection, name)
 
             def cursor(self, *args, **kwargs):
-                return Cursor(self.connection.cursor(*args, **kwargs))
+                return Cursor(self.connection.cursor(*args, **kwargs), self)
 
         with self.original(*args, **kwargs) as connection:
             yield Connection(connection)

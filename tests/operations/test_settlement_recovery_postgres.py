@@ -7,7 +7,7 @@ from core.storage.operations import permits, recovery, settlements
 from core.storage.operations import bulk, bulk_schema
 from core.storage.operations import store
 from tests.operations.support_recovery_postgres import RecoveryPostgresFixture
-from tests.storage_support import record_fixtures
+from tests.storage_support import record_fixtures, settlement_domain_probes
 from tests.storage_support import settlement_recovery_postgres_scenario
 from tests.storage_support import settlement_recovery_postgres_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
@@ -148,7 +148,6 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
 
         def test_managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once(self):
             from core.storage import records
-            from tests.bulk.test_bulk_storage import BulkStorageTests
             lifecycle.reset_bulk_readiness()
             lifecycle.initialize_bulk_store()
             account_id = record_fixtures.create_account({"email": "managed-recovery@example.test"})
@@ -161,8 +160,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                 batch = bulk.create_batch(
                     request_key=uuid.uuid4().hex, selection_id=selection["id"], selection_revision=1,
                     operation_key="plan_check", parameters={}, config_revision="test-v1", max_concurrency=1)
-                bulk.process_batch(batch["id"], lambda conn, targets, context:
-                                   BulkStorageTests.submitter(self, conn, targets, context))
+                settlement_domain_probes.process_batch(batch["id"])
             with facts.scope_1():
                 facts.managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once_facts_1(batch)
                 observed_2 = facts.managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once_facts_2(batch)

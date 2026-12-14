@@ -149,7 +149,7 @@ class ResourceFaultNativePostgresTestsPart2:
             next_steps.append("must never resume")
 
         # Match identity only after native acquisition has supplied it.
-        fault = faults.receipt_fault(rollbacks=3, ack_losses=1)
+        fault = faults.acquired_step_lease_fault(captured, rollbacks=3, ack_losses=1)
         with self.assertRaises(gateway.OperationSettlementPending):
             gateway.execute_admitted(execution, callback)
         handle, context = captured["lease"], captured["context"]

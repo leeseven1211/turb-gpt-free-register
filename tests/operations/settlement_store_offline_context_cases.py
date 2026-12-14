@@ -57,5 +57,5 @@ class OfflineContextCases:
         self.assertEqual(11,created['run']['id'])
         account_queries=[sql for sql in latest_sql if 'registered_accounts' in sql]
         self.assertEqual(1,len(account_queries))
-        self.assertIn('"test_origin"."registered_accounts"',account_queries[0])
+        self.assertIn('test_origin.registered_accounts',account_queries[0].replace('"',''))
         self.assertIn('FOR UPDATE',account_queries[0])
