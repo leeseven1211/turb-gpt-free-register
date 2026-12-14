@@ -9,30 +9,8 @@ from core.storage import records as store
 from tests.support_pg import PostgresTestCase
 from webui.routes.email_pool import create_email_pool_blueprint
 from tests.storage_support import other_records
-
-
-class CursorCounter:
-    def __init__(self, conn, queries):
-        self.conn, self.queries = conn, queries
-    def cursor(self, *args, **kwargs):
-        return CountingCursor(self.conn.cursor(*args, **kwargs), self.queries)
-    def __getattr__(self, name):
-        return getattr(self.conn, name)
-
-
-class CountingCursor:
-    def __init__(self, cursor, queries):
-        self.cursor, self.queries = cursor, queries
-    def __enter__(self):
-        self.cursor.__enter__()
-        return self
-    def __exit__(self, *args):
-        return self.cursor.__exit__(*args)
-    def execute(self, query, params=None, **kwargs):
-        self.queries.append(str(query))
-        return self.cursor.execute(query, params, **kwargs)
-    def __getattr__(self, name):
-        return getattr(self.cursor, name)
+from tests.storage_support import email_queries, email_secret_reads
+from tests.storage_support.email_secret_reads import _CursorCounter as CursorCounter
 
 
 class EmailCollectionReadsTests(PostgresTestCase):
@@ -49,12 +27,10 @@ class EmailCollectionReadsTests(PostgresTestCase):
                 'password': 'p', 'client_id': 'c', 'refresh_token': 'r'})
         other_records.create_generic_api_mailbox( {'email': 'api@example.test', 'code_url': 'fixture-url',
             'expires_at': '2027-01-01T00:00:00+00:00'})
-        queries = []
-        with store.transaction() as conn:
-            result = secrets.read_many([{'source': 'generic_api', 'email': 'api@example.test'}]
-                + [{'source': 'outlook', 'email': f'copy{number}@example.test'} for number in range(12)]
-                + [{'source': 'outlook', 'email': 'COPY0@example.test'}, {'email': 'missing@example.test'}],
-                'copy_line', conn=CursorCounter(conn, queries))
+        result, queries = email_secret_reads.copy_lines_with_query_observation(
+            [{'source': 'generic_api', 'email': 'api@example.test'}]
+            + [{'source': 'outlook', 'email': f'copy{number}@example.test'} for number in range(12)]
+            + [{'source': 'outlook', 'email': 'COPY0@example.test'}, {'email': 'missing@example.test'}])
         self.assertEqual(len(queries), 2)
         self.assertEqual(result['count'], 13)
         self.assertEqual(result['values'][0]['value'], 'api@example.test----fixture-url----2027-01-01T00:00:00+00:00')
@@ -84,7 +60,7 @@ class EmailCollectionReadsTests(PostgresTestCase):
             response = self.client.post('/api/domain-pool/status',
                 json={'email': 'domain@example.test', 'status': 'failed'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(store.get_row_by(store.DOMAIN_POOL, 'email', 'domain@example.test')['status'], 'failed')
+        self.assertEqual(email_queries.domain_mailbox_by_email('domain@example.test')['status'], 'failed')
         with patch('core.db.delete_domain_email', side_effect=AssertionError('旧单条删除不应被调用')):
             response = self.client.post('/api/domain-pool/delete', json={'email': 'domain@example.test'})
         self.assertEqual(response.status_code, 200)

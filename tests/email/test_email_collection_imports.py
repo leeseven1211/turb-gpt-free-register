@@ -5,8 +5,10 @@ from core.storage import records as store
 from core.storage.email import local_imports
 from core.email.email_butler import service_facts
 from tests.support_pg import PostgresTestCase
-from tests.email.test_email_collection_reads import CursorCounter
+from tests.storage_support.email_secret_reads import _CursorCounter as CursorCounter
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
+from tests.storage_support import email_collection_transactions as transactions
 
 
 class EmailCollectionImportsTests(PostgresTestCase):
@@ -25,14 +27,12 @@ class EmailCollectionImportsTests(PostgresTestCase):
         records += [{'email': 'FRESH0@example.test', 'code_url': 'fixture-url'},
             {'email': 'duplicate@example.test', 'code_url': 'fixture-url'},
             {'email': 'historical@example.test', 'code_url': 'fixture-url'}]
-        queries = []
-        with store.transaction() as conn:
-            result = local_imports.import_resources(records, source='generic_api', _conn=CursorCounter(conn, queries))
+        result, queries = transactions.import_generic_with_queries(records)
         self.assertEqual(result, (20, 3))
         self.assertLessEqual(len(queries), 14, '\n'.join(queries))
-        self.assertEqual(store.count_rows(store.GENERIC_API_POOL), 20)
-        self.assertEqual(store.count_rows(store.EMAIL_SERVICE_SYNC), 21)
-        row = store.get_row_by(store.GENERIC_API_POOL, 'email', 'fresh0@example.test')
+        self.assertEqual(email_queries.count_generic_api_mailboxes(), 20)
+        self.assertEqual(email_queries.count_email_service_syncs(), 21)
+        row = email_queries.generic_api_mailbox_by_email('fresh0@example.test')
         self.assertEqual((row['status'], row['service_sync_state'], row['service_fact_permanent']), ('available', 'local_only', True))
 
     def test_registered_import_is_collective_and_inherits_invalid_fact(self):
@@ -40,17 +40,14 @@ class EmailCollectionImportsTests(PostgresTestCase):
             'email_invalid': True, 'email_invalid_reason': '测试失效', 'email_invalid_source': 'manual'})
         records = [{'email': 'existing@example.test', 'code_url': 'fixed', 'access_token': 'fixture-at'}]
         records += [{'email': f'reg{number}@example.test', 'code_url': 'fixed'} for number in range(12)]
-        queries = []
-        with store.transaction() as conn:
-            result = local_imports.import_resources(records, source='generic_api', _as_registered=True,
-                _conn=CursorCounter(conn, queries))
+        result, queries = transactions.import_generic_with_queries(records, registered=True)
         self.assertEqual(result, (13, 0))
         self.assertLessEqual(len(queries), 22, '\n'.join(queries))
-        account = store.get_row_by(store.ACCOUNTS, 'email', 'existing@example.test')
+        account = email_queries.account_by_email('existing@example.test')
         self.assertTrue(account['email_invalid'])
         self.assertEqual(account['access_token'], 'fixture-at')
-        self.assertEqual(store.count_rows(store.ACCOUNTS), 13)
-        self.assertTrue(all(row['status'] == 'used' and row['registered_account_id'] for row in store.list_rows(store.GENERIC_API_POOL)))
+        self.assertEqual(email_queries.count_accounts(), 13)
+        self.assertTrue(all(row['status'] == 'used' and row['registered_account_id'] for row in email_queries.all_generic_api_mailboxes()))
 
     def test_enqueue_import_many_is_idempotent_and_transactional(self):
         rows = []
@@ -58,12 +55,8 @@ class EmailCollectionImportsTests(PostgresTestCase):
             row_id = other_records.create_outlook_mailbox( {'email': f'event{number}@example.test', 'status': 'available'})
             rows.append(other_records.snapshot_outlook_mailbox( row_id))
         with self.assertRaisesRegex(RuntimeError, '回滚'):
-            with store.transaction() as conn:
-                service_facts.enqueue_import_many('outlook', rows, conn=conn)
-                raise RuntimeError('回滚')
-        self.assertEqual(store.count_rows(store.EMAIL_SERVICE_SYNC), 0)
-        with store.transaction() as conn:
-            first = service_facts.enqueue_import_many('outlook', rows, conn=conn)
-            second = service_facts.enqueue_import_many('outlook', rows, conn=conn)
+            transactions.enqueue_outlook_imports_then_abort(rows)
+        self.assertEqual(email_queries.count_email_service_syncs(), 0)
+        first, second = transactions.enqueue_outlook_imports_twice(rows)
         self.assertEqual([row['id'] for row in first], [row['id'] for row in second])
-        self.assertEqual(store.count_rows(store.EMAIL_SERVICE_SYNC), 4)
+        self.assertEqual(email_queries.count_email_service_syncs(), 4)

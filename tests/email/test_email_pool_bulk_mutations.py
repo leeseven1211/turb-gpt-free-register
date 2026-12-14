@@ -12,6 +12,8 @@ from core.storage import records as store, registration
 from tests.support_pg import PostgresTestCase
 from webui.routes import email_pool
 from tests.storage_support import other_records
+from tests.storage_support import email_queries, email_inventory_fixtures
+from tests.storage_support import email_collection_transactions as transactions
 
 
 def mutations():
@@ -26,9 +28,6 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         registration.init()
 
     def row(self, source, email, **changes):
-        specs = {'outlook': store.OUTLOOK_POOL, 'generic_api': store.GENERIC_API_POOL,
-            'cloudflare_domain': store.DOMAIN_POOL, 'icloud_hide': store.ICLOUD_HIDE_POOL,
-            'email_butler': store.EMAIL_BUTLER_POOL}
         payload = {'email': email, 'status': 'available', **changes}
         if source == 'email_butler':
             profile = other_records.create_email_inbox_profile( {
@@ -39,8 +38,8 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
                 'lease_id': 'original-lease', 'acquisition_id': 'original-acquisition',
                 'client_id': 'original-client', 'version': 2, 'state': 'issued',
                 'service': 'openai', 'email': email, 'expires_at': None})
-        row_id = store.insert_row(specs[source], payload)
-        return specs[source], row_id
+        row_id = email_inventory_fixtures.create_mailbox(source, payload)
+        return source, row_id
 
     def test_status_groups_sources_deduplicates_and_skips_missing_or_tombstoned_rows(self):
         fixtures = [self.row(source, f'{source}@example.test') for source in (
@@ -56,13 +55,13 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         self.assertEqual([item.status for item in result], ['updated'] * 5 + ['skipped', 'skipped'])
         self.assertEqual([item.reason_code for item in result[-2:]], ['email_not_found', 'local_email_deleted'])
         for spec, row_id in fixtures:
-            row = store.get_row(spec, row_id)
+            row = email_inventory_fixtures.snapshot_mailbox(spec, row_id)
             self.assertEqual((row['status'], row['note']), ('disabled', '手工停用'))
             self.assertTrue(row['used_at'])
-        self.assertEqual(store.get_row(*tombstone)['status'], 'tombstone')
-        self.assertEqual(store.get_row(*fixtures[3])['disabled_reason'], 'manual')
+        self.assertEqual(email_inventory_fixtures.snapshot_mailbox(*tombstone)['status'], 'tombstone')
+        self.assertEqual(email_inventory_fixtures.snapshot_mailbox(*fixtures[3])['disabled_reason'], 'manual')
         mutations().update_status_many(['icloud_hide:icloud_hide@example.test'], 'available')
-        self.assertIsNone(store.get_row(*fixtures[3])['disabled_reason'])
+        self.assertIsNone(email_inventory_fixtures.snapshot_mailbox(*fixtures[3])['disabled_reason'])
 
     def test_status_keeps_existing_manual_reset_rules_and_blocks_pending_or_replaced(self):
         evidence = (
@@ -76,9 +75,9 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         result = mutations().update_status_many([name + '@example.test' for name, _, _, _ in evidence], 'available', None)
         self.assertEqual([(item.status, item.reason_code) for item in result],
             [(status, reason) for _, _, status, reason in evidence])
-        self.assertEqual([store.get_row(*row)['status'] for row in rows],
+        self.assertEqual([email_inventory_fixtures.snapshot_mailbox(*row)['status'] for row in rows],
             ['available', 'available', 'available', 'replaced', 'pending_sync'])
-        self.assertTrue(all(store.get_row(*row)['used_at'] is None for row in rows[:3]))
+        self.assertTrue(all(email_inventory_fixtures.snapshot_mailbox(*row)['used_at'] is None for row in rows[:3]))
 
     def test_delete_preserves_registered_and_unknown_lease_and_is_replayable(self):
         from core.email.email_butler import service_facts
@@ -91,16 +90,16 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         result = mutations().delete_many(targets)
         self.assertEqual([item.status for item in result], ['updated', 'updated', 'skipped', 'skipped'])
         self.assertEqual(result[2].reason_code, 'registration_confirmed')
-        self.assertEqual(store.get_row(*unused)['status'], 'tombstone')
-        self.assertEqual(store.get_row(*unknown)['status'], 'tombstone')
-        self.assertEqual(store.get_row(*protected)['status'], 'available')
+        self.assertEqual(email_inventory_fixtures.snapshot_mailbox(*unused)['status'], 'tombstone')
+        self.assertEqual(email_inventory_fixtures.snapshot_mailbox(*unknown)['status'], 'tombstone')
+        self.assertEqual(email_inventory_fixtures.snapshot_mailbox(*protected)['status'], 'available')
         self.assertEqual(service_facts.sync_status('email_butler', 'unused@example.test')['state'], 'pending')
         sync = service_facts.sync_status('email_butler', 'unknown@example.test')
         self.assertEqual((sync['state'], sync['error_code'], sync['lease_retained']),
             ('local_only', 'registration_result_unverified', True))
         replay = mutations().delete_many(targets[:2])
         self.assertTrue(all(item.status == 'updated' for item in replay))
-        self.assertEqual(len(store.list_rows(store.EMAIL_SERVICE_SYNC)), 2)
+        self.assertEqual(len(email_queries.all_email_service_syncs()), 2)
         self.assertEqual(replay[1].data['sync'], result[1].data['sync'])
 
     def test_delete_shared_transaction_failure_preserves_only_previously_committed_chunk(self):
@@ -110,14 +109,10 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         def apply(chunk):
             nonlocal calls
             calls += 1
-            with store.transaction() as conn:
-                results = mutations().delete_many(chunk, conn=conn)
-                if calls == 2:
-                    raise RuntimeError('injected failure before block receipt')
-                return results
+            return transactions.delete_chunk(chunk, abort=calls == 2)
         result = execute_chunked_bulk('email_pool_delete', targets, apply, chunk_size=2)
         self.assertEqual((result.updated_count, result.failed_count), (2, 2))
-        self.assertEqual([store.get_row(*row)['status'] for row in rows],
+        self.assertEqual([email_inventory_fixtures.snapshot_mailbox(*row)['status'] for row in rows],
             ['tombstone', 'tombstone', 'available', 'available'])
         readback = mutations().delete_many(targets[:2])
         self.assertTrue(all(item.status == 'updated' for item in readback))
@@ -133,8 +128,8 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
             'strategy': 'plus_tag', 'tag': 'child', 'state': 'used', 'account_id': 42})
         result = mutations().delete_many(['outlook:case@example.test', 'icloud_hide:parent@example.test'])
         self.assertEqual([item.status for item in result], ['updated', 'updated'])
-        self.assertEqual([store.get_row(*row)['status'] for row in (first, second)], ['tombstone', 'tombstone'])
-        row = store.get_row(*parent)
+        self.assertEqual([email_inventory_fixtures.snapshot_mailbox(*row)['status'] for row in (first, second)], ['tombstone', 'tombstone'])
+        row = email_inventory_fixtures.snapshot_mailbox(*parent)
         self.assertEqual((row['status'], row['password'], row['derivation_policy']['enabled']),
             ('disabled', 'recovery-material', False))
         self.assertTrue(row['pool_deleted_at'])
@@ -146,10 +141,8 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         generic = self.row('generic_api', 'export@example.test')
         snapshots = []
         with patch.dict(os.environ, {'COMPAT_EXPORT_MODE': 'sync'}), patch.dict(compat_export._EXPORTERS,
-                {'generic_api_emails': lambda: snapshots.append(store.get_row(*generic)['status'])}):
-            with store.transaction() as conn:
-                results = mutations()._handle_status_chunk(('generic_api:export@example.test',),
-                    {'status': 'disabled'}, conn=conn)
+                {'generic_api_emails': lambda: snapshots.append(email_inventory_fixtures.snapshot_mailbox(*generic)['status'])}):
+            results = transactions.set_generic_disabled_without_after_commit()
             self.assertEqual(snapshots, [])
             mutations()._after_commit(('generic_api:export@example.test',), {'status': 'disabled'}, results)
         self.assertEqual(snapshots, ['disabled'])

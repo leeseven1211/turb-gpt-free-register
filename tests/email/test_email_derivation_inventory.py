@@ -10,9 +10,12 @@ from core.storage import records as record_store, postgres as postgres_store
 from core.storage.email import address_allocations as store
 from tests.support_legacy_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
 from tests.support_pg import PostgresTestCase
+from tests.email.email_derivation_inventory_migration_cases import EmailDerivationInventoryMigrationCases
+from tests.storage_support import other_records
+from tests.storage_support import email_queries
 
 
-class EmailDerivationInventoryTests(PostgresTestCase):
+class EmailDerivationInventoryTests(EmailDerivationInventoryMigrationCases, PostgresTestCase):
     def setUp(self):
         record_store.init()
         self.scope = patch.multiple(cfg, EMAIL_DERIVATION_ENABLED=True,
@@ -20,7 +23,7 @@ class EmailDerivationInventoryTests(PostgresTestCase):
             EMAIL_DERIVATION_TAG_LENGTH=6, ICLOUD_HME_ACCOUNT_ID="")
         self.scope.start()
         self.addCleanup(self.scope.stop)
-        self.parent = record_store.insert_row(record_store.OUTLOOK_POOL, {
+        self.parent = other_records.create_outlook_mailbox( {
             "email": "parent@example.test", "status": "used", "client_id": "client", "refresh_token": "refresh"})
 
     def seed_stock(self, count=3, request_id="legacy-stock", **kwargs):
@@ -64,14 +67,14 @@ class EmailDerivationInventoryTests(PostgresTestCase):
             with ThreadPoolExecutor(max_workers=3) as pool:
                 addresses = list(pool.map(lambda number: self.claim_legacy_stock(f"root-{number}"), range(3)))
         self.assertEqual(len(set(addresses)), 3)
-        record_store.patch_row(record_store.OUTLOOK_POOL, self.parent, {"email_invalid": True})
+        other_records.update_outlook_mailbox( self.parent, {"email_invalid": True})
         with patch.object(cfg, "EMAIL_DERIVATION_ENABLED", False):
             restored = service.acquire_address("outlook", owner_kind="registration_root", owner_id="root-0", acquisition_id="root-0")
         self.assertEqual(restored, addresses[0])
         self.assertEqual(service.capacity_summary("outlook")["remaining"], 0)
 
     def test_parallel_rejected_profiles_release_candidate_locks_before_scanning_next_parent(self):
-        second_parent = record_store.insert_row(record_store.OUTLOOK_POOL, {
+        second_parent = other_records.create_outlook_mailbox( {
             "email": "second@example.test", "status": "used", "client_id": "client", "refresh_token": "refresh"})
         for number, parent_id in enumerate((self.parent, second_parent, second_parent, self.parent)):
             self.seed_stock(1, f"interleaved-{number}", parent_id=parent_id)
@@ -98,7 +101,7 @@ class EmailDerivationInventoryTests(PostgresTestCase):
                 return list(pool.map(claim, range(2)))
 
         self.assertEqual(concurrent_claims("rejected"), [None, None])
-        healthy_parent = record_store.insert_row(record_store.OUTLOOK_POOL, {
+        healthy_parent = other_records.create_outlook_mailbox( {
             "email": "healthy@example.test", "status": "used", "client_id": "client", "refresh_token": "refresh"})
         self.seed_stock(2, "healthy-after-rejected", parent_id=healthy_parent)
         results = concurrent_claims("accepted", healthy_parent)
@@ -126,16 +129,16 @@ class EmailDerivationInventoryTests(PostgresTestCase):
         registration.init()
         self.seed_stock()
         address = self.claim_legacy_stock("same-intent")
-        job_id = record_store.insert_row(record_store.JOBS, {"job_uuid": "inventory-job", "batch_id": "inventory-batch", "status": "queued"})
+        job_id = other_records.create_registration_job( {"job_uuid": "inventory-job", "batch_id": "inventory-batch", "status": "queued"})
         attempt = registration.ensure_attempt_for_job(job_id)
         with ThreadPoolExecutor(max_workers=4) as pool:
             addresses = list(pool.map(lambda _: service.acquire_address("outlook", owner_kind="registration_root", owner_id="same-intent",
                 acquisition_id="same-intent", job_id=job_id, attempt_id=attempt["id"]), range(4)))
         self.assertEqual(set(addresses), {address})
         binding = store.find_allocation(address=address)
-        self.assertEqual(record_store.get_row(record_store.JOBS, job_id)["email_address_id"], binding["id"])
+        self.assertEqual(other_records.snapshot_registration_job( job_id)["email_address_id"], binding["id"])
         self.assertEqual(registration.get_attempt(attempt["id"])["email_snapshot"], address)
-        self.assertEqual(record_store.list_rows(record_store.REGISTRATION_BATCH_EMAIL_CLAIMS)[0]["email"], address)
+        self.assertEqual(email_queries.all_registration_batch_email_claims()[0]["email"], address)
         self.assertEqual(store.allocation_summary()["available"], 2)
 
     def test_legacy_warehouse_health_checks_exclude_unhealthy_parent_and_retired_profile(self):
@@ -145,10 +148,10 @@ class EmailDerivationInventoryTests(PostgresTestCase):
                         {"status": "disabled"}, {"derivation_policy": {"enabled": False}}):
             with self.subTest(changes=changes):
                 original = store.get_parent("outlook", self.parent)
-                record_store.patch_row(record_store.OUTLOOK_POOL, self.parent, changes)
+                other_records.update_outlook_mailbox( self.parent, changes)
                 self.assertEqual(service.capacity_summary("outlook")["remaining"], 0)
                 self.assertIsNone(self.claim_legacy_stock())
-                record_store.patch_row(record_store.OUTLOOK_POOL, self.parent, {key: original.get(key) for key in changes})
+                other_records.update_outlook_mailbox( self.parent, {key: original.get(key) for key in changes})
         store.retire_inbox_profile(store.list_allocations()[0]["inbox_profile_id"])
         self.assertEqual(service.capacity_summary("outlook")["remaining"], 0)
         self.assertIsNone(self.claim_legacy_stock())
@@ -161,7 +164,7 @@ class EmailDerivationInventoryTests(PostgresTestCase):
         self.assertEqual(failure["reason_code"], "email_derivation_profile_unavailable")
 
     def test_legacy_storage_reports_unhealthy_selected_parent(self):
-        record_store.patch_row(record_store.OUTLOOK_POOL, self.parent, {"email_invalid": True})
+        other_records.update_outlook_mailbox( self.parent, {"email_invalid": True})
         failure = {}
         self.assertEqual(self.seed_stock(1, parent_id=self.parent, failure=failure), [])
         self.assertEqual(failure["reason_code"], "email_derivation_parent_unavailable")
@@ -196,7 +199,7 @@ class EmailDerivationInventoryTests(PostgresTestCase):
         self.assertEqual(store.allocation_summary()["total"], 0)
 
     def test_saved_hme_profile_without_original_secret_is_never_claimed_by_warehouse(self):
-        record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
+        other_records.create_icloud_mailbox( {
             "email": "mother@icloud.test", "status": "used", "account_id": "apple-test"})
         profile = store.create_inbox_profile(inbox_key="invalid-inbox", connector="forward_imap",
             credential_ref="TEST_PROFILE_ABSENT", inbox_locator={"server": "imap.example.test", "email": "old@example.test", "port": 993})
@@ -209,7 +212,7 @@ class EmailDerivationInventoryTests(PostgresTestCase):
         self.assertEqual(store.list_allocations()[0]["state"], "available")
 
     def test_legacy_storage_does_not_use_saved_profile_without_its_original_secret(self):
-        record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
+        other_records.create_icloud_mailbox( {
             "email": "mother@icloud.test", "status": "used", "account_id": "apple-test"})
         profile = store.create_inbox_profile(inbox_key="old-inbox", connector="forward_imap",
             credential_ref="TEST_ABSENT_ORIGINAL_SECRET", inbox_locator={"server": "imap.example.test", "email": "old@example.test", "port": 993})
@@ -274,53 +277,3 @@ class EmailDerivationInventoryTests(PostgresTestCase):
         self.assertEqual([row["email"] for row in related["items"]], [address])
         self.assertEqual(service.list_allocations(created_from="2099-01-01")["total"], 0)
         self.assertEqual(service.list_allocations(created_to="2000-01-01")["total"], 0)
-
-    def test_legacy_not_null_columns_are_migrated_without_touching_bound_rows(self):
-        legacy = store.allocate_address(source="outlook", acquisition_id="legacy", owner_kind="registration_root",
-            owner_id="legacy", profile_factory=service._outlook_profile)
-        with record_store.transaction() as conn, conn.cursor() as cur:
-            for column in ("acquisition_id", "owner_kind", "owner_id"):
-                cur.execute(f'ALTER TABLE {postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)} ALTER COLUMN "{column}" SET NOT NULL')
-        record_store.reset_ready()
-        record_store.init()
-        self.assertEqual(len(self.seed_stock(1)), 1)
-        self.assertEqual(store.find_allocation(acquisition_id="legacy")["id"], legacy["id"])
-        self.assertEqual(store.find_allocation(acquisition_id="legacy")["state"], "reserved")
-
-    def test_hme_old_request_and_acquisition_restore_without_sync_or_current_profile(self):
-        record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
-            "email": "mother@icloud.test", "status": "used", "account_id": "apple-test"})
-        profile = store.create_inbox_profile(inbox_key="old-inbox", connector="forward_imap",
-            credential_ref="TEST_OLD_INBOX", inbox_locator={"server": "imap.example.test", "email": "old@example.test", "port": 993})
-        seed_legacy_inventory("icloud_hide", 2, "hme-request", inbox_profile_id=profile["id"])
-        seed_legacy_generation_receipt("icloud_hide", 2, "hme-request",
-            {"requested": 2, "created": 2, "reused": 0, "shortfall": 0, "reason_code": "", "reason": ""})
-        original = store.claim_address(source="icloud_hide", owner_kind="registration_root", owner_id="hme-root", acquisition_id="hme-root")
-        with patch.multiple(cfg, ICLOUD_HME_INBOX_MODE="forward_butler", ICLOUD_HME_BUTLER_BRIDGE_ENABLED=True), patch.object(
-            service, "_forward_profile", side_effect=AssertionError("不能重建")
-        ), patch("core.email.icloud_hide.client.sync_aliases", side_effect=AssertionError("不能同步")):
-            again = service.generate_inventory("icloud_hide", 2, "hme-request")
-            address = service.acquire_address("icloud_hide", owner_kind="registration_root", owner_id="hme-root", acquisition_id="hme-root")
-        self.assertEqual(again["reused"], 2)
-        self.assertEqual(address, original["address"])
-        saved = record_store.list_rows(record_store.EMAIL_ADDRESS_GENERATION_REQUESTS)
-        record_store.delete_rows(record_store.EMAIL_ADDRESS_GENERATION_REQUESTS, [row["id"] for row in saved])
-        with patch.object(store, "allocate_address", side_effect=AssertionError("历史库存不能补发")):
-            legacy = service.generate_inventory("icloud_hide", 2, "hme-request")
-        self.assertEqual((legacy["created"], legacy["reused"]), (0, 2))
-
-    def test_new_inventory_for_every_source_is_rejected_before_profile_or_upstream_calls(self):
-        for source in ("icloud_hide", "outlook"):
-            for mode, bridge in (("forward_butler", False), ("forward_imap", True), ("forward_imap", False)):
-                with self.subTest(source=source, mode=mode, bridge=bridge), patch.multiple(cfg,
-                    ICLOUD_HME_INBOX_MODE=mode, ICLOUD_HME_BUTLER_BRIDGE_ENABLED=bridge
-                ), patch.object(service, "_forward_profile", side_effect=AssertionError("不能创建本机收件配置")), patch.object(
-                    service, "_outlook_profile", side_effect=AssertionError("不能创建Outlook路由")
-                ), patch("core.email.icloud_hide.client.sync_aliases", side_effect=AssertionError("不能同步 Apple")):
-                    with self.assertRaises(service.EmailDerivationError) as caught:
-                        service.generate_inventory(source, 1, f"blocked-{source}-{mode}-{bridge}")
-                    self.assertEqual(caught.exception.code, "email_derivation_source_disabled")
-                    self.assertIn("Butler", str(caught.exception))
-        self.assertEqual(store.list_allocations(), [])
-        self.assertEqual(store.list_inbox_profiles(), [])
-        self.assertEqual(record_store.count_rows(record_store.EMAIL_ADDRESS_GENERATION_REQUESTS), 0)

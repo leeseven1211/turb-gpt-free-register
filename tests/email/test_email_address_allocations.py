@@ -9,6 +9,10 @@ import threading
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.email import address_allocations as allocations
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import email_inventory_fixtures
+from tests.email.email_address_allocations_otp_cases import EmailOtpRequestOtpCases
+from tests.storage_support import other_records
+from tests.storage_support import email_queries
 
 
 class EmailAddressAllocationTests(PostgresTestCase):
@@ -18,7 +22,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
             inbox_key="test-inbox", connector="forward_imap", credential_ref="env:TEST_PROFILE_PASSWORD",
             inbox_locator={"host": "imap.example.test", "username": "inbox@example.test"},
         )
-        self.parent_id = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
+        self.parent_id = other_records.create_icloud_mailbox( {
             "email": "parent@icloud.test", "status": "used", "account_id": "apple-test", "remote_active": True,
         })
 
@@ -37,7 +41,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
         additional = self.allocate("fourth", max_children=4)
         self.assertIsNotNone(additional)
         self.assertEqual(allocations.allocation_summary()["total"], 4)
-        self.assertEqual(record_store.get_row(record_store.ICLOUD_HIDE_POOL, self.parent_id)["status"], "used")
+        self.assertEqual(other_records.snapshot_icloud_mailbox( self.parent_id)["status"], "used")
 
     def test_parent_override_and_terminal_addresses_keep_cumulative_quota(self):
         allocations.configure_parent("icloud_hide", self.parent_id, max_children=2)
@@ -67,7 +71,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
 
     def test_email_invalid_parent_blocks_new_addresses_but_keeps_original_identity(self):
         original = self.allocate("original-identity")
-        record_store.patch_row(record_store.ICLOUD_HIDE_POOL, self.parent_id, {
+        other_records.update_icloud_mailbox( self.parent_id, {
             "email_invalid": True, "email_invalid_reason": "已确认无法收件",
         })
 
@@ -75,13 +79,13 @@ class EmailAddressAllocationTests(PostgresTestCase):
         resumed = self.allocate("original-identity")
         self.assertEqual(resumed["id"], original["id"])
         self.assertEqual(resumed["state"], "reserved")
-        self.assertEqual(record_store.get_row(record_store.ICLOUD_HIDE_POOL, self.parent_id)["status"], "used")
+        self.assertEqual(other_records.snapshot_icloud_mailbox( self.parent_id)["status"], "used")
 
-        record_store.patch_row(record_store.ICLOUD_HIDE_POOL, self.parent_id, {"email_invalid": False})
+        other_records.update_icloud_mailbox( self.parent_id, {"email_invalid": False})
         self.assertIsNotNone(self.allocate("new-identity"))
 
     def test_first_parent_is_filled_before_next_and_filters_are_respected(self):
-        other = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
+        other = other_records.create_icloud_mailbox( {
             "email": "second@icloud.test", "status": "replaced", "account_id": "second-apple",
         })
         rows = [self.allocate(str(number)) for number in range(4)]
@@ -94,8 +98,8 @@ class EmailAddressAllocationTests(PostgresTestCase):
         for values in ({"status": "disabled"}, {"status": "failed"}, {"remote_active": False},
                        {"archived": True}, {"disabled_reason": "remote_inactive"}):
             with self.subTest(values=values):
-                parent = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
-                    "email": f"disabled-{record_store.count_rows(record_store.ICLOUD_HIDE_POOL)}@icloud.test",
+                parent = other_records.create_icloud_mailbox( {
+                    "email": f"disabled-{email_queries.count_icloud_mailboxs()}@icloud.test",
                     "status": "available", **values,
                 })
                 self.assertIsNone(self.allocate(f"unhealthy-{parent}", parent_id=parent))
@@ -103,8 +107,8 @@ class EmailAddressAllocationTests(PostgresTestCase):
         self.assertIsNone(self.allocate("disabled-policy"))
 
     def test_address_collision_in_archived_account_and_pool_is_not_reused(self):
-        record_store.insert_row(record_store.ACCOUNTS, {"email": "parent+aaaaaa@icloud.test", "archived": True})
-        record_store.insert_row(record_store.OUTLOOK_POOL, {"email": "parent+bbbbbb@icloud.test", "status": "used"})
+        other_records.create_account( {"email": "parent+aaaaaa@icloud.test", "archived": True})
+        other_records.create_outlook_mailbox( {"email": "parent+bbbbbb@icloud.test", "status": "used"})
         with patch.object(allocations, "_new_address", side_effect=[
             ("parent+aaaaaa@icloud.test", "aaaaaa"), ("parent+bbbbbb@icloud.test", "bbbbbb"),
             ("parent+cccccc@icloud.test", "cccccc"),
@@ -114,26 +118,23 @@ class EmailAddressAllocationTests(PostgresTestCase):
         self.assertTrue(allocations.address_is_taken("PARENT+CCCCCC@ICLOUD.TEST"))
 
     def test_transaction_binding_rolls_back_job_and_allocation_together(self):
-        job_id = record_store.insert_row(record_store.JOBS, {"job_uuid": "test-job", "batch_id": "test-batch", "status": "queued"})
+        job_id = other_records.create_registration_job( {"job_uuid": "test-job", "batch_id": "test-batch", "status": "queued"})
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with record_store.transaction() as conn:
-                row = self.allocate("rollback-root", job_id=job_id, conn=conn)
-                self.assertEqual(record_store.get_row(record_store.JOBS, job_id, conn=conn)["email_address_id"], row["id"])
-                raise RuntimeError("rollback")
+            email_inventory_fixtures.allocate_and_abort(self.profile['id'], job_id, self.assertEqual)
         self.assertIsNone(allocations.find_allocation(acquisition_id="rollback-root"))
-        self.assertIsNone(record_store.get_row(record_store.JOBS, job_id).get("email"))
+        self.assertIsNone(other_records.snapshot_registration_job( job_id).get("email"))
         row = self.allocate("rollback-root", job_id=job_id)
-        claims = record_store.list_rows(record_store.REGISTRATION_BATCH_EMAIL_CLAIMS)
+        claims = email_queries.all_registration_batch_email_claims()
         self.assertEqual(claims[0]["email"], row["address"])
         from core import db
         self.assertTrue(db.claim_registration_batch_email("test-batch", row["address"], job_id=job_id))
-        other_job = record_store.insert_row(record_store.JOBS, {"job_uuid": "other-job", "batch_id": "test-batch", "status": "queued"})
+        other_job = other_records.create_registration_job( {"job_uuid": "other-job", "batch_id": "test-batch", "status": "queued"})
         self.assertFalse(db.claim_registration_batch_email("test-batch", row["address"], job_id=other_job))
 
     def test_attempt_binding_uses_same_connection(self):
         from core.storage import registration
         registration.init()
-        job_id = record_store.insert_row(record_store.JOBS, {"job_uuid": "attempt-job", "status": "queued"})
+        job_id = other_records.create_registration_job( {"job_uuid": "attempt-job", "status": "queued"})
         attempt = registration.ensure_attempt_for_job(job_id)
         row = self.allocate("attempt-root", job_id=job_id, attempt_id=attempt["id"])
         saved = registration.get_attempt(attempt["id"])
@@ -154,7 +155,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
         self.assertEqual(allocations.find_allocation(address=original["address"].upper())["id"], original["id"])
 
     def test_profile_factory_is_lazy_and_uses_locked_parent(self):
-        outlook_id = record_store.insert_row(record_store.OUTLOOK_POOL, {"email": "outlook@example.test", "status": "used", "client_id": "test-client", "refresh_token": "test-refresh"})
+        outlook_id = other_records.create_outlook_mailbox( {"email": "outlook@example.test", "status": "used", "client_id": "test-client", "refresh_token": "test-refresh"})
         invoked = []
         def factory(parent, conn):
             invoked.append(parent["id"])
@@ -211,7 +212,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
 
     def test_deleting_case_duplicate_parents_preserves_only_referenced_recovery(self):
         from core import db
-        duplicate_id = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
+        duplicate_id = other_records.create_icloud_mailbox( {
             "email": "PARENT@icloud.test", "status": "used", "account_id": "test-apple",
         })
         child = self.allocate("case-duplicate", parent_id=duplicate_id)
@@ -234,7 +235,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
             self.allocate("other-owner", acquisition_id="id-1", owner_id="owner-2")
 
 
-class EmailOtpRequestTests(PostgresTestCase):
+class EmailOtpRequestTests(EmailOtpRequestOtpCases, PostgresTestCase):
     def setUp(self):
         record_store.init()
         self.address = "parent+abcdef@icloud.test"
@@ -246,79 +247,8 @@ class EmailOtpRequestTests(PostgresTestCase):
 
     def expire(self, request):
         past = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat(timespec="microseconds")
-        record_store.patch_row(record_store.EMAIL_OTP_REQUESTS, request["id"], {"lease_expires_at": past})
+        other_records.update_email_otp_request( request["id"], {"lease_expires_at": past})
 
     @staticmethod
     def credentials(request):
         return {"execution_token": request["execution_token"], "fence": request["fence"]}
-
-    def test_complete_address_isolation_and_cross_process_style_contention(self):
-        original = self.acquire()
-        with self.assertRaises(allocations.OtpLeaseBusy):
-            self.acquire("other-root")
-        other = self.acquire("other-root", address="parent+ghijkl@icloud.test")
-        self.assertNotEqual(original["id"], other["id"])
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            futures = [executor.submit(self.acquire, f"parallel-{number}", address="parallel@example.test") for number in range(2)]
-        results, busy = [], 0
-        for future in futures:
-            try:
-                results.append(future.result())
-            except allocations.OtpLeaseBusy:
-                busy += 1
-        self.assertEqual((len(results), busy), (1, 1))
-
-    def test_unknown_submission_survives_restart_and_reacquire_without_resend(self):
-        original = self.acquire(challenge_id="original-session")
-        credentials = self.credentials(original)
-        allocations.update_otp_send(original["id"], send_state="request_unknown", **credentials)
-        allocations.record_otp_candidate(original["id"], message_key="inbox:uidvalidity:123", evidence={"recipient_exact": True}, **credentials)
-        allocations.record_otp_submission(original["id"], submission_state="result_unknown", **credentials)
-        self.expire(original)
-        record_store.reset_ready()
-        restored = self.acquire(challenge_id="original-session", new_generation=False)
-        self.assertEqual(restored["id"], original["id"])
-        self.assertGreater(restored["fence"], original["fence"])
-        self.assertEqual(restored["candidate_message_key"], "inbox:uidvalidity:123")
-        self.assertEqual(restored["submission_state"], "result_unknown")
-        self.assertEqual(restored["send_generation"], 1)
-        with self.assertRaises(allocations.StaleOtpFence):
-            allocations.record_otp_submission(original["id"], submission_state="confirmed", **credentials)
-
-    def test_resend_advances_generation_and_preserves_previous_facts(self):
-        original = self.acquire(challenge_id="session-1")
-        allocations.record_otp_candidate(original["id"], message_key="mail:one", **self.credentials(original))
-        resent = self.acquire(challenge_id="session-2", execution_token=original["execution_token"])
-        self.assertEqual(resent["send_generation"], 2)
-        self.assertEqual(allocations.get_otp_request(original["id"])["state"], "superseded")
-        self.assertEqual(allocations.get_otp_request(original["id"])["candidate_message_key"], "mail:one")
-        self.assertIsNone(resent.get("candidate_message_key"))
-        with self.assertRaises(allocations.StaleOtpFence):
-            allocations.record_otp_candidate(original["id"], message_key="late", **self.credentials(original))
-
-    def test_candidate_read_is_not_consumption_and_confirmation_releases_lease(self):
-        request = self.acquire()
-        credentials = self.credentials(request)
-        offered = allocations.record_otp_candidate(request["id"], message_key="mail:one", **credentials)
-        self.assertEqual(offered["submission_state"], "not_started")
-        allocations.record_otp_submission(request["id"], submission_state="offered", **credentials)
-        self.assertEqual(allocations.find_active_otp_request(self.address)["id"], request["id"])
-        allocations.record_otp_submission(request["id"], submission_state="confirmed", **credentials)
-        self.assertIsNone(allocations.find_active_otp_request(self.address))
-        next_request = self.acquire("new-intent")
-        self.assertGreater(next_request["fence"], request["fence"])
-
-    def test_expired_owner_does_not_block_other_owner_or_accept_late_writes(self):
-        original = self.acquire()
-        self.expire(original)
-        with self.assertRaises(allocations.StaleOtpFence):
-            allocations.renew_otp_lease(original["id"], **self.credentials(original))
-        replacement = self.acquire("replacement-owner")
-        self.assertGreater(replacement["fence"], original["fence"])
-        self.assertEqual(allocations.get_otp_request(original["id"])["state"], "superseded")
-
-    def test_otp_facts_do_not_store_plain_code_or_mail_body(self):
-        request = self.acquire()
-        for evidence in ({"code": "123456"}, {"raw_message": "private message"}, {"nested": {"password": "private"}}):
-            with self.assertRaises(ValueError):
-                allocations.record_otp_candidate(request["id"], message_key="mail:one", evidence=evidence, **self.credentials(request))

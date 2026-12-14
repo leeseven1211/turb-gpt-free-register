@@ -4,9 +4,11 @@ from unittest.mock import patch
 from core.email.email_butler import service_facts
 from core.storage import records as store, registration
 from core.storage.email import bulk_mutations, collections
-from tests.email.test_email_collection_reads import CursorCounter
+from tests.storage_support.email_secret_reads import _CursorCounter as CursorCounter
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
+from tests.storage_support import email_collection_transactions as transactions
 
 
 class EmailReturnCollectionTests(PostgresTestCase):
@@ -20,20 +22,10 @@ class EmailReturnCollectionTests(PostgresTestCase):
             'inbox_locator': {'api_base': 'https://fixture.test/v2'}})
 
     def rows(self, count, prefix='unused', **changes):
-        with store.transaction() as conn:
-            return collections.insert_many(conn, store.EMAIL_BUTLER_POOL, [
-                {'email': f'{prefix}{number}@example.test', 'status': 'available',
-                 'inbox_profile_id': self.profile, 'butler_handoff': {
-                     'lease_id': f'lease-{prefix}-{number}', 'acquisition_id': f'acq-{prefix}-{number}',
-                     'client_id': 'original-client'}, **changes}
-                for number in range(count)])
+        return transactions.create_butler_return_rows(self.profile, count, prefix, changes)
 
     def delete(self, rows):
-        queries = []
-        with store.transaction() as conn:
-            results = bulk_mutations.delete_many(
-                [f"email_butler:{row['email']}" for row in rows], conn=CursorCounter(conn, queries))
-        return results, queries
+        return transactions.delete_butler_with_queries(rows)
 
     def test_twenty_deletions_use_the_same_collection_queries_as_one(self):
         one, queries_one = self.delete(self.rows(1, 'one'))
@@ -42,7 +34,7 @@ class EmailReturnCollectionTests(PostgresTestCase):
             f'one={len(queries_one)}, twenty={len(queries_many)}')
         self.assertLessEqual(len(queries_many), 35)
         self.assertEqual([row.status for row in one + many], ['updated'] * 21)
-        events = store.list_rows(store.EMAIL_SERVICE_SYNC)
+        events = email_queries.all_email_service_syncs()
         self.assertEqual(len(events), 21)
         self.assertTrue(all(event['state'] == 'pending' and not event['error_code'] for event in events))
         self.assertEqual({event['payload']['client_id'] for event in events}, {'original-client'})
@@ -58,19 +50,16 @@ class EmailReturnCollectionTests(PostgresTestCase):
     def test_return_intents_roll_back_with_pool_changes_and_replay_keeps_original_identity(self):
         rows = self.rows(3)
         with self.assertRaisesRegex(RuntimeError, 'before receipt'):
-            with store.transaction() as conn:
-                bulk_mutations.delete_many(
-                    [f"email_butler:{row['email']}" for row in rows], conn=conn)
-                raise RuntimeError('before receipt')
-        self.assertEqual(store.list_rows(store.EMAIL_SERVICE_SYNC), [])
+            transactions.delete_butler_then_abort(rows)
+        self.assertEqual(email_queries.all_email_service_syncs(), [])
         self.assertTrue(all(other_records.snapshot_butler_mailbox( row['id'])['status'] == 'available'
                             for row in rows))
         first, _ = self.delete(rows)
-        events = store.list_rows(store.EMAIL_SERVICE_SYNC)
+        events = email_queries.all_email_service_syncs()
         other_records.update_butler_mailbox( rows[0]['id'], {
             'butler_handoff': {'lease_id': 'changed-lease', 'acquisition_id': 'changed-acquisition'}})
         replay, _ = self.delete(rows)
-        self.assertEqual(store.list_rows(store.EMAIL_SERVICE_SYNC), events)
+        self.assertEqual(email_queries.all_email_service_syncs(), events)
         self.assertEqual([result.data['sync'] for result in replay], [result.data['sync'] for result in first])
 
     def test_each_target_keeps_its_existing_success_active_and_unknown_result(self):

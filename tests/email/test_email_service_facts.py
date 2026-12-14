@@ -13,6 +13,8 @@ from core.storage.email import local_imports
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
+from tests.storage_support import email_collection_transactions as transactions
 
 
 class EmailServiceFactsTests(PostgresTestCase):
@@ -31,10 +33,10 @@ class EmailServiceFactsTests(PostgresTestCase):
     def stage(self, address='one+alias@example.test', **extra):
         self.assertEqual(local_imports.import_resources([
             {'email': address, 'code_url': 'https://private.test/fixture', **extra}], source='generic_api'), (1, 0))
-        return store.get_row_by(store.GENERIC_API_POOL, 'email', address)
+        return email_queries.generic_api_mailbox_by_email(address)
 
     def events(self):
-        return store.list_rows(store.EMAIL_SERVICE_SYNC, order_by='id')
+        return email_queries.all_email_service_syncs_id()
 
     def receipt(self, *args, **kwargs):
         item = kwargs['json']['items'][0]
@@ -55,7 +57,7 @@ class EmailServiceFactsTests(PostgresTestCase):
         self.assertIsNone(self.events()[0].get('delivered_at'))
         self.assertNotIn('code_url', str(self.events()[0]['payload']))
         self.assertNotIn('fixture-secret', str(self.events()))
-        self.assertEqual(store.count_rows(store.EMAIL_USAGE_REPORTS), 0)
+        self.assertEqual(email_queries.count_email_usage_reports(), 0)
         ready = other_records.snapshot_generic_api_mailbox( row['id'])
         self.assertEqual((ready['status'], ready['service_fact_permanent']), ('available', True))
         self.assertEqual(inventory.summary('generic_api')['available'], 1)
@@ -105,24 +107,22 @@ class EmailServiceFactsTests(PostgresTestCase):
 
     def test_transaction_rollback_has_no_pool_or_event(self):
         with self.assertRaisesRegex(RuntimeError, '事务回滚'):
-            with store.transaction() as conn:
-                local_imports.import_resources([{'email': 'rollback@example.test', 'code_url': 'https://fixture.test'}],
-                                              source='generic_api', _conn=conn)
-                raise RuntimeError('事务回滚')
+            transactions.import_generic_then_abort([
+                {'email': 'rollback@example.test', 'code_url': 'https://fixture.test'}], message='事务回滚')
         self.assertEqual(self.events(), [])
-        self.assertEqual(store.count_rows(store.GENERIC_API_POOL), 0)
+        self.assertEqual(email_queries.count_generic_api_mailboxes(), 0)
 
     def test_registered_material_completes_locally_and_reuses_existing_pool(self):
         address = 'existing@example.test'
         pool_id = other_records.create_generic_api_mailbox( {'email': address, 'status': 'used',
             'email_invalid': True, 'email_invalid_reason': '母邮箱不可用', 'email_invalid_source': 'manual'})
         self.assertEqual(db.import_registered_email_accounts([{'email': address, 'code_url': 'https://fixed.test'}], 'generic_api'), (1, 0))
-        account = store.get_row_by(store.ACCOUNTS, 'email', address)
+        account = email_queries.account_by_email(address)
         self.assertEqual(other_records.snapshot_generic_api_mailbox( pool_id)['status'], 'used')
         self.assertIs(account['email_invalid'], True)
         self.assertEqual(other_records.snapshot_generic_api_mailbox( pool_id)['registered_account_id'], account['id'])
-        self.assertEqual(store.count_rows(store.GENERIC_API_POOL), 1)
-        self.assertEqual(store.count_rows(store.EMAIL_USAGE_REPORTS), 0)
+        self.assertEqual(email_queries.count_generic_api_mailboxes(), 1)
+        self.assertEqual(email_queries.count_email_usage_reports(), 0)
 
     def test_new_registered_material_is_not_exposed_as_unregistered_stock(self):
         address = 'registered@example.test'
@@ -134,9 +134,9 @@ class EmailServiceFactsTests(PostgresTestCase):
         from core.storage import admin_repository
         listing = admin_repository.list_email_pool(admin_repository.PageRequest(page=1, page_size=50, filters={'source': 'outlook'}))
         self.assertNotIn('fixture:secret', str(listing))
-        self.assertEqual(store.get_row_by(store.OUTLOOK_POOL, 'email', address)['status'], 'used')
-        self.assertEqual(store.get_row_by(store.ACCOUNTS, 'email', address)['access_token'], 'a')
-        account = store.get_row_by(store.ACCOUNTS, 'email', address)
+        self.assertEqual(email_queries.outlook_mailbox_by_email(address)['status'], 'used')
+        self.assertEqual(email_queries.account_by_email(address)['access_token'], 'a')
+        account = email_queries.account_by_email(address)
         self.assertEqual((account['user_id'], account['user_name'], account['plan_type']),
                          ('fixture-user', '测试账号', 'plus'))
         self.assertEqual((account['expires_at'], account['device_id'], account['codex_error']),

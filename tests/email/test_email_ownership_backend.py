@@ -11,6 +11,7 @@ from core.storage.email import bulk_mutations, local_imports
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import email_ownership_backend_facts as db_facts
+from tests.storage_support import email_queries, email_inventory_fixtures
 
 
 class EmailOwnershipBackendTests(PostgresTestCase):
@@ -19,14 +20,14 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         registration.reset_ready()
         registration.init()
 
-    def pool(self, email, *, source=store.OUTLOOK_POOL, status="used", **fields):
-        row_id = store.insert_row(source, {
+    def pool(self, email, *, source="outlook", status="used", **fields):
+        row_id = email_inventory_fixtures.create_mailbox(source, {
             "email": email,
             "status": status,
             "used_at": None if status == "available" else "2026-11-01T00:00:00",
             **fields,
         })
-        return store.get_row(source, row_id)
+        return email_inventory_fixtures.snapshot_mailbox(source, row_id)
 
     def attempt(self, *, email, snapshot, account_id=None, checkpoint="failed"):
         return db_facts.attempt_facts(account_id, checkpoint, email, snapshot)
@@ -75,7 +76,7 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         self.assertEqual("email_account_linked", bulk[0].reason_code)
 
         completed = self.pool(
-            "deleted-account@example.test", source=store.EMAIL_BUTLER_POOL, status="used"
+            "deleted-account@example.test", source="email_butler", status="used"
         )
         completed_account = other_records.create_account( {
             "email": completed["email"],
@@ -88,8 +89,6 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         self.assertEqual("tombstone", other_records.snapshot_butler_mailbox(
              completed["id"]
         )["status"])
-        status = store.get_row_by(
-            store.EMAIL_SERVICE_SYNC, "event_key", f"return:email_butler:{completed['id']}"
-        )
+        status = email_queries.email_service_sync_by_event_key(f"return:email_butler:{completed['id']}")
         self.assertEqual("local_only", status["state"])
         self.assertEqual("registration_confirmed", status["error_code"])

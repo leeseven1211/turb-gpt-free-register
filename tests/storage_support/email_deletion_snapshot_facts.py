@@ -34,3 +34,36 @@ def optional_event_run_and_attempt_tables_can_be_absent_fixture_2():
     require_isolated()
     with store.transaction() as conn, conn.cursor() as cur:
         cur.execute(f"DROP TABLE {pg.qualified('registration_attempts')} CASCADE")
+
+
+def deletion_facts(rows, *, unused_inventory=True, include_legacy=False):
+    require_isolated()
+    import importlib
+    from core.storage.email import deletion, local_imports
+
+    with store.transaction() as conn:
+        snapshot = importlib.import_module('core.storage.email.deletion_snapshot').load_snapshot(rows, conn=conn)
+        if not include_legacy:
+            return snapshot
+        comparisons = []
+        for row in rows:
+            comparisons.append({
+                'protected': local_imports.pool_mutation_protected(row, conn=conn),
+                'confirmed': bool(row.get('access_token')) or deletion.registration_confirmed(row['email'], conn=conn),
+                'active': deletion.registration_active(row['email'], conn=conn),
+                'reason': deletion.lease_return_block_reason(row['email'], conn=conn, pool=row,
+                    account_id=row.get('registered_account_id'), unused_inventory=unused_inventory),
+            })
+        return snapshot, comparisons
+
+
+def create_attempt(address, fields):
+    require_isolated()
+    with store.transaction() as conn, conn.cursor() as cur:
+        cur.execute(f"""INSERT INTO {pg.qualified('registration_attempts')}
+            (attempt_uuid,email,email_snapshot,checkpoint,remote_account_state,local_account_state)
+            VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (uuid.uuid4().hex, fields.get('email', address), fields.get('email_snapshot', address),
+             fields.get('checkpoint', 'failed'), fields.get('remote_account_state', 'request_unknown'),
+             fields.get('local_account_state', 'none')))
+        return int(cur.fetchone()['id'])

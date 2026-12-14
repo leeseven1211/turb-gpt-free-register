@@ -1,11 +1,7 @@
 """本地删除保护的原因只描述现存账号，不受历史成功污染。"""
-import uuid
-
-from core.storage import postgres as pg, records as store, registration
-from core.storage.email import ownership
-from core.storage.email.deletion_snapshot import load_snapshot
+from core.storage import records as store, registration
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import other_records
+from tests.storage_support import other_records, email_protection_facts as protection_facts
 
 
 class EmailOwnershipProtectionTests(PostgresTestCase):
@@ -18,15 +14,10 @@ class EmailOwnershipProtectionTests(PostgresTestCase):
         address = "candidate-with-history@example.test"
         row = {"email": address}
         other_records.create_account( {"email": address})
-        with store.transaction() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {pg.qualified('registration_attempts')}
-                (attempt_uuid,email,email_snapshot,checkpoint,local_account_state)
-                VALUES (%s,%s,%s,'completed','persisted')""",
-                (uuid.uuid4().hex, address, address))
-            snapshot = load_snapshot([row], conn=conn)
-            self.assertTrue(snapshot.confirmed(row))
-            self.assertEqual("email_account_linked", snapshot.protection_reason(row))
-            self.assertEqual(snapshot.protection_reason(row), ownership.pool_protection(row, conn=conn)[1])
+        snapshot, protection = protection_facts.candidate_with_persisted_history(address, row)
+        self.assertTrue(snapshot.confirmed(row))
+        self.assertEqual("email_account_linked", snapshot.protection_reason(row))
+        self.assertEqual(snapshot.protection_reason(row), protection[1])
 
     def test_multiple_exact_accounts_have_same_protection_reason_for_single_and_bulk(self):
         address = "shared-identity@example.test"
@@ -36,21 +27,18 @@ class EmailOwnershipProtectionTests(PostgresTestCase):
         })
         current_id = other_records.create_account( {"email": address})
         row = {"email": address, "registered_account_id": old_id}
-        with store.transaction() as conn:
-            account, relation = ownership.linked_account_for_pool(row, conn=conn)
-            self.assertEqual((current_id, "current"), (account["id"], relation))
-            snapshot = load_snapshot([row], conn=conn)
-            self.assertEqual("registration_confirmed", snapshot.protection_reason(row))
-            self.assertEqual(snapshot.protection_reason(row), ownership.pool_protection(row, conn=conn)[1])
+        account, relation, snapshot, protection = protection_facts.account_and_protection(row)
+        self.assertEqual((current_id, "current"), (account["id"], relation))
+        self.assertEqual("registration_confirmed", snapshot.protection_reason(row))
+        self.assertEqual(snapshot.protection_reason(row), protection[1])
 
     def test_unicode_address_is_protected_without_merging_distinct_addresses(self):
         address = "straße@example.test"
         other_records.create_account( {"email": address})
-        with store.transaction() as conn:
-            row = {"email": address}
-            other = {"email": "strasse@example.test"}
-            snapshot = load_snapshot([row, other], conn=conn)
-            self.assertEqual("email_account_linked", snapshot.protection_reason(row))
-            self.assertTrue(ownership.pool_protection(row, conn=conn)[0])
-            self.assertFalse(snapshot.protection_reason(other))
-            self.assertFalse(ownership.pool_protection(other, conn=conn)[0])
+        row = {"email": address}
+        other = {"email": "strasse@example.test"}
+        snapshot, protection, other_protection = protection_facts.distinct_address_protection(row, other)
+        self.assertEqual("email_account_linked", snapshot.protection_reason(row))
+        self.assertTrue(protection[0])
+        self.assertFalse(snapshot.protection_reason(other))
+        self.assertFalse(other_protection[0])

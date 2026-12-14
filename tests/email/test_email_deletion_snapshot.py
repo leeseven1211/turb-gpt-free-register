@@ -4,10 +4,8 @@ import importlib
 import importlib.util
 import json
 from unittest.mock import patch
-import uuid
 
-from core.storage import postgres as pg, records as store, registration
-from core.storage.email import deletion, local_imports
+from core.storage import records as store, registration
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import email_deletion_snapshot_facts as db_facts
@@ -19,10 +17,11 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
         registration.reset_ready()
         registration.init()
 
-    def load(self, targets, *, conn):
+    def load(self, targets, *, unused_inventory=True, include_legacy=False):
         name = 'core.storage.email.deletion_snapshot'
         self.assertIsNotNone(importlib.util.find_spec(name), '集合删除安全快照尚未实现')
-        return importlib.import_module(name).load_snapshot(targets, conn=conn)
+        return db_facts.deletion_facts(targets, unused_inventory=unused_inventory,
+                                       include_legacy=include_legacy)
 
     def pool(self, address, **fields):
         row_id = other_records.create_butler_mailbox( {
@@ -30,36 +29,19 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
         return other_records.snapshot_butler_mailbox( row_id)
 
     def attempt(self, address, **fields):
-        with store.transaction() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {pg.qualified('registration_attempts')}
-                (attempt_uuid,email,email_snapshot,checkpoint,remote_account_state,local_account_state)
-                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-                (uuid.uuid4().hex, fields.get('email', address), fields.get('email_snapshot', address),
-                 fields.get('checkpoint', 'failed'), fields.get('remote_account_state', 'request_unknown'),
-                 fields.get('local_account_state', 'none')))
-            return int(cur.fetchone()['id'])
+        return db_facts.create_attempt(address, fields)
 
     def assert_equivalent(self, rows, *, expected, unused_inventory=True):
-        with store.transaction() as conn:
-            snapshot = self.load(rows, conn=conn)
-            for row, (confirmed, active, reason) in zip(rows, expected, strict=True):
-                with self.subTest(address=row['email']):
-                    self.assertEqual(snapshot.confirmed(row), confirmed)
-                    self.assertEqual(snapshot.active(row), active)
-                    self.assertEqual(snapshot.return_block_reason(row, unused_inventory=unused_inventory), reason)
-                    self.assertEqual(
-                        bool(snapshot.protection_reason(row)),
-                        local_imports.pool_mutation_protected(row, conn=conn),
-                    )
-                    self.assertEqual(
-                        snapshot.confirmed(row),
-                        bool(row.get('access_token'))
-                        or deletion.registration_confirmed(row['email'], conn=conn),
-                    )
-                    self.assertEqual(snapshot.active(row), deletion.registration_active(row['email'], conn=conn))
-                    self.assertEqual(snapshot.return_block_reason(row, unused_inventory=unused_inventory),
-                        deletion.lease_return_block_reason(row['email'], conn=conn, pool=row,
-                            account_id=row.get('registered_account_id'), unused_inventory=unused_inventory))
+        snapshot, comparisons = self.load(rows, unused_inventory=unused_inventory, include_legacy=True)
+        for row, (confirmed, active, reason), legacy in zip(rows, expected, comparisons, strict=True):
+            with self.subTest(address=row['email']):
+                self.assertEqual(snapshot.confirmed(row), confirmed)
+                self.assertEqual(snapshot.active(row), active)
+                self.assertEqual(snapshot.return_block_reason(row, unused_inventory=unused_inventory), reason)
+                self.assertEqual(bool(snapshot.protection_reason(row)), legacy['protected'])
+                self.assertEqual(snapshot.confirmed(row), legacy['confirmed'])
+                self.assertEqual(snapshot.active(row), legacy['active'])
+                self.assertEqual(snapshot.return_block_reason(row, unused_inventory=unused_inventory), legacy['reason'])
 
     def test_confirmed_registration_evidence_matches_existing_single_address_checks(self):
         rows = []
@@ -212,8 +194,8 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
             def measured(cursor, query, params=None, **kwargs):
                 queries.append(str(query))
                 return original(cursor, query, params, **kwargs)
-            with store.transaction() as conn, patch.object(Cursor, 'execute', measured):
-                snapshot = self.load(subset, conn=conn)
+            with patch.object(Cursor, 'execute', measured):
+                snapshot = self.load(subset)
                 for row in subset:
                     self.assertFalse(snapshot.confirmed(row))
                     self.assertFalse(snapshot.active(row))

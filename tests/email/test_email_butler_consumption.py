@@ -11,7 +11,7 @@ from core.email import derivation as email_derivation
 from core.storage import records as record_store
 from core.storage.email import address_allocations as allocations
 from tests.support_pg import PostgresTestCase
-
+from tests.storage_support import other_records, email_import_fixtures, email_queries
 
 class ButlerConsumptionTests(PostgresTestCase):
     def setUp(self):
@@ -70,7 +70,7 @@ class ButlerConsumptionTests(PostgresTestCase):
         from core.storage.email import butler_claims as claims
         self.seed_legacy_intent(state='request_unknown')
         intent = claims.get_intent('registration:17')
-        record_store.patch_row(record_store.EMAIL_BUTLER_CLAIM_INTENTS, intent['id'],
+        other_records.update_butler_claim_intent( intent['id'],
                                {'mailbox': {'email': 'incomplete@example.test'}})
         with patch.object(client, '_request') as request:
             with self.assertRaises(LocalEmailInventoryError) as caught:
@@ -108,10 +108,10 @@ class ButlerConsumptionTests(PostgresTestCase):
         for source in ('outlook','icloud_hide'):
             with self.subTest(source=source),self.assertRaisesRegex(email_derivation.EmailDerivationError,'Butler'):
                 email_derivation.generate_inventory(source,1,'new-'+source)
-        self.assertEqual(record_store.count_rows(record_store.EMAIL_ADDRESS_ALLOCATIONS),0)
+        self.assertEqual(email_queries.count_email_address_allocations(),0)
 
     def test_existing_generation_request_restores_after_cutover(self):
-        record_store.insert_row(record_store.EMAIL_ADDRESS_GENERATION_REQUESTS,{
+        email_import_fixtures.create_generation_request({
             'request_id':'old','source':'outlook','requested':2,'parent_id':None,
             'result':{'requested':2,'created':2,'reused':0,'shortfall':0,'reason_code':'','reason':''}})
         self.assertEqual(email_derivation.generate_inventory('outlook',2,'old')['reused'],2)
@@ -184,7 +184,7 @@ class ButlerConsumptionTests(PostgresTestCase):
 
     def test_imported_butler_child_restores_persisted_exact_identity_before_auth(self):
         email = 'parent+imported@example.test'
-        record_store.insert_row(record_store.ACCOUNTS, {'email': email, 'email_source': 'email_butler'})
+        other_records.create_account( {'email': email, 'email_source': 'email_butler'})
         self.seed_legacy_intent(mailbox=self.mailbox(email)['mailbox'])
         with patch.object(client, '_request', side_effect=AssertionError('恢复不能重新分配')) as request:
             with guard.email_auth_session(email) as session:

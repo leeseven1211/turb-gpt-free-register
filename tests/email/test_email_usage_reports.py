@@ -12,6 +12,7 @@ from core.email.icloud_hide import client as hme
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import email_usage_reports_facts as db_facts
+from tests.storage_support import email_queries
 
 
 ADDRESS = "usage-fixture@icloud.com"
@@ -39,7 +40,7 @@ class EmailUsageReportsTests(PostgresTestCase):
         return importlib.import_module("core.email.email_butler.usage_reports")
 
     def rows(self):
-        return record_store.list_rows(record_store.EMAIL_USAGE_REPORTS, order_by="id")
+        return email_queries.all_email_usage_reports_id()
 
     def enqueue(self, status="used"):
         return self.reports().enqueue(ADDRESS, status=status, source="icloud_hide", row=self.row)
@@ -47,9 +48,7 @@ class EmailUsageReportsTests(PostgresTestCase):
     def test_enqueue_rolls_back_with_the_local_transaction(self):
         reports = self.reports()
         with self.assertRaisesRegex(RuntimeError, "rollback fixture"):
-            with record_store.transaction() as conn, conn.cursor() as cursor:
-                reports.enqueue(ADDRESS, status="used", source="icloud_hide", row=self.row, cursor=cursor)
-                raise RuntimeError("rollback fixture")
+            db_facts.enqueue_then_abort(ADDRESS, self.row)
         self.assertEqual(self.rows(), [])
 
     def test_duplicate_success_is_durable_and_preserves_remote_ownership(self):
@@ -203,10 +202,8 @@ class EmailUsageReportsTests(PostgresTestCase):
         pool_id = other_records.create_icloud_mailbox( {**self.row, "status": "used"})
         success_ready, commit_success, checked = threading.Event(), threading.Event(), threading.Event()
         def success():
-            with record_store.transaction() as conn, conn.cursor() as cur:
-                reports.enqueue(ADDRESS, source="icloud_hide", status="used", row=self.row, cursor=cur)
-                success_ready.set()
-                self.assertTrue(commit_success.wait(10))
+            db_facts.enqueue_pending_success(
+                ADDRESS, self.row, success_ready, commit_success, self.assertTrue)
         original = reports.has_success
         def checked_success(*args, **kwargs):
             result = original(*args, **kwargs)

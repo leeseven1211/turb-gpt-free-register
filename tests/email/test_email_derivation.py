@@ -15,6 +15,7 @@ from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
 from tests.support_legacy_derivation import seed_legacy_inventory
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
 
 
 class EmailDerivationIntegrationTests(PostgresTestCase):
@@ -60,7 +61,7 @@ class EmailDerivationIntegrationTests(PostgresTestCase):
         with patch.object(cfg, "EMAIL_DERIVATION_MAX_CHILDREN", 4):
             with self.assertRaisesRegex(service.EmailDerivationError, "email_derivation_source_disabled"):
                 service.generate_inventory("icloud_hide", 1, "integration-more")
-        self.assertEqual(record_store.count_rows(record_store.EMAIL_ADDRESS_ALLOCATIONS), 3)
+        self.assertEqual(email_queries.count_email_address_allocations(), 3)
         self.assertEqual(self.acquire(1), first[0])
         self.assertEqual(db.get_icloud_hide_email_by_email("parent@icloud.com")["status"], "used")
 

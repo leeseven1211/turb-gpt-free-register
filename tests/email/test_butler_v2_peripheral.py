@@ -9,6 +9,8 @@ from core.storage import records as store
 from core.storage.email import local_imports
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
+from tests.storage_support import email_collection_transactions as transactions
 
 
 class V2ServiceFactTests(PostgresTestCase):
@@ -19,7 +21,7 @@ class V2ServiceFactTests(PostgresTestCase):
         self.addCleanup(consumer.stop)
 
     def events(self):
-        return store.list_rows(store.EMAIL_SERVICE_SYNC, order_by='id')
+        return email_queries.all_email_service_syncs_id()
 
     def old_import(self, *, state='pending', status='pending_sync', as_registered=False):
         pool_id = other_records.create_generic_api_mailbox( {
@@ -42,7 +44,7 @@ class V2ServiceFactTests(PostgresTestCase):
                 source='generic_api')
         self.assertEqual(result, (1, 0))
         retired_http.assert_not_called()
-        row = store.get_row_by(store.GENERIC_API_POOL, 'email', 'direct@example.test')
+        row = email_queries.generic_api_mailbox_by_email('direct@example.test')
         self.assertEqual((row['status'], row['service_sync_state']), ('available', 'local_only'))
         self.assertEqual(row['service_tags'], ['openai', 'other'])
         self.assertEqual(row['service_fact_scope'], 'local')
@@ -56,21 +58,18 @@ class V2ServiceFactTests(PostgresTestCase):
         self.assertEqual(db.import_registered_email_accounts([
             {'email': 'registered@example.test', 'code_url': 'https://codes.example.test',
              'access_token': 'fixture-token', 'user_name': '测试账号'}], 'generic_api'), (1, 0))
-        account = store.get_row_by(store.ACCOUNTS, 'email', 'registered@example.test')
+        account = email_queries.account_by_email('registered@example.test')
         self.assertIsNotNone(account)
         self.assertEqual(account['user_name'], '测试账号')
-        self.assertEqual(store.get_row_by(store.GENERIC_API_POOL, 'email', account['email'])['status'], 'used')
+        self.assertEqual(email_queries.generic_api_mailbox_by_email(account['email'])['status'], 'used')
         self.assertEqual(self.events()[0]['state'], 'local_only')
 
     def test_import_and_local_evidence_rollback_together(self):
         with self.assertRaisesRegex(RuntimeError, '回滚'):
-            with store.transaction() as conn:
-                local_imports.import_resources([
-                    {'email': 'rollback@example.test', 'code_url': 'https://codes.example.test'}],
-                    source='generic_api', _conn=conn)
-                raise RuntimeError('回滚')
+            transactions.import_generic_then_abort([
+                {'email': 'rollback@example.test', 'code_url': 'https://codes.example.test'}])
         self.assertEqual(self.events(), [])
-        self.assertEqual(store.count_rows(store.GENERIC_API_POOL), 0)
+        self.assertEqual(email_queries.count_generic_api_mailboxes(), 0)
 
     def test_old_blocked_import_is_published_without_reading_old_secret(self):
         pool_id, event_id = self.old_import(state='blocked')
@@ -90,7 +89,7 @@ class V2ServiceFactTests(PostgresTestCase):
     def test_old_registered_import_is_published_as_account(self):
         pool_id, _ = self.old_import(as_registered=True)
         self.assertTrue(service_facts.dispatch_once())
-        self.assertIsNotNone(store.get_row_by(store.ACCOUNTS, 'email', 'old@example.test'))
+        self.assertIsNotNone(email_queries.account_by_email('old@example.test'))
         self.assertEqual(other_records.snapshot_generic_api_mailbox( pool_id)['status'], 'used')
 
     def test_local_completion_never_revives_deleted_or_unknown_inventory(self):
@@ -126,10 +125,7 @@ class V2ServiceFactTests(PostgresTestCase):
             'email': 'return@example.test', 'status': 'available', 'inbox_profile_id': profile_id,
             'butler_handoff': {'version': 2, 'lease_id': 'lse_original', 'client_id': 'original-client'},
         })
-        with store.transaction() as conn:
-            event = service_facts.enqueue_return('email_butler', other_records.snapshot_butler_mailbox( pool_id), conn=conn)
-            store.patch_row(store.EMAIL_BUTLER_POOL, pool_id, {'status': 'tombstone'}, conn=conn)
-            return event
+        return transactions.enqueue_butler_return_and_tombstone(pool_id)
 
     def test_v2_return_uses_original_lease_without_legacy_acquisition(self):
         event = self.return_event()
@@ -213,7 +209,7 @@ class V2UsageEvidenceTests(PostgresTestCase):
         self.enqueue('failed')
         self.enqueue()
         self.assertIsNone(self.enqueue('failed'))
-        rows = store.list_rows(store.EMAIL_USAGE_REPORTS, order_by='id')
+        rows = email_queries.all_email_usage_reports_id()
         self.assertEqual([(row['result'], row['state']) for row in rows],
                          [('provider_error', 'superseded'), ('ok', 'local_only')])
 
@@ -232,10 +228,8 @@ class V2UsageEvidenceTests(PostgresTestCase):
 
     def test_usage_and_local_business_transaction_rollback_together(self):
         with self.assertRaisesRegex(RuntimeError, '回滚'):
-            with store.transaction() as conn, conn.cursor() as cur:
-                usage_reports.enqueue(self.row['email'], status='used', source='email_butler', row=self.row, cursor=cur)
-                raise RuntimeError('回滚')
-        self.assertEqual(store.count_rows(store.EMAIL_USAGE_REPORTS), 0)
+            transactions.enqueue_butler_usage_then_abort(self.row)
+        self.assertEqual(email_queries.count_email_usage_reports(), 0)
 
     def test_historical_sending_recovery_keeps_fence(self):
         event = self.enqueue()

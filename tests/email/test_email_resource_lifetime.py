@@ -7,6 +7,7 @@ from core.storage.email import local_imports as local_email_imports
 from tests.support_pg import PostgresTestCase
 from webui.routes.email_pool import _parse_email_pool_import
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
 
 
 class EmailResourceLifetimeParsingTests(unittest.TestCase):
@@ -67,7 +68,7 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
             'email': 'future@example.test', 'code_url': 'https://fixture.example.test/code',
             'expires_at': '2099-01-01T08:00:00+08:00',
         }], source='generic_api'), (1, 0))
-        row = record_store.get_row_by(record_store.GENERIC_API_POOL, 'email', 'future@example.test')
+        row = email_queries.generic_api_mailbox_by_email('future@example.test')
         self.assertEqual(row.get('expires_at'), '2099-01-01T00:00:00Z')
         self.assertEqual(row.get('expires_at_epoch'), 4070908800.0)
         with self.assertRaisesRegex(ValueError, 'email_resource_expired'):
@@ -75,7 +76,7 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
                 'email': 'expired@example.test', 'code_url': 'https://fixture.example.test/code',
                 'expires_at': '2000-01-01T00:00:00Z',
             }], source='generic_api')
-        self.assertIsNone(record_store.get_row_by(record_store.GENERIC_API_POOL, 'email', 'expired@example.test'))
+        self.assertIsNone(email_queries.generic_api_mailbox_by_email('expired@example.test'))
 
     def test_summary_and_new_claim_exclude_expired_receipt(self):
         from core.email import inventory as inventory
@@ -114,7 +115,7 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
             with self.assertRaisesRegex(RuntimeError, 'email_resource_expired'):
                 action()
         self.assertEqual(other_records.snapshot_generic_api_mailbox( original['id'])['status'], 'used')
-        self.assertEqual(record_store.count_rows(record_store.LOCAL_EMAIL_CLAIMS), 1)
+        self.assertEqual(email_queries.count_local_email_claims(), 1)
 
     def test_cached_generic_context_keeps_original_expiry(self):
         from core.email.generic_api import client as client

@@ -9,6 +9,8 @@ from unittest.mock import patch
 from core.email.email_butler import lease_bindings as bindings, v2
 from core.storage import records
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import email_queries
+from tests.storage_support import email_import_fixtures
 
 BASE = 'https://butler.example/v2'
 ADDRESS = 'parent+original@example.test'
@@ -57,14 +59,14 @@ class ButlerV2BindingsTests(PostgresTestCase):
             with self.subTest(value=value):
                 expected = 'recipient_mismatch' if value['email'] == 'invalid' else 'lease_identity_mismatch'
                 self.assert_code(expected, lambda: self.save(value))
-        self.assertEqual(records.count_rows(records.EMAIL_BUTLER_LEASE_BINDINGS), 0)
+        self.assertEqual(email_queries.count_butler_lease_bindings(), 0)
 
     def test_resolve_rejects_wrong_full_address_service_and_returned_client(self):
         for field, wrong in (('email', 'other@example.test'), ('service', 'grok'), ('client_id', 'other-client')):
             self.remote = [lease(**{field: wrong})]
             with self.subTest(field=field):
                 self.assert_code('lease_identity_mismatch', lambda: self.resolve(acquisition_id='acquisition-original'))
-        self.assertEqual(records.count_rows(records.EMAIL_BUTLER_LEASE_BINDINGS), 0)
+        self.assertEqual(email_queries.count_butler_lease_bindings(), 0)
 
     def test_resolve_rejects_expected_client_change_before_querying_remote_leases(self):
         self.client = 'replacement-client'
@@ -181,14 +183,14 @@ class ButlerV2BindingsTests(PostgresTestCase):
     def test_existing_lease_cannot_be_rebound_to_another_address(self):
         self.save(acquisition_id='acquisition-original')
         self.assert_code('lease_identity_mismatch', lambda: self.save(lease(email='other@example.test')))
-        row = records.list_rows(records.EMAIL_BUTLER_LEASE_BINDINGS)[0]
+        row = email_queries.all_butler_lease_bindings()[0]
         self.assertEqual(row['address_norm'], ADDRESS)
 
     def test_original_acquisition_cannot_bind_another_lease_even_after_release(self):
         self.save(lease(status='released'), acquisition_id='acquisition-original')
         self.assert_code('lease_mapping_ambiguous', lambda: self.save(
             lease(id='lse_later'), acquisition_id='acquisition-original'))
-        self.assertEqual(records.count_rows(records.EMAIL_BUTLER_LEASE_BINDINGS), 1)
+        self.assertEqual(email_queries.count_butler_lease_bindings(), 1)
 
     def test_additional_read_reference_cannot_be_rebound_to_another_lease(self):
         self.save(acquisition_id='acquisition-original')
@@ -199,7 +201,7 @@ class ButlerV2BindingsTests(PostgresTestCase):
     def test_duplicate_historical_pinned_references_are_ambiguous_before_remote_query(self):
         first = self.save(acquisition_id='acquisition-original')
         second = self.save(lease(id='lse_later'), acquisition_id='other-acquisition')
-        records.patch_row(records.EMAIL_BUTLER_LEASE_BINDINGS, second['id'], {
+        email_import_fixtures.update_lease_binding( second['id'], {
             'acquisition_refs': ['acquisition-original', 'other-acquisition']})
         self.assert_code('lease_mapping_ambiguous', lambda: self.resolve(acquisition_id='acquisition-original'))
         self.get.assert_not_called()
@@ -217,4 +219,4 @@ class ButlerV2BindingsTests(PostgresTestCase):
         with ThreadPoolExecutor(max_workers=2) as executor:
             results = list(executor.map(attempt, ('lse_one', 'lse_two')))
         self.assertEqual(sum(value == 'lease_mapping_ambiguous' for value in results), 1)
-        self.assertEqual(records.count_rows(records.EMAIL_BUTLER_LEASE_BINDINGS), 1)
+        self.assertEqual(email_queries.count_butler_lease_bindings(), 1)

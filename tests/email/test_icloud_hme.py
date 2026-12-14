@@ -6,6 +6,8 @@ from core import db
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
+from tests.storage_support import email_import_fixtures
 
 
 class ICloudHidePoolTests(PostgresTestCase):
@@ -105,11 +107,7 @@ class ICloudHidePoolTests(PostgresTestCase):
         )
 
         self.assertEqual(claimed["email"], "one@example.com")
-        row = rs.get_row_by(
-            rs.REGISTRATION_BATCH_EMAIL_CLAIMS,
-            "claim_key",
-            "batch-a\x1fone@example.com",
-        )
+        row = email_queries.registration_batch_email_claim_by_claim_key("batch-a\x1fone@example.com")
         self.assertIsNotNone(row)
         self.assertEqual(row["job_id"], 17)
         self.assertTrue(db.claim_registration_batch_email(
@@ -164,7 +162,7 @@ class ICloudHidePoolTests(PostgresTestCase):
 
         self.assertEqual(attempts, ["one@example.com", "one@example.com"])
         self.assertEqual(claimed["status"], "used")
-        row = rs.get_row_by(rs.REGISTRATION_BATCH_EMAIL_CLAIMS, "claim_key", "batch-a\x1fone@example.com")
+        row = email_queries.registration_batch_email_claim_by_claim_key("batch-a\x1fone@example.com")
         self.assertEqual(row["job_id"], 17)
         clock.sleep.assert_called_once_with(0.05)
 
@@ -189,11 +187,7 @@ class ICloudHidePoolTests(PostgresTestCase):
             {row["email"] for row in rows},
             {"one@example.com", "two@example.com"},
         )
-        claims = rs.list_rows(
-            rs.REGISTRATION_BATCH_EMAIL_CLAIMS,
-            where='"batch_id" = %s',
-            params=("batch-a",),
-        )
+        claims = email_import_fixtures.registration_claims_for_batch('batch-a')
         self.assertEqual({row["job_id"] for row in claims}, {17, 18})
 
     def test_summary_is_grouped_by_account(self):

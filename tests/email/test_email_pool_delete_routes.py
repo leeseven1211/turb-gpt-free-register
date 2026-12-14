@@ -10,16 +10,12 @@ from tests.support_pg import PostgresTestCase
 from webui import runtime
 from webui.routes import email_pool
 from tests.storage_support import other_records
+from tests.storage_support import email_queries
+from tests.storage_support import email_inventory_fixtures
 
 
 class EmailPoolDeleteRoutesTests(PostgresTestCase):
-    SOURCES = {
-        'outlook': store.OUTLOOK_POOL,
-        'generic_api': store.GENERIC_API_POOL,
-        'cloudflare_domain': store.DOMAIN_POOL,
-        'icloud_hide': store.ICLOUD_HIDE_POOL,
-        'email_butler': store.EMAIL_BUTLER_POOL,
-    }
+    SOURCES = ('outlook', 'generic_api', 'cloudflare_domain', 'icloud_hide', 'email_butler')
 
     def setUp(self):
         store.init()
@@ -31,7 +27,7 @@ class EmailPoolDeleteRoutesTests(PostgresTestCase):
         self.client = app.test_client()
 
     def seed_row(self, source, email, **changes):
-        return store.insert_row(self.SOURCES[source], {
+        return email_inventory_fixtures.create_mailbox(source, {
             'email': email, 'status': 'request_unknown', **changes})
 
     def accept(self, items):
@@ -51,8 +47,7 @@ class EmailPoolDeleteRoutesTests(PostgresTestCase):
     def execute(self, command):
         operation, targets, parameters = command
         self.assertEqual(operation, 'email_pool_delete')
-        with store.transaction() as conn:
-            return bulk_mutations._handle_delete_chunk(targets, parameters, conn=conn)
+        return email_inventory_fixtures.apply_pool_mutation(operation, targets, parameters)
 
     def test_confirmed_success_has_same_single_and_bulk_reason_for_every_source(self):
         for source in self.SOURCES:
@@ -80,7 +75,7 @@ class EmailPoolDeleteRoutesTests(PostgresTestCase):
                 self.assertTrue(single.json['deleted'])
                 result = self.execute(self.accept([item]))[0]
                 self.assertEqual(result.status, 'updated')
-                self.assertEqual(store.get_row(self.SOURCES[source], row_id)['status'], 'tombstone')
+                self.assertEqual(email_inventory_fixtures.snapshot_mailbox(source, row_id)['status'], 'tombstone')
 
     def test_bulk_keeps_success_and_other_skip_reasons(self):
         self.seed_row('outlook', 'success@example.test')
@@ -105,7 +100,7 @@ class EmailPoolDeleteRoutesTests(PostgresTestCase):
         single = self.client.post('/api/outlook/delete', json=item)
         self.assertEqual((result.status, result.reason_code), ('skipped', 'registration_confirmed'))
         self.assertEqual(result.reason, single.json['reason'])
-        self.assertEqual(store.list_rows(store.EMAIL_SERVICE_SYNC), [])
+        self.assertEqual(email_queries.all_email_service_syncs(), [])
 
     def test_retained_lease_message_survives_single_and_bulk_receipt(self):
         item = {'source': 'email_butler', 'email': 'unknown@example.test'}
