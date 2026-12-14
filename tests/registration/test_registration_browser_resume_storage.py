@@ -4,7 +4,7 @@ from __future__ import annotations
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import other_records
+from tests.storage_support import other_records, registration_dispatch_facts as dispatch_facts
 
 
 class BrowserResumeStorageTests(PostgresTestCase):
@@ -61,7 +61,7 @@ class BrowserResumeStorageTests(PostgresTestCase):
         self.assertNotIn("local-profile", str(public))
         self.assertNotIn("127.0.0.1:9222", str(public))
         self.assertEqual(other_records.snapshot_registration_job( self.root_id)["account_id"], None)
-        self.assertEqual(record_store.list_rows(record_store.ACCOUNTS), [])
+        self.assertEqual(dispatch_facts.account_rows(), [])
 
     def test_current_execution_and_matching_job_email_are_required(self):
         other_id = other_records.create_registration_job( {
@@ -91,12 +91,7 @@ class BrowserResumeStorageTests(PostgresTestCase):
                 other_records.update_registration_job( self.root_id, {
                     key: original.get(key) for key in changes
                 })
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('registration_attempts')} "
-                "SET source_root_job_id=%s WHERE id=%s",
-                (self.root_id + 100, self.attempt["id"]),
-            )
+        dispatch_facts.corrupt_browser_attempt_root(self.attempt['id'], self.root_id)
         with self.assertRaises(ValueError):
             self.save()
 

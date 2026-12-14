@@ -1,6 +1,6 @@
 """Team 服务的持久受理、预检及窄响应。"""
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import other_records
+from tests.storage_support import other_records, team_candidate_facts
 
 
 class TeamServiceTests(PostgresTestCase):
@@ -71,10 +71,8 @@ class TeamServiceTests(PostgresTestCase):
             "email": "member@example.test", "password": "test-only-password",
         }])[0]
         payload = {"account_ids": [str(member_id), str(member_id)]}
-        with postgres.connect() as conn:
-            conn.execute("SET TRANSACTION READ ONLY")
-            # preview 必须能在数据库只读事务内完成。
-            result = service._preview_join(team["id"], payload, conn=conn)
+        # preview 必须能在数据库只读事务内完成。
+        result = team_candidate_facts.preview_join_read_only(team['id'], payload)
         self.assertFalse(result["capacity"]["can_submit"])
         self.assertEqual(1, result["counts"]["duplicate_count"])
         with self.assertRaises(TeamError) as raised:

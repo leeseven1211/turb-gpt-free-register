@@ -70,7 +70,7 @@ class RegistrationNativeSetupTests(PostgresTestCase):
             self.assertEqual(queued["run_id"], fence["run_id"])
             self.assertTrue(fence["execution_id"])
             self.assertTrue(fence["lease_token"])
-            records.patch_row(records.ACCOUNTS, self.account_id, changes={
+            other_records.update_account(self.account_id, {
                 "extra_json": {"account_password": "fixture-confirmed", "account_password_state": "confirmed"},
             })
             outcome = {"ok": True, "status": "success", "remote_receipt_state": "confirmed",

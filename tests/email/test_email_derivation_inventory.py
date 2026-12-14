@@ -8,7 +8,7 @@ from config import email as cfg
 from core.email import derivation as service
 from core.storage import records as record_store, postgres as postgres_store
 from core.storage.email import address_allocations as store
-from tests.support_legacy_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
+from tests.storage_support.legacy_email_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
 from tests.support_pg import PostgresTestCase
 from tests.email.email_derivation_inventory_migration_cases import EmailDerivationInventoryMigrationCases
 from tests.storage_support import other_records

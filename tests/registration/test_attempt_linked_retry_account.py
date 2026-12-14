@@ -5,7 +5,7 @@ from core import db
 from core.registration import service
 from core.storage import records, registration
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import other_records
+from tests.storage_support import other_records, registration_dispatch_facts as dispatch_facts
 
 
 class AttemptLinkedRetryAccountTests(PostgresTestCase):
@@ -85,7 +85,7 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
 
     def test_missing_explicit_account_does_not_take_another_email_match(self):
         _root_id, child_id, _attempt_id, account_id = self.linked_placeholder()
-        records.delete_rows_where_returning(records.ACCOUNTS, where="id=%s", params=(account_id,))
+        dispatch_facts.delete_linked_account(account_id)
         other_records.create_account( {"email": "linked@example.test", "access_token": "fixture-other-at"})
         child = db.get_job(child_id)
         self.assertIsNone(service._account_for_job(child))

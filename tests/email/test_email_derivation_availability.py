@@ -9,7 +9,7 @@ from core.runtime import capabilities as feature_availability
 from core.storage import records as record_store
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
-from tests.support_legacy_derivation import seed_legacy_inventory
+from tests.storage_support.legacy_email_derivation import seed_legacy_inventory
 from tests.storage_support import other_records
 
 

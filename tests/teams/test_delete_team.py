@@ -71,26 +71,7 @@ class TeamDeleteTests(PostgresTestCase):
         run_id = task["run"]["id"]
         operations.append_runtime_event(run_id, stage="queued", message="历史事件")
         operations.request_run_cancel(run_id)
-        table = postgres.qualified
-        with postgres.connect() as conn:
-            invitation_id = conn.execute(
-                f"INSERT INTO {table('team_invitations')} (team_id,target_key,account_id,active) "
-                "VALUES (%s,'account:member',%s,FALSE) RETURNING id", (team["id"], self.accounts[2]),
-            ).fetchone()[0]
-            conn.execute(f"INSERT INTO {table('team_account_ownership')} (account_id,team_id,kind,invitation_id) "
-                         "VALUES (%s,%s,'invitation',%s)", (self.accounts[2], team["id"], invitation_id))
-            conn.execute(f"INSERT INTO {table('team_members')} (team_id,identity_key,account_id) "
-                         "VALUES (%s,'account:member',%s)", (team["id"], self.accounts[2]))
-            request_id = conn.execute(
-                f"INSERT INTO {table('team_join_requests')} (team_id,status,requested_count,unique_count) "
-                "VALUES (%s,'cancelled',1,1) RETURNING id", (team["id"],),
-            ).fetchone()[0]
-            conn.execute(f"INSERT INTO {table('team_join_request_items')} (request_id,ordinal,invitation_id) "
-                         "VALUES (%s,0,%s)", (request_id, invitation_id))
-            conn.execute(f"INSERT INTO {table('team_execution_receipts')} "
-                         "(team_id,invitation_id,request_key,workspace_id,manager_account_id,"
-                         "manager_revision,execution_fence,kind) VALUES (%s,%s,'delete-test',%s,%s,1,1,'member_verify')",
-                         (team["id"], invitation_id, team["workspace_id"], self.accounts[0]))
+        request_id = db_facts.prepare_related_rows(team, self.accounts[2], self.accounts[0])
         repository.put_auth_context(team["id"], self.accounts[0], workspace_id=team["workspace_id"],
                                     identity_ref="test", encrypted_context="test")
         history = operations.get_task(task["id"])
@@ -104,26 +85,13 @@ class TeamDeleteTests(PostgresTestCase):
         self.assertEqual(history, operations.get_task(task["id"]))
         for account_id in self.accounts:
             self.assertIsNotNone(other_records.snapshot_account( account_id))
-        with postgres.connect() as conn:
-            for name, column, identity in (
-                ("team_members", "team_id", team["id"]),
-                ("team_invitations", "team_id", team["id"]),
-                ("team_join_requests", "team_id", team["id"]),
-                ("team_join_request_items", "request_id", request_id),
-                ("team_account_ownership", "team_id", team["id"]),
-                ("team_auth_contexts", "team_id", team["id"]),
-                ("team_execution_receipts", "team_id", team["id"]),
-                ("team_outbox", "aggregate_id", team["id"]),
-            ):
-                with self.subTest(table=name):
-                    self.assertEqual(0, conn.execute(
-                        f"SELECT count(*) FROM {table(name)} WHERE {column}=%s", (identity,),
-                    ).fetchone()[0])
-            self.assertEqual(1, conn.execute(f"SELECT count(*) FROM {table('team_outbox')} WHERE aggregate_id=%s",
-                                             (other["id"],)).fetchone()[0])
-            self.assertEqual(1, conn.execute(f"SELECT count(*) FROM {table('operation_batch_items')} WHERE batch_id=%s",
-                                             (batch["id"],)).fetchone()[0])
-            self.assertEqual(2, conn.execute(f"SELECT count(*) FROM {table('team_binding_probes')}").fetchone()[0])
+        counts = db_facts.deletion_relation_counts(team['id'], request_id, other['id'], batch['id'])
+        for name, count in counts['deleted'].items():
+            with self.subTest(table=name):
+                self.assertEqual(0, count)
+        self.assertEqual(1, counts['other_outbox'])
+        self.assertEqual(1, counts['batch_items'])
+        self.assertEqual(2, counts['probes'])
 
     def test_delete_replays_once_and_allows_rebinding_same_workspace(self):
         team = self.bind()
@@ -240,13 +208,12 @@ class TeamDeleteTests(PostgresTestCase):
                     return execution.retry_task(history, request_key=f"team-delete-retry-{kind}")
 
                 with ThreadPoolExecutor(max_workers=1) as executor:
-                    with repository.transaction() as conn:
-                        repository.get_team(team["id"], for_update=True, conn=conn)
+                    with db_facts.locked_team_deletion(team['id'], team['revision']) as delete_locked:
                         pending = executor.submit(retry)
                         self.assertTrue(started.wait(timeout=5))
                         with self.assertRaises(TimeoutError):
                             pending.result(timeout=0.2)
-                        repository.delete_team(team["id"], expected_revision=team["revision"], conn=conn)
+                        delete_locked()
                     with self.assertRaises(TeamError) as caught:
                         pending.result(timeout=5)
                 self.assertEqual("team_not_found", caught.exception.code)

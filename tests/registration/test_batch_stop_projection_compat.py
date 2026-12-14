@@ -34,16 +34,7 @@ class BatchStopProjectionCompatibilityTests(PostgresTestCase):
         source = self._source(email=email, batch_id="stale-binding", account_id=account_id,
                               config_snapshot={"registration_driver": "protocol_oss_2"})
         identity = f"{source['id']}:registration"
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {store._table('operation_tasks')}
-                    (task_uuid,source_system,source_id,task_type,target_type,requested_action,
-                     status,target_status,email_snapshot,data)
-                VALUES (%s,'registration_chains',%s,'registration','registration_attempt',
-                        'registration','running','request_unknown','stale@example.test',
-                        '{{"retained_fact":"keep"}}'::jsonb)
-                RETURNING id""",
-                (common._uuid("task", f"registration_chains:{identity}"), identity))
-            task_id = cur.fetchone()["id"]
+        task_id = db_facts.stale_registration_task(identity)
         batch_stop.request_stops([source["id"]], active_job_ids=set(), now_iso=service._now_iso())
         actual = self._snapshot(task_id)
         self.assertIsNotNone(actual["attempt_id"])
@@ -60,7 +51,7 @@ class BatchStopProjectionCompatibilityTests(PostgresTestCase):
         projection.sync_registration_job(root["id"])
         task = store.find_task_by_source("registration_jobs", str(root["id"]), include_runs=True)
         db_facts._same_root_last_run_fixture(old_state, task)
-        records.patch_row(records.JOBS, root["id"], changes={"status": old_state})
+        other_records.update_registration_job(root["id"], {"status": old_state})
         selected = self._source(
             email=root["email"], batch_id=f"prior-{old_state}", root_job_id=root["id"],
             parent_job_id=root["id"], retry_attempt=1,
@@ -68,10 +59,7 @@ class BatchStopProjectionCompatibilityTests(PostgresTestCase):
         batch_stop.request_stops([selected["id"]], active_job_ids=set(), now_iso=service._now_iso())
         actual = self._snapshot(task["id"])
         self.assertEqual("stopped", actual["status"])
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT source_id FROM {store._table('operation_runs')} WHERE id=%s",
-                        (actual["last_run_id"],))
-            self.assertEqual(str(selected["id"]), cur.fetchone()["source_id"])
+        self.assertEqual(str(selected['id']), db_facts.run_source_id(actual['last_run_id']))
         projection.sync_registration_job(selected["id"])
         self.assertEqual(self._snapshot(task["id"]), actual)
 
@@ -108,14 +96,7 @@ class BatchStopProjectionCompatibilityTests(PostgresTestCase):
             parent_job_id=root["id"], job_type="codex_retry", retry_attempt=1,
         )
         identity = f"{root['id']}:codex_retry"
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {store._table('operation_tasks')}
-                    (task_uuid,source_system,source_id,task_type,target_type,requested_action,status)
-                VALUES (%s,'registration_chains',%s,'codex_retry','registration_attempt',
-                        'codex_retry','running') RETURNING id""",
-                (common._uuid("task", f"registration_chains:{identity}"), identity))
-            task_id = cur.fetchone()["id"]
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET root_task_id=id WHERE id=%s", (task_id,))
+        task_id = db_facts.child_task_without_run(identity)
         batch_stop.request_stops([selected["id"]], active_job_ids=set(), now_iso=service._now_iso())
         actual = self._snapshot(task_id)
         self.assertEqual(parent["id"], actual["parent_task_id"])

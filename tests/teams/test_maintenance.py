@@ -47,14 +47,10 @@ class NotificationTests(PostgresTestCase):
 
     def test_committed_outbox_only_no_payload_and_rollback(self):
         with self.assertRaisesRegex(RuntimeError, '回滚'):
-            with repository.transaction() as conn:
-                repository.enqueue_outbox('team_sync', 'team', 1, {}, dedupe_key='rollback', conn=conn)
+            with db_facts.rollback_notification():
                 self.assertIsNone(receive(self.listener, .05))
-                raise RuntimeError('回滚')
         self.assertIsNone(receive(self.listener, .05))
-        with repository.transaction() as conn:
-            for i in range(2):
-                repository.enqueue_outbox('team_sync', 'team', i + 1, {}, dedupe_key=str(i), conn=conn)
+        with db_facts.two_pending_notifications():
             self.assertIsNone(receive(self.listener, .05))
         notice = receive(self.listener, 1)
         self.assertEqual(notice.channel, notifications.channel())
@@ -85,8 +81,7 @@ class NotificationTests(PostgresTestCase):
 
     def test_different_schema_uses_distinct_listener(self):
         with patch.object(postgres, 'schema_name', return_value='test_somewhere_else'):
-            with postgres.connect() as conn:
-                notifications.signal_change(conn)
+            db_facts.signal_current_schema()
         self.assertIsNone(receive(self.listener, .1))
 
 
@@ -113,20 +108,14 @@ class MaintenanceTests(PostgresTestCase):
         self.assertFalse(maintenance.status()['alive'])
         self.assertFalse(maintenance.status()['listening'])
 
-    def count(self, table):
-        with postgres.connect() as conn:
-            return conn.execute(f'SELECT count(*) FROM {repository.table(table)}').fetchone()[0]
-
     def test_idle_recovery_and_maintenance_never_create_business_work(self):
-        tables = ('operation_tasks', 'operation_runs', 'operation_events', 'operation_execution_permits',
-                  'operation_settlement_receipts', 'operation_settlement_cleanup')
-        baseline = [self.count(t) for t in tables]
+        baseline = db_facts.idle_fact_counts()
         with patch.object(maintenance.execution_access, 'execution_allowed', return_value=True):
             self.assertEqual(outbox.recover_pending(), 0)
             self.assertEqual(outbox.recover_pending(), 0)
             for _ in range(10):
                 self.assertEqual(maintenance.run_once(), 30.0)
-        self.assertEqual([self.count(t) for t in tables], baseline)
+        self.assertEqual(db_facts.idle_fact_counts(), baseline)
 
     def test_committed_event_wakes_and_replay_reuses_durable_task(self):
         self.run_listener()
@@ -136,7 +125,7 @@ class MaintenanceTests(PostgresTestCase):
         self.assertTrue(wait_until(lambda: maintenance.status()['processed'] > before))
         self.stop_listener()
         self.assertEqual(self.execution.process_pending_outbox(), 0)
-        self.assertEqual(self.count('operation_tasks'), 1)
+        self.assertEqual(db_facts.task_count(), 1)
         self.assertIsNotNone(team['id'])
 
     def test_legacy_job_is_terminal_and_wakes_projection_check(self):
@@ -145,7 +134,7 @@ class MaintenanceTests(PostgresTestCase):
             self.assertEqual(self.run_task('team_outbox_drain', submitted['run_id'])['status'], 'success')
             self.assertIsNotNone(receive(listener, 1))
         self.assertEqual(self.execution.recover_pending(), 0)
-        self.assertEqual(self.count('operation_runs'), 1)
+        self.assertEqual(db_facts.run_count(), 1)
 
     def test_no_work_while_draining_and_no_worker_in_web(self):
         with patch.object(maintenance.execution_access, 'execution_allowed', return_value=False), \
@@ -164,7 +153,7 @@ class MaintenanceTests(PostgresTestCase):
             self.bind()
         self.assertTrue(wait_until(lambda: maintenance.status()['processed'] > before))
         self.stop_listener()
-        self.assertEqual(self.count('operation_tasks'), 1)
+        self.assertEqual(db_facts.task_count(), 1)
 
     def test_reconnect_and_recheck_after_failed_listen(self):
         self.enterContext(patch.object(maintenance, '_RECONNECT_SECONDS', .5))
@@ -209,7 +198,7 @@ class MaintenanceTests(PostgresTestCase):
         self.assertTrue(wait_until(lambda: len(listening) >= 2 and maintenance.status()['processed'] > before))
         self.stop_listener()
         self.assertTrue(all(c.closed for c in listening))
-        self.assertEqual(self.count('operation_tasks'), 1)
+        self.assertEqual(db_facts.task_count(), 1)
 
     def test_heartbeat_fields_are_bounded(self):
         from core.storage import runtime_workers
@@ -223,10 +212,10 @@ class MaintenanceTests(PostgresTestCase):
     def test_admission_closed_before_processing_leaves_claim_for_lease_recovery(self):
         self.bind()
         self.assertEqual(outbox.process_pending_outbox(admitted=lambda: False), 0)
-        self.assertEqual(self.count('operation_tasks'), 0)
+        self.assertEqual(db_facts.task_count(), 0)
         db_facts.admission_closed_before_processing_leaves_claim_for_lease_recovery_fixture()
         self.assertEqual(outbox.process_pending_outbox(), 1)
-        self.assertEqual(self.count('operation_tasks'), 1)
+        self.assertEqual(db_facts.task_count(), 1)
 
     def test_duplicate_notifications_two_consumers_only_submit_once(self):
         self.bind()
@@ -249,8 +238,8 @@ class MaintenanceTests(PostgresTestCase):
                     worker.terminate()
                     worker.join(timeout=5)
             results.close()
-        self.assertEqual(self.count('operation_tasks'), 1)
-        self.assertEqual(self.count('operation_runs'), 1)
+        self.assertEqual(db_facts.task_count(), 1)
+        self.assertEqual(db_facts.run_count(), 1)
         self.assertEqual(outbox.process_pending_outbox(), 0)
 
     def test_legacy_terminal_skips_existing_history_and_retry_writes_once(self):

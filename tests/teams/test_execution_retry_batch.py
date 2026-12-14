@@ -59,11 +59,9 @@ class TeamBatchRetryTests(execution_support.PostgresTestCase):
             self.assertEqual("success", self.run_task("team_join", item["run_id"])["status"])
         self.assertEqual([self.accounts[0]], remote.invite_accounts)
         self.assertEqual([], remote.accept_accounts)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) FROM {postgres.qualified('operation_tasks')} WHERE task_type='team_accept'")
-            self.assertEqual(0, cur.fetchone()[0])
-            cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_auth_contexts')}")
-            self.assertEqual(0, cur.fetchone()[0])
+        accepts, contexts = db_facts.invitation_only_side_effect_counts()
+        self.assertEqual(0, accepts)
+        self.assertEqual(0, contexts)
 
     def test_parent_retry_creates_new_request_without_rewriting_old_items(self):
         team = self.bind()

@@ -4,7 +4,7 @@ from config import email as cfg
 from core.email import derivation as service
 from core.storage import records as record_store
 from core.storage.email import address_allocations as store
-from tests.support_legacy_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
+from tests.storage_support.legacy_email_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 from tests.storage_support import email_collection_transactions as transactions, email_import_fixtures

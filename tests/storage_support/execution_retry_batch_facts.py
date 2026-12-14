@@ -14,3 +14,12 @@ def parent_retry_creates_new_request_without_rewriting_old_items_facts(new_items
             (int(new_request_id), new_items[0]["ordinal"]),
         ).fetchone()
     return row
+
+
+def invitation_only_side_effect_counts():
+    require_isolated()
+    with postgres.connect() as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT count(*) FROM {postgres.qualified('operation_tasks')} WHERE task_type='team_accept'")
+        accepts = cur.fetchone()[0]
+        cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_auth_contexts')}")
+        return accepts, cur.fetchone()[0]

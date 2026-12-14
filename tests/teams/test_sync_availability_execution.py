@@ -11,7 +11,7 @@ from tests.support_pg import PostgresTestCase
 from tests.teams import test_execution as execution_support
 from tests.teams.test_http_routes import _assert_response_contract
 from webui.routes.teams import create_teams_blueprint
-from tests.storage_support import other_records
+from tests.storage_support import other_records, team_manager_facts
 
 
 class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
@@ -165,12 +165,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
         self.run_task("team_sync", receipt["run_id"])
         old_child = self.child(receipt["task_id"], "team_sync")
         other_records.update_account( self.accounts[0], {"account_status": "deactivated"})
-        with self.store.transaction() as conn:
-            conn.execute(
-                f"UPDATE {self.store.table('team_workspaces')} "
-                "SET manager_account_id=%s,manager_revision=2 WHERE id=%s",
-                (self.accounts[2], team["id"]),
-            )
+        team_manager_facts.replace_manager(team['id'], self.accounts[2])
         self.assertEqual(self.run_task("team_sync", old_child["last_run_id"])["status"], "deactivated")
         self.ready(receipt["run_id"])
         result = self.run_task("team_sync", receipt["run_id"])
@@ -187,12 +182,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
 
         def changed_during_enqueue(conn, kind, payload):
             if payload.get("identity_child"):
-                with self.store.transaction() as db:
-                    db.execute(
-                        f"UPDATE {self.store.table('team_workspaces')} "
-                        "SET manager_account_id=%s,manager_revision=2 WHERE id=%s",
-                        (self.accounts[2], team["id"]),
-                    )
+                team_manager_facts.replace_manager(team['id'], self.accounts[2])
                 raise TeamRemoteError("account_deactivated", "原管理账号已停用")
             return original(conn, kind, payload)
 

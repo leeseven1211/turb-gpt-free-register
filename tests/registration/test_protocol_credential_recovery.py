@@ -9,7 +9,7 @@ from core.storage import records as record_store
 from core.storage.operations import store as operation
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import other_records
+from tests.storage_support import other_records, registration_dispatch_facts as dispatch_facts
 
 
 
@@ -30,7 +30,7 @@ class ProtocolPrivateCredentialStorageTests(PostgresTestCase):
 
     def test_prepared_is_private_and_does_not_create_registered_account(self):
         self._save("prepared")
-        self.assertIsNone(record_store.get_row_by(record_store.ACCOUNTS, "email", self.email))
+        self.assertIsNone(dispatch_facts.account_by_email(self.email))
         self.assertNotIn("private_context", registration.get_attempt(self.attempt["id"]))
         self.assertNotIn("OfflinePassword!123", str(registration.list_attempts()))
         self.assertNotIn("OfflinePassword!123", str(registration.events(self.attempt["id"])))
@@ -52,7 +52,7 @@ class ProtocolPrivateCredentialStorageTests(PostgresTestCase):
             run_id=self.run["id"], execution_id="offline-current")
         registration.save_totp_checkpoint(self.attempt["id"], email=self.email, secret="offline-secret", confirmed=False,
             run_id=self.run["id"], execution_id="offline-current")
-        account = record_store.get_row_by(record_store.ACCOUNTS, "email", self.email)
+        account = dispatch_facts.account_by_email(self.email)
         self.assertFalse(account.get("totp_secret"))
         self.assertFalse(other_records.snapshot_outlook_mailbox( pool_id).get("totp_secret"))
         extra = json.loads(account["extra_json"]) if isinstance(account["extra_json"], str) else account["extra_json"]
@@ -60,7 +60,7 @@ class ProtocolPrivateCredentialStorageTests(PostgresTestCase):
         self.assertEqual(extra["twofa"]["status"], "pending")
         registration.save_totp_checkpoint(self.attempt["id"], email=self.email, secret="offline-secret", confirmed=True,
             run_id=self.run["id"], execution_id="offline-current")
-        account = record_store.get_row_by(record_store.ACCOUNTS, "email", self.email)
+        account = dispatch_facts.account_by_email(self.email)
         self.assertEqual(account["totp_secret"], "offline-secret")
         self.assertEqual(other_records.snapshot_outlook_mailbox( pool_id)["totp_secret"], "offline-secret")
 

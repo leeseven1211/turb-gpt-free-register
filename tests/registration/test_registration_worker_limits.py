@@ -14,6 +14,7 @@ from core import db
 from core.operations import run_log
 from core.registration import local_executor, service
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import registration_worker_facts as worker_facts
 from webui.app import create_app
 
 
@@ -183,10 +184,7 @@ class RegistrationWorkerStorageTests(PostgresTestCase):
                 patch.object(service, "require_registration_deployment"), \
                 patch.object(service, "registration_config_snapshot", return_value={"registration_driver": "protocol_oss_2"}):
             schema.init_operation_schema()
-            projected_attempts = f'{postgres.quote_identifier(operation_schema)}."registration_attempts"'
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"""INSERT INTO {projected_attempts} (attempt_uuid,source_root_job_id)
-                               SELECT 'unrelated-' || n, 10000 + n FROM generate_series(1,5) n""")
+            worker_facts.seed_unrelated_projection_attempts(operation_schema)
             jobs = service.submit_registration(count=2, email_source="outlook", workers=2)
             for job in jobs:
                 attempt = registration.get_attempt_by_job(job["id"])
@@ -209,25 +207,14 @@ class RegistrationWorkerStorageTests(PostgresTestCase):
 
         registration.init()
         schema.init_operation_schema()
-        jobs = postgres.qualified("registration_jobs")
-        captured = postgres.qualified("registration_statement_sizes")
-        fn = postgres.qualified("capture_registration_statement")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"CREATE TABLE {captured} (id bigserial,n int)")
-            cur.execute(f"""CREATE FUNCTION {fn}() RETURNS trigger LANGUAGE plpgsql AS $$
-                             BEGIN INSERT INTO {captured}(n) SELECT count(*) FROM inserted;
-                             RETURN NULL; END $$""")
-            cur.execute(f"""CREATE TRIGGER capture_registration_statement AFTER INSERT ON {jobs}
-                            REFERENCING NEW TABLE AS inserted FOR EACH STATEMENT EXECUTE FUNCTION {fn}()""")
+        worker_facts.install_statement_capture()
         try:
             with (patch.object(service, "start_dispatcher") as start,
                   patch.object(service, "notify_dispatch") as wake,
                   patch.object(service, "require_registration_deployment"),
                   patch.object(service, "registration_config_snapshot", return_value={"registration_driver": "protocol_oss_2"})):
                 rows = service.submit_registration(count=501, email_source="outlook", workers=3)
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT n FROM {captured} ORDER BY id")
-                self.assertEqual([500, 1], [row[0] for row in cur.fetchall()])
+            self.assertEqual([500, 1], worker_facts.statement_sizes())
             self.assertEqual(list(range(1, 502)), [row["batch_index"] for row in rows])
             self.assertEqual({501}, {row["batch_size"] for row in rows})
             self.assertEqual(1, len({row["batch_id"] for row in rows}))
@@ -235,7 +222,4 @@ class RegistrationWorkerStorageTests(PostgresTestCase):
             start.assert_called_once()
             wake.assert_called_once()
         finally:
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"DROP TRIGGER capture_registration_statement ON {jobs}")
-                cur.execute(f"DROP FUNCTION {fn}()")
-                cur.execute(f"DROP TABLE {captured}")
+            worker_facts.drop_statement_capture()

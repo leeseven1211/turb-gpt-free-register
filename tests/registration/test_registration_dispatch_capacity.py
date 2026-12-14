@@ -11,6 +11,7 @@ from core.registration import admission
 from core.storage import postgres, runtime_config
 from core.storage.operations import permits
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import registration_dispatch_facts
 
 
 class RegistrationDispatchCapacityTests(PostgresTestCase):
@@ -72,10 +73,8 @@ class RegistrationDispatchCapacityTests(PostgresTestCase):
         with patch.object(permits, "admission_lock", side_effect=AssertionError("预筛不应抢准入锁")):
             chosen = admission.dispatch_candidates(jobs, limit=100)
         self.assertEqual(list(range(1, 11)), [job["id"] for job in chosen])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            for table in ("operation_execution_permits", "operation_execution_requests"):
-                cur.execute(f"SELECT count(*) FROM {postgres.qualified(table)}")
-                self.assertEqual(0, cur.fetchone()[0], table)
+        for table, count in registration_dispatch_facts.permit_and_request_counts().items():
+            self.assertEqual(0, count, table)
         self.assertTrue(all(job["status"] == "pending" for job in jobs))
 
     def test_configured_thirty_workers_are_not_capped_at_sixteen(self):

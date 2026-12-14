@@ -20,7 +20,7 @@ from core.storage import records
 from core.storage.operations import store as operations
 from tests.support_pg import PostgresTestCase
 from tests.teams import test_execution as team_tests
-from tests.storage_support import other_records
+from tests.storage_support import other_records, team_dispatch_facts as dispatch_facts
 
 
 class _Workspaces:
@@ -88,40 +88,17 @@ class TeamDispatchProgressTests(PostgresTestCase):
             "run_id": run_id, "execution_id": execution_id, "lease_token": lease_token,
         })
 
-        with self.store.transaction() as accept_transaction:
-            self.execution._validate_gateway_fence(context, accept_transaction)
-            # 单次修改远端 ID 不触发对未变化的账号外键重新取锁。
-            with self.store.transaction() as first_observation, first_observation.cursor() as cur:
-                cur.execute("SET LOCAL lock_timeout = '1s'")
-                cur.execute(
-                    f"UPDATE {self.store.table('team_invitations')} SET remote_invitation_id=%s WHERE id=%s",
-                    ("initial-remote-invite", item["invitation_id"]),
-                )
-            # 真实快照会先清理缺项计数，再更新同一邀请的事实。
-            with self.store.transaction() as sync_transaction, sync_transaction.cursor() as cur:
-                cur.execute("SET LOCAL lock_timeout = '1s'")
-                self.store.apply_sync_snapshot(
-                    team["id"], workspace_id=team["workspace_id"],
-                    manager_account_id=team["manager_account_id"], manager_revision=team["manager_revision"],
-                    invitations=[{"email": email, "remote_invitation_id": "observed-remote-invite"}],
-                    invitations_complete=True, conn=sync_transaction,
-                )
-            account_table = records._qualified(records.ACCOUNTS)
-            for statement, params in (
-                (f"UPDATE {account_table} SET data=data || %s::jsonb WHERE id=%s",
-                 ('{"account_status":"deactivated"}', member)),
-                (f"DELETE FROM {account_table} WHERE id=%s", (member,)),
-            ):
-                with self.assertRaises(LockNotAvailable), self.store.transaction() as change:
-                    with change.cursor() as cur:
-                        cur.execute("SET LOCAL lock_timeout = '250ms'")
-                        cur.execute(statement, params)
+        with dispatch_facts.accept_execution_fence(context):
+            dispatch_facts.observe_invitation_and_snapshot(team, item['invitation_id'], email)
+            for mutate in (dispatch_facts.update_account_while_fenced, dispatch_facts.delete_account_while_fenced):
+                with self.assertRaises(LockNotAvailable):
+                    mutate(member)
         saved = self.store.get_invitation(team["id"], item["invitation_id"])
         self.assertEqual("observed-remote-invite", saved["remote_invitation_id"])
         self.assertEqual("pending", saved["invitation_state"])
         self.assertTrue(other_records.update_account( member, {"account_status": "deactivated"}))
-        with self.assertRaises(OperationAccountDeactivated), self.store.transaction() as later:
-            self.execution._validate_gateway_fence(context, later)
+        with self.assertRaises(OperationAccountDeactivated):
+            dispatch_facts.validate_gateway_fence(context)
 
     def test_two_teams_confirm_members_through_shared_dispatch(self):
         logs = Path(self.enterContext(TemporaryDirectory()))
