@@ -182,6 +182,20 @@ def leave_members(team_id, payload, key):
     return _write(f"/api/teams/{team_id}/members/leave", payload, key, 202, action)
 
 
+def remove_members(team_id, payload, key):
+    """持久受理固定名单，由管理母号移除成员，无需目标账号认证。"""
+    from core.teams.member_removals import enqueue_member_removals
+    from core.teams.validation import validate_payload
+
+    payload = validate_payload("member_remove", payload)
+
+    def action(conn):
+        refs = enqueue_member_removals(conn, int(team_id), payload, key)
+        return _action_receipt(team_id, refs, reused=bool(refs.get("reused")))
+
+    return _write(f"/api/teams/{team_id}/members/remove", payload, key, 202, action)
+
+
 def invite_external(team_id, payload, key):
     """仅持久受理外部邮箱；后台由母号发送邀请，对方自行接受。"""
     def action(conn):

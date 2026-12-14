@@ -50,7 +50,7 @@ const tasks = useTeamDetailTasks(props, {
 });
 const {
   syncing, reverifying, trackedTasks, syncDisabled, handleSync, handleReverify,
-  handleOpenTasks, handleRoleChangeAccepted, handleMemberLeaveAccepted,
+  handleOpenTasks, handleRoleChangeAccepted, handleMemberLeaveAccepted, handleMemberRemoveAccepted,
 } = tasks;
 
 function closeMenus(): void {
@@ -254,6 +254,7 @@ defineExpose({
       :callbacks="callbacks"
       @role-change-accepted="handleRoleChangeAccepted"
       @member-leave-accepted="handleMemberLeaveAccepted"
+      @member-remove-accepted="handleMemberRemoveAccepted"
     />
 
     <TeamInvitationsTab

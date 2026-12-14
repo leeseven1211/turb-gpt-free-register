@@ -28,6 +28,9 @@ def retry_task(task, *, request_key=None):
     if task_type == "team_member_leave":
         from core.teams.member_leaves import retry_member_leaves
         return retry_member_leaves({**task, "data": data}, request_key=request_key)
+    if task_type == "team_member_remove":
+        from core.teams.member_removals import retry_member_removals
+        return retry_member_removals({**task, "data": data}, request_key=request_key)
     if task_type not in {"team_probe", "team_sync", "team_reverify", "team_join_request"}:
         raise TeamError("parameter_invalid", "此 Team 任务不支持手动重跑", status=422)
     task_id = int(task["id"])

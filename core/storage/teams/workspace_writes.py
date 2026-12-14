@@ -145,6 +145,13 @@ def patch_team(team_id, *, expected_revision, changes, probe_id=None, probe_revi
                   AND t.source_system='team_management' AND r.status=ANY(%s::text[]) LIMIT 1
             """, (int(team_id), int(manager), list(r.ACTIVE_STATUSES))):
                 r._error("team_member_leave_in_progress", "该账号正在退出工作区，完成后再选择管理母号")
+            if present and r._one(db, f"""
+                SELECT 1 FROM {tasks} t JOIN {runs} r ON r.id=t.last_run_id
+                WHERE t.team_id=%s AND t.task_type='team_member_remove'
+                  AND t.data->'member'->>'account_id'=%s
+                  AND t.source_system='team_management' AND r.status=ANY(%s::text[]) LIMIT 1
+            """, (int(team_id), str(manager), list(r.ACTIVE_STATUSES))):
+                r._error("team_member_remove_in_progress", "该账号正在被移出工作区，完成后再选择管理母号")
             workspace, probe = r._validate_probe(db, probe_id=probe_id, probe_revision=probe_revision,
                                                 manager_account_id=manager, workspace_id=team["workspace_id"])
             if not r._claim_ownership(db, manager, team_id, kind="manager"):

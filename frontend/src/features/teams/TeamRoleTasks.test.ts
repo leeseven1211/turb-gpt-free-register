@@ -40,25 +40,42 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-function mountDetail(options: { leaving?: boolean } = {}) {
+function mountDetail(options: { leaving?: boolean; removing?: boolean } = {}) {
   const detail = vi.fn<TeamsApi['detail']>(async () => ({
     team, permission_verified_at: null,
     actions: { sync: { enabled: true, reason_code: null }, reverify: { enabled: true, reason_code: null },
       join: { enabled: true, reason_code: null } },
   }));
   const listMembers = vi.fn<TeamsApi['listMembers']>(async () => ({
-    items: options.leaving && completed ? [] : [{
+    items: (options.leaving || options.removing) && completed ? [] : [{
       ...member, account: options.leaving ? { id: '1901', email: member.email, archived: false } : null,
       role: completed ? 'admin' : 'member',
-    }], total: options.leaving && completed ? 0 : 1, page: 1, page_size: 20, revision: 'members:1',
+    }], total: (options.leaving || options.removing) && completed ? 0 : 1, page: 1, page_size: 20, revision: 'members:1',
   }));
   wrapper = mount(TeamDetailView, { attachTo: document.body, props: {
     api: { detail, listMembers, changeMemberRoles: vi.fn(async () => receipt),
-      leaveMembers: vi.fn(async () => receipt), syncTeam: vi.fn(async () => receipt) } as unknown as TeamsApi,
+      leaveMembers: vi.fn(async () => receipt), removeMembers: vi.fn(async () => receipt),
+      syncTeam: vi.fn(async () => receipt) } as unknown as TeamsApi,
     teamId: '7', section: 'members', visible: true, callbacks,
   } });
   return { detail, listMembers };
 }
+
+it('母号移出外部成员后持续跟踪指定任务并在终态重读成员和详情', async () => {
+  const { detail, listMembers } = mountDetail({ removing: true });
+  await flushPromises();
+  await wrapper.get('tbody tr').findAll('button').find(button => button.text() === '移出成员')!.trigger('click');
+  await wrapper.get('#teamMemberRemoveForm').trigger('submit');
+  await flushPromises();
+  expect(wrapper.get('[aria-label="本页提交的工作区任务"]').text()).toContain('移出成员');
+  completed = true;
+  await vi.advanceTimersByTimeAsync(3000);
+  await flushPromises();
+  expect(tasksApi.detail).toHaveBeenCalledWith('4001', expect.any(AbortSignal));
+  expect(detail.mock.calls.length).toBeGreaterThan(1);
+  expect(listMembers.mock.calls.length).toBeGreaterThan(1);
+  expect(wrapper.find('tbody tr td[data-label="成员"]').exists()).toBe(false);
+});
 
 it('角色任务在工作区无处理中计数时持续跟踪，终态后自动刷新详情和成员', async () => {
   const { detail, listMembers } = mountDetail();

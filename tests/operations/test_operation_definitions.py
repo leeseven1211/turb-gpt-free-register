@@ -25,6 +25,7 @@ def test_declared_owners_keep_existing_admission_and_display(task_type, admissio
 @pytest.mark.parametrize(("task_type", "expected", "incorrect"), [
     ("c2a_session_reimport", "c2a_sync", "sub2api_sync"),
     ("team_member_leave", "account_setup_retry", "maintenance_check"),
+    ("team_member_remove", "account_setup_retry", "maintenance_check"),
 ])
 def test_first_dynamic_admission_alias_rejects_another_valid_class(task_type, expected, incorrect):
     with patch.dict(concurrency._ALIASES, clear=True):

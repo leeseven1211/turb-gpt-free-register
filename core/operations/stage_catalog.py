@@ -120,6 +120,7 @@ def build_stages() -> dict[str, dict[str, str]]:
         "dispatch": {"label": "提交独立子任务", "group": "system"},
         "role_change": {"label": "调整成员角色", "group": "team"},
         "member_leave": {"label": "退出工作区", "group": "team"},
+        "member_remove": {"label": "移出成员", "group": "team"},
         "password_checkpoint": {"label": "保存密码检查点", "group": "security"},
         "password_reset": {"label": "重置账号密码", "group": "security"},
         "password_reset_otp": {"label": "验证密码重置邮件", "group": "identity"},

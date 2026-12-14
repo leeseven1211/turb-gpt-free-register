@@ -102,6 +102,7 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
         plan_http_rate_limited plan_http_server_error account_action_rate_limited
         password_reset_rate_limited password_setup_rate_limited c2a_rate_limited c2a_remote_rate_limited
         rate_limited team_invite_rate_limited team_role_change_rate_limited team_member_leave_rate_limited
+        team_member_remove_rate_limited
         butler_response_not_json butler_response_invalid
     """),
     ("remote_service", "coarse", """

@@ -105,6 +105,11 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
     void fetchDetail({ silent: true });
   }
 
+  function handleMemberRemoveAccepted(receipt: TeamSyncActionResponse): void {
+    trackTask(receipt, '移出成员');
+    void fetchDetail({ silent: true });
+  }
+
   async function refreshTrackedTasks(): Promise<void> {
     const pending = trackedTasks.value.filter(task => !terminalTaskStatuses.has(task.status));
     if (!pending.length) return;
@@ -170,6 +175,7 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
     handleOpenTasks,
     handleRoleChangeAccepted,
     handleMemberLeaveAccepted,
+    handleMemberRemoveAccepted,
     resetTasks,
     abortTasks,
   };

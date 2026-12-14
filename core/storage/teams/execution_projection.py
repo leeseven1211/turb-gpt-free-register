@@ -84,7 +84,8 @@ def lock_interrupted_tasks(conn, source_system):
                 WHERE id=t.team_id FOR UPDATE SKIP LOCKED
             ) w ON TRUE
             WHERE t.source_system=%s AND r.status='interrupted'
-              AND t.task_type IN ('team_probe','team_sync','team_reverify','team_join_request','team_join','team_member_roles','team_member_leave')
+              AND t.task_type IN ('team_probe','team_sync','team_reverify','team_join_request','team_join',
+                                 'team_member_roles','team_member_leave','team_member_remove')
               AND COALESCE(t.data->>'identity_child','false')<>'true'
               AND (t.team_id IS NULL OR w.id IS NOT NULL)
             ORDER BY t.id

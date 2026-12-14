@@ -1,6 +1,6 @@
 import { C as e, F as t, L as n, S as r, U as i, _ as a, d as o, g as s, h as c, ht as l, j as u, m as d, nt as f, t as p, ut as m, v as h, x as g, z as _ } from "./_plugin-vue_export-helper-BjR0h-zT.js";
 import { n as v } from "./time-DOD6oyhP.js";
-import { n as y, t as b } from "./errorLabels-BBfo7YJe.js";
+import { n as y, t as b } from "./errorLabels-Bhdqzgv8.js";
 import { n as ee, t as x } from "./taskIds-BlchWwUp.js";
 import { n as te } from "./tasks-CZxXcv3L.js";
 // src/features/tasks/taskLabels.ts
@@ -218,7 +218,9 @@ var S = {
 		sales_sync: "同步店铺库存与订单",
 		sales_listing: "核对与上架账号",
 		sales_archive: "归档来源账号",
+		manager_verify: "核验管理母号",
 		member_leave: "退出工作区",
+		member_remove: "移出成员",
 		nested_live_check: "内联查活与刷新",
 		remote_request: "远端请求",
 		reconcile: "结果核验",
@@ -273,7 +275,8 @@ var C = {
 	team_accept: "Team 接受邀请",
 	team_outbox_drain: "Team 待发任务派发",
 	team_member_roles: "Team 成员角色调整",
-	team_member_leave: "Team 成员退出"
+	team_member_leave: "Team 成员退出",
+	team_member_remove: "Team 移出成员"
 };
 function w(e, t) {
 	let n = String(t || "");

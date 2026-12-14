@@ -41,6 +41,7 @@ export type {
   TeamMembersListResponse,
   TeamMemberRolesPayload,
   TeamMemberLeavePayload,
+  TeamMemberRemovePayload,
   TeamMemberTargetRole,
   TeamInvitationDTO,
   TeamInvitationsListResponse,
@@ -89,6 +90,25 @@ export function teamMemberLeaveReason(
   if (!member.account) return '外部账号未关联本地账号，无法执行退出';
   if (managerAccountId && member.account.id === managerAccountId) return '请先更换管理母号，再退出当前管理母号';
   if (!member.remote_user_id) return '缺少远端用户标识，请先同步核验';
+  return '';
+}
+
+/** 管理母号移出成员不依赖目标账号的登录材料或本地停用状态。 */
+export function teamMemberRemoveReason(
+  member: Pick<TeamMemberDTO, 'membership_state' | 'remote_user_id' | 'account' | 'role' | 'email'>,
+  managerAccountId?: TeamDecimalId,
+  managerRole?: TeamDTO['role'],
+  managerEmail?: string | null,
+): string {
+  if (member.membership_state === 'left') return '成员已移出，可在任务中心查看结果';
+  if (member.membership_state !== 'joined') return '成员关系待确认，请先同步核验';
+  if ((managerAccountId && member.account?.id === managerAccountId) ||
+    (managerEmail && member.email?.trim().toLowerCase() === managerEmail.trim().toLowerCase())) {
+    return '请先更换管理母号，再移出当前管理母号';
+  }
+  if (!member.remote_user_id) return '缺少远端用户标识，请先同步核验';
+  if (managerRole === 'admin' && member.role !== 'member') return '管理母号为管理员，只能移出普通成员';
+  if (managerRole && !['owner', 'admin'].includes(managerRole)) return '管理母号权限待核验，请先重新核验权限';
   return '';
 }
 

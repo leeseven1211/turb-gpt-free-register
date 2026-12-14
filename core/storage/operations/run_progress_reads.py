@@ -70,14 +70,14 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         )
         if public_status and internal_status != run.get("status"):
             result["outcome"]["internal_status"] = internal_status
-        if str(task["task_type"] or "") in {"team_join", "team_member_roles", "team_member_leave"}:
+        if str(task["task_type"] or "") in {"team_join", "team_member_roles", "team_member_leave", "team_member_remove"}:
             from core.storage.operations.team_progress import (
                 attach_child_tasks,
                 read_team_join_child_tasks,
                 read_team_member_role_child_tasks,
             )
 
-            member_action = task["task_type"] in {"team_member_roles", "team_member_leave"}
+            member_action = task["task_type"] in {"team_member_roles", "team_member_leave", "team_member_remove"}
             read_children = (read_team_member_role_child_tasks if member_action
                              else read_team_join_child_tasks)
             child_tasks = read_children(

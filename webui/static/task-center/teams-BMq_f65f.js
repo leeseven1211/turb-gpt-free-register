@@ -296,6 +296,13 @@ function y() {
 				member_ids: [...new Set(t.member_ids.map((e) => p(e, "成员 ID")))]
 			}, n);
 		},
+		removeMembers: (e, t, n) => {
+			let r = p(e, "Team ID");
+			return u(`member_remove:${r}`, "POST", `/api/teams/${r}/members/remove`, {
+				...t,
+				member_ids: [...new Set(t.member_ids.map((e) => p(e, "成员 ID")))]
+			}, n);
+		},
 		submitJoin: (e, t, n) => {
 			let r = p(e, "Team ID");
 			return u(`join:${r}`, "POST", `/api/teams/${r}/join`, t, n);
@@ -359,6 +366,7 @@ function b() {
 		listMembers: e.listMembers,
 		changeMemberRoles: t.changeMemberRoles,
 		leaveMembers: t.leaveMembers,
+		removeMembers: t.removeMembers,
 		listInvitations: e.listInvitations,
 		getInvitation: e.getInvitation,
 		listCandidates: e.listCandidates,

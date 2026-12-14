@@ -23,10 +23,11 @@ def reconcile_execution_projections(*, recover=False) -> int:
                 data = dict(task.get("data") or {})
                 recovery_data = {"identity_run_id": None, "identity_task_id": None, "intent_fence": None,
                                  "invite_run_id": None, "accept_run_id": None}
-                if task["task_type"] in {"team_member_roles", "team_member_leave"}:
+                if task["task_type"] in {"team_member_roles", "team_member_leave", "team_member_remove"}:
                     previous_data = dict(task.get("run_data") or {})
-                    round_key = ("role_round_run_id" if task["task_type"] == "team_member_roles"
-                                 else "leave_round_run_id")
+                    round_key = {"team_member_roles": "role_round_run_id",
+                                 "team_member_leave": "leave_round_run_id",
+                                 "team_member_remove": "remove_round_run_id"}[task["task_type"]]
                     recovery_data[round_key] = previous_data.get(round_key) or task["run_id"]
                 run = execution_common._operations().retry_runtime_task(task["id"], trigger="startup_recovery",
                     expected_previous_run_id=task["run_id"],

@@ -149,6 +149,7 @@ AUDITED_PHASES = {
     "team_accept": "member_auth accept member_verify persist",
     "team_member_roles": "manager_verify state_check role_change persist",
     "team_member_leave": "member_auth state_check member_leave persist",
+    "team_member_remove": "manager_verify state_check member_remove persist",
     "team_outbox_drain": "dispatch",
     "sentinel_maintenance_check": "preflight sentinel_check",
     "sales_sync": "preflight sales_sync sales_listing sales_archive",

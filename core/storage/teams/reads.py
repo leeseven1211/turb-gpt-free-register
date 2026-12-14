@@ -52,7 +52,7 @@ def _team_select(conn):
             "SELECT count(*)::integer AS processing_count,"
             "max(COALESCE(r.heartbeat_at,r.created_at)) AS processing_updated_at "
             f"FROM {tasks} t JOIN {runs} r ON r.id=t.last_run_id "
-            "WHERE t.team_id=w.id AND t.task_type IN ('team_member_roles','team_member_leave') "
+            "WHERE t.team_id=w.id AND t.task_type IN ('team_member_roles','team_member_leave','team_member_remove') "
             "AND t.source_system='team_management' AND t.account_id IS NULL "
             f"AND r.status IN ({_ACTIVE_SQL})"
             ") rp ON TRUE"

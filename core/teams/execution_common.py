@@ -14,6 +14,7 @@ RESOURCE_FAMILY = "openai_interactive"
 TASK_TYPES = (
     "team_probe", "team_sync", "team_reverify", "team_join_request",
     "team_join", "team_invite", "team_accept", "team_outbox_drain", "team_member_roles", "team_member_leave",
+    "team_member_remove",
 )
 _ACTIVE = frozenset({"queued", "running", "waiting", "cancelling", "settling", "stopping"})
 _WAIT_SECONDS = 2

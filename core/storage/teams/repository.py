@@ -26,6 +26,10 @@ from core.storage.teams.binding_probes import (  # noqa: F401
 from core.storage.teams.member_actions import (  # noqa: F401
     apply_member_role_receipt,
 )
+from core.storage.teams.member_removal import (  # noqa: F401
+    apply_member_remove_receipt,
+    find_member_remove_receipt,
+)
 from core.storage.teams.request_outbox import (  # noqa: F401
     _task_and_outbox,
     claim_outbox,

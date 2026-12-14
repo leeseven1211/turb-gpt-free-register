@@ -3,7 +3,7 @@ import MobileListTools from '../../components/MobileListTools.vue';
 import TableState from '../../components/TableState.vue';
 import { useTeamTableTools } from './useTeamTableTools';
 import { useColumnWidths } from '../../shared/useColumnWidths';
-import { canChangeTeamMemberRole, teamMemberLeaveReason, type TeamDTO, type TeamDecimalId, type TeamMemberDTO, type TeamFacets, type TeamsHostCallbacks } from './contracts';
+import { canChangeTeamMemberRole, teamMemberLeaveReason, teamMemberRemoveReason, type TeamDTO, type TeamDecimalId, type TeamMemberDTO, type TeamFacets, type TeamsHostCallbacks } from './contracts';
 import TeamMembersFilters from './TeamMembersFilters.vue';
 import type { TeamMemberFilters } from './teamMemberFilters';
 import {
@@ -26,7 +26,7 @@ const emit = defineEmits<{
   'select-page': [checked: boolean]; select: [member: TeamMemberDTO, checked: boolean];
   linked: [value: 'all' | 'linked' | 'unlinked']; role: [value: string]; membership: [value: string];
   filter: [value: string | null]; account: [id: TeamDecimalId]; task: [id: TeamDecimalId, runId?: TeamDecimalId | null];
-  roles: [members: TeamMemberDTO[]]; leave: [members: TeamMemberDTO[]]; refresh: []; 'clear-filters': [];
+  roles: [members: TeamMemberDTO[]]; leave: [members: TeamMemberDTO[]]; remove: [members: TeamMemberDTO[]]; refresh: []; 'clear-filters': [];
 }>();
 const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidths({
   defaults: [36, 210, 140, 88, 96, 156, 126, 194],
@@ -156,6 +156,15 @@ function badgeClass(tone: BadgeTone): string {
               @click="emit('leave', [member])"
             >
               退出工作区
+            </button>
+            <button
+              type="button"
+              class="tm-btn tm-btn--sm tm-btn--danger"
+              :disabled="loading || Boolean(teamMemberRemoveReason(member, team?.manager_account.id, team?.role, team?.manager_account.email))"
+              :title="teamMemberRemoveReason(member, team?.manager_account.id, team?.role, team?.manager_account.email) || '由管理母号移出此成员，已停用账号也可移出'"
+              @click="emit('remove', [member])"
+            >
+              移出成员
             </button>
             <button
               v-if="member.account"

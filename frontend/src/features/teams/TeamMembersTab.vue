@@ -5,6 +5,7 @@ import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListPagination from '../../components/ListPagination.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
 import TeamMemberRolesModal from './TeamMemberRolesModal.vue';
+import TeamMemberRemoveModal from './TeamMemberRemoveModal.vue';
 import TeamMembersTable from './TeamMembersTable.vue';
 import { canChangeTeamMemberRole, type TeamDTO, type TeamDecimalId, type TeamMemberDTO, type TeamsHostCallbacks, type TeamSyncActionResponse } from './contracts';
 import { useTeamMembersList } from './useTeamMembersList';
@@ -19,15 +20,18 @@ const props = defineProps<{
 const emit = defineEmits<{
   'role-change-accepted': [receipt: TeamSyncActionResponse];
   'member-leave-accepted': [receipt: TeamSyncActionResponse];
+  'member-remove-accepted': [receipt: TeamSyncActionResponse];
 }>();
 
 const openFilter = ref<string | null>(null);
 const roleTargets = ref<TeamMemberDTO[]>([]);
 const roleModalOpen = ref(false);
+const removeTargets = ref<TeamMemberDTO[]>([]);
+const removeModalOpen = ref(false);
 const memberAction = ref<'roles' | 'leave'>('roles');
 const list = useTeamMembersList(props, {
   closeFilters: () => { openFilter.value = null; },
-  closeRoleModal: () => { roleModalOpen.value = false; },
+  closeRoleModal: () => { roleModalOpen.value = false; removeModalOpen.value = false; },
   resetRoleTargets: () => { roleTargets.value = []; },
 });
 const {
@@ -46,6 +50,17 @@ function openLeaveModal(members: TeamMemberDTO[]): void {
   memberAction.value = 'leave';
   roleTargets.value = [...members];
   roleModalOpen.value = roleTargets.value.length > 0;
+}
+
+function openRemoveModal(members: TeamMemberDTO[]): void {
+  removeTargets.value = [...members];
+  removeModalOpen.value = removeTargets.value.length > 0;
+}
+
+function handleRemoveAccepted(receipt: TeamSyncActionResponse): void {
+  clearSelection();
+  props.callbacks.notify(`已受理 ${removeTargets.value.length} 名成员的移出请求，可在任务中心查看逐项结果`);
+  emit('member-remove-accepted', receipt);
 }
 
 function handleRoleAccepted(receipt: TeamSyncActionResponse): void {
@@ -112,6 +127,10 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
         >
           批量退出工作区
         </button>
+        <button type="button" class="tm-btn tm-btn--danger" :disabled="loading || !selectedMembers.length"
+          @click="openRemoveModal(selectedMembers)">
+          批量移出成员
+        </button>
         <button
           type="button"
           class="tm-btn ui-refresh-button"
@@ -134,6 +153,7 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
       :format-date-time="value => callbacks.formatDateTime(value)"
       @select-page="toggleSelectAllPage" @select="toggleSelectRow" @linked="applyLinked" @role="applyRole"
       @membership="applyMembershipState" @filter="openFilter = $event" @roles="openRoleModal" @leave="openLeaveModal"
+      @remove="openRemoveModal"
       @account="id => callbacks.openAccountDetail(id)" @task="(id, runId) => callbacks.openTask(id, runId)"
       @refresh="void fetchMembers()" @clear-filters="clearAllFilters" />
 
@@ -157,5 +177,8 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
       @close="roleModalOpen = false"
       @accepted="handleRoleAccepted"
     />
+    <TeamMemberRemoveModal :api="api" :team-id="teamId" :manager-account-id="team?.manager_account.id"
+      :manager-role="team?.role" :manager-email="team?.manager_account.email" :members="removeTargets" :open="removeModalOpen" :visible="visible"
+      @close="removeModalOpen = false" @accepted="handleRemoveAccepted" />
   </section>
 </template>

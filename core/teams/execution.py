@@ -18,12 +18,14 @@ def register_handlers():
     from core.operations.concurrency import register_admission_alias
     from core.teams.role_changes import execute_member_roles
     from core.teams.member_leaves import execute_member_leaves
+    from core.teams.member_removals import execute_member_removals
     handlers = {
         "team_probe": _probe, "team_sync": _sync, "team_reverify": _reverify,
         "team_join_request": _join_request, "team_join": _join,
         "team_invite": _invite, "team_accept": _accept, "team_outbox_drain": _drain,
         "team_member_roles": execute_member_roles,
         "team_member_leave": execute_member_leaves,
+        "team_member_remove": execute_member_removals,
     }
     for name, handler in handlers.items():
         register_admission_alias(name, "account_setup_retry")

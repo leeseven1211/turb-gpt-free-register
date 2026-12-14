@@ -23,6 +23,7 @@ export function createTeamsApi(): TeamsApi {
     listMembers: queries.listMembers,
     changeMemberRoles: commands.changeMemberRoles,
     leaveMembers: commands.leaveMembers,
+    removeMembers: commands.removeMembers,
     listInvitations: queries.listInvitations,
     getInvitation: queries.getInvitation,
     listCandidates: queries.listCandidates,

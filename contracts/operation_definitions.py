@@ -117,7 +117,7 @@ OPERATION_DEFINITIONS = (
     OperationDefinition(
         tuple(OperationType(name, "aggregates", "account_setup_retry", deferred_admission_alias=True)
               for name in ("team_probe", "team_sync", "team_reverify", "team_join_request", "team_join", "team_invite",
-                           "team_accept", "team_outbox_drain", "team_member_roles", "team_member_leave")),
+                           "team_accept", "team_outbox_drain", "team_member_roles", "team_member_leave", "team_member_remove")),
         ("core.teams.runtime:register_actions",),
         HandlerRegistration(100, "team_handlers", "core.teams.runtime:register_handlers"),
     ),

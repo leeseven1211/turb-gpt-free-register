@@ -101,7 +101,9 @@ def finish_run(
                 status_value == "partial_success" and receipt == "confirmed"
                 and (_confirmed_account_setup_partial(cur, found, dependency_result)
                      or (found.get("task_type") == "team_member_leave"
-                         and dependency_result.get("remote_left") is True))
+                         and dependency_result.get("remote_left") is True)
+                     or (found.get("task_type") == "team_member_remove"
+                         and dependency_result.get("remote_removed") is True))
             )
             confirmed_plan_refresh = (
                 status_value in {"failed", "partial_success", "cancelled", "stopped"}

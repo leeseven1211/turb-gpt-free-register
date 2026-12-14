@@ -137,6 +137,7 @@ def build_task_templates(step, flow, standard_step):
         "team_accept": flow(standard_step("member_auth"), standard_step("accept"), standard_step("member_verify"), standard_step("persist")),
         "team_member_roles": flow(standard_step("manager_verify"), standard_step("state_check"), standard_step("role_change"), standard_step("persist")),
         "team_member_leave": flow(standard_step("member_auth"), standard_step("state_check"), standard_step("member_leave"), standard_step("persist")),
+        "team_member_remove": flow(standard_step("manager_verify"), standard_step("state_check"), standard_step("member_remove"), standard_step("persist")),
         "team_outbox_drain": flow(standard_step("dispatch")),
         "sentinel_maintenance_check": flow(standard_step("preflight"), standard_step("sentinel_check", depends_on=("preflight",))),
         "sales_sync": flow(

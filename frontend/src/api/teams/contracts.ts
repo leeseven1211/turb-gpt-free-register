@@ -39,6 +39,7 @@ export type TeamMemberDTO = Schemas['MemberDTO'];
 export type TeamMembersListResponse = Schemas['MemberList'];
 export type TeamMemberRolesPayload = Schemas['MemberRolesRequest'];
 export type TeamMemberLeavePayload = Schemas['MemberLeaveRequest'];
+export type TeamMemberRemovePayload = Schemas['MemberRemoveRequest'];
 export type TeamMemberTargetRole = TeamMemberRolesPayload['role'];
 export type TeamInvitationDTO = Schemas['InvitationDTO'];
 export type TeamInvitationsListResponse = Schemas['InvitationList'];
@@ -88,6 +89,7 @@ export interface TeamsApi {
   listMembers(teamId: TeamDecimalId, query: TeamMembersQuery, signal?: AbortSignal): Promise<TeamMembersListResponse>;
   changeMemberRoles(teamId: TeamDecimalId, payload: TeamMemberRolesPayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
   leaveMembers(teamId: TeamDecimalId, payload: TeamMemberLeavePayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
+  removeMembers(teamId: TeamDecimalId, payload: TeamMemberRemovePayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
   listInvitations(teamId: TeamDecimalId, query: TeamInvitationsQuery, signal?: AbortSignal): Promise<TeamInvitationsListResponse>;
   getInvitation(teamId: TeamDecimalId, invitationId: TeamDecimalId, signal?: AbortSignal): Promise<TeamInvitationDTO>;
   listCandidates(teamId: TeamDecimalId, query: TeamCandidatesQuery, signal?: AbortSignal): Promise<TeamCandidatesListResponse>;

@@ -71,6 +71,7 @@ export function createTeamCommands(): Pick<
   | 'reverifyTeam'
   | 'changeMemberRoles'
   | 'leaveMembers'
+  | 'removeMembers'
   | 'submitJoin'
   | 'inviteExternal'
   | 'continueInvitation'
@@ -147,6 +148,17 @@ export function createTeamCommands(): Pick<
         `member_leave:${id}`,
         'POST',
         `/api/teams/${id}/members/leave`,
+        { ...payload, member_ids: [...new Set(payload.member_ids.map(memberId => teamDecimalId(memberId, '成员 ID')))] },
+        signal,
+      );
+    },
+
+    removeMembers: (teamId, payload, signal) => {
+      const id = teamDecimalId(teamId, 'Team ID');
+      return teamMutate<TeamSyncActionResponse>(
+        `member_remove:${id}`,
+        'POST',
+        `/api/teams/${id}/members/remove`,
         { ...payload, member_ids: [...new Set(payload.member_ids.map(memberId => teamDecimalId(memberId, '成员 ID')))] },
         signal,
       );

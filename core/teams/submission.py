@@ -29,8 +29,10 @@ def enqueue_operation(conn, kind: str, payload: Mapping) -> dict:
     team_id = int(data["team_id"]) if data.get("team_id") else None
     team = execution_common._team(team_id, conn=conn) if team_id else {}
     account_id = None
-    if name == "team_invite" or (name in {"team_probe", "team_sync", "team_reverify", "team_member_roles"}
-                                and data.get("identity_child") is True):
+    if (name == "team_invite" or (name in {"team_probe", "team_sync", "team_reverify", "team_member_roles"}
+                                 and data.get("identity_child") is True)
+            or (name == "team_member_remove" and data.get("identity_child") is True
+                and not data.get("preflight_error") and not data.get("local_reconcile_only"))):
         account_id = data.get("manager_account_id") or team.get("manager_account_id")
     elif name == "team_accept" or (name == "team_member_leave"
                                    and data.get("identity_child") is True

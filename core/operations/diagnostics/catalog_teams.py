@@ -1,21 +1,22 @@
 """Team 与批量协调任务的原因目录。"""
 
 LEGACY_GROUPS = (
-    ("authentication", "identified", "team_auth_token_revoked team_auth_context_invalid team_permission_denied"),
+    ("authentication", "identified", "team_auth_token_revoked team_auth_context_invalid team_permission_denied team_member_remove_permission_denied"),
     ("authentication", "coarse", "team_auth_required"),
     ("transport", "coarse", "team_auth_network_failed team_remote_network_failed"),
     ("remote_service", "identified", """
         team_auth_response_invalid team_remote_response_invalid team_invite_rejected
-        team_member_leave_rejected team_invitation_expired team_invitation_revoked
+        team_member_leave_rejected team_member_remove_rejected team_invitation_expired team_invitation_revoked
     """),
     ("remote_service", "coarse", "team_remote_http_failed"),
-    ("resource", "identified", "team_account_busy team_member_leave_actor_unavailable team_workspace_not_visible"),
+    ("resource", "identified", "team_account_busy team_member_leave_actor_unavailable team_workspace_not_visible team_member_remove_manager_unavailable"),
     ("resource", "coarse", "team_workspace_unavailable"),
     ("account_state", "identified", """
         team_already_bound team_member_leave_manager team_member_leave_last_owner
         team_member_leave_deactivated_owner team_member_leave_member_missing team_member_leave_unlinked
         team_role_change_last_owner team_role_change_manager_demotion team_role_change_member_missing
         team_role_change_owner_required team_workspace_deactivated
+        team_member_remove_manager team_member_remove_last_owner team_member_remove_member_missing
     """),
     ("workflow", "identified", """
         account_identity_changed team_workspace_mismatch team_accept_unsupported team_invite_unsupported
@@ -24,15 +25,18 @@ LEGACY_GROUPS = (
         team_member_leave_manager_changed team_member_leave_newer_evidence team_member_leave_target_changed
         team_role_change_manager_changed team_role_change_member_ineligible team_role_change_members_incomplete
         team_role_change_target_changed team_role_change_too_early
+        team_member_remove_ineligible team_member_remove_members_incomplete team_member_remove_target_changed
+        team_member_remove_manager_changed team_member_remove_newer_evidence
+        team_member_remove_invitation_active team_member_remove_join_pending team_member_remove_in_progress
     """),
     ("workflow", "coarse", """
         team_child_failed team_execution_failed team_member_unconfirmed team_member_leave_unconfirmed
         team_role_change_unconfirmed team_workspace_access_unconfirmed team_workspace_status_check_failed
-        team_workspace_status_unknown
+        team_workspace_status_unknown team_member_remove_unconfirmed
     """),
     ("diagnostics", "coarse", """
         team_accept_receipt_missing team_invite_receipt_missing team_member_leave_receipt_missing
-        team_role_change_receipt_missing
+        team_role_change_receipt_missing team_member_remove_receipt_missing
     """),
     ("local_runtime", "identified", "team_execution_lost team_save_failed"),
     ("local_runtime", "coarse", "team_outbox_store_failed team_store_unavailable"),
@@ -42,6 +46,7 @@ COMPONENTS = ()
 OPERATIONS = (
     "team_probe", "team_sync", "team_reverify", "team_invite", "team_accept", "team_member_role",
     "team_member_leave", "team_member_leave_reconcile", "team_join", "team_join_request",
+    "team_member_remove", "team_member_remove_reconcile",
     "bulk_mutation", "bulk_terminate",
 )
 

@@ -33,6 +33,16 @@ describe('任务类型分类', () => {
     expect(taskTypeLabel('team_invite', 'team_invite')).toBe(label('task_type', 'team_invite'));
   });
 
+  it('母号移出成员归入 Team 管理，并提供任务和阶段中文名', () => {
+    const groups = taskTypeGroups([{value: 'team_member_remove', count: 0}], [], '移出成员');
+    expect(groups).toEqual([{key: 'team', label: 'Team 管理', options: [
+      {value: 'team_member_remove', label: 'Team 移出成员', count: 0},
+    ]}]);
+    expect(taskTypeLabel('team_member_remove', 'team_member_remove')).toBe('Team 移出成员');
+    expect(label('stage', 'manager_verify')).toBe('核验管理母号');
+    expect(label('stage', 'member_remove')).toBe('移出成员');
+  });
+
   it('按分类名、中文名和原始类型搜索，修剪空格并忽略大小写', () => {
     expect(taskTypeGroups([], [], '账号安全').map(group => group.key)).toEqual(['security']);
     expect(taskTypeGroups([], [], '接受邀请').flatMap(group => group.options.map(item => item.value)))

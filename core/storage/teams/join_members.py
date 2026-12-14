@@ -33,13 +33,11 @@ def _settle_confirmed_member_departure(db, team_id, invitation):
         return invitation
     email = str(invitation.get("email_snapshot") or "").strip().casefold()
     account_id = invitation["account_id"] or _account_by_email(db, email)
-    if account_id is None:
-        return invitation
     match_email = bool(email and _account_by_email(db, email) == account_id)
     members = r._all(db, f"""
         SELECT * FROM {r.table('team_members')} WHERE team_id=%s
           AND (account_id=%s OR (account_id IS NULL AND %s AND lower(btrim(COALESCE(email,'')))=%s))
-    """, (int(team_id), int(account_id), match_email, email))
+    """, (int(team_id), account_id, match_email, email))
     if any(member["membership_state"] == "joined" for member in members):
         return invitation
     team = r._require_team(db, team_id)
@@ -49,17 +47,23 @@ def _settle_confirmed_member_departure(db, team_id, invitation):
         if (invitation["last_verified_at"] is not None
                 and invitation["last_verified_at"] > member["last_verified_at"]):
             continue
-        receipt = r.find_member_leave_receipt(
-            team_id, member["id"], account_id=account_id,
+        receipt = r.find_member_remove_receipt(
+            team_id, member["id"], account_id=member["account_id"],
             remote_user_id=member["remote_user_id"], workspace_id=team["workspace_id"], conn=db,
         )
+        if receipt is None and account_id is not None:
+            receipt = r.find_member_leave_receipt(
+                team_id, member["id"], account_id=account_id,
+                remote_user_id=member["remote_user_id"], workspace_id=team["workspace_id"], conn=db,
+            )
         if receipt is None or _timestamp(receipt["facts"]["checked_at"]) > member["last_verified_at"]:
             continue
         saved = r._one(db, f"""
             UPDATE {r.table('team_invitations')} SET membership_state='left',active=FALSE,
               seat_reserved=FALSE,updated_at=now() WHERE team_id=%s AND id=%s RETURNING *
         """, (int(team_id), invitation["id"]))
-        _release_departed_ownership(db, team_id, account_id, email, match_email)
+        if account_id is not None:
+            _release_departed_ownership(db, team_id, account_id, email, match_email)
         return saved
     return invitation
 

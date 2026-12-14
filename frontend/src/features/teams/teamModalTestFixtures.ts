@@ -96,6 +96,7 @@ export function createStubTeamsApi(overrides: Partial<TeamsApi> = {}): TeamsApi 
     listMembers: vi.fn<TeamsApi['listMembers']>(),
     changeMemberRoles: vi.fn<TeamsApi['changeMemberRoles']>(),
     leaveMembers: vi.fn<TeamsApi['leaveMembers']>(),
+    removeMembers: vi.fn<TeamsApi['removeMembers']>(),
     listInvitations: vi.fn<TeamsApi['listInvitations']>(),
     getInvitation: vi.fn<TeamsApi['getInvitation']>(),
     listCandidates: vi.fn<TeamsApi['listCandidates']>(),

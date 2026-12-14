@@ -55,6 +55,7 @@ OPERATION_LABELS = {
     'team_accept': '接受 Team 邀请', 'team_auth': 'Team 身份认证', 'team_invite': '发送 Team 邀请',
     'team_join': '加入 Team', 'team_join_request': '处理 Team 加入请求', 'team_member_leave': '退出 Team',
     'team_member_leave_reconcile': '核验 Team 退出结果', 'team_member_role': '调整 Team 成员角色',
+    'team_member_remove': '移出 Team 成员', 'team_member_remove_reconcile': '核验 Team 移出结果',
     'team_probe': '探测 Team 工作区', 'team_reverify': '复核 Team 管理权限', 'team_sync': '同步 Team',
     'token_refresh': '刷新令牌', 'twofa_activate': '激活 2FA', 'twofa_candidate_check': '检查已有激活状态',
     'twofa_enroll': '申请 2FA 配置', 'workspace_select': '选择工作区',

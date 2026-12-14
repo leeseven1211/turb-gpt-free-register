@@ -197,7 +197,8 @@ def read_team_member_role_child_tasks(
     data = _mapping(parent_run.get("data"))
     if data.get("identity_child") is True:
         return []
-    round_key = "leave_round_run_id" if task_type == "team_member_leave" else "role_round_run_id"
+    round_key = {"team_member_leave": "leave_round_run_id",
+                 "team_member_remove": "remove_round_run_id"}.get(task_type, "role_round_run_id")
     round_run_id = _positive_int(data.get(round_key)) or int(parent_run["id"])
     cur.execute(
         f"""
@@ -222,12 +223,26 @@ def read_team_member_role_child_tasks(
         task = {"id": value.pop("child_task_id"), "task_type": value.pop("child_task_type")}
         task_data = _mapping(_common._decode(value.pop("child_data")))
         binding_keys = (("team_id", "workspace_id") if task_type == "team_member_leave" else
-                        ("team_id", "workspace_id", "manager_account_id", "manager_revision", "role"))
+                        ("team_id", "workspace_id", "manager_account_id", "manager_revision"))
+        if task_type == "team_member_roles":
+            binding_keys += ("role",)
         if any(str(task_data.get(key)) != str(data.get(key)) for key in binding_keys):
             continue
         run = _common._normalize_compatibility_run(_common._row(value) or {})
-        children.append((task, run, _mapping(task_data.get("member"))))
-    if task_type == "team_member_leave":
+        member = _mapping(task_data.get("member"))
+        if task_type == "team_member_remove":
+            run_data = _mapping(run.get("data"))
+            fixed = [item for page in _mapping(data.get("member_pages")).values()
+                     for item in page if isinstance(item, Mapping)]
+            identity = (_positive_int(member.get("member_id")), str(member.get("remote_user_id") or ""))
+            if (not all(identity) or any(str(run_data.get(key)) != str(data.get(key)) for key in binding_keys)
+                    or _positive_int(run_data.get("coordinator_run_id")) != round_run_id
+                    or _mapping(run_data.get("member")) != member
+                    or not any((_positive_int(item.get("member_id")), str(item.get("remote_user_id") or ""))
+                               == identity for item in fixed)):
+                continue
+        children.append((task, run, member))
+    if task_type in {"team_member_leave", "team_member_remove"}:
         by_member = {str(member.get("member_id")): (task, run, member) for task, run, member in children}
         children = list(by_member.values())
     run_ids = [int(run["id"]) for _, run, _ in children]

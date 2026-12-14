@@ -186,7 +186,7 @@ def historical_observation(run, evidence):
     task_type = run.get("task_type")
     summary = run.get("result_summary")
     if task_type not in {"bulk_mutation", "bulk_terminate", "task_terminate_bulk", "team_member_roles",
-                         "team_member_leave", "team_join_request"} or not isinstance(summary, Mapping):
+                         "team_member_leave", "team_member_remove", "team_join_request"} or not isinstance(summary, Mapping):
         return None
     groups = summary.get("reason_groups")
     if not isinstance(groups, list):
@@ -195,7 +195,7 @@ def historical_observation(run, evidence):
     fields = {"succeeded": "updated_count" if is_command else "success_count", "failed": "failed_count"}
     if is_command or task_type == "team_join_request":
         fields["skipped"] = "skipped_count"
-    if task_type == "team_member_leave":
+    if task_type in {"team_member_leave", "team_member_remove"}:
         fields["partial"] = "partial_count"
     if task_type == "team_join_request":
         fields["pending"] = "pending_count"

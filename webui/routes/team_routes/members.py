@@ -1,4 +1,4 @@
-"""Team 成员名单、角色调整及退出接口。"""
+"""Team 成员名单、角色调整、自退及母号移出接口。"""
 from __future__ import annotations
 
 from webui.routes.team_routes.common import (
@@ -32,3 +32,9 @@ def register_member_routes(bp, get_service):
     def leave_members(team_id):
         payload, key = _payload("member_leave")
         return _json(get_service().leave_members(team_id, payload, key), _ACTION, 202)
+
+    @bp.post("/api/teams/<team_id>/members/remove")
+    @_endpoint
+    def remove_members(team_id):
+        payload, key = _payload("member_remove")
+        return _json(get_service().remove_members(team_id, payload, key), _ACTION, 202)
