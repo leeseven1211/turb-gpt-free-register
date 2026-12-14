@@ -34,3 +34,25 @@ class OrmSalesTests(PostgresTestCase):
         self.assertEqual(shops.get_shop(shop['id'])['name'], '合成店铺')
         self.assertIsNone(sources.get_source('rolledback'))
 
+    def test_listing_lifecycle_keeps_statement_counts_and_mapped_inventory_writes(self):
+        from core.sales import store
+        shop = store.save_shop({'name': '生命周期店铺'})
+        product = store.replace_products(shop['id'], [{'external_product_id': 'synthetic'}])[0]
+        with mapped_operations() as mapped, query_count() as count:
+            item = store.add_item(source_id='local', account_id=17, email='lifecycle@example.test')
+        self.assertEqual(count.count, 4)
+        self.assertIn('sales_items', mapped['write'])
+        with mapped_operations() as mapped, query_count() as count:
+            store.freeze_listing(item['id'], shop_id=shop['id'], product_id=product['id'],
+                                 fingerprint='synthetic-fingerprint', delivery_ciphertext='synthetic-material')
+        self.assertEqual(count.count, 7)
+        self.assertIn('sales_item_events', mapped['write'])
+        with mapped_operations() as mapped, query_count() as count:
+            confirmed = store.confirm_inventory(item['id'], shop_id=shop['id'], product_id=product['id'],
+                                                external_inventory_id='synthetic-inventory')
+        self.assertEqual(count.count, 6)
+        self.assertEqual(confirmed['status'], 'listed')
+        with query_count() as count:
+            page = store.list_items()
+        self.assertEqual(count.count, 3)
+        self.assertEqual(page['total'], 1)

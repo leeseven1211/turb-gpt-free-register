@@ -1,14 +1,16 @@
 """读取候选账号的窄字段与团队占用范围。"""
 from __future__ import annotations
 
+from sqlalchemy import any_, func, or_, select
+from core.storage.orm.domain_commands import all_rows
+from core.storage.orm.record_entities import AccountIdentity as Account
 from core.storage import records
 from core.storage.teams.reads import _rows, _table
 
 
 def account_refs(account_ids, *, conn):
-    return {row["id"]: {"id": str(row["id"]), "email": row["email"], "archived": bool(row["archived"])}
-            for row in _rows(conn, f"SELECT id,email,archived FROM {_table(records.ACCOUNTS.name)} "
-                                   "WHERE id=ANY(%s::bigint[])", (list(map(int, account_ids)),))}
+    rows = all_rows(conn, select(Account.id, Account.email, Account.archived).where(Account.id == any_(list(map(int, account_ids)))))
+    return {row["id"]: {"id": str(row["id"]), "email": row["email"], "archived": bool(row["archived"])} for row in rows}
 
 
 def _matches_account(alias, email_column):
@@ -56,6 +58,5 @@ def candidate_page(query, *, page, page_size, conn):
 
 
 def find_candidate_accounts(ids, emails, *, conn):
-    return _rows(conn, f"SELECT id,email FROM {_table(records.ACCOUNTS.name)} "
-                       "WHERE id=ANY(%s::bigint[]) OR lower(btrim(COALESCE(email,'')))=ANY(%s::text[]) ORDER BY id",
-                 (ids, emails))
+    return all_rows(conn, select(Account.id, Account.email).where(or_(Account.id == any_(ids),
+        func.lower(func.btrim(func.coalesce(Account.email, ""))) == any_(emails))).order_by(Account.id))

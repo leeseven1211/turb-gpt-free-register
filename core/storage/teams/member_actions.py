@@ -1,6 +1,12 @@
 """成员操作固定轮次的子任务和远端回执读取。"""
 
 from datetime import datetime
+from sqlalchemy import func, literal, select, update
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
+from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.domain_commands import all_rows, columns, equal, one
+from core.storage.orm.team_entities import TeamExecutionReceipt as Receipt, TeamMember as Member
+
 
 from psycopg.rows import dict_row
 
@@ -9,29 +15,18 @@ from core.storage.teams.read_common import _connection, _rows, _table
 
 
 def read_member_runs(conn, task_id, round_id, *, task_type):
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT t.id AS task_id,t.data->'member'->>'member_id' AS member_id,"
-            f"r.id AS run_id,r.status,r.result_summary,r.error_code "
-            f"FROM {common._table('operation_tasks')} t "
-            f"JOIN {common._table('operation_runs')} r ON r.id=t.last_run_id "
-            "WHERE t.parent_task_id=%s AND t.task_type=%s "
-            "AND t.data->>'coordinator_run_id'=%s ORDER BY t.id",
-            (int(task_id), task_type, str(round_id)),
-        )
-        return cur.fetchall()
+    return all_rows(conn, select(Task.id.label("task_id"), Task.data["member"]["member_id"].astext.label("member_id"),
+        Run.id.label("run_id"), Run.status, Run.result_summary, Run.error_code).join(Run, Run.id == Task.last_run_id).where(
+            Task.parent_task_id == int(task_id), equal(Task.task_type, task_type), Task.data["coordinator_run_id"].astext == str(round_id))
+        .order_by(Task.id), schema=common._schema_name())
 
 
 def find_member_leave_receipt(team_id, member_id, *, account_id, remote_user_id, workspace_id, conn=None):
     """恢复时读取精确成员身份的已确认远端退出回执，不依赖当前管理母号。"""
     with _connection(conn) as db:
-        rows = _rows(db, f"""
-            SELECT * FROM {_table('team_execution_receipts')}
-            WHERE team_id=%s AND workspace_id=%s AND kind='member_leave'
-              AND facts->>'member_id'=%s AND facts->>'actor_account_id'=%s
-              AND facts->>'remote_user_id'=%s AND facts->'verified'='true'::jsonb
-            ORDER BY id DESC
-        """, (int(team_id), workspace_id, str(member_id), str(account_id), remote_user_id))
+        rows = all_rows(db, select(*columns(Receipt)).where(Receipt.team_id == int(team_id), equal(Receipt.workspace_id, workspace_id),
+            Receipt.kind == "member_leave", Receipt.facts["member_id"].astext == str(member_id), Receipt.facts["actor_account_id"].astext == str(account_id),
+            equal(Receipt.facts["remote_user_id"].astext, remote_user_id), Receipt.facts["verified"] == literal(True, type_=JSONB)).order_by(Receipt.id.desc()))
         for row in rows:
             try:
                 checked = datetime.fromisoformat(str(row["facts"].get("checked_at")).replace("Z", "+00:00"))
@@ -68,8 +63,6 @@ def apply_member_role_receipt(team_id, member_id, *, remote_user_id, role,
             r._error("team_role_change_target_changed", "远端成员身份发生变化")
         if member["last_verified_at"] is not None and at < member["last_verified_at"]:
             return member
-        return r._one(db, f"""
-            UPDATE {r.table('team_members')} SET role=%s,last_verified_at=%s,
-                last_task_id=%s,last_run_id=%s,execution_status='success',updated_at=now()
-            WHERE team_id=%s AND id=%s RETURNING *
-        """, (role, at, task_id, run_id, int(team_id), int(member_id)))
+        return one(db, update(Member).where(Member.team_id == int(team_id), Member.id == int(member_id)).values(
+            role=role, last_verified_at=at, last_task_id=task_id, last_run_id=run_id, execution_status="success", updated_at=func.now())
+            .returning(*columns(Member)))

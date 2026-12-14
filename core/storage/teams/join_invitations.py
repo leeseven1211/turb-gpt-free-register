@@ -1,6 +1,12 @@
 """Team 邀请意图、容量读取和名额预留。"""
 from __future__ import annotations
 
+from sqlalchemy import func, insert, or_, select, update
+from core.storage.orm.domain_commands import columns, equal, execute, one
+from core.storage.orm.team_entities import TeamInvitation as Invitation, TeamMember as Member, TeamOwnership as Ownership, TeamJoinItem as Item
+from core.storage.orm.record_entities import AccountIdentity
+
+
 from core.storage.teams.join_members import _settle_confirmed_member_departure
 from core.teams.domain import capacity as evaluate_capacity
 
@@ -8,8 +14,8 @@ from core.teams.domain import capacity as evaluate_capacity
 def _invitation(db, team_id, invitation_id, *, lock=False):
     from core.storage.teams import repository as r
 
-    row = r._one(db, f"SELECT * FROM {r.table('team_invitations')} WHERE team_id=%s AND id=%s" +
-                 (" FOR UPDATE" if lock else ""), (int(team_id), int(invitation_id)))
+    statement = select(*columns(Invitation)).where(Invitation.team_id == int(team_id), Invitation.id == int(invitation_id))
+    row = one(db, statement.with_for_update() if lock else statement)
     if row is None:
         r._error("invitation_not_found", "邀请不存在", status=404)
     return row
@@ -18,20 +24,17 @@ def _invitation(db, team_id, invitation_id, *, lock=False):
 def _find_intent(db, team_id, *, account_id=None, email=None, remote_id=None):
     from core.storage.teams import repository as r
 
-    conditions, values = [], [int(team_id)]
+    conditions = []
     if account_id is not None:
-        conditions.append("account_id=%s")
-        values.append(int(account_id))
+        conditions.append(Invitation.account_id == int(account_id))
     if email:
-        conditions.append("lower(btrim(COALESCE(email_snapshot,'')))=%s")
-        values.append(str(email).strip().casefold())
+        conditions.append(func.lower(func.btrim(func.coalesce(Invitation.email_snapshot, ""))) == str(email).strip().casefold())
     if remote_id:
-        conditions.append("remote_invitation_id=%s")
-        values.append(remote_id)
+        conditions.append(Invitation.remote_invitation_id == remote_id)
     if not conditions:
         return None
-    return r._one(db, f"SELECT * FROM {r.table('team_invitations')} WHERE team_id=%s AND ({' OR '.join(conditions)}) "
-                  "ORDER BY (account_id IS NOT NULL) DESC,id LIMIT 1 FOR UPDATE", values)
+    return one(db, select(*columns(Invitation)).where(Invitation.team_id == int(team_id), or_(*conditions)).order_by(
+        Invitation.account_id.is_not(None).desc(), Invitation.id).limit(1).with_for_update())
 
 
 def prepare_external_invitation(team_id, email, *, conn=None):
@@ -43,8 +46,8 @@ def prepare_external_invitation(team_id, email, *, conn=None):
         r._error("parameter_invalid", "邮箱不能为空", status=422)
     with r._write_connection(conn) as db:
         team = r._require_team(db, team_id, lock=True)
-        managed = r._one(db, f"SELECT id FROM {r.table(r.records.ACCOUNTS.name)} "
-                         "WHERE lower(btrim(COALESCE(email,'')))=%s LIMIT 1", (normalized,))
+        managed = one(db, select(AccountIdentity.id).where(
+            func.lower(func.btrim(func.coalesce(AccountIdentity.email, ""))) == normalized).limit(1))
         if managed is not None:
             r._error("account_managed", "此邮箱已由本系统管理，请使用“加入账号”。", status=409)
         invitation = _find_intent(db, team_id, email=normalized)
@@ -52,11 +55,8 @@ def prepare_external_invitation(team_id, email, *, conn=None):
             if not invitation["invite_only"]:
                 r._error("account_managed", "此邮箱已有本系统账号的加入记录，请从“加入账号”继续。", status=409)
             return invitation
-        return r._one(db, f"""
-            INSERT INTO {r.table('team_invitations')}
-              (team_id,target_key,email_snapshot,invite_only,manager_revision)
-            VALUES (%s,%s,%s,TRUE,%s) RETURNING *
-        """, (int(team_id), f"email:{normalized}", normalized, team["manager_revision"]))
+        return one(db, insert(Invitation).values(team_id=int(team_id), target_key=f"email:{normalized}",
+            email_snapshot=normalized, invite_only=True, manager_revision=team["manager_revision"]).returning(*columns(Invitation)))
 
 
 def _occupancy_sql():
@@ -115,8 +115,7 @@ def reserve_capacity(team_id, invitation_id, *, for_invite=True, conn=None):
         invitation = _invitation(db, team_id, invitation_id, lock=True)
         capacity = get_capacity(team_id, conn=db)
         if invitation["account_id"] is not None and not invitation["invite_only"]:
-            owner = r._one(db, f"SELECT team_id FROM {r.table('team_account_ownership')} WHERE account_id=%s",
-                           (invitation["account_id"],))
+            owner = one(db, select(Ownership.team_id).where(Ownership.account_id == invitation["account_id"]))
             if owner is None or owner["team_id"] != int(team_id):
                 return {"reserved": False, "reason_code": "already_in_another_team", "capacity": capacity}
         own_place = invitation["seat_reserved"] or invitation["invitation_state"] == "pending" or invitation["membership_state"] == "joined"
@@ -150,36 +149,22 @@ def update_invitation(team_id, invitation_id, *, changes, execution_fence=None, 
             return old
         if not changes:
             return old
-        fields, values = zip(*changes.items())
-        row = r._one(db, f"UPDATE {r.table('team_invitations')} SET " +
-                      ",".join(f"{field}=%s" for field in fields) +
-                      ",updated_at=now() WHERE team_id=%s AND id=%s RETURNING *",
-                      (*values, int(team_id), int(invitation_id)))
+        row = one(db, update(Invitation).where(Invitation.team_id == int(team_id), Invitation.id == int(invitation_id)).values(
+            **changes, updated_at=func.now()).returning(*columns(Invitation)))
         if old["last_run_id"] is None and row["last_run_id"] is not None:
-            # outbox 恢复首次创建执行时，把此前尚无引用的受理回执绑定到同一 Run。
-            with db.cursor() as cur:
-                cur.execute(f"""
-                    UPDATE {r.table('team_join_request_items')} SET task_id=%s,run_id=%s,updated_at=now()
-                    WHERE invitation_id=%s AND acceptance_status IN ('accepted','reused')
-                      AND task_id IS NULL AND run_id IS NULL
-                """, (row["last_task_id"], row["last_run_id"], int(invitation_id)))
+            # 恢复首次执行时只绑定原来没有执行引用的受理回执。
+            execute(db, update(Item).where(Item.invitation_id == int(invitation_id),
+                Item.acceptance_status.in_(("accepted", "reused")), Item.task_id.is_(None), Item.run_id.is_(None)).values(
+                    task_id=row["last_task_id"], run_id=row["last_run_id"], updated_at=func.now()))
         if set(changes) & {"execution_status", "reason_code", "error_message"}:
-            # 请求回执跟随它实际引用的 Run；人工重跑的新 Run 不改写旧批次结果。
-            with db.cursor() as cur:
-                cur.execute(f"""
-                    UPDATE {r.table('team_join_request_items')} SET execution_status=%s,
-                      reason_code=%s,message=%s,updated_at=now()
-                    WHERE invitation_id=%s AND acceptance_status IN ('accepted','reused')
-                      AND task_id IS NOT DISTINCT FROM %s AND run_id IS NOT DISTINCT FROM %s
-                """, (row["execution_status"], row["reason_code"], row["error_message"], int(invitation_id),
-                      row["last_task_id"], row["last_run_id"]))
-                if "execution_status" in changes:
-                    cur.execute(f"""
-                        UPDATE {r.table('team_members')} SET execution_status=%s,updated_at=now()
-                        WHERE team_id=%s AND account_id=%s
-                          AND last_task_id IS NOT DISTINCT FROM %s AND last_run_id IS NOT DISTINCT FROM %s
-                    """, (row["execution_status"], int(team_id), row["account_id"],
-                          row["last_task_id"], row["last_run_id"]))
+            # 原受理回执只追踪它实际关联的 Run。
+            execute(db, update(Item).where(Item.invitation_id == int(invitation_id), Item.acceptance_status.in_(("accepted", "reused")),
+                Item.task_id.is_not_distinct_from(row["last_task_id"]), Item.run_id.is_not_distinct_from(row["last_run_id"])).values(
+                    execution_status=row["execution_status"], reason_code=row["reason_code"], message=row["error_message"], updated_at=func.now()))
+            if "execution_status" in changes:
+                execute(db, update(Member).where(Member.team_id == int(team_id), equal(Member.account_id, row["account_id"]),
+                    Member.last_task_id.is_not_distinct_from(row["last_task_id"]), Member.last_run_id.is_not_distinct_from(row["last_run_id"])).values(
+                        execution_status=row["execution_status"], updated_at=func.now()))
         if "execution_status" in changes and row["execution_status"] not in r.ACTIVE_STATUSES:
             row = _settle_confirmed_member_departure(db, team_id, row)
         return row
@@ -190,8 +175,6 @@ def start_invitation_execution(team_id, invitation_id, *, task_id, run_id, conn=
 
     with r._write_connection(conn) as db:
         r._require_team(db, team_id, lock=True)
-        return r._one(db, f"""
-            UPDATE {r.table('team_invitations')} SET execution_fence=execution_fence+1,
-              last_task_id=%s,last_run_id=%s,execution_status='running',active=TRUE,updated_at=now()
-            WHERE team_id=%s AND id=%s RETURNING *
-        """, (int(task_id), int(run_id), int(team_id), int(invitation_id)))
+        return one(db, update(Invitation).where(Invitation.team_id == int(team_id), Invitation.id == int(invitation_id)).values(
+            execution_fence=Invitation.execution_fence + 1, last_task_id=int(task_id), last_run_id=int(run_id),
+            execution_status="running", active=True, updated_at=func.now()).returning(*columns(Invitation)))

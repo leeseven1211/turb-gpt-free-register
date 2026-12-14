@@ -1,6 +1,11 @@
 """Team 固定名单受理和仓储兼容入口。"""
 from __future__ import annotations
 
+from sqlalchemy import func, insert, select, update
+from core.storage.orm.domain_commands import columns, one
+from core.storage.orm.team_entities import TeamJoinItem as Item, TeamJoinRequest as Request, TeamInvitation as Invitation
+
+
 from core.storage.teams.join_invitations import (
     _find_intent,
     _invitation,
@@ -53,15 +58,13 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
         if request is None:
             r._error("join_request_not_found", "加入请求不存在", status=404)
         _lock_request_execution(db, request)
-        item = r._one(db, f"SELECT * FROM {r.table('team_join_request_items')} WHERE request_id=%s AND ordinal=%s FOR UPDATE",
-                      (int(request_id), int(ordinal)))
+        item = one(db, select(*columns(Item)).where(Item.request_id == int(request_id), Item.ordinal == int(ordinal)).with_for_update())
         if item is None or item["acceptance_status"] != "pending":
             return item
         supplied = None
         invite_only = False
         if item.get("input_invitation_id") is not None:
-            supplied = r._one(db, f"SELECT * FROM {r.table('team_invitations')} WHERE team_id=%s AND id=%s",
-                              (int(team_id), item["input_invitation_id"]))
+            supplied = one(db, select(*columns(Invitation)).where(Invitation.team_id == int(team_id), Invitation.id == item["input_invitation_id"]))
             if supplied is None:
                 return mark_join_item(team_id, request_id, ordinal, changes={
                     "acceptance_status": "skipped", "reason_code": "invitation_not_found",
@@ -108,9 +111,8 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
                     "acceptance_status": "skipped", "reason_code": "already_in_another_team",
                     "message": "已属其他Team"}, conn=db)
         if intent and intent["account_id"] is None and not invite_only:
-            intent = r._one(db, f"UPDATE {r.table('team_invitations')} SET account_id=%s,updated_at=now() "
-                            "WHERE team_id=%s AND id=%s AND account_id IS NULL RETURNING *",
-                            (int(account_id), int(team_id), intent["id"]))
+            intent = one(db, update(Invitation).where(Invitation.team_id == int(team_id), Invitation.id == intent["id"],
+                Invitation.account_id.is_(None)).values(account_id=int(account_id), updated_at=func.now()).returning(*columns(Invitation)))
         if intent and intent["execution_status"] in r.ACTIVE_STATUSES:
             return mark_join_item(team_id, request_id, ordinal, changes={
                 "account_id": account_id, "invitation_id": intent["id"], "acceptance_status": "reused",
@@ -118,12 +120,9 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
                 "execution_status": intent["execution_status"], "reason_code": None,
             }, conn=db)
         if intent is None:
-            intent = r._one(db, f"""
-                INSERT INTO {r.table('team_invitations')}
-                  (team_id,target_key,account_id,email_snapshot,execution_status,manager_revision)
-                VALUES (%s,%s,%s,%s,'queued',%s) RETURNING *
-            """, (int(team_id), f"account:{account_id}", account_id,
-                  item["email_snapshot"] or state["email"], team["manager_revision"]))
+            intent = one(db, insert(Invitation).values(team_id=int(team_id), target_key=f"account:{account_id}", account_id=account_id,
+                email_snapshot=item["email_snapshot"] or state["email"], execution_status="queued", manager_revision=team["manager_revision"])
+                .returning(*columns(Invitation)))
         if not invite_only:
             r._claim_ownership(db, account_id, team_id, kind="intent", invitation_id=intent["id"])
         capacity = get_capacity(team_id, conn=db)
@@ -178,7 +177,7 @@ def accept_join_window(request_id, *, limit=100, task_factory=None):
     from core.storage.teams import repository as r
 
     with r._connection() as db:
-        request = r._one(db, f"SELECT team_id FROM {r.table('team_join_requests')} WHERE id=%s", (int(request_id),))
+        request = one(db, select(Request.team_id).where(Request.id == int(request_id)))
         if request is None:
             return []
         items = get_pending_join_items(request_id, limit=limit, conn=db)

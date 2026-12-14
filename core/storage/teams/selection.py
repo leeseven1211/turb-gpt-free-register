@@ -5,13 +5,16 @@ from contextlib import contextmanager
 
 from psycopg.rows import dict_row
 
+from sqlalchemy import any_, select
+from core.storage.orm.domain_commands import all_rows
+from core.storage.orm.record_entities import AccountIdentity as Account
 from core.storage import records
 from core.storage.operations import bulk_common
 from core.storage.teams.reads import _rows, _table
 
 
 def preflight_accounts(conn, ids):
-    rows = _rows(conn, f"SELECT id,email,deactivated FROM {_table(records.ACCOUNTS.name)} WHERE id=ANY(%s)", (ids,))
+    rows = all_rows(conn, select(Account.id, Account.email, Account.deactivated).where(Account.id == any_(ids)))
     return {int(row["id"]): row for row in rows}
 
 

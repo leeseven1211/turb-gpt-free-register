@@ -1,6 +1,13 @@
 """Team 加入执行与成员离开回执的持久化。"""
 from __future__ import annotations
 
+import json
+from sqlalchemy import any_, case, func, insert, or_, select, update
+from core.storage.orm.domain_commands import all_rows, columns, equal, execute, json_value, one
+from core.storage.orm.team_predicates import identity, normalized
+from core.storage.orm.team_entities import TeamExecutionReceipt as Receipt, TeamMember as Member, TeamInvitation as Invitation, TeamJoinRequest as Request, TeamJoinItem as Item
+
+
 from core.storage.teams.join_invitations import _invitation, update_invitation
 from core.storage.teams.join_members import (
     _account_by_email, _apply_member, _refresh_known_counts, _release_departed_ownership, _timestamp,
@@ -28,17 +35,10 @@ def apply_member_leave_receipt(team_id, member_id, *, account_id, remote_user_id
             r._error("team_member_leave_target_changed", "退出成员的账号或远端身份已变化")
         email = str(member.get("email") or "").strip().casefold()
         match_email = bool(email and _account_by_email(db, email) == account_id)
-        members = r._all(db, f"""
-            SELECT * FROM {r.table('team_members')} WHERE team_id=%s
-              AND (account_id=%s OR (account_id IS NULL AND %s AND lower(btrim(COALESCE(email,'')))=%s))
-            ORDER BY id FOR UPDATE
-        """, (int(team_id), account_id, match_email, email))
-        invitations = r._all(db, f"""
-            SELECT * FROM {r.table('team_invitations')} WHERE team_id=%s
-              AND (account_id=%s OR (account_id IS NULL AND %s
-                AND lower(btrim(COALESCE(email_snapshot,'')))=%s))
-            ORDER BY id FOR UPDATE
-        """, (int(team_id), account_id, match_email, email))
+        members = all_rows(db, select(*columns(Member)).where(Member.team_id == int(team_id),
+            identity(Member, account_id, email, match_email)).order_by(Member.id).with_for_update())
+        invitations = all_rows(db, select(*columns(Invitation)).where(Invitation.team_id == int(team_id),
+            identity(Invitation, account_id, email, match_email, email_field="email_snapshot")).order_by(Invitation.id).with_for_update())
         newer_member = any(
             item["membership_state"] == "joined" and (
                 (item["last_verified_at"] is not None and item["last_verified_at"] > at)
@@ -54,45 +54,29 @@ def apply_member_leave_receipt(team_id, member_id, *, account_id, remote_user_id
             return {"member": member, "local_binding_released": False,
                     "reason_code": "team_member_leave_newer_evidence", "superseded": True}
         member_ids = [item["id"] for item in members]
-        with db.cursor() as cur:
-            cur.execute(f"""
-                UPDATE {r.table('team_members')} SET membership_state='left',last_verified_at=%s,
-                  last_task_id=%s,last_run_id=%s,execution_status='success',updated_at=now()
-                WHERE team_id=%s AND id=ANY(%s::bigint[])
-                  AND (last_verified_at IS NULL OR last_verified_at<=%s)
-            """, (at, task_id, run_id, int(team_id), member_ids, at))
+        execute(db, update(Member).where(Member.team_id == int(team_id), Member.id == any_(member_ids),
+            or_(Member.last_verified_at.is_(None), Member.last_verified_at <= at)).values(membership_state="left", last_verified_at=at,
+                last_task_id=task_id, last_run_id=run_id, execution_status="success", updated_at=func.now()))
         for invitation in invitations:
             if invitation["last_verified_at"] is not None and invitation["last_verified_at"] > at:
                 continue
             ongoing = (invitation["invitation_state"] == "pending"
                        or invitation["execution_status"] in r.ACTIVE_STATUSES)
             # 独立的待接受邀请、正在执行的加入任务保留原占用。已结束的旧执行围栏失效。
-            r._one(db, f"""
-                UPDATE {r.table('team_invitations')} SET membership_state='left',last_verified_at=%s,
-                  active=CASE WHEN %s THEN active ELSE FALSE END,
-                  seat_reserved=CASE WHEN %s THEN seat_reserved ELSE FALSE END,
-                  execution_fence=execution_fence+CASE WHEN %s THEN 0 ELSE 1 END,updated_at=now()
-                WHERE id=%s AND team_id=%s RETURNING id
-            """, (at, ongoing, ongoing, ongoing, invitation["id"], int(team_id)))
-        invitation_active = r._one(db, f"""
-            SELECT 1 FROM {r.table('team_invitations')} WHERE team_id=%s
-              AND (account_id=%s OR (account_id IS NULL AND %s
-                AND lower(btrim(COALESCE(email_snapshot,'')))=%s))
-              AND (active OR seat_reserved OR invitation_state='pending' OR membership_state='joined'
-                OR execution_status=ANY(%s::text[])) LIMIT 1
-        """, (int(team_id), account_id, match_email, email, list(r.ACTIVE_STATUSES))) is not None
+            one(db, update(Invitation).where(Invitation.id == invitation["id"], Invitation.team_id == int(team_id)).values(
+                membership_state="left", last_verified_at=at, active=case((ongoing, Invitation.active), else_=False),
+                seat_reserved=case((ongoing, Invitation.seat_reserved), else_=False),
+                execution_fence=Invitation.execution_fence + (0 if ongoing else 1), updated_at=func.now()).returning(Invitation.id))
+        invitation_active = one(db, select(Invitation.id).where(Invitation.team_id == int(team_id),
+            identity(Invitation, account_id, email, match_email, email_field="email_snapshot"),
+            or_(Invitation.active, Invitation.seat_reserved, Invitation.invitation_state == "pending", Invitation.membership_state == "joined",
+                Invitation.execution_status == any_(list(r.ACTIVE_STATUSES)))).limit(1)) is not None
         is_manager = team["manager_account_id"] == account_id
         if not invitation_active and not is_manager:
             _release_departed_ownership(db, team_id, account_id, email, match_email)
-        join_pending = r._one(db, f"""
-            SELECT 1 FROM {r.table('team_join_request_items')} item
-            JOIN {r.table('team_join_requests')} request ON request.id=item.request_id
-            WHERE request.team_id=%s AND request.created_at<=%s
-              AND request.status IN ('preparing','queued','running','waiting')
-              AND item.acceptance_status='pending'
-              AND (item.account_id=%s OR (item.account_id IS NULL AND %s
-                AND lower(btrim(COALESCE(item.email_snapshot,'')))=%s)) LIMIT 1
-        """, (int(team_id), at, account_id, match_email, email)) is not None
+        join_pending = one(db, select(Item.request_id).join(Request, Request.id == Item.request_id).where(
+            Request.team_id == int(team_id), Request.created_at <= at, Request.status.in_(("preparing", "queued", "running", "waiting")),
+            Item.acceptance_status == "pending", identity(Item, account_id, email, match_email, email_field="email_snapshot")).limit(1)) is not None
         _refresh_known_counts(db, team_id)
         reason = None
         if join_pending:
@@ -115,7 +99,7 @@ def save_execution_receipt(team_id, *, request_key, workspace_id, manager_accoun
         if workspace_id != team["workspace_id"]:
             r._error("team_workspace_mismatch", "回执工作区不符")
         r.records.advisory_xact_lock(db, f"team-receipt:{r.postgres.schema_name()}:{request_key}")
-        old = r._one(db, f"SELECT * FROM {r.table('team_execution_receipts')} WHERE request_key=%s", (request_key,))
+        old = one(db, select(*columns(Receipt)).where(equal(Receipt.request_key, request_key)))
         if old is not None:
             if (old["team_id"], old["invitation_id"], old["workspace_id"], old["kind"],
                 old["manager_account_id"], old["manager_revision"], old["execution_fence"]) != (
@@ -125,12 +109,9 @@ def save_execution_receipt(team_id, *, request_key, workspace_id, manager_accoun
                 r._error("idempotency_conflict", "远端回执键冲突")
             return old
         intent = _invitation(db, team_id, invitation_id, lock=True) if invitation_id is not None else None
-        row = r._one(db, f"""
-            INSERT INTO {r.table('team_execution_receipts')}
-              (team_id,invitation_id,request_key,workspace_id,manager_account_id,manager_revision,execution_fence,kind,facts)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb) RETURNING *
-        """, (int(team_id), invitation_id, request_key, workspace_id, int(manager_account_id),
-              int(manager_revision), int(execution_fence), kind, r._json(facts)))
+        row = one(db, insert(Receipt).values(team_id=int(team_id), invitation_id=invitation_id, request_key=request_key,
+            workspace_id=workspace_id, manager_account_id=int(manager_account_id), manager_revision=int(manager_revision),
+            execution_fence=int(execution_fence), kind=kind, facts=json_value(json.loads(r._json(facts)))).returning(*columns(Receipt)))
         # 回执总保留。当前事实只接受相同执行围栏，管理配置版本变化不抹掉原动作成果。
         observed_at = _timestamp(facts.get("observed_at") or facts.get("last_verified_at"))
         newer_fact = intent is not None and observed_at is not None and intent["last_verified_at"] is not None and (
@@ -142,13 +123,9 @@ def save_execution_receipt(team_id, *, request_key, workspace_id, manager_accoun
                                                    "local_saved", "last_verified_at") if key in facts}
             if (changes.get("membership_state") == "joined" and not intent["invite_only"]
                     and intent["account_id"] is not None and observed_at is not None):
-                departed = r._one(db, f"""
-                    SELECT 1 FROM {r.table('team_members')} m
-                    WHERE m.team_id=%s AND m.account_id=%s AND m.membership_state='left'
-                      AND m.last_verified_at>%s
-                      AND lower(btrim(COALESCE(m.email,'')))=lower(btrim(COALESCE(%s,'')))
-                    LIMIT 1
-                """, (int(team_id), intent["account_id"], observed_at, intent["email_snapshot"]))
+                departed = one(db, select(Member.id).where(Member.team_id == int(team_id), equal(Member.account_id, intent["account_id"]),
+                    Member.membership_state == "left", Member.last_verified_at > observed_at,
+                    normalized(Member.email) == func.lower(func.btrim(func.coalesce(intent["email_snapshot"], "")))).limit(1))
                 if departed:
                     changes.pop("membership_state")
                     changes.pop("last_verified_at", None)

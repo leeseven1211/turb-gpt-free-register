@@ -2,6 +2,13 @@
 from __future__ import annotations
 
 import uuid
+import json
+from datetime import timedelta
+
+from sqlalchemy import func, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm.domain_commands import columns, json_value, one
+from core.storage.orm.team_entities import TeamOutbox
 
 from core.storage.teams.notifications import signal_change
 
@@ -10,11 +17,10 @@ def enqueue_outbox(kind, aggregate_type, aggregate_id, payload, *, dedupe_key, c
     from core.storage.teams import repository as r
 
     with r._write_connection(conn) as db:
-        event = r._one(db, f"""
-            INSERT INTO {r.table('team_outbox')}(kind,aggregate_type,aggregate_id,payload,dedupe_key)
-            VALUES (%s,%s,%s,%s::jsonb,%s)
-            ON CONFLICT(dedupe_key) DO UPDATE SET dedupe_key=EXCLUDED.dedupe_key RETURNING *
-        """, (kind, aggregate_type, int(aggregate_id), r._json(payload), dedupe_key))
+        statement = insert(TeamOutbox).values(kind=kind, aggregate_type=aggregate_type,
+            aggregate_id=int(aggregate_id), payload=json_value(json.loads(r._json(payload))), dedupe_key=dedupe_key)
+        event = one(db, statement.on_conflict_do_update(index_elements=[TeamOutbox.dedupe_key],
+            set_={"dedupe_key": statement.excluded.dedupe_key}).returning(*columns(TeamOutbox)))
         if event["status"] == "pending":
             signal_change(db)
         return event
@@ -44,21 +50,22 @@ def complete_outbox(outbox_id, lease_token, *, result=None, conn=None):
     from core.storage.teams import repository as r
 
     with r._write_connection(conn) as db:
-        return r._one(db, f"""
-            UPDATE {r.table('team_outbox')} SET status='completed',lease_token=NULL,lease_until=NULL,updated_at=now()
-            WHERE id=%s AND status='processing' AND lease_token=%s AND lease_until>now() RETURNING id
-        """, (int(outbox_id), lease_token)) is not None
+        return one(db, update(TeamOutbox).where(
+            TeamOutbox.id == int(outbox_id), TeamOutbox.status == "processing",
+            TeamOutbox.lease_token == lease_token, TeamOutbox.lease_until > func.now(),
+        ).values(status="completed", lease_token=None, lease_until=None, updated_at=func.now()).returning(TeamOutbox.id)) is not None
 
 
 def release_outbox(outbox_id, lease_token, *, error=None, delay_seconds=5, conn=None):
     from core.storage.teams import repository as r
 
     with r._write_connection(conn) as db:
-        released = r._one(db, f"""
-            UPDATE {r.table('team_outbox')} SET status='pending',lease_token=NULL,lease_until=NULL,
-              available_at=now()+(%s * interval '1 second'),last_error=%s,updated_at=now()
-            WHERE id=%s AND status='processing' AND lease_token=%s AND lease_until>now() RETURNING id
-        """, (float(delay_seconds), str(error)[:1200] if error else None, int(outbox_id), lease_token)) is not None
+        released = one(db, update(TeamOutbox).where(
+            TeamOutbox.id == int(outbox_id), TeamOutbox.status == "processing",
+            TeamOutbox.lease_token == lease_token, TeamOutbox.lease_until > func.now(),
+        ).values(status="pending", lease_token=None, lease_until=None,
+                 available_at=func.now() + timedelta(seconds=float(delay_seconds)),
+                 last_error=str(error)[:1200] if error else None, updated_at=func.now()).returning(TeamOutbox.id)) is not None
         if released:
             signal_change(db)
         return released

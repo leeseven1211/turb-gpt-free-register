@@ -5,6 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from sqlalchemy import any_, select
+from core.storage.orm.domain_commands import all_rows, columns, equal
+from core.storage.orm.operation_entities import OperationEvent
+from core.storage.orm.team_entities import TeamMember
+
+
 from core.storage.operations import common as _common
 from core.storage.operations.team_progress_projection import (
     _child_view,
@@ -138,16 +144,9 @@ def read_team_join_child_tasks(
     valid_runs = [run for _, run in rows.values()]
     events_by_run: dict[int, list[dict[str, Any]]] = {int(run["id"]): [] for run in valid_runs}
     if valid_runs:
-        cur.execute(
-            f"""
-            SELECT e.*
-            FROM {_common._table('operation_events')} e
-            WHERE e.run_id=ANY(%s)
-            ORDER BY e.created_at, e.id
-            """,
-            ([int(run["id"]) for run in valid_runs],),
-        )
-        for raw in cur.fetchall():
+        event_rows = all_rows(cur.connection, select(*columns(OperationEvent)).where(
+            OperationEvent.run_id == any_([int(run["id"]) for run in valid_runs])).order_by(OperationEvent.created_at, OperationEvent.id), schema=_common._schema_name())
+        for raw in event_rows:
             event = _common._read_event(dict(raw))
             run_id = _positive_int(event.get("run_id"))
             if run_id in events_by_run:
@@ -248,11 +247,9 @@ def read_team_member_role_child_tasks(
     run_ids = [int(run["id"]) for _, run, _ in children]
     events = {run_id: [] for run_id in run_ids}
     if run_ids:
-        cur.execute(
-            f"SELECT e.* FROM {_common._table('operation_events')} e "
-            "WHERE e.run_id=ANY(%s) ORDER BY e.created_at,e.id", (run_ids,),
-        )
-        for raw in cur.fetchall():
+        event_rows = all_rows(cur.connection, select(*columns(OperationEvent)).where(OperationEvent.run_id == any_(run_ids))
+                             .order_by(OperationEvent.created_at, OperationEvent.id), schema=_common._schema_name())
+        for raw in event_rows:
             event = _common._read_event(dict(raw))
             events[int(event["run_id"])].append(event)
     member_ids = [int(member["member_id"]) for _, _, member in children if member.get("member_id")]
@@ -260,11 +257,9 @@ def read_team_member_role_child_tasks(
     from core.storage import postgres
     cur.execute("SELECT to_regclass(%s) IS NOT NULL AS ready", (postgres.qualified("team_members"),))
     if member_ids and cur.fetchone()["ready"]:
-        cur.execute(
-            f"SELECT id,email FROM {postgres.qualified('team_members')} WHERE team_id=%s AND id=ANY(%s)",
-            (parent_task.get("team_id"), member_ids),
-        )
-        names = {int(row["id"]): row.get("email") for row in cur.fetchall()}
+        member_rows = all_rows(cur.connection, select(TeamMember.id, TeamMember.email).where(
+            equal(TeamMember.team_id, parent_task.get("team_id")), TeamMember.id == any_(member_ids)))
+        names = {int(row["id"]): row.get("email") for row in member_rows}
     result = []
     for task, run, member in children:
         member_id = _positive_int(member.get("member_id"))

@@ -2,19 +2,25 @@
 from core.storage.orm.session import orm_session
 
 
-def one(connection, statement):
+def one(connection, statement, *, schema=None):
     with orm_session(connection) as session:
+        if schema is not None:
+            session.connection().execution_options(schema_translate_map={"turb": schema})
         row = session.execute(statement.execution_options(synchronize_session=False)).mappings().first()
         return dict(row) if row is not None else None
 
 
-def all_rows(connection, statement):
+def all_rows(connection, statement, *, schema=None):
     with orm_session(connection) as session:
+        if schema is not None:
+            session.connection().execution_options(schema_translate_map={"turb": schema})
         return [dict(row) for row in session.execute(statement.execution_options(synchronize_session=False)).mappings()]
 
 
-def execute(connection, statement, parameters=None):
+def execute(connection, statement, parameters=None, *, schema=None):
     with orm_session(connection) as session:
+        if schema is not None:
+            session.connection().execution_options(schema_translate_map={"turb": schema})
         result = session.execute(statement.execution_options(synchronize_session=False), parameters)
         return getattr(result, "rowcount", None)
 

@@ -1,6 +1,19 @@
 """Team 工作区写入、账号占用与观测更新。"""
 from __future__ import annotations
 
+import json
+from sqlalchemy import and_, any_, delete, func, literal, or_, select, union_all, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm.domain_commands import all_rows, columns, execute, json_value, one
+from core.storage.orm.team_entities import (
+    TeamWorkspace as Workspace, TeamOwnership as Ownership, TeamOutbox as Outbox,
+    TeamJoinRequest as Request, TeamJoinItem as Item, TeamExecutionReceipt, TeamMember, TeamInvitation,
+)
+from core.storage.orm.domain_entities import TeamAuthContext
+from core.storage.orm.record_entities import AccountIdentity as Account
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
+
+
 UNSET = object()
 
 
@@ -14,8 +27,8 @@ def _lock_account(conn, account_id):
 def _require_team(conn, team_id, *, lock=False):
     from core.storage.teams import repository as r
 
-    row = r._one(conn, f"SELECT * FROM {r.table('team_workspaces')} WHERE id=%s" +
-               (" FOR UPDATE" if lock else ""), (int(team_id),))
+    statement = select(*columns(Workspace)).where(Workspace.id == int(team_id))
+    row = one(conn, statement.with_for_update() if lock else statement)
     if row is None:
         r._error("team_not_found", "Team 不存在", status=404)
     return row
@@ -27,29 +40,22 @@ def _claim_ownership(conn, account_id, team_id, *, kind, invitation_id=None):
     r._lock_account(conn, account_id)
     if r._unlinked_email_conflict(conn, account_id, team_id=team_id):
         return False
-    conflict = r._one(conn, f"""
-        SELECT team_id FROM {r.table('team_account_ownership')} WHERE account_id=%s AND team_id<>%s
-        UNION ALL SELECT id AS team_id FROM {r.table('team_workspaces')}
-          WHERE manager_account_id=%s AND id<>%s
-        UNION ALL SELECT team_id FROM {r.table('team_members')}
-          WHERE account_id=%s AND team_id<>%s AND membership_state='joined'
-        UNION ALL SELECT team_id FROM {r.table('team_invitations')}
-          WHERE account_id=%s AND team_id<>%s
-            AND (active OR invitation_state='pending' OR membership_state='joined' OR seat_reserved OR
-              execution_status IN ('queued','running','waiting','cancelling','settling','stopping'))
-        LIMIT 1
-    """, (int(account_id), int(team_id), int(account_id), int(team_id), int(account_id), int(team_id),
-          int(account_id), int(team_id)))
+    conflict = one(conn, union_all(
+        select(Ownership.team_id).where(Ownership.account_id == int(account_id), Ownership.team_id != int(team_id)),
+        select(Workspace.id.label("team_id")).where(Workspace.manager_account_id == int(account_id), Workspace.id != int(team_id)),
+        select(TeamMember.team_id).where(TeamMember.account_id == int(account_id), TeamMember.team_id != int(team_id), TeamMember.membership_state == "joined"),
+        select(TeamInvitation.team_id).where(TeamInvitation.account_id == int(account_id), TeamInvitation.team_id != int(team_id),
+            or_(TeamInvitation.active, TeamInvitation.invitation_state == "pending", TeamInvitation.membership_state == "joined",
+                TeamInvitation.seat_reserved, TeamInvitation.execution_status.in_(r.ACTIVE_STATUSES))),
+    ).limit(1))
     if conflict:
         return False
-    claimed = r._one(conn, f"""
-        INSERT INTO {r.table('team_account_ownership')} (account_id,team_id,kind,invitation_id)
-        VALUES (%s,%s,%s,%s)
-        ON CONFLICT(account_id) DO UPDATE SET kind=EXCLUDED.kind,
-          invitation_id=COALESCE(EXCLUDED.invitation_id,{r.table('team_account_ownership')}.invitation_id),
-          absent_complete_count=0,updated_at=now()
-        WHERE {r.table('team_account_ownership')}.team_id=EXCLUDED.team_id RETURNING *
-    """, (int(account_id), int(team_id), kind, invitation_id))
+    statement = insert(Ownership).values(account_id=int(account_id), team_id=int(team_id), kind=kind, invitation_id=invitation_id)
+    claimed = one(conn, statement.on_conflict_do_update(index_elements=[Ownership.account_id],
+        set_={"kind": statement.excluded.kind,
+              "invitation_id": func.coalesce(statement.excluded.invitation_id, Ownership.invitation_id),
+              "absent_complete_count": 0, "updated_at": func.now()},
+        where=Ownership.team_id == statement.excluded.team_id).returning(*columns(Ownership)))
     return claimed is not None
 
 
@@ -62,19 +68,17 @@ def bind_team(*, manager_account_id, workspace_id, probe_id, probe_revision, dis
         r.records.advisory_xact_lock(db, f"team-workspace:{r.postgres.schema_name()}:{workspace_id}")
         workspace, probe = r._validate_probe(db, probe_id=probe_id, probe_revision=probe_revision,
                                             manager_account_id=manager_account_id, workspace_id=workspace_id)
-        existing = r._one(db, f"SELECT id FROM {r.table('team_workspaces')} WHERE workspace_id=%s", (workspace_id,))
+        existing = one(db, select(Workspace.id).where(Workspace.workspace_id == workspace_id))
         if existing:
             r._error("team_already_bound", "工作区已绑定", existing_team_id=str(existing["id"]))
         # 先核验账号已有关系，再创建工作区，避免暂时创建的新行影响归属查询。
         if not r._claim_ownership_available(db, manager_account_id):
             r._error("already_in_another_team", "母账号已属其他Team")
-        row = r._one(db, f"""
-            INSERT INTO {r.table('team_workspaces')} (workspace_id,manager_account_id,name,display_name,
-              role,purchased_seats,planned_member_limit,last_sync_status,permission_verified_at,permissions)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s::jsonb) RETURNING *
-        """, (workspace_id, int(manager_account_id), workspace.get("name"), display_name,
-              workspace.get("role", "unknown"), workspace.get("purchased_seats"), planned_member_limit,
-              probe["completed_at"], r._json(workspace.get("capabilities") or {})))
+        row = one(db, insert(Workspace).values(workspace_id=workspace_id, manager_account_id=int(manager_account_id),
+            name=workspace.get("name"), display_name=display_name, role=workspace.get("role", "unknown"),
+            purchased_seats=workspace.get("purchased_seats"), planned_member_limit=planned_member_limit,
+            last_sync_status="queued", permission_verified_at=probe["completed_at"],
+            permissions=json.loads(r._json(workspace.get("capabilities") or {}))).returning(*columns(Workspace)))
         if not r._claim_ownership(db, manager_account_id, row["id"], kind="manager"):
             r._error("already_in_another_team", "母账号已属其他Team")
         payload = {"team_id": row["id"], "workspace_id": workspace_id,
@@ -89,37 +93,33 @@ def _claim_ownership_available(db, account_id):
 
     if r._unlinked_email_conflict(db, account_id):
         return False
-    return r._one(db, f"""
-        SELECT 1 FROM {r.table('team_account_ownership')} WHERE account_id=%s
-        UNION ALL SELECT 1 FROM {r.table('team_workspaces')} WHERE manager_account_id=%s
-        UNION ALL SELECT 1 FROM {r.table('team_members')} WHERE account_id=%s AND membership_state='joined'
-        UNION ALL SELECT 1 FROM {r.table('team_invitations')} WHERE account_id=%s AND
-          (active OR invitation_state='pending' OR membership_state='joined' OR seat_reserved OR
-           execution_status IN ('queued','running','waiting','cancelling','settling','stopping'))
-        LIMIT 1
-    """, (int(account_id), int(account_id), int(account_id), int(account_id))) is None
+    return one(db, union_all(
+        select(literal(1)).select_from(Ownership).where(Ownership.account_id == int(account_id)),
+        select(literal(1)).select_from(Workspace).where(Workspace.manager_account_id == int(account_id)),
+        select(literal(1)).select_from(TeamMember).where(TeamMember.account_id == int(account_id), TeamMember.membership_state == "joined"),
+        select(literal(1)).select_from(TeamInvitation).where(TeamInvitation.account_id == int(account_id),
+            or_(TeamInvitation.active, TeamInvitation.invitation_state == "pending", TeamInvitation.membership_state == "joined",
+                TeamInvitation.seat_reserved, TeamInvitation.execution_status.in_(r.ACTIVE_STATUSES))),
+    ).limit(1)) is None
 
 
 def _unlinked_email_conflict(db, account_id, *, team_id=None):
     """账号晚于远端事实入库时，按唯一规范邮箱补足跨 Team 原子占用检查。"""
     from core.storage.teams import repository as r
 
-    return r._one(db, f"""
-        WITH target AS (
-          SELECT lower(btrim(COALESCE(email,''))) AS email FROM {r.table(r.records.ACCOUNTS.name)} WHERE id=%s
-        ), unique_target AS (
-          SELECT t.email FROM target t WHERE (
-            SELECT count(*) FROM {r.table(r.records.ACCOUNTS.name)} a WHERE lower(btrim(COALESCE(a.email,'')))=t.email
-          )=1
-        )
-        SELECT 1 FROM {r.table('team_members')} m JOIN unique_target t ON lower(btrim(COALESCE(m.email,'')))=t.email
-          WHERE m.account_id IS NULL AND m.membership_state='joined' AND (%s::bigint IS NULL OR m.team_id<>%s)
-        UNION ALL
-        SELECT 1 FROM {r.table('team_invitations')} i JOIN unique_target t ON lower(btrim(COALESCE(i.email_snapshot,'')))=t.email
-          WHERE i.account_id IS NULL AND (%s::bigint IS NULL OR i.team_id<>%s)
-            AND (i.active OR i.seat_reserved OR i.invitation_state='pending' OR i.membership_state='joined')
-        LIMIT 1
-    """, (int(account_id), team_id, team_id, team_id, team_id)) is not None
+    normalize = lambda field: func.lower(func.btrim(func.coalesce(field, "")))
+    target = select(normalize(Account.email).label("email")).where(Account.id == int(account_id)).cte("target")
+    matches = select(func.count()).select_from(Account).where(normalize(Account.email) == target.c.email).correlate(target)
+    unique_target = select(target.c.email).where(matches.scalar_subquery() == 1).cte("unique_target")
+    member = select(literal(1)).select_from(TeamMember).join(unique_target, normalize(TeamMember.email) == unique_target.c.email).where(
+        TeamMember.account_id.is_(None), TeamMember.membership_state == "joined")
+    invitation = select(literal(1)).select_from(TeamInvitation).join(unique_target,
+        normalize(TeamInvitation.email_snapshot) == unique_target.c.email).where(TeamInvitation.account_id.is_(None),
+            or_(TeamInvitation.active, TeamInvitation.seat_reserved, TeamInvitation.invitation_state == "pending", TeamInvitation.membership_state == "joined"))
+    if team_id is not None:
+        member = member.where(TeamMember.team_id != team_id)
+        invitation = invitation.where(TeamInvitation.team_id != team_id)
+    return one(db, union_all(member, invitation).limit(1)) is not None
 
 
 def patch_team(team_id, *, expected_revision, changes, probe_id=None, probe_revision=None, conn=None):
@@ -139,18 +139,12 @@ def patch_team(team_id, *, expected_revision, changes, probe_id=None, probe_revi
             runs = operation_common._table("operation_runs")
             present = r._one(db, "SELECT to_regclass(%s) IS NOT NULL AND to_regclass(%s) IS NOT NULL AS ready",
                            (tasks, runs))["ready"]
-            if present and r._one(db, f"""
-                SELECT 1 FROM {tasks} t JOIN {runs} r ON r.id=t.last_run_id
-                WHERE t.team_id=%s AND t.account_id=%s AND t.task_type='team_member_leave'
-                  AND t.source_system='team_management' AND r.status=ANY(%s::text[]) LIMIT 1
-            """, (int(team_id), int(manager), list(r.ACTIVE_STATUSES))):
+            active_base = select(Task.id).join(Run, Run.id == Task.last_run_id).where(Task.team_id == int(team_id),
+                Task.source_system == "team_management", Run.status == any_(list(r.ACTIVE_STATUSES))).limit(1)
+            if present and one(db, active_base.where(Task.account_id == int(manager), Task.task_type == "team_member_leave"), schema=operation_common._schema_name()):
                 r._error("team_member_leave_in_progress", "该账号正在退出工作区，完成后再选择管理母号")
-            if present and r._one(db, f"""
-                SELECT 1 FROM {tasks} t JOIN {runs} r ON r.id=t.last_run_id
-                WHERE t.team_id=%s AND t.task_type='team_member_remove'
-                  AND t.data->'member'->>'account_id'=%s
-                  AND t.source_system='team_management' AND r.status=ANY(%s::text[]) LIMIT 1
-            """, (int(team_id), str(manager), list(r.ACTIVE_STATUSES))):
+            if present and one(db, active_base.where(Task.task_type == "team_member_remove", Task.data["member"]["account_id"].astext == str(manager)),
+                               schema=operation_common._schema_name()):
                 r._error("team_member_remove_in_progress", "该账号正在被移出工作区，完成后再选择管理母号")
             workspace, probe = r._validate_probe(db, probe_id=probe_id, probe_revision=probe_revision,
                                                 manager_account_id=manager, workspace_id=team["workspace_id"])
@@ -159,13 +153,10 @@ def patch_team(team_id, *, expected_revision, changes, probe_id=None, probe_revi
             values.update(manager_account_id=int(manager), manager_revision=team["manager_revision"] + 1,
                           role=workspace.get("role", "unknown"), permissions=workspace.get("capabilities") or {},
                           permission_verified_at=probe["completed_at"])
-        assignments, parameters = [], []
-        for key, value in values.items():
-            assignments.append(f"{key}=%s" + ("::jsonb" if key == "permissions" else ""))
-            parameters.append(r._json(value) if key == "permissions" else value)
-        assignments.extend(["revision=revision+1", "updated_at=now()"])
-        return r._one(db, f"UPDATE {r.table('team_workspaces')} SET {','.join(assignments)} WHERE id=%s RETURNING *",
-                    (*parameters, int(team_id)))
+        if "permissions" in values:
+            values["permissions"] = json_value(json.loads(r._json(values["permissions"])))
+        return one(db, update(Workspace).where(Workspace.id == int(team_id)).values(
+            **values, revision=Workspace.revision + 1, updated_at=func.now()).returning(*columns(Workspace)))
 
 
 def delete_team(team_id, *, expected_revision, conn=None):
@@ -183,10 +174,9 @@ def delete_team(team_id, *, expected_revision, conn=None):
         outbox = r.table("team_outbox")
         predicate = "(aggregate_type='team' AND aggregate_id=%s) OR payload->>'team_id'=%s"
         outbox_args = (team_id, str(team_id))
-        deliveries = r._all(db, f"""
-            SELECT status,payload->>'run_id' AS run_id FROM {outbox}
-            WHERE {predicate} ORDER BY id FOR UPDATE
-        """, outbox_args)
+        deliveries = all_rows(db, select(Outbox.status, Outbox.payload["run_id"].astext.label("run_id")).where(or_(
+            (Outbox.aggregate_type == "team") & (Outbox.aggregate_id == team_id), Outbox.payload["team_id"].astext == str(team_id)))
+            .order_by(Outbox.id).with_for_update())
         # 带原生 Run 的 pending 记录是幂等投递副本，是否活跃以原生 Run 为准。
         active_outbox = any(row["status"] == "processing" or
                             (row["status"] == "pending" and not row["run_id"]) for row in deliveries)
@@ -194,28 +184,22 @@ def delete_team(team_id, *, expected_revision, conn=None):
         runs = operation_common._table("operation_runs")
         states = list(r.ACTIVE_STATUSES)
         operations_exist = r._one(db, "SELECT to_regclass(%s) IS NOT NULL AS present", (tasks,))["present"]
-        active_operation = operations_exist and r._one(db, f"""
-            SELECT 1 FROM {tasks} t
-            WHERE t.team_id=%s AND (
-                t.status=ANY(%s) OR EXISTS (SELECT 1 FROM {runs} r WHERE r.task_id=t.id AND r.status=ANY(%s))
-            ) LIMIT 1
-        """, (team_id, states, states))
+        active_run = select(Run.id).where(Run.task_id == Task.id, Run.status == any_(states)).exists()
+        active_operation = operations_exist and one(db, select(Task.id).where(Task.team_id == team_id,
+            or_(Task.status == any_(states), active_run)).limit(1), schema=operation_common._schema_name())
         requests = r.table("team_join_requests")
-        active_join = r._one(db, f"""
-            SELECT 1 FROM {requests} WHERE team_id=%s AND status IN ('preparing','queued','running','waiting')
-            LIMIT 1
-        """, (team_id,))
+        active_join = one(db, select(Request.id).where(
+            Request.team_id == team_id, Request.status.in_(("preparing", "queued", "running", "waiting"))).limit(1))
         if active_outbox or active_operation or active_join:
             r._error("team_active_tasks", "工作区仍有未完成的 Team 任务，请在任务结束后再删除。")
 
-        with db.cursor() as cur:
-            cur.execute(f"DELETE FROM {outbox} WHERE {predicate}", outbox_args)
-            cur.execute(f"DELETE FROM {r.table('team_join_request_items')} "
-                        f"WHERE request_id IN (SELECT id FROM {requests} WHERE team_id=%s)", (team_id,))
-            for relation in ("team_execution_receipts", "team_account_ownership", "team_auth_contexts",
-                             "team_members", "team_invitations", "team_join_requests"):
-                cur.execute(f"DELETE FROM {r.table(relation)} WHERE team_id=%s", (team_id,))
-            cur.execute(f"DELETE FROM {r.table('team_workspaces')} WHERE id=%s", (team_id,))
+        execute(db, delete(Outbox).where(or_(
+            (Outbox.aggregate_type == "team") & (Outbox.aggregate_id == team_id),
+            Outbox.payload["team_id"].astext == str(team_id))))
+        execute(db, delete(Item).where(Item.request_id.in_(select(Request.id).where(Request.team_id == team_id))))
+        for relation in (TeamExecutionReceipt, Ownership, TeamAuthContext, TeamMember, TeamInvitation, Request):
+            execute(db, delete(relation).where(relation.team_id == team_id))
+        execute(db, delete(Workspace).where(Workspace.id == team_id))
 
 
 def update_team_runtime(team_id, *, changes, manager_revision=None, conn=None):
@@ -228,14 +212,13 @@ def update_team_runtime(team_id, *, changes, manager_revision=None, conn=None):
         team = r._require_team(db, team_id, lock=True)
         if manager_revision is not None and team["manager_revision"] != int(manager_revision):
             return team
-        assignments, values = [], []
-        for key, value in changes.items():
-            assignments.append(f"{key}=permissions || %s::jsonb" if key == "permissions" else f"{key}=%s")
-            values.append(r._json(value) if key == "permissions" else value)
-        if not assignments:
+        if not changes:
             return team
-        return r._one(db, f"UPDATE {r.table('team_workspaces')} SET {','.join(assignments)},updated_at=now() WHERE id=%s RETURNING *",
-                    (*values, int(team_id)))
+        values = dict(changes)
+        if "permissions" in values:
+            values["permissions"] = Workspace.permissions.op("||")(json_value(json.loads(r._json(values["permissions"]))))
+        return one(db, update(Workspace).where(Workspace.id == int(team_id)).values(
+            **values, updated_at=func.now()).returning(*columns(Workspace)))
 
 
 def update_team_observation(team_id, *, availability=UNSET, last_sync_error=UNSET,

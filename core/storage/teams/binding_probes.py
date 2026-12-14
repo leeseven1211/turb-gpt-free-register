@@ -1,25 +1,36 @@
 """Team 绑定探测及工作区授权校验。"""
 from __future__ import annotations
 
+import json
+
+from sqlalchemy import func, insert, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+
+from core.storage.orm.session import orm_session
+from core.storage.orm.domain_entities import TeamBindingProbe, entity_dict
+from core.storage.orm.record_entities import AccountIdentity
+
 
 def create_probe(*, manager_account_id, target_workspace_id=None, task_id=None, run_id=None,
                  task_factory=None, conn=None):
     from core.storage.teams import repository as r
 
     with r._write_connection(conn) as db:
-        account = r._one(db, f"SELECT id FROM {r.table(r.records.ACCOUNTS.name)} WHERE id=%s", (int(manager_account_id),))
-        if account is None:
-            r._error("account_not_found", "母账号不存在", status=404)
-        row = r._one(db, f"""
-            INSERT INTO {r.table('team_binding_probes')}(manager_account_id,target_workspace_id,task_id,run_id)
-            VALUES (%s,%s,%s,%s) RETURNING *
-        """, (int(manager_account_id), target_workspace_id, task_id, run_id))
+        with orm_session(db) as session:
+            account = session.scalar(select(AccountIdentity.id).where(AccountIdentity.id == int(manager_account_id)))
+            if account is None:
+                r._error("account_not_found", "母账号不存在", status=404)
+            row = entity_dict(session.scalars(insert(TeamBindingProbe).values(
+                manager_account_id=int(manager_account_id), target_workspace_id=target_workspace_id,
+                task_id=task_id, run_id=run_id).returning(TeamBindingProbe)).one())
         if task_factory:
             refs, _ = r._task_and_outbox(db, "team_probe", "probe", row["id"],
                                        {"probe_id": row["id"], "manager_account_id": int(manager_account_id),
                                         "target_workspace_id": target_workspace_id}, task_factory=task_factory)
-            row = r._one(db, f"UPDATE {r.table('team_binding_probes')} SET task_id=%s,run_id=%s WHERE id=%s RETURNING *",
-                       (refs.get("task_id"), refs.get("run_id"), row["id"]))
+            with orm_session(db) as session:
+                row = entity_dict(session.scalars(update(TeamBindingProbe).where(
+                    TeamBindingProbe.id == row["id"]).values(task_id=refs.get("task_id"),
+                    run_id=refs.get("run_id")).returning(TeamBindingProbe)).one())
         return row
 
 
@@ -27,11 +38,11 @@ def get_probe(probe_id, *, conn=None):
     from core.storage.teams import repository as r
 
     with r._connection(conn) as db:
-        return r._one(db, f"""
-            SELECT p.*,a.email AS manager_email,a.archived AS manager_archived
-            FROM {r.table('team_binding_probes')} p JOIN {r.table(r.records.ACCOUNTS.name)} a
-            ON a.id=p.manager_account_id WHERE p.id=%s
-        """, (int(probe_id),))
+        with orm_session(db) as session:
+            row = session.execute(select(TeamBindingProbe, AccountIdentity.email, AccountIdentity.archived).join(
+                AccountIdentity, AccountIdentity.id == TeamBindingProbe.manager_account_id).where(
+                TeamBindingProbe.id == int(probe_id))).first()
+            return {**entity_dict(row[0]), "manager_email": row[1], "manager_archived": row[2]} if row else None
 
 
 def update_probe(probe_id, *, status, stage=None, workspaces=None, task_id=None, run_id=None,
@@ -39,7 +50,10 @@ def update_probe(probe_id, *, status, stage=None, workspaces=None, task_id=None,
     from core.storage.teams import repository as r
 
     with r._write_connection(conn) as db:
-        row = r._one(db, f"SELECT * FROM {r.table('team_binding_probes')} WHERE id=%s FOR UPDATE", (int(probe_id),))
+        with orm_session(db) as session:
+            found = session.scalars(select(TeamBindingProbe).where(
+                TeamBindingProbe.id == int(probe_id)).with_for_update()).first()
+            row = entity_dict(found) if found else None
         if row is None:
             r._error("probe_not_found", "探测不存在", status=404)
         if expected_revision is not None and row["revision"] != int(expected_revision):
@@ -48,19 +62,25 @@ def update_probe(probe_id, *, status, stage=None, workspaces=None, task_id=None,
         workspaces = workspaces if workspaces is not None else row["workspaces"]
         candidates = [item for item in workspaces if item.get("workspace_type") == "team" and item.get("can_manage") is True]
         suggested = candidates[0]["workspace_id"] if status == "success" and len(candidates) == 1 else None
-        return r._one(db, f"""
-            UPDATE {r.table('team_binding_probes')} SET status=%s,stage=COALESCE(%s,stage),
-              workspaces=%s::jsonb,task_id=COALESCE(%s,task_id),run_id=COALESCE(%s,run_id),
-              error_info=%s::jsonb,suggested_workspace_id=%s,completed_at=%s,expires_at=%s,
-              revision=revision+1,updated_at=now() WHERE id=%s RETURNING *
-        """, (status, stage, r._json(workspaces), task_id, run_id, r._json(error_info), suggested,
-              completed, completed + r.timedelta(minutes=10) if status == "success" else None, int(probe_id)))
+        with orm_session(db) as session:
+            return entity_dict(session.scalars(update(TeamBindingProbe).where(
+                TeamBindingProbe.id == int(probe_id)).values(
+                    status=status, stage=func.coalesce(stage, TeamBindingProbe.stage),
+                    workspaces=json.loads(r._json(workspaces)), task_id=func.coalesce(task_id, TeamBindingProbe.task_id),
+                    run_id=func.coalesce(run_id, TeamBindingProbe.run_id), error_info=json.loads(r._json(error_info)) if error_info is not None else JSONB.NULL,
+                    suggested_workspace_id=suggested, completed_at=completed,
+                    expires_at=completed + r.timedelta(minutes=10) if status == "success" else None,
+                    revision=TeamBindingProbe.revision + 1, updated_at=func.now(),
+                ).returning(TeamBindingProbe)).one())
 
 
 def _validate_probe(db, *, probe_id, probe_revision, manager_account_id, workspace_id):
     from core.storage.teams import repository as r
 
-    probe = r._one(db, f"SELECT * FROM {r.table('team_binding_probes')} WHERE id=%s FOR SHARE", (int(probe_id),))
+    with orm_session(db) as session:
+        found = session.scalars(select(TeamBindingProbe).where(
+            TeamBindingProbe.id == int(probe_id)).with_for_update(read=True)).first()
+        probe = entity_dict(found) if found else None
     if probe is None:
         r._error("probe_not_found", "探测不存在", status=404)
     if probe["revision"] != int(probe_revision):
