@@ -18,3 +18,19 @@ def test_schema_definitions_are_split_and_share_original_initializer():
     finally:
         tables.apply, workflow.apply, indexes.apply = original
     assert calls == [('tables', token), ('workflow', token), ('indexes', token)]
+
+
+def test_split_definitions_keep_original_table_and_state_replacement_points():
+    from unittest.mock import Mock, patch
+    from core.storage.teams import schema, schema_tables, schema_workflow, schema_indexes
+    cursor = Mock()
+    with patch.object(schema, '_table', side_effect=lambda name: f'contract_{name}'):
+        with patch.object(schema, '_ROLES', "'contract_role'"):
+            schema_tables.apply(cursor)
+            schema_workflow.apply(cursor)
+            schema_indexes.apply(cursor)
+    statements = [call.args[0] for call in cursor.execute.call_args_list]
+    assert 'contract_team_workspaces' in statements[0]
+    assert "'contract_role'" in statements[0]
+    assert any('contract_team_binding_probes' in statement for statement in statements)
+    assert 'contract_team_invitations' in statements[-1]

@@ -1,22 +1,11 @@
 """Team 领域表定义；初始化版本和锁归 schema 所有。"""
-from core.storage import postgres, records
+from core.storage import records
+from core.storage.teams import schema
 
-_ROLES = "'owner','admin','member','unknown'"
-_MEMBERSHIP_STATES = "'joined','left','unconfirmed'"
-_INVITATION_STATES = "'not_sent','pending','accepted','revoked','expired','unconfirmed'"
-_EXECUTION_STATES = (
-    "'none','queued','running','waiting','cancelling','settling','stopping',"
-    "'success','partial_success','failed','stopped','cancelled','interrupted',"
-    "'deactivated','unsupported'"
-)
-_JOIN_STAGES = (
-    "'queued','manager_verify','state_check','invite','member_auth','accept',"
-    "'member_verify','persist','complete'"
-)
 
 
 def _table(name):
-    return postgres.qualified(name)
+    return schema._table(name)
 
 
 def apply(cur):
@@ -35,7 +24,7 @@ def apply(cur):
             manager_revision BIGINT NOT NULL DEFAULT 1 CHECK (manager_revision > 0),
             name TEXT,
             display_name TEXT CHECK (display_name IS NULL OR char_length(display_name) <= 120),
-            role TEXT NOT NULL DEFAULT 'unknown' CHECK (role IN ({_ROLES})),
+            role TEXT NOT NULL DEFAULT 'unknown' CHECK (role IN ({schema._ROLES})),
             purchased_seats INTEGER CHECK (purchased_seats >= 0),
             planned_member_limit INTEGER CHECK (planned_member_limit > 0),
             confirmed_member_count INTEGER CHECK (confirmed_member_count >= 0),
@@ -68,15 +57,15 @@ def apply(cur):
             remote_user_id TEXT,
             email TEXT,
             account_id BIGINT REFERENCES {account_table}(id),
-            role TEXT NOT NULL DEFAULT 'unknown' CHECK (role IN ({_ROLES})),
+            role TEXT NOT NULL DEFAULT 'unknown' CHECK (role IN ({schema._ROLES})),
             membership_state TEXT NOT NULL DEFAULT 'unconfirmed'
-                CHECK (membership_state IN ({_MEMBERSHIP_STATES})),
+                CHECK (membership_state IN ({schema._MEMBERSHIP_STATES})),
             joined_at TIMESTAMPTZ,
             last_verified_at TIMESTAMPTZ,
             last_task_id BIGINT,
             last_run_id BIGINT,
             execution_status TEXT NOT NULL DEFAULT 'none'
-                CHECK (execution_status IN ({_EXECUTION_STATES})),
+                CHECK (execution_status IN ({schema._EXECUTION_STATES})),
             source_revision BIGINT NOT NULL DEFAULT 0 CHECK (source_revision >= 0),
             absent_complete_count INTEGER NOT NULL DEFAULT 0 CHECK (absent_complete_count >= 0),
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -96,12 +85,12 @@ def apply(cur):
             email_snapshot TEXT,
             remote_invitation_id TEXT,
             invitation_state TEXT NOT NULL DEFAULT 'not_sent'
-                CHECK (invitation_state IN ({_INVITATION_STATES})),
+                CHECK (invitation_state IN ({schema._INVITATION_STATES})),
             membership_state TEXT NOT NULL DEFAULT 'unconfirmed'
-                CHECK (membership_state IN ({_MEMBERSHIP_STATES})),
+                CHECK (membership_state IN ({schema._MEMBERSHIP_STATES})),
             execution_status TEXT NOT NULL DEFAULT 'none'
-                CHECK (execution_status IN ({_EXECUTION_STATES})),
-            stage TEXT NOT NULL DEFAULT 'queued' CHECK (stage IN ({_JOIN_STAGES})),
+                CHECK (execution_status IN ({schema._EXECUTION_STATES})),
+            stage TEXT NOT NULL DEFAULT 'queued' CHECK (stage IN ({schema._JOIN_STAGES})),
             waiting_reason_code TEXT,
             reason_code TEXT,
             error_message TEXT,

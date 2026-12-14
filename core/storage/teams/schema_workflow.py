@@ -1,22 +1,11 @@
 """Team 领域表定义；初始化版本和锁归 schema 所有。"""
-from core.storage import postgres, records
+from core.storage import records
+from core.storage.teams import schema
 
-_ROLES = "'owner','admin','member','unknown'"
-_MEMBERSHIP_STATES = "'joined','left','unconfirmed'"
-_INVITATION_STATES = "'not_sent','pending','accepted','revoked','expired','unconfirmed'"
-_EXECUTION_STATES = (
-    "'none','queued','running','waiting','cancelling','settling','stopping',"
-    "'success','partial_success','failed','stopped','cancelled','interrupted',"
-    "'deactivated','unsupported'"
-)
-_JOIN_STAGES = (
-    "'queued','manager_verify','state_check','invite','member_auth','accept',"
-    "'member_verify','persist','complete'"
-)
 
 
 def _table(name):
-    return postgres.qualified(name)
+    return schema._table(name)
 
 
 def apply(cur):
@@ -104,7 +93,7 @@ def apply(cur):
             task_id BIGINT,
             run_id BIGINT,
             execution_status TEXT NOT NULL DEFAULT 'none'
-                CHECK (execution_status IN ({_EXECUTION_STATES})),
+                CHECK (execution_status IN ({schema._EXECUTION_STATES})),
             reason_code TEXT,
             message TEXT,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

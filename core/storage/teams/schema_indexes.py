@@ -1,9 +1,10 @@
 """Team 领域查询索引，按原顺序创建。"""
 from core.storage import postgres
+from core.storage.teams import schema
 
 
 def _table(name):
-    return postgres.qualified(name)
+    return schema._table(name)
 
 
 def apply(cur):
