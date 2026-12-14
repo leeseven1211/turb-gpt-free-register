@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import json
+from sqlalchemy import any_, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm.domain_commands import all_rows, columns, equal, execute, one
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run, OperationBatch as Batch
+from core.storage.orm.operation_runtime_entities import OperationBatchItem as BatchItem
+from core.storage.orm.team_entities import TeamJoinItem as Item, TeamJoinRequest as Request, TeamInvitation as Invitation
+
 
 from psycopg.rows import dict_row
 
-from core.storage import postgres
 from core.storage.operations import common
-from core.storage.teams.reads import _rows
 
 
 def lock_parent_runs(conn, task_id):
@@ -25,34 +30,19 @@ def lock_parent_runs(conn, task_id):
 
 
 def lock_task_batch(conn, task_id):
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT batch_id FROM {common._table('operation_tasks')} WHERE id=%s FOR UPDATE",
-                    (int(task_id),))
-        return cur.fetchone()["batch_id"]
+    return one(conn, select(Task.batch_id).where(Task.id == int(task_id)).with_for_update(), schema=common._schema_name())["batch_id"]
 
 
 def attach_join_batch(conn, batch_id, *, task_id, run_id):
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"UPDATE {common._table('operation_tasks')} SET batch_id=%s WHERE id=%s",
-                    (batch_id, int(task_id)))
-        cur.execute(f"UPDATE {common._table('operation_runs')} SET batch_id=%s WHERE id=%s",
-                    (batch_id, int(run_id)))
-        cur.execute(f"INSERT INTO {common._table('operation_batch_items')} (batch_id,task_id,run_id,ordinal) "
-                    "VALUES (%s,%s,%s,1)", (batch_id, int(task_id), int(run_id)))
+    execute(conn, update(Task).where(Task.id == int(task_id)).values(batch_id=batch_id), schema=common._schema_name())
+    execute(conn, update(Run).where(Run.id == int(run_id)).values(batch_id=batch_id), schema=common._schema_name())
+    execute(conn, insert(BatchItem).values(batch_id=batch_id, task_id=int(task_id), run_id=int(run_id), ordinal=1), schema=common._schema_name())
 
 
 def find_active_action(conn, source_system, team_id, kind, statuses):
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT t.id AS task_id,r.id AS run_id,r.status "
-            f"FROM {common._table('operation_tasks')} t "
-            f"JOIN {common._table('operation_runs')} r ON r.id=t.last_run_id "
-            "WHERE t.source_system=%s AND t.team_id=%s AND t.task_type=%s "
-            "AND t.account_id IS NULL "
-            "AND r.status=ANY(%s) ORDER BY t.id DESC LIMIT 1",
-            (source_system, int(team_id), kind, list(statuses)),
-        )
-        return cur.fetchone()
+    return one(conn, select(Task.id.label("task_id"), Run.id.label("run_id"), Run.status).join(Run, Run.id == Task.last_run_id).where(
+        equal(Task.source_system, source_system), Task.team_id == int(team_id), equal(Task.task_type, kind), Task.account_id.is_(None),
+        Run.status == any_(list(statuses))).order_by(Task.id.desc()).limit(1), schema=common._schema_name())
 
 
 def write_sync_batch_items(conn, batch_id: int, items) -> None:
@@ -63,31 +53,19 @@ def write_sync_batch_items(conn, batch_id: int, items) -> None:
     skipped = [item for item in items if not item.get("task_id")]
     with conn.cursor(row_factory=dict_row) as cur:
         for ordinal, item in enumerate(accepted, 1):
-            cur.execute(
-                f"INSERT INTO {common._table('operation_batch_items')} (batch_id,task_id,run_id,ordinal) "
-                "VALUES (%s,%s,%s,%s) ON CONFLICT(batch_id,run_id) DO NOTHING",
-                (int(batch_id), int(item["task_id"]), int(item["run_id"]), ordinal),
-            )
-            cur.execute(f"UPDATE {common._table('operation_tasks')} SET batch_id=%s "
-                        "WHERE id=%s AND batch_id IS NULL", (int(batch_id), int(item["task_id"])))
-            cur.execute(f"UPDATE {common._table('operation_runs')} SET batch_id=%s "
-                        "WHERE id=%s AND batch_id IS NULL", (int(batch_id), int(item["run_id"])))
-        cur.execute(f"UPDATE {common._table('operation_batches')} "
-                    "SET skipped_count=%s,data=data || %s::jsonb WHERE id=%s",
-                    (len(skipped), json.dumps({"skipped": [
-                        {"team_id": item.get("team_id"), "reason_code": item.get("reason_code")}
-                        for item in skipped]}, ensure_ascii=False), int(batch_id)))
+            execute(conn, insert(BatchItem).values(batch_id=int(batch_id), task_id=int(item["task_id"]), run_id=int(item["run_id"]), ordinal=ordinal)
+                .on_conflict_do_nothing(index_elements=[BatchItem.batch_id, BatchItem.run_id]), schema=common._schema_name())
+            execute(conn, update(Task).where(Task.id == int(item["task_id"]), Task.batch_id.is_(None)).values(batch_id=int(batch_id)), schema=common._schema_name())
+            execute(conn, update(Run).where(Run.id == int(item["run_id"]), Run.batch_id.is_(None)).values(batch_id=int(batch_id)), schema=common._schema_name())
+        skipped_data = {"skipped": [{"team_id": item.get("team_id"), "reason_code": item.get("reason_code")} for item in skipped]}
+        execute(conn, update(Batch).where(Batch.id == int(batch_id)).values(skipped_count=len(skipped),
+            data=Batch.data.op("||")(skipped_data)), schema=common._schema_name())
         projection._refresh_batches(cur, [int(batch_id)])
 
 
 def get_current_run_with_task_lock(conn, task_id):
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT * FROM {common._table('operation_tasks')} WHERE id=%s FOR UPDATE", (task_id,))
-        current = dict(cur.fetchone())
-        cur.execute(f"SELECT * FROM {common._table('operation_runs')} WHERE id=%s",
-                    (current["last_run_id"],))
-        run = dict(cur.fetchone())
-        return run
+    current = dict(one(conn, select(*columns(Task)).where(equal(Task.id, task_id)).with_for_update(), schema=common._schema_name()))
+    return dict(one(conn, select(*columns(Run)).where(equal(Run.id, current["last_run_id"])), schema=common._schema_name()))
 
 
 def read_cancellation_family(conn, task_id, source_system):
@@ -124,17 +102,10 @@ def validate_gateway_fence(context, conn):
 
 
 def join_result_rows(conn, team_id, request_id, task_id, run_id):
-    return _rows(conn, f"""
-        SELECT i.ordinal,i.acceptance_status,i.execution_status,i.reason_code,i.task_id,i.run_id,i.invitation_id
-        FROM {postgres.qualified('team_join_request_items')} i
-        JOIN {postgres.qualified('team_join_requests')} j ON j.id=i.request_id
-        WHERE j.team_id=%s AND j.id=%s AND j.task_id=%s AND j.run_id=%s ORDER BY i.ordinal
-        """, (team_id, request_id, task_id, run_id))
+    fields = ("ordinal", "acceptance_status", "execution_status", "reason_code", "task_id", "run_id", "invitation_id")
+    return all_rows(conn, select(*(getattr(Item, field) for field in fields)).join(Request, Request.id == Item.request_id).where(
+        equal(Request.team_id, team_id), equal(Request.id, request_id), equal(Request.task_id, task_id), equal(Request.run_id, run_id)).order_by(Item.ordinal))
 
 
 def lock_join_invitation(conn, team_id, invitation_id):
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT * FROM {postgres.qualified('team_invitations')} WHERE team_id=%s AND id=%s FOR UPDATE",
-                    (team_id, invitation_id))
-        row = cur.fetchone()
-        return dict(row) if row else None
+    return one(conn, select(*columns(Invitation)).where(equal(Invitation.team_id, team_id), equal(Invitation.id, invitation_id)).with_for_update())

@@ -5,12 +5,13 @@ from contextlib import contextmanager
 
 from psycopg.rows import dict_row
 
-from sqlalchemy import any_, select
-from core.storage.orm.domain_commands import all_rows
+from sqlalchemy import any_, literal_column, select
+from core.storage.orm.domain_commands import all_rows, equal, one
+from core.storage.orm.operation_bulk_models import OperationSelection, OperationSelectionTarget
+from core.storage.orm.team_entities import TeamJoinRequest
 from core.storage.orm.record_entities import AccountIdentity as Account
-from core.storage import records
 from core.storage.operations import bulk_common
-from core.storage.teams.reads import _rows, _table
+from core.storage.teams.reads import _table
 
 
 def preflight_accounts(conn, ids):
@@ -24,9 +25,9 @@ def get_selection(conn, selection_id, *, for_update):
         cur.execute("SELECT to_regclass(%s) AS name", (table,))
         if cur.fetchone()["name"] is None:
             return None
-        lock = " FOR UPDATE" if for_update else ""
-        cur.execute(f"SELECT * FROM {table} WHERE id=%s{lock}", (selection_id,))
-        return cur.fetchone()
+        # 兼容历史精简 schema：保留 SELECT *，由映射表控制 FROM/条件与锁。
+        statement = select(OperationSelection).with_only_columns(literal_column("*")).where(equal(OperationSelection.id, selection_id))
+        return one(conn, statement.with_for_update() if for_update else statement, schema=bulk_common.store._schema_name())
 
 
 def get_consuming_request(conn, selection_id):
@@ -35,15 +36,13 @@ def get_consuming_request(conn, selection_id):
         cur.execute("SELECT to_regclass(%s) AS name", (table,))
         if cur.fetchone()["name"] is None:
             return None
-        cur.execute(f"SELECT id FROM {table} WHERE selection_id=%s", (selection_id,))
-        return cur.fetchone()
+        return one(conn, select(TeamJoinRequest.id).where(equal(TeamJoinRequest.selection_id, selection_id)))
 
 
 def get_fixed_accounts(conn, selection_id):
-    return _rows(conn, f"""
-        SELECT target_id,display_snapshot FROM {bulk_common.table('operation_selection_targets')}
-        WHERE selection_id=%s AND target_kind='account' ORDER BY ordinal
-    """, (selection_id,))
+    return all_rows(conn, select(OperationSelectionTarget.target_id, OperationSelectionTarget.display_snapshot).where(
+        equal(OperationSelectionTarget.selection_id, selection_id), OperationSelectionTarget.target_kind == "account").order_by(OperationSelectionTarget.ordinal),
+        schema=bulk_common.store._schema_name())
 
 
 @contextmanager
