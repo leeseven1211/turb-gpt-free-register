@@ -4,8 +4,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 
-from core.storage import records as store
-from core.storage.email import butler_service_queue as queue
+from core.storage.email.service_fact_work import publication_work
 
 
 def _address(value):
@@ -36,18 +35,20 @@ def _new_route():
 
 
 def enqueue_import(source, row, *, conn, final_status='available', as_registered=False):
+    conn = publication_work(conn)
     return enqueue_import_many(source, [row], conn=conn, final_status=final_status,
         as_registered=as_registered)[0]
 
 
 def enqueue_import_many(source, rows, *, conn, final_status='available', as_registered=False):
     """集合保存本地永久事实；只发布本次真正新增的事实，不重放旧意图。"""
+    conn = publication_work(conn)
     from core.email.email_butler.inventory_handoff import _consumer_instance
     rows = list(rows)
     if not rows:
         return []
     keys = [f"{'registered-import' if as_registered else 'import'}:{source}:{row['id']}" for row in rows]
-    existing = queue.events_by_key(keys, conn=conn)
+    existing = conn.events_by_key(keys)
     instance = _consumer_instance() if len(existing) < len(keys) else ''
     fresh = []
     for key, row in zip(keys, rows):
@@ -62,7 +63,7 @@ def enqueue_import_many(source, rows, *, conn, final_status='available', as_regi
                 'evidence_id': evidence, 'source_instance': instance, 'source_record': f"{source}:{row['id']}",
                 'observed_at': datetime.now(timezone.utc).isoformat()},
             'final_status': final_status, 'as_registered': as_registered})
-    events = queue.insert_events(fresh, conn=conn)
+    events = conn.insert_events(fresh)
     by_id = {row['id']: row for row in rows}
     patches, registered = {}, []
     for event in events:
@@ -78,16 +79,16 @@ def enqueue_import_many(source, rows, *, conn, final_status='available', as_regi
         patches[row['id']] = changes
         if as_registered:
             registered.append({**row, **changes})
-    queue.patch_pool_rows(source, patches, conn=conn)
+    conn.patch_pool_rows(source, patches)
     if registered:
-        from core.storage.email.local_imports import publish_registered_many
-        publish_registered_many(source, registered, conn=conn)
+        conn.publish_registered_many(source, registered)
     existing.update({row['event_key']: row for row in events})
     return [existing[key] for key in keys]
 
 
 def publish_import_local(event, row, *, conn):
     """新导入和旧 pending_sync 共用发布规则，不伪造远端事实回执。"""
+    conn = publication_work(conn)
     if not row or _address(row['email']) != event['address_norm']:
         return
     if row.get('status') in {'tombstone', 'replaced', 'request_unknown', 'reserved', 'running'}:
@@ -100,41 +101,42 @@ def publish_import_local(event, row, *, conn):
         'service_tags': permanent_tags(row.get('service_tags'))}
     if row.get('status') in {'pending_sync', 'available'}:
         changes['status'] = final_status
-    queue.patch_pool_row(event['source'], row['id'], changes, conn=conn)
+    conn.patch_pool_row(event['source'], row['id'], changes)
     if event.get('as_registered'):
         _publish_registered_import(event, row, conn=conn)
 
 
 def publish_import_delivered(event, row, *, conn):
+    conn = publication_work(conn)
     if row and _address(row['email']) == event['address_norm'] and row.get('status') == 'pending_sync':
         final_status = event.get('final_status') or 'available'
         if event['source'] == 'icloud_hide' and row.get('remote_active') is False:
             final_status = 'disabled'
-        queue.patch_pool_row(event['source'], row['id'], {'status': final_status,
+        conn.patch_pool_row(event['source'], row['id'], {'status': final_status,
             'service_sync_state': 'delivered', 'service_sync_error': None,
-            'service_tags': permanent_tags(row.get('service_tags')), 'service_fact_permanent': True}, conn=conn)
+            'service_tags': permanent_tags(row.get('service_tags')), 'service_fact_permanent': True})
         if event.get('as_registered'):
             _publish_registered_import(event, row, conn=conn)
 
 
 def _publish_registered_import(event, row, *, conn):
-    from core.storage.email.pool_repository import import_registered_email_accounts
-    imported, _ = import_registered_email_accounts(
-        [{**row, 'expires_at': row.get('registered_expires_at')}], event['source'],
-        _service_fact_confirmed=True, _conn=conn)
-    if not imported and not queue.registered_account(row['email'], conn=conn):
+    conn = publication_work(conn)
+    imported, _ = conn.import_registered_account(
+        {**row, 'expires_at': row.get('registered_expires_at')}, event['source'])
+    if not imported and not conn.registered_account(row['email']):
         raise ValueError('registered_import_conflict: 原已注册账号导入无法完成')
 
 
 def enqueue_return(source, row, *, conn):
     """删除前固定原远端归属；无远端交接的普通素材无须释放其他客户端资源。"""
+    conn = publication_work(conn)
     address = _address(row['email'])
     event_key = f"return:{source}:{row['id']}"
-    existing = queue.event_by_key(event_key, conn=conn)
+    existing = conn.event_by_key(event_key)
     if existing:
         return existing
     profile_id = row.get('local_inbox_profile_id') or row.get('inbox_profile_id') or (row.get('derivation_policy') or {}).get('inbox_profile_id')
-    profile = queue.read_fixed_profile(profile_id, conn=conn) if profile_id else None
+    profile = conn.read_fixed_profile(profile_id) if profile_id else None
     from core.email.email_butler.client import original_handoff_acquisition
     acquisition = original_handoff_acquisition(address, row=row, profile=profile)
     lease_id = str((row.get('butler_handoff') or {}).get('lease_id') or '')
@@ -151,11 +153,10 @@ def enqueue_return(source, row, *, conn):
     client_id = str((row.get('butler_handoff') or {}).get('client_id') or '')
     if client_id:
         payload['client_id'] = client_id
-    from core.storage.email.deletion import lease_return_block_reason
 
     # 固定删除前的使用状态，发送时不能把 tombstone 当作从未使用的证据。
     evidence = {'version': 1, 'pool_status': row.get('status'), 'used_at': row.get('used_at')}
-    safety_reason = lease_return_block_reason(address, conn=conn, pool=row,
+    safety_reason = conn.return_block_reason(address, pool=row,
         account_id=row.get('registered_account_id'),
         unused_inventory=evidence['pool_status'] == 'available' and not evidence['used_at'])
     retained = safety_reason in {'registration_confirmed', 'registration_result_unverified'}
@@ -165,25 +166,25 @@ def enqueue_return(source, row, *, conn):
         state = 'pending'
     else:
         state = 'blocked' if error else 'pending'
-    return queue.insert_event({'event_key': event_key, 'kind': 'return', 'address_norm': address,
+    return conn.insert_event({'event_key': event_key, 'kind': 'return', 'address_norm': address,
         'source': source, 'pool_id': row['id'], 'state': state, 'attempts': 0,
         'profile_id': profile_id,
         'api_base': ((profile or {}).get('inbox_locator') or {}).get('api_base', ''),
         'credential_ref': (profile or {}).get('credential_ref') or '',
-        'error_code': safety_reason or error, 'payload': payload, 'return_evidence': evidence}, conn=conn)
+        'error_code': safety_reason or error, 'payload': payload, 'return_evidence': evidence})
 
 
 def enqueue_return_many(items, *, conn, snapshot=None, existing=None):
     """固定一组删除前的原归属，以集合 SQL 保存退租意图；不调用远端服务。"""
+    conn = publication_work(conn)
     from core.email.email_butler.client import original_handoff_acquisition
-    from core.storage.email.deletion_snapshot import load_snapshot
 
     items = list(items)
     if not items:
         return {}
     event_keys = [f"return:{source}:{row['id']}" for source, row in items]
     if existing is None:
-        existing = queue.events_by_key(event_keys, conn=conn)
+        existing = conn.events_by_key(event_keys)
     else:
         existing = dict(existing)
     fresh_items = [(source, row) for source, row in items
@@ -193,9 +194,9 @@ def enqueue_return_many(items, *, conn, snapshot=None, existing=None):
         or (row.get('derivation_policy') or {}).get('inbox_profile_id')
         for _, row in fresh_items
     } - {None, ''}
-    profiles = queue.read_fixed_profiles(profile_ids, conn=conn) if profile_ids else {}
+    profiles = conn.read_fixed_profiles(profile_ids) if profile_ids else {}
     if snapshot is None:
-        snapshot = load_snapshot([row for _, row in fresh_items], conn=conn)
+        snapshot = conn.deletion_snapshot([row for _, row in fresh_items])
     payloads = []
     for source, row in fresh_items:
         address = _address(row['email'])
@@ -232,10 +233,10 @@ def enqueue_return_many(items, *, conn, snapshot=None, existing=None):
             'api_base': ((profile or {}).get('inbox_locator') or {}).get('api_base', ''),
             'credential_ref': (profile or {}).get('credential_ref') or '',
             'error_code': safety_reason or error, 'payload': payload, 'return_evidence': evidence})
-    created = queue.insert_events(payloads, conn=conn)
+    created = conn.insert_events(payloads)
     existing.update({row['event_key']: row for row in created})
     # 调用方持有邮箱锁；仍处理其他兼容入口抢先发布同一唯一意图的情况。
     missing = [body['event_key'] for body in payloads if body['event_key'] not in existing]
     if missing:
-        existing.update(queue.events_by_key(missing, conn=conn))
+        existing.update(conn.events_by_key(missing))
     return {(source, row['id']): existing.get(key) for (source, row), key in zip(items, event_keys)}

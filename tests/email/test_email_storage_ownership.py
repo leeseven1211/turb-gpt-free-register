@@ -25,3 +25,25 @@ class EmailStorageOwnershipTests(unittest.TestCase):
             query.assert_called_once_with(reads.records.EMAIL_BUTLER_CLAIM_INTENTS,
                 where='address_norm = %s AND status = %s',
                 params=('fixture@example.test', 'claimed'), order_by='id DESC', limit=1)
+
+    def test_business_modules_do_not_own_database_handles(self):
+        import ast
+        from pathlib import Path
+        forbidden = {'transaction', 'advisory_xact_lock', 'cursor', 'execute', 'get_row',
+                     'get_row_by', 'list_rows', 'insert_row', 'patch_row', 'claim_row'}
+        for path in Path('core/email').rglob('*.py'):
+            if path.name == 'resource_lifetime.py':
+                continue
+            for node in ast.walk(ast.parse(path.read_text())):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    self.assertNotIn(node.func.attr, forbidden, str(path))
+
+    def test_email_work_unit_hides_connection_and_row_table_api(self):
+        from core.storage.email.butler_import_work import EmailImportWork
+        from core.storage.email.inventory_work import InventoryWork
+        from core.storage.email.service_fact_work import ServiceFactWork
+        from core.storage.email.usage_work import UsageWork
+        for kind in (EmailImportWork, InventoryWork, ServiceFactWork, UsageWork):
+            work = kind(object())
+            for name in ('connection', 'conn', 'cursor', 'execute', 'get_row', 'patch_row'):
+                self.assertFalse(hasattr(work, name), (kind, name))

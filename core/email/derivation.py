@@ -13,7 +13,7 @@ from core.email.derivation_policy import enabled_for as enabled_for, policy_snap
 from core.email.derivation_profiles import _butler_locator_valid, _inventory_profile_usable, _profile_credentials
 from core.email.derivation_summaries import capacity_summary as capacity_summary, generation_capacity_summary as generation_capacity_summary
 from core.email.derivation_summaries import list_allocations as list_allocations, public_summary as public_summary
-from core.storage import records as record_store
+from core.storage.email.generation_work import generation_scope
 from core.storage.email import address_allocations as store, allocation_reads
 
 _PROFILE_LOCK = threading.RLock()
@@ -126,9 +126,8 @@ def generate_inventory(source: str, count: int, request_id: str, parent_id: int 
     if not request_id or len(request_id) > 200 or (parent_id is not None and (isinstance(parent_id, bool) or not isinstance(parent_id, int) or parent_id < 1)):
         raise EmailDerivationError("email_derivation_request_conflict", "生成请求身份或母资源编号无效")
     request = {"request_id": request_id, "source": source, "count": count, "parent_id": parent_id}
-    with record_store.transaction() as conn:
-        record_store.advisory_xact_lock(conn, f"email-address-generation-request:{request_id}")
-        saved_request = allocation_reads.read_generation_request(request_id, conn=conn)
+    with generation_scope(request_id) as work:
+        saved_request = work.request(request_id)
         if saved_request:
             if (saved_request["source"], int(saved_request["requested"]), saved_request.get("parent_id")) != (source, count, parent_id):
                 raise EmailDerivationError("email_derivation_request_conflict", "该生成请求已用于不同来源、数量或母资源")
@@ -136,7 +135,7 @@ def generate_inventory(source: str, count: int, request_id: str, parent_id: int 
             result["reused"] = int(result["created"]) + int(result["reused"])
             result["created"] = 0
             return result
-        previous = allocation_reads.read_legacy_generation_allocations(request_id, conn=conn)
+        previous = work.legacy_allocations(request_id)
         if previous:
             if any(row.get("generation_request") != request for row in previous):
                 raise EmailDerivationError("email_derivation_request_conflict", "该生成请求已用于不同来源、数量或母资源")

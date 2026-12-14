@@ -17,7 +17,7 @@ from core.email.email_butler.service_fact_publication import (
     publish_import_delivered,
     publish_import_local,
 )
-from core.storage import records as store
+from core.storage.email.service_fact_work import service_fact_scope, initialize
 from core.storage.email import butler_service_queue as queue
 from core.storage.email.butler_service_queue import claim_next as _claim_next, summary as summary
 
@@ -69,8 +69,8 @@ def list_sync(limit=100):
 
 
 def pending_count(source, emails):
-    with store.transaction() as conn, conn.cursor() as cur:
-        return queue.pending_count(source, sorted({_address(value) for value in emails}), cur=cur)
+    with service_fact_scope() as conn:
+        return conn.pending_count(source, sorted({_address(value) for value in emails}))
 
 
 def retry(source, email, kind):
@@ -80,8 +80,8 @@ def retry(source, email, kind):
 
 
 def _finish(event, *, delivered=False, blocked=False, local_only=False, error=None, status_code=None):
-    with store.transaction() as conn, conn.cursor() as cur:
-        owned, row = queue.lock_finish_target(event, conn=conn, cur=cur)
+    with service_fact_scope() as conn:
+        owned, row = conn.lock_finish_target(event)
         if not owned:
             return
         state = 'local_only' if local_only else 'delivered' if delivered else 'blocked' if blocked else 'pending'
@@ -89,7 +89,7 @@ def _finish(event, *, delivered=False, blocked=False, local_only=False, error=No
             publish_import_local(event, row, conn=conn)
         if delivered and event['kind'] == 'import':
             publish_import_delivered(event, row, conn=conn)
-        queue.finish_event(event, state, error, status_code, delivered=delivered, conn=conn)
+        conn.finish_event(event, state, error, status_code, delivered=delivered)
 
 
 def _delivery_error(exc, kind):
@@ -125,16 +125,15 @@ def dispatch_once():
     try:
         from config.runtime import read_persisted_values
         from core.email.email_butler import client
-        from core.storage.email.deletion import lease_return_block_reason
 
         # 删除可先隐藏素材；与成功落库共享地址锁，退租前再次核对。
         # _finish 会获取池行锁，必须在退出本事务后调用，保持统一取锁顺序。
-        with store.transaction() as conn:
-            pool = queue.lock_return_pool(event, conn=conn)
+        with service_fact_scope() as conn:
+            pool = conn.lock_return_pool(event)
             evidence = event.get('return_evidence') or {}
             unused = (isinstance(evidence, dict) and evidence.get('version') == 1
                 and evidence.get('pool_status') == 'available' and not evidence.get('used_at'))
-            safety_reason = lease_return_block_reason(event['address_norm'], conn=conn, pool=pool,
+            safety_reason = conn.return_block_reason(event['address_norm'], pool=pool,
                 account_id=(pool or {}).get('registered_account_id'), unused_inventory=unused)
             if safety_reason:
                 result = None
@@ -196,7 +195,7 @@ def start_worker():
     with _lock:
         if _worker and _worker.is_alive():
             return False
-        store.init()
+        initialize()
         _stop.clear()
         _worker = threading.Thread(target=_run, name='email-service-sync', daemon=True)
         _worker.start()

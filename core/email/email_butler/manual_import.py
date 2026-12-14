@@ -7,7 +7,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from core.storage import records as record_store
+from core.storage.email.butler_import_work import batch_scope
 from core.storage.email import butler_manual_imports as store
 from core.operations import concurrency
 from core.storage.operations.permits import current_owner
@@ -65,7 +65,7 @@ def create(data):
 def _public(row, *, conn=None):
     counts = {state: 0 for state in _ITEM_STATES}
     error_counts = {}
-    for item in store.items(row['batch_id'], conn=conn):
+    for item in (conn.items(row['batch_id']) if conn is not None else store.items(row['batch_id'])):
         counts[item['status']] += 1
         code = item.get('error_code')
         if code:
@@ -99,29 +99,27 @@ def retry(batch_id):
 def cancel(batch_id):
     """终止后续导入；原请求、在途回执和已导入邮箱继续保留，不自动退租。"""
     batch_id = _uuid(batch_id, 'batch_id')
-    with record_store.transaction() as conn:
-        record_store.advisory_xact_lock(conn, 'butler-manual-import:' + batch_id)
-        row = store.batch(batch_id, conn=conn)
+    with batch_scope(batch_id) as conn:
+        row = conn.batch()
         if row['status'] not in {'completed', 'cancelled'}:
             changes = {'status': 'cancelled', 'cancelled_at': datetime.now(timezone.utc).isoformat(),
                        'concurrency_blocked_by': [], 'dispatch_requested': False}
-            record_store.patch_row(record_store.EMAIL_BUTLER_IMPORT_BATCHES, row['id'], changes, conn=conn)
+            conn.update_batch(row, changes)
             row.update(changes)
         return _public(row, conn=conn)
 
 
 def _patch_active_batch(batch, changes, *, conn=None):
     """晚到的协调者和等待状态不能覆盖用户已终止的批次。"""
-    return store.patch_active_batch(batch, changes, conn=conn)
+    return conn.patch_active_batch(batch, changes) if conn is not None else store.patch_active_batch(batch, changes)
 
 
 def _launch(batch_id):
     """Compatibility name for durable retry acceptance; never starts a thread."""
-    with record_store.transaction() as conn:
-        record_store.advisory_xact_lock(conn, 'butler-manual-import:' + batch_id)
-        current = store.batch(batch_id, conn=conn)
+    with batch_scope(batch_id) as conn:
+        current = conn.batch()
         if not _batch_owner_active(current):
-            store.request_execution(batch_id, conn=conn)
+            conn.request_execution()
     notify_dispatch()
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import core.email.email_butler.manual_import as legacy
+from core.storage.email.butler_import_work import batch_scope
 
 
 def reconcile_interrupted():
@@ -14,19 +15,19 @@ def reconcile_interrupted():
             continue
         if legacy._batch_owner_active(row):
             continue
-        with legacy.concurrency.admission_transaction() as conn:
-            legacy.record_store.advisory_xact_lock(conn, 'butler-manual-import:' + row['batch_id'])
-            current = legacy.store.batch(row['batch_id'], conn=conn)
-            active = legacy.concurrency.active_execution_keys(prefix=f"butler-import:{row['batch_id']}:", conn=conn)
+        with legacy.concurrency.admission_scope() as admission:
+            conn = admission.email_import_scope(row['batch_id'])
+            current = conn.batch()
+            active = admission.active_execution_keys(prefix=f"butler-import:{row['batch_id']}:")
             if (active or current.get('worker_execution_id') != row.get('worker_execution_id')
                     or current['status'] != 'running'):
                 continue
-            states = [item['status'] for item in legacy.store.items(row['batch_id'], conn=conn)]
+            states = [item['status'] for item in conn.items()]
             complete = all(state in {'imported', 'skipped'} for state in states)
-            legacy.record_store.patch_row(legacy.record_store.EMAIL_BUTLER_IMPORT_BATCHES, current['id'],
+            conn.update_batch(current,
                                    {'status': 'completed' if complete else 'partial',
                                     'worker_owner': None, 'worker_execution_id': None,
-                                    'error_code': None if complete else 'import_interrupted'}, conn=conn)
+                                    'error_code': None if complete else 'import_interrupted'})
             recovered += 1
     return recovered
 
@@ -53,30 +54,25 @@ def _claim_batch_owner(batch_id):
     if previous['status'] == 'cancelled' or legacy._batch_owner_active(previous):
         return None
     owner = {**legacy.current_owner(), 'thread_id': legacy.threading.get_ident()}
-    with legacy.record_store.transaction() as conn:
-        legacy.record_store.advisory_xact_lock(conn, 'butler-manual-import:' + batch_id)
-        batch = legacy.store.batch(batch_id, conn=conn)
+    with batch_scope(batch_id) as conn:
+        batch = conn.batch()
         if (legacy._DISPATCH_STOP.is_set() or not legacy._execution_allowed()
                 or managed and batch.get('dispatch_requested') is not True
                 or batch['status'] == 'cancelled'
                 or batch.get('worker_execution_id') != previous.get('worker_execution_id')):
             return None
         execution_id = legacy.uuid.uuid4().hex
-        legacy.record_store.patch_row(legacy.record_store.EMAIL_BUTLER_IMPORT_BATCHES, batch['id'],
+        conn.update_batch(batch,
                                {'worker_owner': owner, 'worker_execution_id': execution_id,
-                                'dispatch_requested': False}, conn=conn)
+                                'dispatch_requested': False})
         batch.update(worker_owner=owner, worker_execution_id=execution_id)
         return batch
 
 
 
 def _release_batch_owner_record(batch):
-    with legacy.record_store.transaction() as conn:
-        legacy.record_store.advisory_xact_lock(conn, 'butler-manual-import:' + batch['batch_id'])
-        legacy.record_store.claim_row(legacy.record_store.EMAIL_BUTLER_IMPORT_BATCHES, batch['id'],
-            changes={'worker_owner': None, 'worker_execution_id': None},
-            guard="data->>'worker_execution_id' = %s",
-            guard_params=(str(batch['worker_execution_id']),), conn=conn)
+    with batch_scope(batch['batch_id']) as work:
+        work.release_owner(batch)
 
 
 
@@ -95,7 +91,7 @@ def _release_batch_owner(batch):
 
 
 def _patch_item(item_id, changes, *, conn=None):
-    legacy.store.patch_item(item_id, changes, conn=conn)
+    conn.patch_item(item_id, changes) if conn is not None else legacy.store.patch_item(item_id, changes)
 
 
 
@@ -137,9 +133,9 @@ def _wait_import_execution(batch, suffix, claim):
 
     def claim_active(conn, execution_id):
         # 并发准入已持有并发锁，再取批次锁；终止仅取批次锁，保持锁顺序一致。
-        legacy.record_store.advisory_xact_lock(conn, 'butler-manual-import:' + batch['batch_id'])
+        conn = conn.email_import_scope(batch['batch_id'])
         if (legacy._DISPATCH_STOP.is_set() or not legacy._execution_allowed()
-                or legacy.store.batch(batch['batch_id'], conn=conn)['status'] == 'cancelled'):
+                or conn.batch()['status'] == 'cancelled'):
             return None
         return claim(conn, execution_id)
 

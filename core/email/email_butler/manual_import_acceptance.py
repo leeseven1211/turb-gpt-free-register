@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import core.email.email_butler.manual_import_v2 as legacy
+from core.storage.email.butler_import_work import request_scope
 
 
 def preview(data):
@@ -46,14 +47,13 @@ def create(data):
         raise ValueError('invalid_import_request')
     request_id = service._uuid(data.get('request_id'), 'request_id')
     token = service._uuid(data.get('preview_token'), 'preview_token')
-    with legacy.record_store.transaction() as conn:
-        legacy.record_store.advisory_xact_lock(conn, 'butler-import-request:' + request_id)
-        previous = legacy.record_store.get_row_by(legacy.record_store.EMAIL_BUTLER_IMPORT_BATCHES, 'request_id', request_id, conn=conn)
+    with request_scope(request_id) as conn:
+        previous = conn.previous_request(request_id)
         if previous:
             if previous['preview_token'] != token:
                 raise ValueError('import_request_conflict')
             return service._public(previous, conn=conn)
-        snapshot = legacy.record_store.get_row_by(legacy.record_store.EMAIL_BUTLER_IMPORT_PREVIEWS, 'preview_token', token, conn=conn)
+        snapshot = conn.preview(token)
         if not snapshot:
             raise ValueError('import_preview_not_found')
         expires = snapshot['expires_at']
@@ -67,15 +67,14 @@ def create(data):
         amount = int(snapshot.get('selected') or 0)
         if amount < 1:
             raise ValueError('import_preview_empty')
-        profile = legacy.imports._fixed_butler_profile(conn, _connection=connection)
+        profile = conn.fixed_profile(connection)
         batch_id = str(legacy.uuid.uuid4())
-        row_id = legacy.record_store.insert_row(legacy.record_store.EMAIL_BUTLER_IMPORT_BATCHES, {
+        batch = conn.create_batch({
             'batch_id': batch_id, 'request_id': request_id, 'preview_token': token, 'status': 'running',
             'filters': snapshot['filters'], 'profile_id': profile['id'], 'client_id': snapshot['client_id'],
             'api_version': 2, 'error_code': None,
             'idempotency_retention_seconds': snapshot.get('idempotency_retention_seconds', 604800),
-        }, conn=conn)
-        from core.storage.email.collections import insert_many
+        })
         intents = []
         for position in range(amount):
             intent = 'turb-import:' + legacy.hashlib.sha256(f'{batch_id}:{position}'.encode()).hexdigest()
@@ -83,10 +82,10 @@ def create(data):
                 'acquisition_id': intent, 'idempotency_key': intent, 'external_ref': intent,
                 'candidate': None, 'status': 'pending', 'error_code': None,
                 'api_version': 2, 'requested_provider': snapshot['filters']['provider']})
-        insert_many(conn, legacy.record_store.EMAIL_BUTLER_IMPORT_ITEMS, intents)
+        conn.insert_items(intents)
         # The request and every frozen remote intent commit together. A Web
         # crash after commit cannot lose execution handoff or allocate again.
-        legacy.store.request_execution(batch_id, conn=conn)
-        result = service._public(legacy.record_store.get_row(legacy.record_store.EMAIL_BUTLER_IMPORT_BATCHES, row_id, conn=conn), conn=conn)
+        conn.request_execution(batch_id)
+        result = service._public(batch, conn=conn)
     service.notify_dispatch()
     return result

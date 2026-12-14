@@ -5,13 +5,12 @@ import hashlib
 import logging
 import threading
 
-from core.storage import records as record_store
+from core.storage.email.usage_work import usage_scope, initialize, has_success as has_success
 from core.storage.email import butler_usage_queue as queue
 from core.storage.email.butler_usage_queue import (
     _address,
     claim_next as _claim_next,
     finish_event as _finish,
-    has_success as has_success,
 )
 
 logger = logging.getLogger('core.email_usage_reports')
@@ -25,18 +24,17 @@ _stop = threading.Event()
 def _route(address, source, row, cursor):
     """只使用完整且已持久化的收件身份。"""
     row = dict(row or {})
-    conn = cursor.connection
     legacy_identity = str(row.get("acquisition_id") or "") if _address(row.get("address")) == address else ""
     profile_id = row.get("local_inbox_profile_id") or row.get("inbox_profile_id") or (row.get("derivation_policy") or {}).get("inbox_profile_id")
     if not profile_id:
-        allocation = queue.read_allocation(address, conn=conn)
+        allocation = cursor.read_allocation(address)
         if allocation:
             profile_id = allocation.get("inbox_profile_id")
             legacy_identity = str(allocation.get("acquisition_id") or "")
-    profile = queue.read_profile(profile_id, conn=conn) if profile_id else None
+    profile = cursor.read_profile(profile_id) if profile_id else None
     if profile is None and not profile_id:
         from core.email.email_butler.client import _hme_profile_key
-        profile = queue.read_profile_by_key(_hme_profile_key(address), conn=conn)
+        profile = cursor.read_profile_by_key(_hme_profile_key(address))
     if profile:
         identity = profile.get("butler_identity") or {}
         if profile.get("connector") != "forward_butler" or (source not in {"icloud_hide", "email_butler"} and identity.get("provider") != "icloud_hme" and row.get("provider") != "icloud_hme"):
@@ -49,7 +47,7 @@ def _route(address, source, row, cursor):
             "operation_identity": legacy_identity,
             "route_state": profile.get("state"), "handoff": row.get("butler_handoff") or {}}
     # 固定收件配置上线前已确认的 HME 领取仍沿用原连接。
-    intent = queue.read_legacy_hme_intent(address, conn=conn)
+    intent = cursor.read_legacy_hme_intent(address)
     if intent:
         mailbox = intent.get("mailbox") or {}
         if mailbox.get("provider") == "icloud_hme":
@@ -66,13 +64,14 @@ def enqueue(email, *, status, source, row=None, claim=None, cursor=None):
     state, address = str(status or "").strip().lower(), _address(email)
     if not address or state in _IGNORED:
         return None
-    if cursor is None:
-        with record_store.transaction() as conn, conn.cursor() as current:
+    from core.storage.email.usage_work import UsageWork
+    if not isinstance(cursor, UsageWork):
+        with usage_scope(cursor=cursor) as current:
             return enqueue(address, status=state, source=source, row=row, claim=claim, cursor=current)
     route = _route(address, source, row, cursor)
     if route is None:
         return None
-    queue.lock_address(cursor, address)
+    cursor.lock_address(address)
     result = "ok" if state in _SUCCESS else "provider_error"
     if result != "ok" and has_success(address, cursor=cursor):
         return None
@@ -86,24 +85,24 @@ def enqueue(email, *, status, source, row=None, claim=None, cursor=None):
     for key in ("acquisition_id", "owner_kind", "owner_id"):
         if handoff.get(key):
             payload[key] = str(handoff[key])
-    return queue.persist_evidence({
+    return cursor.persist_evidence({
         "event_key": event_key, "operation_id": operation_id, "address_norm": address, "source": source,
         "result": result, "state": "local_only", "attempts": 0,
         "profile_id": route["profile_id"], "api_base": route["api_base"], "credential_ref": route["credential_ref"],
         "payload": payload, "last_error": None, "delivery_reason": "usage_report_unsupported",
-    }, cursor=cursor)
+    })
 
 
 def record_legacy_result(email, *, status, source="icloud_hide", note=None):
     """在同一事务中保存历史子邮箱结果及完整地址的 HME 使用证据。"""
     address, state = _address(email), str(status or "").strip().lower()
-    with record_store.transaction() as conn, conn.cursor() as cur:
-        row = queue.lock_legacy_allocation(address, source, cursor=cur)
+    with usage_scope() as cur:
+        row = cur.lock_legacy_allocation(address, source)
         if not row:
             return False
         if state in _IGNORED:
             return True
-        queue.lock_address(cur, address)
+        cur.lock_address(address)
         if state not in _SUCCESS and has_success(address, cursor=cur):
             return True
         changes = {"last_task_outcome": "used" if state in _SUCCESS else state}
@@ -113,7 +112,7 @@ def record_legacy_result(email, *, status, source="icloud_hide", note=None):
             changes["state"] = "replaced"
         elif state in {"disabled", "retired"}:
             changes["state"] = "retired"
-        queue.patch_legacy_allocation(row["id"], changes, conn=conn)
+        cur.patch_legacy_allocation(row["id"], changes)
         enqueue(address, status=state, source=source, row=row, cursor=cur)
         return True
 
@@ -153,7 +152,7 @@ def start_worker():
     with _worker_lock:
         if _worker and _worker.is_alive():
             return False
-        record_store.init()
+        initialize()
         _stop.clear()
         _worker = threading.Thread(target=_run_worker, name="email-usage-reports", daemon=True)
         _worker.start()

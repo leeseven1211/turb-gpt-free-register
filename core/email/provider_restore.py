@@ -148,7 +148,7 @@ def restore_email_context(
     module_name, getter_name = context_getters[selected]
     module = __import__(module_name, fromlist=[getter_name])
     if getattr(module, getter_name)(address) is None:
-        raise RuntimeError(f"原 {EMlegacy.EMAIL_SOURCE_LABELSelected]} 上下文不可恢复，不能改用其他邮箱重跑")
+        raise RuntimeError(f"原 {legacy.EMAIL_SOURCE_LABELS[selected]} 上下文不可恢复，不能改用其他邮箱重跑")
     return selected
 
 

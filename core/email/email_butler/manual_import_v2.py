@@ -8,7 +8,7 @@ import json
 import uuid
 
 from core.email.email_butler import v2
-from core.storage import records as record_store
+from core.storage.email.butler_import_work import receipt_scope
 from core.storage.email import butler_manual_imports as store, local_imports as imports, butler_identity_reads as identity_reads
 from core.operations import concurrency
 
@@ -89,12 +89,11 @@ def _finish(item, profile, lease, receipt, *, client_id):
     from core.email.email_butler import lease_bindings, manual_import as service
 
     address = receipt['email']
-    with record_store.transaction() as conn:
-        record_store.advisory_xact_lock(conn, 'registered-account:' + address)
-        current = record_store.get_row(record_store.EMAIL_BUTLER_IMPORT_ITEMS, item['id'], conn=conn)
+    with receipt_scope(address) as conn:
+        current = conn.item(item['id'])
         if current['status'] == 'imported':
             return
-        existing = record_store.get_row_by(record_store.EMAIL_BUTLER_POOL, 'email', address, lower=True, conn=conn)
+        existing = conn.pool_email(address)
         if existing and (existing.get('butler_handoff') or {}).get('lease_id') == lease['id']:
             service._patch_item(item['id'], {'status': 'imported', 'address_norm': address,
                 'pool_id': existing['id'], 'error_code': None}, conn=conn)
@@ -103,31 +102,24 @@ def _finish(item, profile, lease, receipt, *, client_id):
         changes = {'address_norm': address, 'candidate': {'email': address, 'provider': lease['provider']},
                    'lease': lease, 'receipt': receipt}
         service._patch_item(item['id'], changes, conn=conn)
-        lease_bindings.save(lease, api_base=profile['inbox_locator']['api_base'],
-            credential_ref=profile['credential_ref'], client_id=client_id,
-            acquisition_id=item['acquisition_id'], conn=conn,
+        conn.save_binding(lease, profile=profile, client_id=client_id,
+            acquisition_id=item['acquisition_id'],
             original_ref_verified=bool(receipt.get('original_ref_verified')))
-        if store.conflicts([address], conn=conn, exclude_item_id=item['id']):
+        if conn.conflicts([address], exclude_item_id=item['id']):
             service._patch_item(item['id'], {'status': 'unknown', 'error_code': 'local_email_conflict'}, conn=conn)
             return
-        inserted, _ = imports.import_resources([changes['candidate']], source='email_butler',
-            _fixed_profile=profile, _handoffs={address: receipt}, _manual_item_id=item['id'], _conn=conn)
+        inserted, _ = conn.import_resource(changes['candidate'], profile=profile, receipt=receipt, item_id=item['id'])
         if inserted != 1:
             raise ValueError('local_import_unconfirmed: 本地库存未确认')
-        row = record_store.get_row_by(record_store.EMAIL_BUTLER_POOL, 'email', address, conn=conn)
+        row = conn.pool_email(address, lower=False)
         service._patch_item(item['id'], {'status': 'imported', 'pool_id': row['id'], 'error_code': None}, conn=conn)
 
 
 def _item(batch, item, profile, connection):
     from core.email.email_butler import lease_bindings, manual_import as service
 
-    def claim(conn, execution_id):
-        current = record_store.get_row(record_store.EMAIL_BUTLER_IMPORT_ITEMS, item['id'], conn=conn)
-        if current['status'] == 'imported':
-            return None
-        service._patch_item(item['id'], {'status': 'submitting', 'error_code': None,
-            'first_submitted_at': current.get('first_submitted_at') or datetime.now(timezone.utc).isoformat()}, conn=conn)
-        return {'execution_id': execution_id}
+    def claim(work, execution_id):
+        return work.claim_item(item['id'], execution_id)
 
     context = service._wait_import_execution(batch, f"item:{item['id']}", claim)
     if context is None:
