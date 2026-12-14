@@ -240,3 +240,21 @@ def test_finite_parameter_forwarding_resolves_function_local_import(tmp_path):
     assert scan(tmp_path) == []
     write(tmp_path, 'def relay(conn):\n import psycopg\n return psycopg.connect(conn)\ndef run(conn):\n return relay(conn)\n')
     assert scan(tmp_path)
+
+
+def test_support_context_tuple_preserves_finite_model_member_origin(tmp_path):
+    write(tmp_path, 'from contextlib import contextmanager\nclass Probe:\n def commit(self):\n  self.__connection.commit()\n@contextmanager\ndef session():\n probe = Probe()\n yield probe, 7\n', 'tests/storage_support/probe.py')
+    write(tmp_path, 'from contextlib import contextmanager\nfrom tests.storage_support import probe\nclass Cases:\n @contextmanager\n def session(self):\n  with probe.session() as pair:\n   yield pair\n def run(self):\n  with self.session() as (conn, pid):\n   conn.commit()\n', 'tests/test_probe.py')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'from tests.storage_support.probe import session\nwith session() as (conn, pid):\n conn.execute(statement)\n', 'tests/test_probe.py')
+    assert scan(tmp_path)
+    write(tmp_path, 'import psycopg\nfrom contextlib import contextmanager\n@contextmanager\ndef session():\n yield psycopg.connect(), 7\n', 'tests/storage_support/probe.py')
+    assert scan(tmp_path)
+
+
+def test_support_context_protocol_does_not_allow_raw_or_private_access(tmp_path):
+    write(tmp_path, 'from contextlib import contextmanager\n@contextmanager\ndef scope():\n yield None\n', 'tests/storage_support/probe.py')
+    write(tmp_path, 'from tests.storage_support.probe import scope\nmanager = scope()\nmanager.__enter__()\nmanager.__exit__(None, None, None)\n', 'tests/test_probe.py')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'from tests.storage_support.probe import scope\nmanager = scope()\nmanager._connection.commit()\n', 'tests/test_probe.py')
+    assert scan(tmp_path)

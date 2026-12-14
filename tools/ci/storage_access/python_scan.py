@@ -198,18 +198,13 @@ class Scanner(Flow, ast.NodeVisitor):
 
 
     def visit_With(self, node):
+        from .support_results import bind_context
         saved = (self.aliases.copy(), self.kinds.copy(), self.patched.copy())
         for item in node.items:
             target = patch_target(self, item.context_expr) if self.testing else None
             if target:
                 self.patched.add(target)
-            if isinstance(item.optional_vars, ast.Name):
-                kind = "mock" if target else self.kind(item.context_expr)
-                self.kinds[item.optional_vars.id] = kind
-                if kind == "raw":
-                    self.aliases[item.optional_vars.id] = "psycopg.raw_handle"
-                elif kind == "unit":
-                    self.aliases[item.optional_vars.id] = self.resolve(item.context_expr)
+            bind_context(self, item, target)
         self.generic_visit(node)
         self.aliases, self.kinds, self.patched = saved
 
@@ -228,6 +223,7 @@ class Scanner(Flow, ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Attribute(self, node):
+        from .support_results import context_protocol, finite_support_member
         name = self.resolve(node)
         kind = self.kind(node.value)
         if kind not in {"mock", "offline"}:
@@ -236,7 +232,8 @@ class Scanner(Flow, ast.NodeVisitor):
                 self.add(node, "raw-db-handle")
             if kind == "unit" and (node.attr.startswith("_") or node.attr in RAW_METHODS | {"connection", "raw", "session"}):
                 base = self.resolve(node.value).removesuffix("()")
-                if node.attr.startswith("_") or not (finite_member(self.root, base, node.attr) or node.attr == "savepoint" and any(finite_member(self.root, cls, node.attr) for cls in self.public.unit_classes)):
+                supported = self.testing and (context_protocol(self, node.value, node.attr) or finite_support_member(self.root, base, node.attr))
+                if not supported and (node.attr.startswith("_") or not (finite_member(self.root, base, node.attr) or node.attr == "savepoint" and any(finite_member(self.root, cls, node.attr) for cls in self.public.unit_classes))):
                     self.add(node, "raw-db-handle")
         self.generic_visit(node)
 
