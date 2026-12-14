@@ -55,14 +55,21 @@ def test_latest_browser_kernel_and_sales_wrappers_have_source_evidence():
     from tools.ci.storage_access.python_scan import Scanner
     from tools.ci.storage_access.symbols import PublicSymbols
     root = Path(__file__).resolve().parents[2]
-    apis = load_apis(root)
-    public = PublicSymbols(root, apis)
-    targets = ['core/kernels/browser/roxy/refresh_at.py', 'core/kernels/protocol/local/refresh_at/v2.py',
-               'core/sales/runtime_producer.py', 'core/teams/snapshots.py']
-    for relative in targets:
-        scanner = Scanner(relative, apis, root=root, public=public)
-        scanner.visit(ast.parse((root / relative).read_text()))
-        assert scanner.findings == [], relative
+    import gc
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        apis = load_apis(root)
+        public = PublicSymbols(root, apis)
+        targets = ['core/kernels/browser/roxy/refresh_at.py', 'core/kernels/protocol/local/refresh_at/v2.py',
+                   'core/sales/runtime_producer.py', 'core/teams/snapshots.py']
+        for relative in targets:
+            scanner = Scanner(relative, apis, root=root, public=public)
+            scanner.visit(ast.parse((root / relative).read_text()))
+            assert scanner.findings == [], relative
+    finally:
+        if enabled:
+            gc.enable()
 
 
 def test_tuple_module_assignment_keeps_exact_public_scope_origin(tmp_path):
@@ -79,3 +86,53 @@ def test_structural_finite_parameter_does_not_allow_generic_execution(tmp_path):
     assert scan(tmp_path) == []
     write(tmp_path, 'def use(conn):\n conn.save()\n conn.execute(statement)\n')
     assert scan(tmp_path)
+
+
+def test_storage_subject_can_run_against_mock_cursor_but_not_real_connection(tmp_path):
+    write(tmp_path, 'def read_rows(cursor):\n cursor.execute("SELECT 1")\n return cursor.fetchall()\n', 'core/storage/sample.py')
+    path = write(tmp_path, 'from unittest.mock import Mock\nfrom core.storage.sample import read_rows\ncur = Mock()\nassert read_rows(cur) == cur.fetchall()\n', 'tests/test_subject.py')
+    assert scan(tmp_path) == []
+    path.write_text('import psycopg\nfrom core.storage.sample import read_rows\nwith psycopg.connect() as real:\n read_rows(real)\n')
+    assert scan(tmp_path)
+
+
+def test_offline_subject_does_not_exempt_unknown_callback_or_sql_execution(tmp_path):
+    write(tmp_path, 'def dispatch(callback):\n return callback()\n', 'core/storage/sample.py')
+    write(tmp_path, 'import psycopg\nfrom core.storage.sample import dispatch\ndispatch(psycopg.connect)\n', 'tests/test_subject.py')
+    assert scan(tmp_path)
+
+
+def test_private_storage_sql_builder_may_be_asserted_offline(tmp_path):
+    write(tmp_path, 'def sql_fragment(name):\n return "SELECT id FROM " + name\n', 'core/storage/sample.py')
+    write(tmp_path, 'from core.storage.sample import sql_fragment\nassert "SELECT" in sql_fragment("accounts")\n', 'tests/test_subject.py')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'from core.storage.sample import sql_fragment\nservice.query(where_sql=sql_fragment("accounts"))\n', 'tests/test_subject.py')
+    assert scan(tmp_path)
+
+
+def test_pure_memory_registry_clear_is_offline_but_unknown_clear_is_not_widened(tmp_path):
+    write(tmp_path, '_DIRTY = set()\n', 'core/storage/sample.py')
+    write(tmp_path, 'from core.storage import sample\nsample._DIRTY.clear()\n', 'tests/test_subject.py')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'from core.storage import sample\nsample._connection.clear()\n', 'tests/test_subject.py')
+    assert scan(tmp_path)
+
+
+def test_recursive_offline_subject_still_rejects_any_raw_database_branch(tmp_path):
+    source = 'def first(value):\n return second(value)\ndef second(value):\n if value:\n  return first(False)\n return 1\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    path = write(tmp_path, 'from core.storage.sample import first\nassert first(False) == 1\n', 'tests/test_subject.py')
+    assert scan(tmp_path) == []
+    write(tmp_path, source.replace('return 1', 'return pg.connect()'), 'core/storage/sample.py')
+    assert scan(tmp_path)
+
+
+def test_unmodelled_storage_constructor_and_local_helper_are_not_test_exemptions(tmp_path):
+    cases = [
+        'class Writer:\n def __init__(self):\n  pg.connect().execute(statement)\ndef subject():\n return Writer()\n',
+        'def subject():\n def hidden():\n  return pg.connect()\n return hidden()\n',
+    ]
+    for source in cases:
+        write(tmp_path, source, 'core/storage/sample.py')
+        write(tmp_path, 'from core.storage.sample import subject\nsubject()\n', 'tests/test_subject.py')
+        assert scan(tmp_path)

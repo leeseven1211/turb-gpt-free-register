@@ -42,6 +42,8 @@ def _scan(root: Path) -> list[Finding]:
     raw_result.cache_clear()
     from .results import result_kind
     result_kind.cache_clear()
+    from .test_effects import offline_effect
+    offline_effect.cache_clear()
     from .choices import function_choices
     function_choices.cache_clear()
     from .catalog_flow import finite_member, finite_parameter, finite_type, unit_adapter, unit_factory

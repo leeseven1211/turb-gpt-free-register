@@ -7,6 +7,7 @@ import re
 
 from .contracts import COMPAT, DRIVERS, GENERIC, RAW_METHODS, RAW_NAMES, SQL_NAMES, forbidden
 from .flow import Flow
+from .test_effects import call_is_offline
 from .effects import pure_storage_symbol
 from .choices import function_choices
 from .catalog_flow import finite_annotations, finite_member, finite_parameter, unit_adapter
@@ -235,7 +236,7 @@ class Scanner(Flow, ast.NodeVisitor):
         if mutation:
             self.patched.add(mutation)
         assertion = self.testing and isinstance(node.func, ast.Attribute) and node.func.attr.startswith("assert")
-        offline = receiver in {"mock", "offline"} or mocked or bool(patching) or bool(mutation) or assertion
+        offline = receiver in {"mock", "offline"} or mocked or bool(patching) or bool(mutation) or assertion or call_is_offline(self, node, name)
         if not offline:
             self.check_symbol(node, name, call=True)
             for keyword in node.keywords:

@@ -58,6 +58,8 @@ def pure_storage_symbol(root, name, depth=0):
             target = bindings.get(item.func.id)
             if isinstance(target, str) and target.startswith("core.storage.") and not pure_storage_symbol(root, target, depth + 1):
                 return False
+            if isinstance(target, ast.ClassDef):
+                return False
             if isinstance(target, (ast.FunctionDef, ast.AsyncFunctionDef)) and not pure_storage_symbol(root, module + "." + item.func.id, depth + 1):
                 return False
     return True
