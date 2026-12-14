@@ -34,3 +34,11 @@ def plan_event_read():
         observed.count = queries.count
     finally:
         event.remove(Session, "do_orm_execute", executed)
+
+
+def link_batch_item(connection, *, batch_id, task_id, run_id):
+    """构造跨批次关联事实，用于验证两层 EXISTS 的精确关联。"""
+    from sqlalchemy import insert
+    from core.storage.orm.operation_runtime_entities import OperationBatchItem
+    with operation_session(connection) as session:
+        session.execute(insert(OperationBatchItem).values(batch_id=batch_id, task_id=task_id, run_id=run_id, ordinal=1))

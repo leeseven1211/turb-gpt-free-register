@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from core.storage.operations import common, diagnostic_manifests, legacy_task_store as legacy, schema
+from core.storage.operations import common, diagnostic_manifests, legacy_task_store as legacy, schema, store
 from tests.storage_support.orm_rows import mapped_operations, query_count
 from tests.support_pg import PostgresTestCase
 
@@ -53,3 +53,20 @@ class OperationEntityORMTests(PostgresTestCase):
                     self.assertEqual(diagnostic_manifests.get_cur(cur, saved["id"])["command_id"], 17)
                     raise ValueError("外层回滚")
             self.assertIsNone(diagnostic_manifests.find_cur(cur, payload["batch_key"]))
+
+    def test_team_batch_items_do_not_match_an_unrelated_batch(self):
+        from tests.storage_support.orm_operation_reads import link_batch_item
+
+        first_batch = store.create_runtime_batch(batch_type="orm_team", title="第一批", requested_count=1)
+        second_batch = store.create_runtime_batch(batch_type="orm_team", title="第二批", requested_count=1)
+        third_batch = store.create_runtime_batch(batch_type="orm_team", title="无关批", requested_count=1)
+        one = store.create_runtime_task(task_type="orm_team", account_id=None, email="one@example.test", team_id=41,
+                                        batch_id=first_batch["id"])
+        two = store.create_runtime_task(task_type="orm_team", account_id=None, email="two@example.test", team_id=42,
+                                        batch_id=second_batch["id"])
+        with common._connect() as conn:
+            link_batch_item(conn, batch_id=second_batch["id"], task_id=one["id"], run_id=one["run"]["id"])
+        visible = {batch["id"] for batch in store.list_batches(team_id=41)}
+        self.assertEqual(visible, {first_batch["id"], second_batch["id"]})
+        self.assertNotIn(third_batch["id"], visible)
+        self.assertEqual({batch["id"] for batch in store.list_batches(team_id=999)}, set())
