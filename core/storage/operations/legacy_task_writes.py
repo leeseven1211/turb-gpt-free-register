@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
+from sqlalchemy import func, select
+from core.storage.orm import legacy_task_entities as orm
 
 
 def create_batch(*, action_type: str, trigger: str, total_count: int) -> str:
@@ -12,11 +14,10 @@ def create_batch(*, action_type: str, trigger: str, total_count: int) -> str:
     legacy.init()
     batch_id = legacy.uuid.uuid4().hex
     with legacy._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"INSERT INTO {legacy._table('account_action_batches')} "
-            "(id, action_type, trigger, total_count, created_at) VALUES (%s, %s, %s, %s, %s)",
-            (batch_id, str(action_type), str(trigger), max(0, int(total_count)), legacy._now()),
-        )
+        orm.add(conn, orm.LegacyBatch, {
+            "id": batch_id, "action_type": str(action_type), "trigger": str(trigger),
+            "total_count": max(0, int(total_count)), "created_at": legacy._now(),
+        }, returning=False)
     return batch_id
 
 
@@ -28,23 +29,17 @@ def create_task(*, task_type: str, account_id: int | None, email: str, trigger: 
     task_uuid = legacy.uuid.uuid4().hex
     run_uuid = legacy.uuid.uuid5(legacy.uuid.NAMESPACE_URL, f"account-action-run:{task_uuid}").hex
     log_file = legacy.task_run_log.build_path(task_uuid=task_uuid, run_no=1, run_uuid=run_uuid)
-    tasks = legacy._table("account_action_tasks")
-    events = legacy._table("account_action_events")
     with legacy._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"INSERT INTO {tasks} (task_uuid, batch_id, task_type, account_id, email_snapshot, trigger, status, queued_at, log_file) "
-            "VALUES (%s, %s, %s, %s, %s, %s, 'queued', %s, %s) RETURNING id",
-            (task_uuid, batch_id, str(task_type or "unknown")[:60],
-             int(account_id) if account_id is not None else None, str(email or "")[:320],
-             str(trigger or "manual")[:80], now, log_file),
-        )
-        task_id = int(cur.fetchone()["id"])
-        cur.execute(
-            f"INSERT INTO {events} (task_id, created_at, level, stage, message, detail, event_type) "
-            "VALUES (%s, %s, 'INFO', 'queued', %s, '{}'::jsonb, 'run.queued') RETURNING id",
-            (task_id, now, "任务已加入队列"),
-        )
-        source_event_id = int(cur.fetchone()["id"])
+        task_id = int(orm.add(conn, orm.LegacyTask, {
+            "task_uuid": task_uuid, "batch_id": batch_id, "task_type": str(task_type or "unknown")[:60],
+            "account_id": int(account_id) if account_id is not None else None,
+            "email_snapshot": str(email or "")[:320], "trigger": str(trigger or "manual")[:80],
+            "status": "queued", "queued_at": now, "log_file": log_file,
+        }))
+        source_event_id = int(orm.add(conn, orm.LegacyEvent, {
+            "task_id": task_id, "created_at": now, "level": "INFO", "stage": "queued",
+            "message": "任务已加入队列", "detail": {}, "event_type": "run.queued",
+        }))
         legacy._refresh_batch(cur, batch_id)
     legacy.task_run_log.append(
         log_file, level="INFO", message="任务已加入队列", task_id=task_id,
@@ -99,18 +94,16 @@ def append_event(
     if visibility_value not in {"summary", "timeline", "debug"}:
         visibility_value = "timeline"
     with legacy._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT log_file FROM {legacy._table('account_action_tasks')} WHERE id=%s", (int(task_id),))
-        task = cur.fetchone()
-        if task is None:
+        tasks = orm.read(conn, orm.LegacyTask, orm.LegacyTask.id == int(task_id), fields=[orm.LegacyTask.log_file])
+        if not tasks:
             return
-        cur.execute(
-            f"INSERT INTO {legacy._table('account_action_events')} "
-            "(task_id, created_at, level, stage, message, detail, event_type, visibility) "
-            "VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s) RETURNING id",
-            (int(task_id), legacy._now(), level_value, str(stage or "event")[:80],
-             legacy._redact_text(message, 1200), legacy._json(clean_detail), event_type_value[:120], visibility_value),
-        )
-        source_event_id = int(cur.fetchone()["id"])
+        task = tasks[0]
+        source_event_id = int(orm.add(conn, orm.LegacyEvent, {
+            "task_id": int(task_id), "created_at": legacy._now(), "level": level_value,
+            "stage": str(stage or "event")[:80], "message": legacy._redact_text(message, 1200),
+            "detail": legacy._decode_json(legacy._json(clean_detail)),
+            "event_type": event_type_value[:120], "visibility": visibility_value,
+        }))
         log_file = task.get("log_file")
     event_uuid = legacy.uuid.uuid5(legacy.uuid.NAMESPACE_URL, f"turb-console:event:account_action_events:{source_event_id}").hex
     legacy.task_run_log.append(
@@ -130,20 +123,17 @@ def start_task(task_id: int | None, *, message: str = "开始执行") -> None:
         return
     legacy.init()
     now = legacy._now()
-    tasks = legacy._table("account_action_tasks")
-    events = legacy._table("account_action_events")
     with legacy._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT batch_id, log_file FROM {tasks} WHERE id=%s", (int(task_id),))
-        row = cur.fetchone()
-        if row is None:
+        found = orm.read(conn, orm.LegacyTask, orm.LegacyTask.id == int(task_id),
+                         fields=[orm.LegacyTask.batch_id, orm.LegacyTask.log_file])
+        if not found:
             return
-        cur.execute(f"UPDATE {tasks} SET status='running', started_at=%s WHERE id=%s", (now, int(task_id)))
-        cur.execute(
-            f"INSERT INTO {events} (task_id, created_at, level, stage, message, detail, event_type) "
-            "VALUES (%s, %s, 'INFO', 'queued', %s, '{}'::jsonb, 'run.running') RETURNING id",
-            (int(task_id), now, legacy._redact_text(message, 1200)),
-        )
-        source_event_id = int(cur.fetchone()["id"])
+        row = found[0]
+        orm.change(conn, orm.LegacyTask, {"status": "running", "started_at": now}, orm.LegacyTask.id == int(task_id))
+        source_event_id = int(orm.add(conn, orm.LegacyEvent, {
+            "task_id": int(task_id), "created_at": now, "level": "INFO", "stage": "queued",
+            "message": legacy._redact_text(message, 1200), "detail": {}, "event_type": "run.running",
+        }))
         legacy._refresh_batch(cur, row["batch_id"])
         log_file = row.get("log_file")
     legacy.task_run_log.append(
@@ -181,33 +171,29 @@ def finish_task(task_id: int | None, *, status: str, message: str, error: str | 
         final_status = "failed"
     now = legacy._now()
     route = legacy._scrub(route or {})
-    tasks = legacy._table("account_action_tasks")
-    events = legacy._table("account_action_events")
     with legacy._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT batch_id, started_at, log_file FROM {tasks} WHERE id=%s", (int(task_id),))
-        row = cur.fetchone()
-        if row is None:
+        found = orm.read(conn, orm.LegacyTask, orm.LegacyTask.id == int(task_id),
+                         fields=[orm.LegacyTask.batch_id, orm.LegacyTask.started_at, orm.LegacyTask.log_file])
+        if not found:
             return
-        cur.execute(
-            f"UPDATE {tasks} SET status=%s, validation_method=%s, network_route=%s, proxy_mode=%s, "
-            "proxy_provider=%s, proxy_region=%s, proxy_used=%s, result_summary=%s::jsonb, error=%s, "
-            "finished_at=%s, duration_ms=%s WHERE id=%s",
-            (final_status, str(validation_method or "")[:80] or None,
-             str(route.get("network_route") or "")[:80] or None,
-             str(route.get("proxy_mode") or "")[:80] or None,
-             str(route.get("proxy_provider") or "")[:80] or None,
-             str(route.get("proxy_region") or "")[:80] or None,
-             legacy._redact_proxy(route.get("proxy_used")) or None, legacy._json(result_summary),
-             legacy._redact_text(error, 1200) or None, now,
-             legacy._duration_ms(row["started_at"], now), int(task_id)),
-        )
-        cur.execute(
-            f"INSERT INTO {events} (task_id, created_at, level, stage, message, detail, event_type) "
-            "VALUES (%s, %s, %s, 'complete', %s, %s::jsonb, %s) RETURNING id",
-            (int(task_id), now, "ERROR" if final_status in {"failed", "interrupted"} else "INFO",
-             legacy._redact_text(message, 1200), legacy._json(result_summary), f"run.{final_status}"),
-        )
-        source_event_id = int(cur.fetchone()["id"])
+        row = found[0]
+        orm.change(conn, orm.LegacyTask, {
+            "status": final_status, "validation_method": str(validation_method or "")[:80] or None,
+            "network_route": str(route.get("network_route") or "")[:80] or None,
+            "proxy_mode": str(route.get("proxy_mode") or "")[:80] or None,
+            "proxy_provider": str(route.get("proxy_provider") or "")[:80] or None,
+            "proxy_region": str(route.get("proxy_region") or "")[:80] or None,
+            "proxy_used": legacy._redact_proxy(route.get("proxy_used")) or None,
+            "result_summary": legacy._decode_json(legacy._json(result_summary)),
+            "error": legacy._redact_text(error, 1200) or None, "finished_at": now,
+            "duration_ms": legacy._duration_ms(row["started_at"], now),
+        }, orm.LegacyTask.id == int(task_id))
+        source_event_id = int(orm.add(conn, orm.LegacyEvent, {
+            "task_id": int(task_id), "created_at": now,
+            "level": "ERROR" if final_status in {"failed", "interrupted"} else "INFO", "stage": "complete",
+            "message": legacy._redact_text(message, 1200),
+            "detail": legacy._decode_json(legacy._json(result_summary)), "event_type": f"run.{final_status}",
+        }))
         legacy._refresh_batch(cur, row["batch_id"])
         log_file = row.get("log_file")
     legacy.task_run_log.append(
@@ -234,19 +220,18 @@ def _refresh_batch(cur, batch_id: str | None) -> None:
 
     if not batch_id:
         return
-    cur.execute(
-        f"SELECT status, COUNT(*) AS n FROM {legacy._table('account_action_tasks')} WHERE batch_id=%s GROUP BY status",
-        (batch_id,),
-    )
-    counts = {str(row["status"]): int(row["n"]) for row in cur.fetchall()}
+    with orm.legacy_session(cur.connection) as session:
+        values = session.execute(select(orm.LegacyTask.status, func.count().label("n")).where(
+            orm.LegacyTask.batch_id == batch_id,
+        ).group_by(orm.LegacyTask.status)).mappings()
+        counts = {str(row["status"]): int(row["n"]) for row in values}
     queued = counts.get("queued", 0)
     running = counts.get("running", 0)
     success = counts.get("success", 0)
     failed = sum(counts.get(key, 0) for key in ("failed", "deactivated", "unsupported", "cancelled", "interrupted"))
     partial = counts.get("partial_success", 0)
     completed_at = legacy._now() if queued == 0 and running == 0 and (success + partial + failed) > 0 else None
-    cur.execute(
-        f"UPDATE {legacy._table('account_action_batches')} SET queued_count=%s, running_count=%s, "
-        "success_count=%s, failed_count=%s, completed_at=%s WHERE id=%s",
-        (queued, running, success, failed, completed_at, batch_id),
-    )
+    orm.change(cur.connection, orm.LegacyBatch, {
+        "queued_count": queued, "running_count": running, "success_count": success,
+        "failed_count": failed, "completed_at": completed_at,
+    }, orm.LegacyBatch.id == batch_id)

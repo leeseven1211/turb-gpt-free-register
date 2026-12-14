@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from typing import Any, Iterable
+from core.storage.orm import legacy_task_entities as orm
+from core.storage.orm.record_statements import trusted_clause
 
 
 def recover_interrupted(
@@ -41,30 +43,17 @@ def recover_interrupted(
         if active_sources:
             where_parts.append("id::text <> ALL(%s)")
             where_params.append(active_sources)
-        cur.execute(
-            f"SELECT id, batch_id, started_at FROM {tasks} WHERE {' AND '.join(where_parts)}",
-            tuple(where_params),
-        )
-        rows = cur.fetchall()
+        rows = orm.read(conn, orm.LegacyTask, trusted_clause(" AND ".join(where_parts), where_params),
+                        fields=[orm.LegacyTask.id, orm.LegacyTask.batch_id, orm.LegacyTask.started_at])
         for row in rows:
-            cur.execute(
-                f"""
-                UPDATE {tasks}
-                SET status='interrupted', error=%s, finished_at=%s, duration_ms=%s
-                WHERE id=%s AND status IN ('queued','running')
-                """,
-                (
-                    "WebUI 重启导致任务中断，请重新执行",
-                    now,
-                    legacy._duration_ms(row["started_at"], now),
-                    int(row["id"]),
-                ),
-            )
-            cur.execute(
-                f"INSERT INTO {events} (task_id, created_at, level, stage, message, detail, event_type) "
-                "VALUES (%s, %s, 'ERROR', 'interrupted', %s, '{}'::jsonb, 'run.interrupted')",
-                (int(row["id"]), now, "WebUI 重启导致任务中断，请重新执行"),
-            )
+            orm.change(conn, orm.LegacyTask, {
+                "status": "interrupted", "error": "WebUI 重启导致任务中断，请重新执行",
+                "finished_at": now, "duration_ms": legacy._duration_ms(row["started_at"], now),
+            }, orm.LegacyTask.id == int(row["id"]), orm.LegacyTask.status.in_(("queued", "running")))
+            orm.add(conn, orm.LegacyEvent, {
+                "task_id": int(row["id"]), "created_at": now, "level": "ERROR", "stage": "interrupted",
+                "message": "WebUI 重启导致任务中断，请重新执行", "detail": {}, "event_type": "run.interrupted",
+            }, returning=False)
         for batch_id in {row["batch_id"] for row in rows if row["batch_id"]}:
             legacy._refresh_batch(cur, batch_id)
     for row in rows:

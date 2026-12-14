@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import func, select
+from core.storage.orm.legacy_task_entities import LegacyEvent, LegacyTask, legacy_session
+from core.storage.orm.operation_commands import columns
+from core.storage.orm.record_statements import trusted_clause
 
 
 def list_tasks(*, page: int = 1, page_size: int = 50, task_type: str = "", status: str = "", q: str = "", public_status: bool = False) -> dict:
@@ -23,19 +27,13 @@ def list_tasks(*, page: int = 1, page_size: int = 50, task_type: str = "", statu
         needle = f"%{str(q).strip()}%"
         params.extend((needle, needle, needle))
     clause = f" WHERE {' AND '.join(where)}" if where else ""
-    tasks = legacy._table("account_action_tasks")
     offset = (page - 1) * page_size
-    with legacy.task_read_connection(legacy._connect, legacy.init) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT COUNT(*) AS n FROM {tasks}{clause}", params)
-        total = int(cur.fetchone()["n"])
-        cur.execute(
-            f"SELECT id, task_uuid, batch_id, task_type, account_id, email_snapshot, trigger, status, "
-            "validation_method, network_route, proxy_mode, proxy_provider, proxy_region, proxy_used, "
-            f"result_summary, error, queued_at, started_at, finished_at, duration_ms, log_file FROM {tasks}{clause} "
-            "ORDER BY id DESC LIMIT %s OFFSET %s",
-            (*params, page_size, offset),
-        )
-        rows = cur.fetchall()
+    predicate = trusted_clause(" AND ".join(where) if where else "TRUE", params)
+    with legacy.task_read_connection(legacy._connect, legacy.init) as conn, legacy_session(conn) as session:
+        total = int(session.scalar(select(func.count()).select_from(LegacyTask).where(predicate)))
+        rows = session.execute(select(*columns(LegacyTask)).where(predicate).order_by(
+            LegacyTask.id.desc(),
+        ).limit(page_size).offset(offset)).mappings().all()
     items = [legacy._decode_row(row) for row in rows]
     if public_status:
         for item in items:
@@ -49,24 +47,13 @@ def list_tasks(*, page: int = 1, page_size: int = 50, task_type: str = "", statu
 def get_task(task_id: int) -> dict | None:
     from core.storage.operations import legacy_task_store as legacy
 
-    tasks = legacy._table("account_action_tasks")
-    events = legacy._table("account_action_events")
-    with legacy.task_read_connection(legacy._connect, legacy.init) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, task_uuid, batch_id, task_type, account_id, email_snapshot, trigger, status, "
-            "validation_method, network_route, proxy_mode, proxy_provider, proxy_region, proxy_used, "
-            f"result_summary, error, queued_at, started_at, finished_at, duration_ms, log_file FROM {tasks} WHERE id=%s",
-            (int(task_id),),
-        )
-        task = cur.fetchone()
+    with legacy.task_read_connection(legacy._connect, legacy.init) as conn, legacy_session(conn) as session:
+        task = session.execute(select(*columns(LegacyTask)).where(LegacyTask.id == int(task_id))).mappings().first()
         if task is None:
             return None
-        cur.execute(
-            f"SELECT id, task_id, created_at, level, stage, message, detail, event_type, visibility "
-            f"FROM {events} WHERE task_id=%s ORDER BY id",
-            (int(task_id),),
-        )
-        event_rows = cur.fetchall()
+        event_rows = session.execute(select(*columns(LegacyEvent)).where(
+            LegacyEvent.task_id == int(task_id),
+        ).order_by(LegacyEvent.id)).mappings().all()
     item = legacy._decode_row(task) or {}
     item["events"] = [legacy._decode_row(row) for row in event_rows]
     return item
