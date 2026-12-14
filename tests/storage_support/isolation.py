@@ -25,7 +25,10 @@ def reset_cache() -> None:
 
 
 def drop_schema(name: str) -> None:
-    require_isolated(name)
+    require_isolated()
+    from tools.test_isolated import _validate_schema
+
+    _validate_schema(name)
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute(f"DROP SCHEMA IF EXISTS {postgres.quote_identifier(name)} CASCADE")
 
