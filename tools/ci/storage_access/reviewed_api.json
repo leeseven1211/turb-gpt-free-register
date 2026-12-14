@@ -1175,9 +1175,6 @@
     "core.storage.operations.bulk_fact_work": [
       "bulk_fact_work"
     ],
-    "core.storage.bulk_operations.execution": [
-      "read_handoffs_pending_repair"
-    ],
     "core.storage.operations.bulk_selection_sources": [
       "validate_result_filter"
     ],
