@@ -12,8 +12,8 @@ from core.storage.accounts.credential_writes import (  # noqa: F401
     update_account_email_verification_checkpoint,
     update_account_login_password,
     update_account_password_capability,
-    update_account_roxy_profile,
-    update_account_roxy_profile_window_name,
+    update_account_roxy_profile as _update_account_roxy_profile,
+    update_account_roxy_profile_window_name as _update_account_roxy_profile_window_name,
     update_account_totp_secret,
     update_account_twofa_status,
 )
@@ -65,3 +65,17 @@ from core.storage.accounts.token_writes import (  # noqa: F401
     update_account_session,
     update_account_token_metadata,
 )
+
+
+def update_account_roxy_profile(email: str, profile_id: str, *, retained: bool = True) -> bool:
+    """沿原仓储入口的元数据变更函数保存浏览器绑定。"""
+    return _update_account_roxy_profile(
+        email, profile_id, retained=retained, mutate_extra=_mutate_account_extra,
+    )
+
+
+def update_account_roxy_profile_window_name(email: str, window_name: str) -> bool:
+    """沿原仓储入口保存窗口名称，复用当前元数据变更依赖。"""
+    return _update_account_roxy_profile_window_name(
+        email, window_name, mutate_extra=_mutate_account_extra,
+    )

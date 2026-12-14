@@ -120,6 +120,7 @@ def update_account_roxy_profile(
     profile_id: str,
     *,
     retained: bool = True,
+    mutate_extra: Callable | None = None,
 ) -> bool:
     """Bind an account to a Roxy Profile without touching credentials."""
     normalized_profile = str(profile_id or "").strip()
@@ -136,10 +137,13 @@ def update_account_roxy_profile(
         extra["roxybrowser"] = binding
         return {}
 
-    return _mutate_account_extra(str(email or "").strip(), mutate)
+    mutate_account_extra = _mutate_account_extra if mutate_extra is None else mutate_extra
+    return mutate_account_extra(str(email or "").strip(), mutate)
 
 
-def update_account_roxy_profile_window_name(email: str, window_name: str) -> bool:
+def update_account_roxy_profile_window_name(
+    email: str, window_name: str, *, mutate_extra: Callable | None = None,
+) -> bool:
     """Persist a display-only Roxy window name without changing the binding."""
     normalized_name = str(window_name or "").strip()[:200]
     if not normalized_name:
@@ -152,7 +156,8 @@ def update_account_roxy_profile_window_name(email: str, window_name: str) -> boo
         extra["roxybrowser"] = binding
         return {}
 
-    return _mutate_account_extra(str(email or "").strip(), mutate)
+    mutate_account_extra = _mutate_account_extra if mutate_extra is None else mutate_extra
+    return mutate_account_extra(str(email or "").strip(), mutate)
 
 
 def update_account_password_capability(
