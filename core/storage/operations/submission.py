@@ -1,0 +1,37 @@
+"""持久任务受理的存储边界，保存点与冲突查询共用原连接。"""
+from contextlib import contextmanager, nullcontext
+
+from core.storage.operations import common
+
+
+class SubmissionWork:
+    def __init__(self, connection=None):
+        self.__connection = connection
+
+    def create_runtime_task(self, *, repository, **kwargs):
+        with self.__connection.transaction() if self.__connection is not None else nullcontext():
+            return repository.create_runtime_task(**kwargs,
+                **({'conn': self.__connection} if self.__connection is not None else {}))
+
+    def active_run_for_account(self, account_id, resource_family, *, repository):
+        return repository.active_run_for_account(account_id, resource_family,
+            **({'conn': self.__connection} if self.__connection is not None else {}))
+
+    def submit_operation(self, **kwargs):
+        """供其他存储领域组合旧公开回执，业务层不会接触原连接。"""
+        from core.operations import task_gateway
+        return task_gateway.submit_durable_operation(**kwargs, conn=self)
+
+
+def submission_work(value):
+    return value if isinstance(value, SubmissionWork) else SubmissionWork(value)
+
+
+@contextmanager
+def submission_scope():
+    with common._connect() as connection:
+        yield SubmissionWork(connection)
+
+
+def submit_operation(*, conn, **kwargs):
+    return submission_work(conn).submit_operation(**kwargs)

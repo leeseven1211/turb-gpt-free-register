@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import nullcontext
 from typing import Any
 
 from core.operations import account_receipts
 from core.operations.operation_registry import _OPERATION_HANDLER_ALLOWLISTS
 from core.operations.runtime import OperationAccountDeactivated
+from core.storage.operations.submission import submission_work
 
 
 def submit_durable_operation(
@@ -65,27 +65,25 @@ def submit_durable_operation(
     payload.pop("config_snapshot", None)
     if captured_config is not None:
         payload["config_snapshot"] = captured_config
+    work = submission_work(conn)
     try:
-        # 外层逐项事务持有账号锁；保存点保证约束冲突不会污染账号状态回写。
-        with (conn.transaction() if conn is not None else nullcontext()):
-            created = task_gateway._operation().create_runtime_task(
-                task_type=name,
-                account_id=account_id,
-                email=str(email or "").strip(),
-                trigger=str(trigger or "manual"),
-                source_system=str(source_system or "native_operations"),
-                source_id=source_id,
-                idempotency_key=idempotency_key,
-                parent_task_id=parent_task_id,
-                **({"team_id": team_id} if team_id is not None else {}),
-                batch_id=batch_id,
-                batch_ordinal=batch_ordinal,
-                resource_family=str(resource_family or "openai_interactive"),
-                data=payload,
-                **({"account_request": True, "lock_account_request": account_request_target is not None,
-                    "claim_before_create": claim_before_create} if account_request_key else {}),
-                **({"conn": conn} if conn is not None else {}),
-            )
+        created = work.create_runtime_task(repository=task_gateway._operation(),
+            task_type=name,
+            account_id=account_id,
+            email=str(email or "").strip(),
+            trigger=str(trigger or "manual"),
+            source_system=str(source_system or "native_operations"),
+            source_id=source_id,
+            idempotency_key=idempotency_key,
+            parent_task_id=parent_task_id,
+            **({"team_id": team_id} if team_id is not None else {}),
+            batch_id=batch_id,
+            batch_ordinal=batch_ordinal,
+            resource_family=str(resource_family or "openai_interactive"),
+            data=payload,
+            **({"account_request": True, "lock_account_request": account_request_target is not None,
+                "claim_before_create": claim_before_create} if account_request_key else {}),
+        )
     except Exception as exc:
         if isinstance(exc, OperationAccountDeactivated):
             return {
@@ -96,9 +94,9 @@ def submit_durable_operation(
                 "error": str(exc) or "账号已废号，禁止创建任务",
             }
         if "uq_operation_runs_active_account_family" in str(exc) or "duplicate key" in str(exc).lower():
-            active = task_gateway._operation().active_run_for_account(
+            active = work.active_run_for_account(
                 int(account_id), str(resource_family or "openai_interactive"),
-                **({"conn": conn} if conn is not None else {}),
+                repository=task_gateway._operation(),
             ) if account_id else None
             return {
                 "accepted": False,
