@@ -1,6 +1,8 @@
 """邮箱池集合写入；可加入 Worker 的分块事务，远端退租仍由原同步 Worker 执行。"""
 from __future__ import annotations
 
+from core.storage.email.service_fact_work import publication_work
+
 from collections import defaultdict
 from contextlib import contextmanager
 import json
@@ -169,7 +171,7 @@ def delete_many(items, *, conn=None):
                      if key not in protected for row in parents
                      if row.get('status') != 'tombstone' and not row.get('pool_deleted_at')
                      and row['id'] not in parent_ids[key.split(':', 1)[0]]]
-        return_by_pool = service_facts.enqueue_return_many(returning, conn=current,
+        return_by_pool = service_facts.enqueue_return_many(returning, conn=publication_work(current),
             snapshot=snapshot, existing=return_events)
         for key in targets:
             source, email = key.split(':', 1)

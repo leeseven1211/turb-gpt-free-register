@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from core.email.email_butler import v2
-from core.storage.email.butler_bindings import _refs
+from core.storage.email.butler_bindings import _refs, read_address_bindings
 from core.storage.email import butler_identity_reads as identity_reads
 
 
@@ -60,7 +60,7 @@ def resolve(email, *, api_base, api_key, credential_ref='', acquisition_id='', l
     owner = who['client_id']
     if client_id and owner != client_id:
         raise v2.ButlerV2Error('lease_client_mismatch', '原收件客户端已经变化，保留原地址与归属')
-    saved = identity_reads.address_bindings(base, address, conn=conn)
+    saved = read_address_bindings(base, address, conn=conn)
     rows = [row for row in saved if row['client_id'] == owner]
     foreign = [row for row in saved if row['client_id'] != owner]
     if foreign and (not rows or any(

@@ -7,7 +7,20 @@ from core.storage.email.usage_work import UsageWork
 
 class InventoryWork:
     def __init__(self, connection):
-        self.__connection = connection
+        self.__current = connection
+        self.__children = []
+
+    @property
+    def __connection(self):
+        if self.__current is None:
+            raise RuntimeError('email_work_scope_closed')
+        return self.__current
+
+    def close(self):
+        for child in self.__children:
+            child.close()
+        self.__children.clear()
+        self.__current = None
 
     def lock_outcome_target(self, address, source):
         return claims.lock_outcome_target(address, source, conn=self.__connection)
@@ -16,7 +29,9 @@ class InventoryWork:
         records.advisory_xact_lock(self.__connection, 'registered-account:' + address)
 
     def usage(self):
-        return UsageWork(self.__connection)
+        work = UsageWork(self.__connection)
+        self.__children.append(work)
+        return work
 
     def save_outcome(self, source, row, previous, status, note):
         return claims.save_outcome(source, row, previous, status, note, conn=self.__connection)
@@ -41,4 +56,8 @@ class InventoryWork:
 @contextmanager
 def inventory_scope():
     with records.transaction() as connection:
-        yield InventoryWork(connection)
+        work = InventoryWork(connection)
+        try:
+            yield work
+        finally:
+            work.close()

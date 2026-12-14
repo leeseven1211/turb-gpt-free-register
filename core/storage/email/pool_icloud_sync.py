@@ -1,6 +1,8 @@
 """同步 iCloud HME 别名快照并保留本地领取与关闭事实。"""
 from __future__ import annotations
 
+from core.storage.email.service_fact_work import publication_work
+
 from typing import Any
 
 from core.storage import (
@@ -83,7 +85,7 @@ def sync_icloud_hide_aliases(aliases: list[dict], account_id: str, *, full_snaps
                 row = {**payload, "id": row_id}
                 from core.email.email_butler import service_facts
 
-                service_facts.enqueue_import("icloud_hide", row, conn=conn, final_status=status)
+                service_facts.enqueue_import("icloud_hide", row, conn=publication_work(conn), final_status=status)
                 row["status"] = "pending_sync"
                 inserted += 1
             else:

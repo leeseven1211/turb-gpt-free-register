@@ -1,6 +1,9 @@
 """导入本地素材与 Butler 已确认租约，完整地址保持独立。"""
 from __future__ import annotations
 
+from core.storage.email.service_fact_work import publication_work
+from core.storage.email.butler_bindings import LeaseBindingWork
+
 from datetime import datetime
 from contextlib import nullcontext
 import hashlib
@@ -114,7 +117,7 @@ def import_resources(records: list[dict], *, source: str, _fixed_profile=None,
                     profile = _fixed_butler_profile(conn)
                 from core.email.email_butler.inventory_handoff import handoff_for_import
                 handoff = (_handoffs[email] if _handoffs is not None
-                           else handoff_for_import(email, profile, conn=conn))
+                           else handoff_for_import(email, profile, conn=LeaseBindingWork(conn)))
                 payload['inbox_profile_id'] = profile['id']
                 if handoff.get('version') == 2:
                     payload.update(_v2_handoff_payload(email, handoff))
@@ -150,7 +153,7 @@ def import_resources(records: list[dict], *, source: str, _fixed_profile=None,
         skipped += len(payloads) - len(fresh)
         accepted = [*staged_rows, *fresh]
         if source != 'email_butler':
-            service_facts.enqueue_import_many(source, accepted, conn=conn, as_registered=_as_registered)
+            service_facts.enqueue_import_many(source, accepted, conn=publication_work(conn), as_registered=_as_registered)
         return len(accepted), skipped
 
 

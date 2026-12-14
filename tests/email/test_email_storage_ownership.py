@@ -59,3 +59,24 @@ class EmailStorageOwnershipTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-B', '-c', 'import ' + name],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, name + ': ' + result.stderr)
+
+    def test_closed_work_cannot_fall_back_to_new_connection(self):
+        from core.storage.email.inventory_work import InventoryWork
+        from core.storage.email.butler_import_work import EmailImportWork
+        for kind in (InventoryWork, EmailImportWork):
+            work = kind(object())
+            work.close()
+            work.close()
+            with self.assertRaisesRegex(RuntimeError, 'email_work_scope_closed'):
+                if kind is InventoryWork:
+                    work.lock_claim_intent('fixture-intent')
+                else:
+                    work.item(1)
+
+    def test_inventory_scope_closes_child_usage_work(self):
+        from core.storage.email.inventory_work import InventoryWork
+        work = InventoryWork(object())
+        child = work.usage()
+        work.close()
+        with self.assertRaisesRegex(RuntimeError, 'email_work_scope_closed'):
+            child.read_allocation('fixture@example.test')

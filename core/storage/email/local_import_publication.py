@@ -1,6 +1,8 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
+from core.storage.email.service_fact_work import publication_work
+
 
 
 def _registered_material(raw, source):
@@ -99,5 +101,5 @@ def _stage_existing_registered(conn, source, row, raw):
                        refresh_token=str(raw.get('refresh_token') or raw.get('refreshToken') or '').strip())
     legacy.record_store.patch_row(legacy.record_store.OUTLOOK_POOL if source == 'outlook' else legacy.record_store.GENERIC_API_POOL,
                            row['id'], changes, conn=conn)
-    service_facts.enqueue_import(source, {**row, **changes}, conn=conn, as_registered=True)
+    service_facts.enqueue_import(source, {**row, **changes}, conn=publication_work(conn), as_registered=True)
     return True

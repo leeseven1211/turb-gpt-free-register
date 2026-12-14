@@ -24,6 +24,10 @@ def _refs(row, *, verified=False):
 
 def save_binding(lease, *, base, address, credential_ref, client_id, acquisition_id='', conn=None,
                  original_ref_verified=True):
+    if isinstance(conn, LeaseBindingWork):
+        return conn.save_binding(lease, base=base, address=address, credential_ref=credential_ref,
+            client_id=client_id, acquisition_id=acquisition_id,
+            original_ref_verified=original_ref_verified)
     key = hashlib.sha256(f'{base}:{client_id}:{lease["id"]}'.encode()).hexdigest()
     with (nullcontext(conn) if conn is not None else records.transaction()) as conn:
         if acquisition_id:
@@ -58,3 +62,21 @@ def save_binding(lease, *, base, address, credential_ref, client_id, acquisition
             row_id = records.insert_row(records.EMAIL_BUTLER_LEASE_BINDINGS, payload, conn=conn)
         return records.get_row(records.EMAIL_BUTLER_LEASE_BINDINGS, row_id, conn=conn)
 
+
+
+class LeaseBindingWork:
+    """供存储反调租约核验时使用，避免把物理连接传入业务。"""
+    def __init__(self, connection):
+        self.__connection = connection
+
+    def address_bindings(self, base, address):
+        return identity_reads.address_bindings(base, address, conn=self.__connection)
+
+    def save_binding(self, lease, **parameters):
+        return save_binding(lease, conn=self.__connection, **parameters)
+
+
+def read_address_bindings(base, address, *, conn=None):
+    if isinstance(conn, LeaseBindingWork):
+        return conn.address_bindings(base, address)
+    return identity_reads.address_bindings(base, address, conn=conn)

@@ -6,7 +6,16 @@ from core.storage.email import butler_service_queue as queue
 
 class ServiceFactWork:
     def __init__(self, connection):
-        self.__connection = connection
+        self.__current = connection
+
+    @property
+    def __connection(self):
+        if self.__current is None:
+            raise RuntimeError('email_work_scope_closed')
+        return self.__current
+
+    def close(self):
+        self.__current = None
 
     def events_by_key(self, keys):
         return queue.events_by_key(keys, conn=self.__connection)
@@ -77,7 +86,11 @@ def publication_work(connection):
 @contextmanager
 def service_fact_scope():
     with records.transaction() as connection:
-        yield ServiceFactWork(connection)
+        work = ServiceFactWork(connection)
+        try:
+            yield work
+        finally:
+            work.close()
 
 
 def initialize():

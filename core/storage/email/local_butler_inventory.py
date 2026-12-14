@@ -1,6 +1,8 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
+from core.storage.email.service_fact_work import publication_work
+
 
 
 def get_butler_email(email: str) -> dict | None:
@@ -65,7 +67,7 @@ def delete_butler_email(email: str) -> bool:
         if legacy.pool_mutation_protected(row, conn=conn):
             return False
         from core.email.email_butler import service_facts
-        event = service_facts.enqueue_return('email_butler', row, conn=conn)
+        event = service_facts.enqueue_return('email_butler', row, conn=publication_work(conn))
         changed = legacy.record_store.patch_row(legacy.record_store.EMAIL_BUTLER_POOL, row['id'], {
             'status': 'tombstone', 'service_tags': service_facts.permanent_tags(row.get('service_tags')),
             'deleted_at': legacy.datetime.now().isoformat(timespec='seconds'),

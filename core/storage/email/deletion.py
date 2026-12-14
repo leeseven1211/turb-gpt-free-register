@@ -74,7 +74,7 @@ def lease_return_block_reason(address, *, conn, pool=None, account_id=None, unus
             if cur.fetchone():
                 return 'registration_result_unverified'
         # 跨来源重复库存也可能保留旧领取记录，不替它释放共享的原租约。
-        from core.email.inventory import TABLES
+        from core.storage.email.local_inventory import TABLES
         matches = 0
         for table in TABLES.values():
             cur.execute(f'''SELECT status,used_at,registered_account_id
@@ -110,7 +110,7 @@ def registration_active(address, *, conn):
 
 
 def pool_deleted(address, *, conn):
-    from core.email.inventory import TABLES
+    from core.storage.email.local_inventory import TABLES
 
     with conn.cursor() as cur:
         for spec in TABLES.values():

@@ -45,10 +45,11 @@ def _existing_v2_handoff(email, profile, *, conn=None, client_id='', acquisition
     import core.storage.email.local_imports as legacy
     from core.email.derivation import _profile_credentials
     from core.email.email_butler import lease_bindings
+    from core.storage.email.butler_bindings import LeaseBindingWork
 
     connection = _profile_credentials(profile) if connection is None else connection
     binding = lease_bindings.resolve(email, api_base=connection['api_base'], api_key=connection['api_key'],
-        credential_ref=profile['credential_ref'], client_id=client_id, acquisition_id=acquisition_id, conn=conn)
+        credential_ref=profile['credential_ref'], client_id=client_id, acquisition_id=acquisition_id, conn=(conn if isinstance(conn, LeaseBindingWork) else LeaseBindingWork(conn)) if conn is not None else None)
     if (str(binding.get('email') or binding.get('address_norm') or '').strip().lower() != email
             or binding.get('status') != 'active' or binding.get('service') != 'openai'
             or client_id and binding.get('client_id') != client_id):

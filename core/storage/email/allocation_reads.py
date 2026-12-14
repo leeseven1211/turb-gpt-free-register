@@ -125,3 +125,7 @@ def read_generation_request(request_id: str, *, conn) -> dict | None:
 def read_legacy_generation_allocations(request_id: str, *, conn) -> list[dict]:
     return record_store.list_rows(record_store.EMAIL_ADDRESS_ALLOCATIONS,
         where="data->>'generation_request_id' = %s", params=(request_id,), order_by="id ASC", conn=conn)
+
+
+def parent_has_allocations(source, parent_id, *, conn=None):
+    return bool(store.list_allocations(source=source, parent_id=int(parent_id), limit=1, conn=conn))

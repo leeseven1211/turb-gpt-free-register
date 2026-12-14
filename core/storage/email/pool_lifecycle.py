@@ -1,6 +1,8 @@
 """各邮箱池共用的状态读取、退还和删除事务。"""
 from __future__ import annotations
 
+from core.storage.email.service_fact_work import publication_work
+
 from core.storage import (
     compat_export,
 )
@@ -63,7 +65,7 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
         normalized.append(email)
     if not normalized:
         return {"deleted": [], "skipped": []}
-    from core.email.derivation import parent_has_allocations
+    from core.storage.email.allocation_reads import parent_has_allocations
     from core.email.email_butler import service_facts
     from core.storage.email.ownership import pool_protection
 
@@ -107,7 +109,7 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
                     }, conn=conn)
                     email_changed = bool(updated) or email_changed
                 else:
-                    service_facts.enqueue_return(source, parent, conn=conn)
+                    service_facts.enqueue_return(source, parent, conn=publication_work(conn))
                     updated = record_store.patch_row(spec, int(parent["id"]), {
                         "status": "tombstone", "deleted_at": _now(), "pool_deleted_at": _now(),
                     }, conn=conn)
@@ -133,7 +135,7 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
 
 def _delete_pool_email(spec, email: str) -> bool:
     source = next((name for name, candidate in _POOL_SOURCE_SPECS.items() if candidate.name == spec.name), None)
-    from core.email.derivation import parent_has_allocations
+    from core.storage.email.allocation_reads import parent_has_allocations
 
     # 与派生领取争用同一母记录行锁；检查与删除不能跨事务，否则会删除刚被子地址引用的母资源。
     # 历史大小写重复行仍按完整邮箱一起处理，逐行保留被子地址引用的恢复资料。
@@ -168,7 +170,7 @@ def _delete_pool_email(spec, email: str) -> bool:
                 from core.email.email_butler import service_facts
 
                 if source:
-                    service_facts.enqueue_return(source, parent, conn=conn)
+                    service_facts.enqueue_return(source, parent, conn=publication_work(conn))
                 updated = record_store.patch_row(
                     spec, int(parent["id"]),
                     {"status": "tombstone", "deleted_at": _now(), "pool_deleted_at": _now()}, conn=conn,

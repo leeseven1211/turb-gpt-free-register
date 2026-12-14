@@ -8,10 +8,19 @@ from core.storage.email.collections import insert_many
 
 class EmailImportWork:
     def __init__(self, connection, batch_id=None):
-        self.__connection = connection
+        self.__current = connection
         self.__batch_id = batch_id
         if batch_id:
             records.advisory_xact_lock(connection, 'butler-manual-import:' + batch_id)
+
+    @property
+    def __connection(self):
+        if self.__current is None:
+            raise RuntimeError('email_work_scope_closed')
+        return self.__current
+
+    def close(self):
+        self.__current = None
 
     def batch(self):
         return imports.batch(self.__batch_id, conn=self.__connection)
@@ -91,18 +100,30 @@ class EmailImportWork:
 @contextmanager
 def batch_scope(batch_id):
     with records.transaction() as connection:
-        yield EmailImportWork(connection, batch_id)
+        work = EmailImportWork(connection, batch_id)
+        try:
+            yield work
+        finally:
+            work.close()
 
 
 @contextmanager
 def request_scope(request_id):
     with records.transaction() as connection:
         records.advisory_xact_lock(connection, 'butler-import-request:' + request_id)
-        yield EmailImportWork(connection)
+        work = EmailImportWork(connection)
+        try:
+            yield work
+        finally:
+            work.close()
 
 
 @contextmanager
 def receipt_scope(address):
     with records.transaction() as connection:
         records.advisory_xact_lock(connection, 'registered-account:' + address)
-        yield EmailImportWork(connection)
+        work = EmailImportWork(connection)
+        try:
+            yield work
+        finally:
+            work.close()

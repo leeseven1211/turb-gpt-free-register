@@ -150,7 +150,7 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
                 if row['active']:
                     snapshot.active_addresses.update(identities)
 
-        from core.email.inventory import TABLES
+        from core.storage.email.local_inventory import TABLES
         statements = [f"""SELECT lower(email) AS address,status,used_at,registered_account_id
             FROM {pg.qualified(table.name)} WHERE lower(email)=ANY(%s)"""
             for table in TABLES.values()]

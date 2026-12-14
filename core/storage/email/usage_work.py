@@ -6,7 +6,16 @@ from core.storage.email import butler_usage_queue as queue
 
 class UsageWork:
     def __init__(self, connection):
-        self.__connection = connection
+        self.__current = connection
+
+    @property
+    def __connection(self):
+        if self.__current is None:
+            raise RuntimeError('email_work_scope_closed')
+        return self.__current
+
+    def close(self):
+        self.__current = None
 
     def read_allocation(self, address):
         return queue.read_allocation(address, conn=self.__connection)
@@ -50,10 +59,18 @@ def usage_scope(*, cursor=None):
     if isinstance(cursor, UsageWork):
         yield cursor
     elif cursor is not None:
-        yield UsageWork(cursor.connection)
+        work = UsageWork(cursor.connection)
+        try:
+            yield work
+        finally:
+            work.close()
     else:
         with records.transaction() as connection:
-            yield UsageWork(connection)
+            work = UsageWork(connection)
+            try:
+                yield work
+            finally:
+                work.close()
 
 
 def initialize():
