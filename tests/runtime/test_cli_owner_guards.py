@@ -104,12 +104,15 @@ class CliOwnerGuardTests(unittest.TestCase):
                 "require_source_owner": forbidden_owner,
                 "psycopg": SimpleNamespace(connect=lambda *_args, **_kwargs: nullcontext(object())),
                 "dict_row": None, "datetime": datetime, "timezone": timezone,
+                "load_bindings": lambda *_args, **_kwargs: ([], [], {}, {}),
                 "Counter": Counter, "json": json, "digest": lambda _value: "manifest",
                 "collect": lambda *_args: [], "build_items": lambda *_args, **_kwargs: ([], []),
                 "collect_bindings": lambda *_args: ([], [], {}),
                 "write_receipt": lambda _path, summary: receipts.append(summary),
             })
-            with self.subTest(relative=relative):
+            with self.subTest(relative=relative), patch(
+                    "core.storage.maintenance.butler_source.fact_snapshot", return_value=([], None)):
+
                 result = run(args)
                 self.assertEqual(result["mode"], "dry_run")
                 self.assertEqual(len(receipts), 1)
@@ -137,7 +140,9 @@ class CliOwnerGuardTests(unittest.TestCase):
                         connections.append((target, kwargs))),
                 })
             with self.subTest(directory=directory), \
-                    patch.dict(sys.modules, {"core.runtime.standalone": owner_module}):
+                    patch.dict(sys.modules, {"core.runtime.standalone": owner_module}), \
+                    patch("core.storage.maintenance.butler_source.psycopg.connect",
+                          side_effect=lambda target, **kwargs: connections.append((target, kwargs))):
                 guard = require_source_owner(SimpleNamespace(source_root=Path("/target")), cfg)
             self.assertIs(guard, require_owner)
             self.assertEqual(observed[0]["schema"], "target_schema")

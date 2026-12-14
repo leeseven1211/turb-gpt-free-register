@@ -76,9 +76,8 @@ class ReadBindingApplyTests(unittest.TestCase):
         with TemporaryDirectory() as tmp, ExitStack() as stack:
             stack.enter_context(patch.object(tool, 'dotenv_values', return_value={'DATABASE_URL': 'test-db'}))
             stack.enter_context(patch.object(tool, 'require_source_owner', return_value=lambda: None))
-            stack.enter_context(patch.object(tool.psycopg, 'connect'))
-            stack.enter_context(patch.object(tool, 'collect_bindings', side_effect=collect))
-            stack.enter_context(patch.object(tool, 'decrypt_routes', return_value={'KEY': 'synthetic-key'}))
+            snapshots = [(*item, {'KEY': 'synthetic-key'}) for item in collect]
+            stack.enter_context(patch.object(tool, 'load_bindings', side_effect=snapshots))
             stack.enter_context(patch.object(tool, 'request_json', side_effect=response))
             args = SimpleNamespace(source_root=Path(tmp), source_instance='turb-local', receipt=Path(tmp)/'receipt.json',
                                    apply=True, expected_bindings=1, expected_manifest=fingerprint if manifest == 'match' else manifest,

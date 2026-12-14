@@ -2,6 +2,7 @@
 """从原固定 profile 只读提取精确收件绑定，经原凭据补齐 Butler 读取授权。"""
 from __future__ import annotations
 
+
 import argparse
 from collections import Counter
 from datetime import datetime, timezone
@@ -9,11 +10,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from cryptography.fernet import Fernet
 from dotenv import dotenv_values
-import psycopg
-from psycopg import sql
-from psycopg.rows import dict_row
 import requests
 
 try:
@@ -71,68 +68,16 @@ def build_bindings(profiles, references, tombstones, instance):
     return [candidates[k] for k in sorted(candidates)], issues, dict(skipped)
 
 
-def collect_bindings(conn, schema, instance):
-    q = lambda name: sql.Identifier(schema, name)
-    profiles, references, tombstones = {}, [], set()
-    with conn.cursor() as cur:
-        cur.execute("SELECT current_setting('transaction_read_only') mode")
-        if cur.fetchone()['mode'] != 'on':
-            raise ReconcileError('readonly_transaction_required')
-        cur.execute(sql.SQL('SELECT * FROM {}').format(q('email_inbox_profiles')))
-        for row in cur.fetchall():
-            profiles[row['id']] = {**(row.get('data') or {}), **{k:v for k,v in row.items() if k != 'data'}}
-        current = set()
-        cur.execute(sql.SQL('SELECT lower(trim(email)) email FROM {}').format(q('registered_accounts')))
-        current.update(r['email'] for r in cur.fetchall())
-        for table in ('email_pool_butler', 'email_pool_icloud_hide'):
-            cur.execute(sql.SQL('SELECT id,email,status,data FROM {}').format(q(table)))
-            for row in cur.fetchall():
-                data = row.get('data') or {}
-                if row['status'] == 'tombstone':
-                    tombstones.add(address(row['email']))
-                    continue
-                current.add(address(row['email']))
-                profile_id = data.get('local_inbox_profile_id') or data.get('inbox_profile_id') or (data.get('derivation_policy') or {}).get('inbox_profile_id')
-                references.append({'email': row['email'], 'profile_id': profile_id, 'record': f'{table}:{row["id"]}',
-                                   'legacy_lease_id': (data.get('mailbox') or {}).get('lease_id')})
-        cur.execute(sql.SQL('SELECT id,address_norm,parent_address,inbox_profile_id,state FROM {} ORDER BY id').format(q('email_address_allocations')))
-        for row in cur.fetchall():
-            if row['state'] in {'released', 'returned', 'deleted', 'cancelled'}:
-                continue
-            references.append({'email': row['address_norm'], 'profile_id': row['inbox_profile_id'], 'record': f'email_address_allocations:{row["id"]}'})
-            if row['parent_address'].strip().lower() in current:
-                references.append({'email': row['parent_address'], 'profile_id': row['inbox_profile_id'], 'record': f'email_address_allocations:{row["id"]}:parent'})
-        for profile in profiles.values():
-            identity = profile.get('butler_identity') or {}
-            if identity.get('email') and identity['email'].strip().lower() in current:
-                references.append({'email': identity['email'], 'profile_id': profile['id'], 'record': f'email_inbox_profiles:{profile["id"]}',
-                                   'legacy_lease_id': identity.get('lease_id')})
-    return build_bindings(profiles, references, tombstones, instance)
-
-
-def decrypt_routes(conn, cfg, schema, candidates):
-    refs = sorted({r['credential_ref'] for r in candidates})
-    with conn.cursor() as cur:
-        cur.execute(sql.SQL('SELECT key,value_encrypted FROM {} WHERE key=ANY(%s)').format(sql.Identifier(schema, 'runtime_config_values')), (refs,))
-        rows = cur.fetchall()
-    try:
-        cipher = Fernet(cfg['TURB_CONFIG_ENCRYPTION_KEY'].encode())
-        keys = {r['key']: cipher.decrypt(r['value_encrypted'].encode()).decode() for r in rows}
-        for ref in refs:
-            if not keys.get(ref):
-                raise ValueError()
-        return keys
-    except Exception:
-        raise ReconcileError('fixed_route_credentials_unavailable') from None
+def load_bindings(cfg, schema, instance, *, include_keys=False):
+    from core.storage.maintenance.butler_read_bindings import binding_snapshot
+    return binding_snapshot(cfg, schema, instance, build_bindings=build_bindings, include_keys=include_keys)
 
 
 def run(args):
     cfg = dotenv_values(args.source_root / '.env', interpolate=False)
     require_owner = require_source_owner(args, cfg) if args.apply else None
     schema = cfg.get('TURB_DB_SCHEMA') or 'public'
-    with psycopg.connect(cfg['DATABASE_URL'], options='-c default_transaction_read_only=on', row_factory=dict_row) as conn:
-        candidates, issues, skipped = collect_bindings(conn, schema, args.source_instance)
-        keys = decrypt_routes(conn, cfg, schema, candidates) if args.apply else {}
+    candidates, issues, skipped, keys = load_bindings(cfg, schema, args.source_instance, include_keys=args.apply)
     summary = {'source_instance': args.source_instance, 'mode': 'apply' if args.apply else 'dry_run',
                'captured_at': datetime.now(timezone.utc).isoformat(), 'bindings': len(candidates), 'issues': issues,
                'issue_count': len(issues), 'skipped': skipped,
@@ -158,8 +103,7 @@ def run(args):
                 raise ReconcileError('read_binding_capability_required')
             for start in range(0, len(items), 100):
                 batch = items[start:start+100]
-                with psycopg.connect(cfg['DATABASE_URL'], options='-c default_transaction_read_only=on', row_factory=dict_row) as conn:
-                    fresh, fresh_issues, _ = collect_bindings(conn, schema, args.source_instance)
+                fresh, fresh_issues, _, _ = load_bindings(cfg, schema, args.source_instance)
                 if fresh_issues or digest(json.dumps(fresh, sort_keys=True)) != summary['manifest_sha256']:
                     raise ReconcileError('read_binding_source_changed')
                 require_owner()
