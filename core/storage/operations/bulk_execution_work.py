@@ -34,19 +34,16 @@ class BulkExecutionWork:
         if key == 'token_refresh':
             from core.storage.accounts import liveness_submission
             return liveness_submission.claim_many(self.__connection, ids, queued_at=queued_at, retry=retry)
-        from core.storage.accounts import plan_claims
-
-        ids = plan_claims.claim_many(ids, queued_at=queued_at, retry=retry, conn=self.__connection)
-        return ids, "plan_check_busy", {}
+        from core.storage.accounts import plan_submission
+        return plan_submission.claim_many(self.__connection, ids, queued_at=queued_at, retry=retry)
 
     def claim_retry_stage(self, key, account_id, *, queued_at):
         self.__require_write()
         if key == 'token_refresh':
             from core.storage.accounts import liveness_submission
             return liveness_submission.claim_retry_fallback(self.__connection, account_id, queued_at=queued_at)
-        from core.storage.accounts import plan_claims
-
-        return plan_claims.claim_retry_fallback(account_id, queued_at=queued_at, conn=self.__connection), {}
+        from core.storage.accounts import plan_submission
+        return plan_submission.claim_retry_fallback(self.__connection, account_id, queued_at=queued_at)
 
     def restore_retry_marker(self, key, account_id, *, queued_at, submitted_at):
         self.__require_write()
@@ -54,9 +51,9 @@ class BulkExecutionWork:
             from core.storage.accounts import liveness_submission
             return liveness_submission.restore_retry_marker(self.__connection, account_id,
                 queued_at=queued_at, submitted_at=submitted_at)
-        from core.storage.accounts import plan_claims
-
-        return plan_claims.restore_retry_marker(account_id, submitted_at=submitted_at, conn=self.__connection)
+        from core.storage.accounts import plan_submission
+        return plan_submission.restore_retry_marker(self.__connection, account_id,
+            queued_at=queued_at, submitted_at=submitted_at)
 
     @contextmanager
     def retry_item(self):
