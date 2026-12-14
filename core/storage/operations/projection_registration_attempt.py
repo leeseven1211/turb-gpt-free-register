@@ -5,6 +5,9 @@ from typing import Any
 
 from core.operations.errors import REGISTRATION_REQUEST_UNKNOWN_CAUSE_CODES
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationTask as Task
+from core.storage.orm.registration_entities import RegistrationRun as Run
 
 
 def _upsert_attempt(cur, *, root_job_id: int, job: dict, account: dict | None) -> int:
@@ -147,12 +150,8 @@ def _next_registration_actions(
 
 
 def _lookup_task(cur, source_system: str, source_id: str) -> int | None:
-    cur.execute(
-        f"SELECT id FROM {_common._table('operation_tasks')} WHERE source_system=%s AND source_id=%s",
-        (source_system, source_id),
-    )
-    row = cur.fetchone()
-    return int(row["id"]) if row else None
+    row = orm.first(cur, Task, Task.source_system == source_system, Task.source_id == source_id, fields=[Task.id])
+    return int(row['id']) if row else None
 
 
 def _registration_run_cause_summary(cur, job_id: int, *, job_status: str) -> dict[str, Any]:
@@ -163,11 +162,7 @@ def _registration_run_cause_summary(cur, job_id: int, *, job_status: str) -> dic
     cur.execute("SELECT to_regclass(%s) AS name", (f"{_common._schema_name()}.registration_runs",))
     if not cur.fetchone()["name"]:
         return {}
-    cur.execute(
-        f"SELECT status, result_summary FROM {_common._table('registration_runs')} WHERE job_id=%s",
-        (int(job_id),),
-    )
-    row = cur.fetchone()
+    row = orm.first(cur, Run, Run.job_id == int(job_id), fields=[Run.status, Run.result_summary])
     if not row or str(row.get("status") or "") not in {"request_unknown", "failed"}:
         return {}
     source = _common._decode(row.get("result_summary"))

@@ -5,6 +5,9 @@ from typing import Any, Iterable
 
 from core.storage import postgres as postgres_store
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationBatch as Batch
+from sqlalchemy import func
 
 
 def _upsert_batch(
@@ -20,27 +23,19 @@ def _upsert_batch(
     completed_at: Any = None,
     data: dict | None = None,
 ) -> int:
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_batches')} (
-            batch_uuid, source_system, source_id, batch_type, title, requested_count,
-            created_by, created_at, completed_at, data
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-        ON CONFLICT (source_system, source_id) DO UPDATE SET
-            batch_type=EXCLUDED.batch_type, title=EXCLUDED.title,
-            requested_count=GREATEST({_common._table('operation_batches')}.requested_count, EXCLUDED.requested_count),
-            created_at=EXCLUDED.created_at,
-            completed_at=COALESCE(EXCLUDED.completed_at, {_common._table('operation_batches')}.completed_at),
-            data={_common._table('operation_batches')}.data || EXCLUDED.data
-        RETURNING id
-        """,
-        (
-            _common._uuid("batch", f"{source_system}:{source_id}"), source_system, source_id,
-            batch_type, _common._text(title, 240), max(0, int(requested_count or 0)), created_by,
-            created_at or _common._now(), completed_at, _common._json(data or {}),
-        ),
-    )
-    return int(cur.fetchone()["id"])
+    values = {
+        'batch_uuid': _common._uuid('batch', f'{source_system}:{source_id}'),
+        'source_system': source_system, 'source_id': source_id, 'batch_type': batch_type,
+        'title': _common._text(title, 240), 'requested_count': max(0, int(requested_count or 0)),
+        'created_by': created_by, 'created_at': created_at or _common._now(), 'completed_at': completed_at,
+        'data': _common._decode(_common._json(data or {})),
+    }
+    return int(orm.upsert(cur, Batch, values, lambda excluded: {
+        'batch_type': excluded.batch_type, 'title': excluded.title,
+        'requested_count': func.greatest(Batch.requested_count, excluded.requested_count),
+        'created_at': excluded.created_at, 'completed_at': func.coalesce(excluded.completed_at, Batch.completed_at),
+        'data': Batch.data.op('||')(excluded.data),
+    }))
 
 
 def _lock_projection_batch(cur, batch_id: int) -> None:
@@ -55,11 +50,7 @@ def _lock_projection_batch(cur, batch_id: int) -> None:
 
 def _effective_batch_status_counts(cur, batch_id: int) -> dict[str, int]:
     """Count one effective status per logical root task, including child retries."""
-    cur.execute(
-        f"SELECT batch_type FROM {_common._table('operation_batches')} WHERE id=%s",
-        (int(batch_id),),
-    )
-    batch = cur.fetchone()
+    batch = orm.first(cur, Batch, Batch.id == int(batch_id), fields=[Batch.batch_type])
     if batch and batch["batch_type"] == "team_sync":
         # Team 同步允许同一 Run 被多个受理批次复用；各批次跟随准确 Run，
         # 人工重跑产生的新 Run 不改写旧批次的历史结果。
@@ -164,23 +155,17 @@ def _refresh_batch(cur, batch_id: int) -> None:
     else:
         status = "queued"
         completed_at = None
-    cur.execute(
-        f"""
-        UPDATE {_common._table('operation_batches')} SET status=%s, queued_count=%s,
-            running_count=%s, success_count=%s, partial_count=%s, failed_count=%s,
-            attention_count=%s, stopped_count=%s, cancelled_count=%s,
-            completed_at=%s
-        WHERE id=%s
-        """,
-        (status, queued, running, success, partial, failed, attention, stopped, cancelled, completed_at, batch_id),
-    )
+    orm.change(cur, Batch, {
+        'status': status, 'queued_count': queued, 'running_count': running, 'success_count': success,
+        'partial_count': partial, 'failed_count': failed, 'attention_count': attention,
+        'stopped_count': stopped, 'cancelled_count': cancelled, 'completed_at': completed_at,
+    }, Batch.id == batch_id)
 
 
 def _refresh_batches(cur, batch_ids: Iterable[int] | None = None) -> None:
     """Refresh only selected batches; ``None`` is reserved for full reconcile."""
     if batch_ids is None:
-        cur.execute(f"SELECT id FROM {_common._table('operation_batches')} ORDER BY id")
-        ids = [int(row["id"]) for row in cur.fetchall()]
+        ids = [int(row["id"]) for row in orm.rows(cur, Batch, fields=[Batch.id], order=(Batch.id,))]
     else:
         ids = sorted({int(value) for value in batch_ids if value is not None})
     for batch_id in ids:

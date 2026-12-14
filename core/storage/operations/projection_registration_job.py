@@ -5,6 +5,13 @@ from core.operations import run_log as task_run_log
 from core.operations.stages import normalize_stage
 from core.storage import postgres as postgres_store
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import RegistrationAttempt as Attempt, OperationTask as Task, OperationRun as Run
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts
+from sqlalchemy import case, func, or_
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm.operation_commands import columns
 from core.storage.operations.projection_batches import _upsert_batch
 from core.storage.operations.projection_registration_attempt import (
     _lookup_task,
@@ -33,13 +40,9 @@ def _upsert_registration_job(cur, job: dict, accounts_by_id: dict[int, dict], ac
     attempt_id = _upsert_attempt(cur, root_job_id=root_job_id, job=job, account=account)
     # Attempt 是已确认远端事实的来源。兼容旧 job 的 account=None 推断
     # 不能覆盖 confirmed/request_unknown/deactivated 等持久化状态。
-    cur.execute(
-        f"""SELECT checkpoint, remote_identity_state, remote_account_state,
-                   local_account_state, target_status
-              FROM {_common._table('registration_attempts')} WHERE id=%s""",
-        (attempt_id,),
-    )
-    persisted_attempt = cur.fetchone()
+    persisted_attempt = orm.first(cur, Attempt, Attempt.id == attempt_id,
+        fields=[Attempt.checkpoint, Attempt.remote_identity_state, Attempt.remote_account_state,
+                Attempt.local_account_state, Attempt.target_status])
     state = dict(persisted_attempt) if persisted_attempt else _common._account_state(account)
     projection_data = {
         "legacy_root_job_id": root_job_id,
@@ -53,11 +56,8 @@ def _upsert_registration_job(cur, job: dict, accounts_by_id: dict[int, dict], ac
     # A separate projection schema owns a different Attempt sequence. The
     # registration Job must retain the link written by the registration store.
     if _common._schema_name() == postgres_store.schema_name():
-        cur.execute(
-            f"UPDATE {postgres_store.qualified('registration_jobs')} SET attempt_id=%s "
-            "WHERE id=%s AND attempt_id IS NULL",
-            (attempt_id, job_id),
-        )
+        Job = MODELS['registration_jobs']
+        orm_facts.change(cur, Job, {'attempt_id': attempt_id}, Job.id == job_id, Job.attempt_id.is_(None))
     batch_id = None
     legacy_batch_id = str(job.get("batch_id") or "").strip()
     if legacy_batch_id:
@@ -95,136 +95,76 @@ def _upsert_registration_job(cur, job: dict, accounts_by_id: dict[int, dict], ac
         remote_identity_state=state["remote_identity_state"],
         remote_account_state=state["remote_account_state"],
     )
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_tasks')} (
-            task_uuid, source_system, source_id, batch_id, parent_task_id, task_type,
-            target_type, target_id, attempt_id, account_id, email_snapshot, requested_action,
-            status, target_status, current_stage, next_actions, error_category, error_code,
-            error_message, trigger, created_at, updated_at, completed_at, data
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-        ON CONFLICT (source_system, source_id) DO UPDATE SET
-            batch_id=COALESCE(EXCLUDED.batch_id, {_common._table('operation_tasks')}.batch_id),
-            parent_task_id=COALESCE(EXCLUDED.parent_task_id, {_common._table('operation_tasks')}.parent_task_id),
-            attempt_id=EXCLUDED.attempt_id,
-            account_id=COALESCE(EXCLUDED.account_id, {_common._table('operation_tasks')}.account_id),
-            email_snapshot=CASE WHEN EXCLUDED.email_snapshot <> '' THEN EXCLUDED.email_snapshot
-                ELSE {_common._table('operation_tasks')}.email_snapshot END,
-            status=EXCLUDED.status, target_status=EXCLUDED.target_status,
-            current_stage=EXCLUDED.current_stage, next_actions=EXCLUDED.next_actions,
-            error_category=EXCLUDED.error_category, error_code=EXCLUDED.error_code,
-            error_message=EXCLUDED.error_message,
-            updated_at=CASE WHEN
-                {task_table}.batch_id IS DISTINCT FROM COALESCE(EXCLUDED.batch_id, {task_table}.batch_id)
-                OR {task_table}.parent_task_id IS DISTINCT FROM COALESCE(EXCLUDED.parent_task_id, {task_table}.parent_task_id)
-                OR {task_table}.attempt_id IS DISTINCT FROM EXCLUDED.attempt_id
-                OR {task_table}.account_id IS DISTINCT FROM COALESCE(EXCLUDED.account_id, {task_table}.account_id)
-                OR {task_table}.email_snapshot IS DISTINCT FROM CASE
-                    WHEN EXCLUDED.email_snapshot <> '' THEN EXCLUDED.email_snapshot
-                    ELSE {task_table}.email_snapshot
-                END
-                OR {task_table}.status IS DISTINCT FROM EXCLUDED.status
-                OR {task_table}.target_status IS DISTINCT FROM EXCLUDED.target_status
-                OR {task_table}.current_stage IS DISTINCT FROM EXCLUDED.current_stage
-                OR {task_table}.next_actions IS DISTINCT FROM EXCLUDED.next_actions
-                OR {task_table}.error_category IS DISTINCT FROM EXCLUDED.error_category
-                OR {task_table}.error_code IS DISTINCT FROM EXCLUDED.error_code
-                OR {task_table}.error_message IS DISTINCT FROM EXCLUDED.error_message
-                OR {task_table}.completed_at IS DISTINCT FROM EXCLUDED.completed_at
-                OR {task_table}.data IS DISTINCT FROM ({task_table}.data || EXCLUDED.data)
-                THEN now() ELSE {task_table}.updated_at END,
-            completed_at=EXCLUDED.completed_at,
-            data={task_table}.data || EXCLUDED.data
-        RETURNING id
-        """,
-        (
-            task_uuid, source_system, task_source_id,
-            batch_id, parent_task_id, task_type,
-            "account" if task_type in {"codex_retry", "twofa_retry"} and account else "registration_attempt",
-            int(account["id"]) if account and task_type in {"codex_retry", "twofa_retry"} else attempt_id,
-            attempt_id, int(account["id"]) if account else None,
-            str((account or {}).get("email") or job.get("email") or "")[:320], task_type,
-            status, state["target_status"], normalize_stage(job.get("progress_stage")), _common._json(next_actions),
-            error_category, error_code, error_message,
-            "manual_retry" if job.get("parent_job_id") else "manual",
-            created_at, updated_at, completed_at,
-            _common._json(projection_data),
-        ),
+    statement = insert(Task).values(
+        task_uuid=task_uuid, source_system=source_system, source_id=task_source_id,
+        batch_id=batch_id, parent_task_id=parent_task_id, task_type=task_type,
+        target_type='account' if task_type in {'codex_retry', 'twofa_retry'} and account else 'registration_attempt',
+        target_id=int(account['id']) if account and task_type in {'codex_retry', 'twofa_retry'} else attempt_id,
+        attempt_id=attempt_id, account_id=int(account['id']) if account else None,
+        email_snapshot=str((account or {}).get('email') or job.get('email') or '')[:320], requested_action=task_type,
+        status=status, target_status=state['target_status'], current_stage=normalize_stage(job.get('progress_stage')),
+        next_actions=_common._decode(_common._json(next_actions)), error_category=error_category,
+        error_code=error_code, error_message=error_message, trigger='manual_retry' if job.get('parent_job_id') else 'manual',
+        created_at=created_at, updated_at=updated_at, completed_at=completed_at,
+        data=_common._decode(_common._json(projection_data)),
     )
-    task_id = int(cur.fetchone()["id"])
+    excluded = statement.excluded
+    changes = {
+        **{key: func.coalesce(getattr(excluded, key), getattr(Task, key))
+           for key in ('batch_id', 'parent_task_id', 'account_id')},
+        **{key: getattr(excluded, key) for key in ('attempt_id', 'status', 'target_status', 'current_stage',
+            'next_actions', 'error_category', 'error_code', 'error_message', 'completed_at')},
+        'email_snapshot': case((excluded.email_snapshot != '', excluded.email_snapshot), else_=Task.email_snapshot),
+        'data': Task.data.op('||')(excluded.data),
+    }
+    changes['updated_at'] = case(
+        (or_(*(getattr(Task, key).is_distinct_from(value) for key, value in changes.items())), func.now()),
+        else_=Task.updated_at)
+    statement = statement.on_conflict_do_update(index_elements=[Task.source_system, Task.source_id],
+                                               set_=changes).returning(Task.id)
+    task_id = int(orm.execute_rows(cur, statement)[0]['id'])
     if task_type == "registration":
-        cur.execute(
-            f"UPDATE {_common._table('operation_tasks')} SET root_task_id=id WHERE id=%s AND root_task_id IS NULL",
-            (task_id,),
-        )
-        cur.execute(
-            f"UPDATE {_common._table('registration_attempts')} SET root_task_id=%s WHERE id=%s",
-            (task_id, attempt_id),
-        )
+        orm.change(cur, Task, {'root_task_id': Task.id}, Task.id == task_id, Task.root_task_id.is_(None))
+        orm.change(cur, Attempt, {'root_task_id': task_id}, Attempt.id == attempt_id)
     else:
         root_task_id = parent_task_id or task_id
-        cur.execute(
-            f"UPDATE {_common._table('operation_tasks')} SET root_task_id=%s WHERE id=%s",
-            (root_task_id, task_id),
-        )
+        orm.change(cur, Task, {'root_task_id': root_task_id}, Task.id == task_id)
     retry_attempt = int(job.get("retry_attempt") or 0)
     run_no = max(1, retry_attempt + 1)
     run_uuid = _common._uuid("run", f"registration_jobs:{job_id}")
     progress_steps = job.get("progress_steps") if isinstance(job.get("progress_steps"), dict) else {}
-    cur.execute(
-        f"SELECT * FROM {_common._table('operation_runs')} WHERE source_system='registration_jobs' AND source_id=%s",
-        (str(job_id),),
-    )
-    existing_run = cur.fetchone()
-    if existing_run:
-        run_no_clause = "run_no=operation_runs.run_no,"
-    else:
-        cur.execute(f"SELECT COALESCE(MAX(run_no),0)+1 AS n FROM {_common._table('operation_runs')} WHERE task_id=%s", (task_id,))
-        run_no = max(run_no, int(cur.fetchone()["n"]))
-        run_no_clause = "run_no=EXCLUDED.run_no,"
+    existing_run = orm.first(cur, Run, Run.source_system == 'registration_jobs', Run.source_id == str(job_id))
+    if not existing_run:
+        next_run = orm.first(cur, Run, Run.task_id == task_id, fields=[(func.coalesce(func.max(Run.run_no), 0) + 1).label("n")])
+        run_no = max(run_no, int(next_run["n"]))
     run_log_file = str(job.get("log_file") or "").strip() or task_run_log.build_path(
         task_uuid=task_uuid, run_no=run_no, run_uuid=run_uuid,
     )
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_runs')} (
-            run_uuid, task_id, run_no, source_system, source_id, status, execution_id,
-            progress_stage, progress_steps, started_at, completed_at, duration_ms,
-            error_category, error_code, error_message, result_summary, log_file, created_at, data
-        ) VALUES (%s,%s,%s,'registration_jobs',%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s::jsonb)
-        ON CONFLICT (source_system, source_id) DO UPDATE SET
-            task_id=EXCLUDED.task_id, {run_no_clause} status=EXCLUDED.status,
-            progress_stage=EXCLUDED.progress_stage, progress_steps=EXCLUDED.progress_steps,
-            started_at=EXCLUDED.started_at, completed_at=EXCLUDED.completed_at,
-            duration_ms=EXCLUDED.duration_ms, error_category=EXCLUDED.error_category,
-            error_code=EXCLUDED.error_code, error_message=EXCLUDED.error_message,
-            result_summary=EXCLUDED.result_summary, log_file=EXCLUDED.log_file,
-            data={_common._table('operation_runs')}.data || EXCLUDED.data
-        RETURNING *
-        """,
-        (
-            run_uuid, task_id, run_no, str(job_id), status,
-            str(job.get("job_uuid") or "") or None, normalize_stage(job.get("progress_stage")),
-            _common._json(progress_steps), started_at, completed_at,
-            _common._duration(started_at, completed_at), error_category, error_code,
-            error_message, _common._json({
-                "account_id": (account or {}).get("id"),
-                "retry_action": job.get("retry_action"),
-                **safe_run_summary,
-            }),
-            run_log_file, created_at,
-            _common._json({
-                "legacy_job_id": job_id,
-                "parent_job_id": job.get("parent_job_id"),
-                "route_attempt_no": max(1, int(job.get("route_attempt_no") or 1)),
-                "selected_route_attempt_no": max(1, int(job.get("route_attempt_no") or 1)),
-                "route_attempts": job.get("route_attempts") or [],
-                "failure_stage": job.get("failure_stage"),
-                **({"config_snapshot": dict(job["config_snapshot"])} if isinstance(job.get("config_snapshot"), dict) else {}),
-            }),
-        ),
+    statement = insert(Run).values(
+        run_uuid=run_uuid, task_id=task_id, run_no=run_no, source_system='registration_jobs', source_id=str(job_id),
+        status=status, execution_id=str(job.get('job_uuid') or '') or None,
+        progress_stage=normalize_stage(job.get('progress_stage')),
+        progress_steps=_common._decode(_common._json(progress_steps)), started_at=started_at, completed_at=completed_at,
+        duration_ms=_common._duration(started_at, completed_at), error_category=error_category,
+        error_code=error_code, error_message=error_message,
+        result_summary=_common._decode(_common._json({'account_id': (account or {}).get('id'),
+            'retry_action': job.get('retry_action'), **safe_run_summary})), log_file=run_log_file, created_at=created_at,
+        data=_common._decode(_common._json({
+            'legacy_job_id': job_id, 'parent_job_id': job.get('parent_job_id'),
+            'route_attempt_no': max(1, int(job.get('route_attempt_no') or 1)),
+            'selected_route_attempt_no': max(1, int(job.get('route_attempt_no') or 1)),
+            'route_attempts': job.get('route_attempts') or [], 'failure_stage': job.get('failure_stage'),
+            **({'config_snapshot': dict(job['config_snapshot'])} if isinstance(job.get('config_snapshot'), dict) else {}),
+        })),
     )
-    projected_run = dict(cur.fetchone())
+    excluded = statement.excluded
+    statement = statement.on_conflict_do_update(index_elements=[Run.source_system, Run.source_id], set_={
+        **{key: getattr(excluded, key) for key in ('task_id', 'status', 'progress_stage', 'progress_steps',
+            'started_at', 'completed_at', 'duration_ms', 'error_category', 'error_code', 'error_message',
+            'result_summary', 'log_file')},
+        'run_no': Run.run_no if existing_run else excluded.run_no, 'data': Run.data.op('||')(excluded.data),
+    }).returning(*columns(Run))
+    projected_run = orm.execute_rows(cur, statement)[0]
     run_id = int(projected_run["id"])
     _upsert_registration_progress_events(
         cur, job_id=job_id, task_id=task_id, run_id=run_id, task_type=task_type,

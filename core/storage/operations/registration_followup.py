@@ -5,6 +5,11 @@ import json
 
 from core.accounts.password_evidence import password_is_confirmed
 from core.storage import records, registration
+from core.storage.orm.registration_entities import RegistrationRun as FactRun
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.operations import projection_orm as orm
+from core.storage.registration import orm_facts
+from sqlalchemy import func
 from core.operations.diagnostics.adapters import registration as registration_diagnostics
 from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
 
@@ -135,11 +140,7 @@ def reconcile_parent_registration_job_for_child(
             registration_run_id = int(registration_run_id)
         except (TypeError, ValueError):
             return False
-        cur.execute(
-            f"SELECT job_id FROM {registration._table('registration_runs')} WHERE id=%s",
-            (registration_run_id,),
-        )
-        registration_run = cur.fetchone()
+        registration_run = orm_facts.first(cur, FactRun, FactRun.id == registration_run_id, fields=[FactRun.job_id])
         explicit_job_id = registration_run.get("job_id") if registration_run else None
 
     try:
@@ -228,28 +229,18 @@ def reconcile_parent_registration_job_for_child(
         "source_job_id": job_id, "child_task_id": int(child_task_id),
         "child_run_id": int(relation["child_run_id"]),
     }}
-    cur.execute(
-        f"""UPDATE {store._table('operation_runs')}
-               SET status='success', progress_stage='complete',
-                   error_category=NULL, error_code=NULL, error_message=NULL,
-                   completed_at=COALESCE(completed_at,%s,now()),
-                   result_summary=result_summary || %s::jsonb
-             WHERE id=%s RETURNING *""",
-        (relation.get("child_completed_at"), store._json(evidence), int(parent["current_parent_run_id"])),
-    )
-    run = cur.fetchone()
+    run = orm.change(cur, Run, {'status': 'success', 'progress_stage': 'complete',
+        'error_category': None, 'error_code': None, 'error_message': None,
+        'completed_at': func.coalesce(Run.completed_at, relation.get('child_completed_at'), func.now()),
+        'result_summary': Run.result_summary.op('||')(store._decode(store._json(evidence))),
+    }, Run.id == int(parent['current_parent_run_id']), returning=True)
     maintain_terminal_diagnostic_cur(cur, run=run, observation=registration_diagnostics.completion_observation(
         None, status="success", completed=True), legacy={}, include_legacy=False,
         rule_id="registration_followup_completed", reason="注册补跑已完成，更新父执行诊断")
-    cur.execute(
-        f"""UPDATE {store._table('operation_tasks')}
-               SET status='success', target_status='account_available', current_stage='complete',
-                   error_category=NULL, error_code=NULL, error_message=NULL,
-                   next_actions='[]'::jsonb, completed_at=COALESCE(completed_at,%s,now()),
-                   updated_at=now()
-             WHERE id=%s AND last_run_id=%s""",
-        (relation.get("child_completed_at"), int(parent["parent_task_id"]), int(parent["current_parent_run_id"])),
-    )
+    orm.change(cur, Task, {'status': 'success', 'target_status': 'account_available', 'current_stage': 'complete',
+        'error_category': None, 'error_code': None, 'error_message': None, 'next_actions': [],
+        'completed_at': func.coalesce(Task.completed_at, relation.get('child_completed_at'), func.now()),
+        'updated_at': func.now()}, Task.id == int(parent['parent_task_id']), Task.last_run_id == int(parent['current_parent_run_id']))
     if batch_id is not None:
         projection._refresh_batches(cur, [int(batch_id)])
     return True

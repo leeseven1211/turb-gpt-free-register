@@ -7,6 +7,13 @@ from core.accounts.password_evidence import password_is_confirmed
 from core.operations import task_gateway
 from core.storage import records
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationRun as FactRun
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.operations import projection_orm as orm
+from core.storage.registration import orm_facts
+from sqlalchemy import select, func
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm.operation_commands import columns
 from core.operations.diagnostics.adapters import registration as registration_diagnostics
 from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
 from core.storage.operations.registration_followup import (
@@ -27,9 +34,7 @@ def enqueue(*, registration_run_id: int, account: dict, settings: dict, remainin
 
     store.init()
     with store._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_runs')} WHERE id=%s FOR UPDATE",
-                    (int(registration_run_id),))
-        source = cur.fetchone()
+        source = orm_facts.first(cur, FactRun, FactRun.id == int(registration_run_id), lock=True)
         if not source:
             raise LookupError("原注册执行不存在")
         source = dict(source)
@@ -46,20 +51,16 @@ def enqueue(*, registration_run_id: int, account: dict, settings: dict, remainin
         current = records.get_row(records.ACCOUNTS, int(account["id"]), conn=conn, for_update=True)
         if not current or not current.get("access_token") or password_is_confirmed(current):
             return {"accepted": False, "ready": bool(current and password_is_confirmed(current))}
-        cur.execute(
-            f"SELECT id,task_id FROM {store._table('operation_runs')} "
-            "WHERE source_system='registration_jobs' AND source_id=%s",
-            (str(source["job_id"]),),
-        )
-        parent = cur.fetchone() if source.get("job_id") else None
-        cur.execute(
-            f"""SELECT r.id AS run_id,t.id AS task_id FROM {store._table('operation_runs')} r
-                JOIN {store._table('operation_tasks')} t ON t.id=r.task_id AND t.last_run_id=r.id
-                WHERE r.account_id=%s AND t.task_type='password_setup'
-                  AND r.status IN ('queued','running','waiting','cancelling','settling')
-                ORDER BY r.id LIMIT 1""", (int(account["id"]),),
-        )
-        active = cur.fetchone()
+        parent = orm.first(cur, Run, Run.source_system == 'registration_jobs', Run.source_id == str(source['job_id']),
+                           fields=[Run.id, Run.task_id])
+        if not source.get('job_id'):
+            parent = None
+        statement = select(Run.id.label('run_id'), Task.id.label('task_id')).join(
+            Task, (Task.id == Run.task_id) & (Task.last_run_id == Run.id)).where(
+            Run.account_id == int(account['id']), Task.task_type == 'password_setup',
+            Run.status.in_(['queued', 'running', 'waiting', 'cancelling', 'settling'])).order_by(Run.id).limit(1)
+        found = orm.execute_rows(cur, statement)
+        active = found[0] if found else None
         if active:
             queued = {"accepted": True, "task_id": int(active["task_id"]),
                       "run_id": int(active["run_id"]), "reused": True}
@@ -83,11 +84,10 @@ def enqueue(*, registration_run_id: int, account: dict, settings: dict, remainin
             "registration_run_id": int(registration_run_id),
             "remaining_error": store._text(remaining_error, 1400),
         }
-        cur.execute(f"UPDATE {registration._table('registration_runs')} SET data=data || %s::jsonb WHERE id=%s",
-                    (store._json({"completion_handoff": handoff}), int(registration_run_id)))
+        fragment = store._decode(store._json({'completion_handoff': handoff}))
+        orm_facts.change(cur, FactRun, {'data': FactRun.data.op('||')(fragment)}, FactRun.id == int(registration_run_id))
         if parent:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET data=data || %s::jsonb WHERE id=%s",
-                        (store._json({"completion_handoff": handoff}), int(parent["id"])))
+            orm.change(cur, Run, {'data': Run.data.op('||')(fragment)}, Run.id == int(parent['id']))
         return {**handoff, "accepted": True, "reused": bool(queued.get("reused"))}
 
 
@@ -95,10 +95,11 @@ def reconcile(cur, parent_run_id: int, *, enqueue_projection: bool = True) -> di
     """只更新关联代次的投影，不改写原注册认证事实，也不覆盖新的续跑。"""
     from core.storage.operations import common, store
 
-    cur.execute(f"""SELECT r.*,t.last_run_id,t.task_type,t.account_id AS resolved_account_id,
-        t.batch_id AS resolved_batch_id FROM {store._table('operation_runs')} r
-        JOIN {store._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s""", (int(parent_run_id),))
-    parent = cur.fetchone()
+    statement = select(*columns(Run), Task.last_run_id, Task.task_type,
+        Task.account_id.label('resolved_account_id'), Task.batch_id.label('resolved_batch_id')).join(
+        Task, Task.id == Run.task_id).where(Run.id == int(parent_run_id))
+    found = orm.execute_rows(cur, statement)
+    parent = found[0] if found else None
     if not parent or parent["task_type"] != "registration_resume" or int(parent["last_run_id"] or 0) != int(parent_run_id):
         return None
     data = dict(store._decode(parent.get("data")) or {})
@@ -118,17 +119,15 @@ def reconcile(cur, parent_run_id: int, *, enqueue_projection: bool = True) -> di
             cur, int(parent["resolved_batch_id"]), reason="registration_completion",
             source_system="registration_completion", source_id=str(parent_run_id),
         )
-    cur.execute(f"SELECT id FROM {store._table('operation_runs')} WHERE id=%s FOR UPDATE", (int(parent_run_id),))
-    cur.execute(f"SELECT last_run_id,status FROM {store._table('operation_tasks')} WHERE id=%s FOR UPDATE",
-                (int(parent["task_id"]),))
-    locked = cur.fetchone()
+    orm.first(cur, Run, Run.id == int(parent_run_id), fields=[Run.id], lock=True)
+    locked = orm.first(cur, Task, Task.id == int(parent["task_id"]), fields=[Task.last_run_id, Task.status], lock=True)
     if not locked or int(locked["last_run_id"] or 0) != int(parent_run_id):
         return None
-    cur.execute(f"""SELECT t.id,t.task_type,r.id AS run_id,r.status,r.error_category,r.error_code,
-        r.error_message,r.result_summary,r.completed_at FROM {store._table('operation_tasks')} t
-        JOIN {store._table('operation_runs')} r ON r.id=t.last_run_id WHERE t.id=%s""",
-                (int(handoff["task_id"]),))
-    child = cur.fetchone()
+    statement = select(Task.id, Task.task_type, Run.id.label('run_id'), Run.status, Run.error_category,
+        Run.error_code, Run.error_message, Run.result_summary, Run.completed_at).join(
+        Run, Run.id == Task.last_run_id).where(Task.id == int(handoff['task_id']))
+    found = orm.execute_rows(cur, statement)
+    child = found[0] if found else None
     if not child:
         return None
     if child["status"] not in store._ACTIVE_RUN_STATUSES and locked.get("status") in {"cancelled", "stopped"}:
@@ -169,12 +168,10 @@ def reconcile(cur, parent_run_id: int, *, enqueue_projection: bool = True) -> di
     stage = "waiting" if waiting else "complete"
     actions = ([{"action": "await_child", "label": "等待自动补密码"}] if waiting else []
                if status == "success" else [{"action": "retry", "label": "重试未完成步骤"}])
-    cur.execute(f"""UPDATE {store._table('operation_runs')} SET status=%s,progress_stage=%s,
-        completed_at=CASE WHEN %s THEN NULL ELSE COALESCE(%s,now()) END,
-        error_category=%s,error_code=%s,error_message=%s,result_summary=%s::jsonb WHERE id=%s RETURNING *""",
-                (status, stage, waiting, child.get("completed_at"), category, code, safe_error,
-                 store._json(summary), int(parent_run_id)))
-    updated_run = cur.fetchone()
+    completed = None if waiting else func.coalesce(child.get('completed_at'), func.now())
+    updated_run = orm.change(cur, Run, {'status': status, 'progress_stage': stage, 'completed_at': completed,
+        'error_category': category, 'error_code': code, 'error_message': safe_error,
+        'result_summary': store._decode(store._json(summary))}, Run.id == int(parent_run_id), returning=True)
     if not waiting and ((not updated_run.get("diagnostic") and not updated_run.get("diagnostic_revision")) or any(
         parent.get(key) != updated_run.get(key) for key in (
             "status", "completed_at", "error_category", "error_code", "error_message", "result_summary", "progress_stage",
@@ -187,23 +184,22 @@ def reconcile(cur, parent_run_id: int, *, enqueue_projection: bool = True) -> di
             child if bound else None, status=status, completed=complete and bound)
         maintain_terminal_diagnostic_cur(cur, run=updated_run, observation=observation, legacy={}, include_legacy=False,
             rule_id="registration_completion_result", reason="注册补全结果已变化，更新父执行诊断")
-    cur.execute(f"""UPDATE {store._table('operation_tasks')} SET status=%s,current_stage=%s,
-        target_status='account_available',completed_at=CASE WHEN %s THEN NULL ELSE COALESCE(%s,now()) END,
-        error_category=%s,error_code=%s,error_message=%s,next_actions=%s::jsonb,updated_at=now()
-        WHERE id=%s AND last_run_id=%s""",
-                (status, stage, waiting, child.get("completed_at"), category, code, safe_error, store._json(actions),
-                 int(parent["task_id"]), int(parent_run_id)))
+    orm.change(cur, Task, {'status': status, 'current_stage': stage, 'target_status': 'account_available',
+        'completed_at': completed, 'error_category': category, 'error_code': code, 'error_message': safe_error,
+        'next_actions': store._decode(store._json(actions)), 'updated_at': func.now()},
+        Task.id == int(parent['task_id']), Task.last_run_id == int(parent_run_id))
     if str(parent["status"]) != status or parent.get("error_message") != safe_error:
         event_uuid = uuid.uuid5(
             uuid.NAMESPACE_URL, f"registration-completion:{parent_run_id}:{child['run_id']}:{status}",
         ).hex
-        cur.execute(f"""INSERT INTO {store._table('operation_events')}
-            (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)
-            VALUES (%s,%s,%s,'registration_completion',%s,%s,%s,'task.completion_updated',%s,%s::jsonb)
-            ON CONFLICT DO NOTHING""",
-                    (event_uuid, int(parent["task_id"]), int(parent_run_id), event_uuid,
-                     "INFO" if waiting or status == "success" else "WARNING", stage, message,
-                     store._json({"child_task_id": int(child["id"]), "child_status": str(child["status"])})))
+        statement = insert(Event).values(event_uuid=event_uuid, task_id=int(parent['task_id']),
+            run_id=int(parent_run_id), source_system='registration_completion', source_id=event_uuid,
+            level='INFO' if waiting or status == 'success' else 'WARNING', stage=stage,
+            event_type='task.completion_updated', message=message,
+            detail=store._decode(store._json({'child_task_id': int(child['id']), 'child_status': str(child['status'])})),
+        ).on_conflict_do_nothing()
+        with orm.operation_session(cur.connection) as session:
+            session.execute(statement)
     return {"parent_task_id": int(parent["task_id"]), "status": status}
 
 
@@ -211,8 +207,8 @@ def reconcile_for_child(cur, child_task_id: int) -> None:
     """子任务重跑或结束后，在同一事务内刷新全部等待它的原续跑。"""
     from core.storage.operations import store
 
-    cur.execute(f"""SELECT id FROM {store._table('operation_runs')}
-        WHERE data ? 'completion_handoff' AND data->'completion_handoff'->>'task_id'=%s ORDER BY id""",
-                (str(int(child_task_id)),))
-    for row in cur.fetchall():
-        reconcile(cur, int(row["id"]))
+    rows = orm.rows(cur, Run, Run.data.has_key('completion_handoff'),
+                    Run.data['completion_handoff']['task_id'].astext == str(int(child_task_id)),
+                    fields=[Run.id], order=(Run.id,))
+    for row in rows:
+        reconcile(cur, int(row['id']))

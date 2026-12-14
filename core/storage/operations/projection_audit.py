@@ -5,6 +5,10 @@ from typing import Any
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.registration import orm_facts
+from core.storage.orm.record_entities import AccountIdentity, MODELS
+from core.storage.orm.legacy_task_entities import LegacyTask, LegacyEvent, LegacyBatch
 from core.storage.operations import schema as _schema
 from core.storage.operations.projection_account import _upsert_account_batch, _upsert_account_task
 from core.storage.operations.projection_batches import _refresh_batches
@@ -17,28 +21,25 @@ def reconcile_all() -> dict[str, int]:
     _schema.init_operation_schema()
     record_store.init()
     with _schema._LOCK, _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {postgres_store.qualified('registered_accounts')} ORDER BY id")
-        accounts = [record_store.merge_row(record_store.ACCOUNTS, dict(row)) or {} for row in cur.fetchall()]
+        accounts = [record_store.merge_row(record_store.ACCOUNTS, row) or {}
+                    for row in orm_facts.rows(cur, AccountIdentity, order=(AccountIdentity.id,))]
         accounts_by_id = {int(row["id"]): row for row in accounts if row.get("id") is not None}
         accounts_by_email = {
             str(row.get("email") or "").strip().lower(): row for row in accounts if str(row.get("email") or "").strip()
         }
-        cur.execute(f"SELECT * FROM {postgres_store.qualified('registration_jobs')} ORDER BY id")
-        jobs = [record_store.merge_row(record_store.JOBS, dict(row)) or {} for row in cur.fetchall()]
+        Job = MODELS["registration_jobs"]
+        jobs = [record_store.merge_row(record_store.JOBS, row) or {} for row in orm_facts.rows(cur, Job, order=(Job.id,))]
         for job in jobs:
             _upsert_registration_job(cur, job, accounts_by_id, accounts_by_email)
 
-        cur.execute(f"SELECT * FROM {_common._table('account_action_batches')} ORDER BY created_at, id")
-        account_batches = [dict(row) for row in cur.fetchall()]
+        account_batches = orm.rows(cur, LegacyBatch, order=(LegacyBatch.created_at, LegacyBatch.id))
         batch_map = {str(row["id"]): _upsert_account_batch(cur, row) for row in account_batches}
-        cur.execute(f"SELECT * FROM {_common._table('account_action_tasks')} ORDER BY id")
-        account_tasks = [dict(row) for row in cur.fetchall()]
+        account_tasks = orm.rows(cur, LegacyTask, order=(LegacyTask.id,))
         task_map = {
             int(row["id"]): _upsert_account_task(cur, row, batch_map, accounts_by_id)
             for row in account_tasks
         }
-        cur.execute(f"SELECT * FROM {_common._table('account_action_events')} ORDER BY id")
-        account_events = [dict(row) for row in cur.fetchall()]
+        account_events = orm.rows(cur, LegacyEvent, order=(LegacyEvent.id,))
         for event in account_events:
             _upsert_account_event(cur, event, task_map)
         _refresh_batches(cur)

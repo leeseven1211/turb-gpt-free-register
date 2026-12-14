@@ -8,6 +8,12 @@ from typing import Any
 
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationBatch as Batch
+from core.storage.orm.projection_entities import OperationProjectionQueue as Queue
+from core.storage.orm.operation_commands import columns
+from sqlalchemy import case, func
+from sqlalchemy.dialects.postgresql import insert
 
 _PROJECTION_RETRY_BASE_SECONDS = 5.0
 _PROJECTION_LEASE_TIMEOUT_SECONDS = 15 * 60
@@ -21,6 +27,7 @@ def _lock_existing_projection_queue(cur, batch_id: int) -> dict | None:
     a new batch has no visible queue row and is safe to create in this
     transaction before enqueueing it.
     """
+    # 此处是投影锁序契约的窄操作，保留历史游标替身和同一 SQL。
     cur.execute(
         f"SELECT id FROM {_common._table('operation_projection_queue')} WHERE batch_id=%s FOR UPDATE",
         (int(batch_id),),
@@ -45,54 +52,28 @@ def _enqueue_batch_projection_cur(
 ) -> dict:
     batch_id = int(batch_id)
     requested = requested_at or _common._now()
-    cur.execute(
-        f"SELECT id FROM {_common._table('operation_batches')} WHERE id=%s",
-        (batch_id,),
-    )
-    if not cur.fetchone():
-        raise LookupError(f"投影批次不存在: {batch_id}")
+    if not orm.first(cur, Batch, Batch.id == batch_id, fields=[Batch.id]):
+        raise LookupError(f'投影批次不存在: {batch_id}')
     # queue row is the first lock in the worker path; an event arriving while a
     # writer is running marks the row dirty so the writer runs once more.
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_projection_queue')} AS queue (
-            batch_id, reason, source_system, source_id, status, requested_at, available_at
-        ) VALUES (%s,%s,%s,%s,'queued',%s,%s)
-        ON CONFLICT (batch_id) DO UPDATE SET
-            reason=EXCLUDED.reason,
-            source_system=EXCLUDED.source_system,
-            source_id=EXCLUDED.source_id,
-            requested_at=EXCLUDED.requested_at,
-            status=CASE WHEN queue.status='running'
-                        THEN 'running' ELSE 'queued' END,
-            dirty=CASE WHEN queue.status='running'
-                       THEN TRUE ELSE FALSE END,
-            available_at=CASE WHEN queue.status='running'
-                              THEN queue.available_at ELSE EXCLUDED.available_at END,
-            completed_at=CASE WHEN queue.status='running'
-                              THEN queue.completed_at ELSE NULL END,
-            last_error=CASE WHEN queue.status='running'
-                            THEN queue.last_error ELSE NULL END,
-            updated_at=now()
-        RETURNING *
-        """,
-        (
-            batch_id, _common._text(reason, 120), _common._text(source_system, 120), _common._text(source_id, 240),
-            requested, requested,
-        ),
-    )
-    queue_row = dict(cur.fetchone())
-    cur.execute(
-        f"""
-        UPDATE {_common._table('operation_batches')}
-        SET projection_status=CASE WHEN projection_status='running' THEN 'running' ELSE 'queued' END,
-            projection_requested_at=%s,
-            projection_next_retry_at=NULL,
-            projection_error=CASE WHEN projection_status='running' THEN projection_error ELSE NULL END
-        WHERE id=%s
-        """,
-        (requested, batch_id),
-    )
+    statement = insert(Queue).values(
+        batch_id=batch_id, reason=_common._text(reason, 120), source_system=_common._text(source_system, 120),
+        source_id=_common._text(source_id, 240), status='queued', requested_at=requested, available_at=requested)
+    excluded = statement.excluded
+    statement = statement.on_conflict_do_update(index_elements=[Queue.batch_id], set_={
+        **{key: getattr(excluded, key) for key in ('reason', 'source_system', 'source_id', 'requested_at')},
+        'status': case((Queue.status == 'running', 'running'), else_='queued'),
+        'dirty': case((Queue.status == 'running', True), else_=False),
+        'available_at': case((Queue.status == 'running', Queue.available_at), else_=excluded.available_at),
+        'completed_at': case((Queue.status == 'running', Queue.completed_at), else_=None),
+        'last_error': case((Queue.status == 'running', Queue.last_error), else_=None), 'updated_at': func.now(),
+    }).returning(*columns(Queue))
+    queue_row = orm.execute_rows(cur, statement)[0]
+    orm.change(cur, Batch, {
+        'projection_status': case((Batch.projection_status == 'running', 'running'), else_='queued'),
+        'projection_requested_at': requested, 'projection_next_retry_at': None,
+        'projection_error': case((Batch.projection_status == 'running', Batch.projection_error), else_=None),
+    }, Batch.id == batch_id)
     return _common._row(queue_row) or {}
 
 
@@ -154,26 +135,12 @@ def _claim_projection_cur(cur, *, worker_id: str) -> dict | None:
         return None
     now = _common._now()
     attempts = int(row.get("attempts") or 0) + 1
-    cur.execute(
-        f"""
-        UPDATE {_common._table('operation_projection_queue')}
-        SET status='running', attempts=%s, started_at=%s, worker_id=%s,
-            updated_at=%s, last_error=NULL
-        WHERE id=%s
-        RETURNING *
-        """,
-        (attempts, now, _common._text(worker_id, 160), now, int(row["id"])),
-    )
-    claimed = dict(cur.fetchone())
-    cur.execute(
-        f"""
-        UPDATE {_common._table('operation_batches')}
-        SET projection_status='running', projection_started_at=%s,
-            projection_attempts=%s, projection_next_retry_at=NULL
-        WHERE id=%s
-        """,
-        (now, attempts, batch_id),
-    )
+    claimed = orm.change(cur, Queue, {
+        'status': 'running', 'attempts': attempts, 'started_at': now, 'worker_id': _common._text(worker_id, 160),
+        'updated_at': now, 'last_error': None,
+    }, Queue.id == int(row['id']), returning=True)
+    orm.change(cur, Batch, {'projection_status': 'running', 'projection_started_at': now,
+                          'projection_attempts': attempts, 'projection_next_retry_at': None}, Batch.id == batch_id)
     claimed.update({"batch_uuid": row.get("batch_uuid"), "batch_source_system": row.get("batch_source_system"), "batch_source_id": row.get("batch_source_id")})
     return _common._row(claimed) or {}
 
@@ -203,46 +170,15 @@ def _complete_projection(batch_id: int, queue_id: int) -> dict:
         if not cur.fetchone():
             raise LookupError(f"投影批次不存在: {batch_id}")
         now = _common._now()
-        if bool(queue_row.get("dirty")):
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_projection_queue')}
-                SET status='queued', dirty=FALSE, available_at=%s,
-                    completed_at=NULL, worker_id=NULL, updated_at=%s
-                WHERE id=%s RETURNING *
-                """,
-                (now, now, int(queue_id)),
-            )
-            updated_queue = dict(cur.fetchone())
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_batches')}
-                SET projection_status='queued', projection_updated_at=%s,
-                    projection_next_retry_at=NULL, projection_error=NULL
-                WHERE id=%s
-                """,
-                (now, int(batch_id)),
-            )
-        else:
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_projection_queue')}
-                SET status='succeeded', dirty=FALSE, completed_at=%s,
-                    worker_id=NULL, updated_at=%s
-                WHERE id=%s RETURNING *
-                """,
-                (now, now, int(queue_id)),
-            )
-            updated_queue = dict(cur.fetchone())
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_batches')}
-                SET projection_status='succeeded', projection_updated_at=%s,
-                    projection_next_retry_at=NULL, projection_error=NULL
-                WHERE id=%s
-                """,
-                (now, int(batch_id)),
-            )
+        dirty = bool(queue_row.get('dirty'))
+        updated_queue = orm.change(cur, Queue, {
+            'status': 'queued' if dirty else 'succeeded', 'dirty': False,
+            **({'available_at': now} if dirty else {}), 'completed_at': None if dirty else now,
+            'worker_id': None, 'updated_at': now,
+        }, Queue.id == int(queue_id), returning=True)
+        orm.change(cur, Batch, {'projection_status': 'queued' if dirty else 'succeeded',
+            'projection_updated_at': now, 'projection_next_retry_at': None, 'projection_error': None},
+            Batch.id == int(batch_id))
         return _common._row(updated_queue) or {}
 
 
@@ -265,23 +201,10 @@ def _fail_projection(batch_id: int, queue_id: int, error: BaseException) -> dict
         now = _common._now()
         retry_at = now + timedelta(seconds=_projection_backoff(attempts))
         message = _common._text(f"{type(error).__name__}: {error}", 1000)
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_projection_queue')}
-            SET status='failed', dirty=FALSE, available_at=%s, worker_id=NULL,
-                last_error=%s, updated_at=%s
-            WHERE id=%s RETURNING *
-            """,
-            (retry_at, message, now, int(queue_id)),
-        )
-        updated_queue = dict(cur.fetchone())
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_batches')}
-            SET projection_status='failed', projection_updated_at=%s,
-                projection_next_retry_at=%s, projection_error=%s
-            WHERE id=%s
-            """,
-            (now, retry_at, message, int(batch_id)),
-        )
+        updated_queue = orm.change(cur, Queue, {
+            'status': 'failed', 'dirty': False, 'available_at': retry_at, 'worker_id': None,
+            'last_error': message, 'updated_at': now,
+        }, Queue.id == int(queue_id), returning=True)
+        orm.change(cur, Batch, {'projection_status': 'failed', 'projection_updated_at': now,
+            'projection_next_retry_at': retry_at, 'projection_error': message}, Batch.id == int(batch_id))
         return _common._row(updated_queue) or {}

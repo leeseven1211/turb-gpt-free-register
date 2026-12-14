@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from core.operations.stages import normalize_stage, normalize_step_state
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run, OperationBatch as Batch, OperationEvent as Event
+from sqlalchemy import tuple_
+from sqlalchemy.dialects.postgresql import insert
 
 
 def _upsert_account_event(cur, event: dict, task_map: dict[int, int]) -> None:
@@ -10,11 +14,7 @@ def _upsert_account_event(cur, event: dict, task_map: dict[int, int]) -> None:
     operation_task_id = task_map.get(legacy_task_id)
     if not operation_task_id:
         return
-    cur.execute(
-        f"SELECT id FROM {_common._table('operation_runs')} WHERE source_system='account_action_tasks' AND source_id=%s",
-        (str(legacy_task_id),),
-    )
-    run = cur.fetchone()
+    run = orm.first(cur, Run, Run.source_system == 'account_action_tasks', Run.source_id == str(legacy_task_id), fields=[Run.id])
     level = str(event.get("level") or "INFO").upper()
     raw_stage = str(event.get("stage") or "event")
     stage = normalize_stage(raw_stage)
@@ -50,26 +50,17 @@ def _upsert_account_event(cur, event: dict, task_map: dict[int, int]) -> None:
         event.get("message") if level == "ERROR" else None, stage=stage,
     )
     source_id = str(event["id"])
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_events')} (
-            event_uuid, task_id, run_id, source_system, source_id, created_at, level,
-            stage, event_type, error_category, error_code, message, detail
-        ) VALUES (%s,%s,%s,'account_action_events',%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-        ON CONFLICT (source_system, source_id) DO UPDATE SET
-            task_id=EXCLUDED.task_id, run_id=EXCLUDED.run_id, created_at=EXCLUDED.created_at,
-            level=EXCLUDED.level, stage=EXCLUDED.stage, event_type=EXCLUDED.event_type,
-            error_category=EXCLUDED.error_category,
-            error_code=EXCLUDED.error_code, message=EXCLUDED.message, detail=EXCLUDED.detail
-        """,
-        (
-            _common._uuid("event", f"account_action_events:{source_id}"), operation_task_id,
-            int(run["id"]) if run else None, source_id,
-            _common._legacy_account_timestamp(event.get("created_at")) or _common._now(),
-            level, stage, event_type, category, code, _common._text(event.get("message"), 1600),
-            _common._json(detail),
-        ),
-    )
+    orm.upsert(cur, Event, {
+        'event_uuid': _common._uuid('event', f'account_action_events:{source_id}'),
+        'task_id': operation_task_id, 'run_id': int(run['id']) if run else None,
+        'source_system': 'account_action_events', 'source_id': source_id,
+        'created_at': _common._legacy_account_timestamp(event.get('created_at')) or _common._now(),
+        'level': level, 'stage': stage, 'event_type': event_type, 'error_category': category,
+        'error_code': code, 'message': _common._text(event.get('message'), 1600),
+        'detail': _common._decode(_common._json(detail)),
+    }, lambda excluded: {key: getattr(excluded, key) for key in (
+        'task_id', 'run_id', 'created_at', 'level', 'stage', 'event_type', 'error_category', 'error_code', 'message', 'detail')},
+        returning=False)
     if run and event_type.startswith("stage."):
         state_value = normalize_step_state(event_type.removeprefix("stage."))
         if state_value is not None:
@@ -82,14 +73,9 @@ def _upsert_account_event(cur, event: dict, task_map: dict[int, int]) -> None:
                 ([stage], state_value, int(run["id"])),
             )
             if state_value == "running":
-                cur.execute(
-                    f"UPDATE {_common._table('operation_runs')} SET progress_stage=%s WHERE id=%s",
-                    (stage, int(run["id"])),
-                )
-                cur.execute(
-                    f"UPDATE {_common._table('operation_tasks')} SET current_stage=%s WHERE id=%s",
-                    (stage, operation_task_id),
-                )
+                orm.change(cur, Run, {'progress_stage': stage}, Run.id == int(run['id']))
+                orm.change(cur, Task, {'current_stage': stage}, Task.id == operation_task_id)
+
 
 
 def _compat_registration_event_detail(event: dict) -> tuple[str, str, dict, str | None, str | None]:
@@ -119,11 +105,7 @@ def _project_registration_fact_events(cur, batch_id: int) -> int:
     """Project B facts for one registration batch; absent tables are tolerated."""
     source_system = ""
     source_id = ""
-    cur.execute(
-        f"SELECT source_system, source_id FROM {_common._table('operation_batches')} WHERE id=%s",
-        (int(batch_id),),
-    )
-    batch = cur.fetchone()
+    batch = orm.first(cur, Batch, Batch.id == int(batch_id), fields=[Batch.source_system, Batch.source_id])
     if not batch or str(batch.get("source_system") or "") != "registration_batches":
         return 0
     source_id = str(batch.get("source_id") or "")
@@ -193,32 +175,21 @@ def _project_registration_fact_events(cur, batch_id: int) -> int:
         stage, event_type, detail, error, level = _compat_registration_event_detail(event)
         category, code, _ = _common._error_fields(error, stage=stage, task_type="registration")
         source_event_id = str(event.get("event_uuid") or event.get("id"))
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_events')} AS current_event (
-                event_uuid, task_id, run_id, source_system, source_id, created_at, level,
-                stage, event_type, error_category, error_code, message, detail
-            ) VALUES (%s,%s,%s,'registration_events',%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-            ON CONFLICT (source_system, source_id) DO UPDATE SET
-                task_id=EXCLUDED.task_id, run_id=EXCLUDED.run_id, created_at=EXCLUDED.created_at,
-                level=EXCLUDED.level, stage=EXCLUDED.stage, event_type=EXCLUDED.event_type,
-                error_category=EXCLUDED.error_category, error_code=EXCLUDED.error_code,
-                message=EXCLUDED.message, detail=EXCLUDED.detail
-            WHERE (current_event.task_id, current_event.run_id, current_event.created_at,
-                   current_event.level, current_event.stage, current_event.event_type,
-                   current_event.error_category, current_event.error_code,
-                   current_event.message, current_event.detail)
-              IS DISTINCT FROM
-                  (EXCLUDED.task_id, EXCLUDED.run_id, EXCLUDED.created_at,
-                   EXCLUDED.level, EXCLUDED.stage, EXCLUDED.event_type,
-                   EXCLUDED.error_category, EXCLUDED.error_code,
-                   EXCLUDED.message, EXCLUDED.detail)
-            """,
-            (
-                _common._uuid("event", f"registration_events:{source_event_id}"), task_id, event_run_id,
-                source_event_id, event.get("created_at") or _common._now(), level, stage, event_type,
-                category, code, _common._text(event.get("message") or error or event_type, 1600), _common._json(detail),
-            ),
+        statement = insert(Event).values(
+            event_uuid=_common._uuid('event', f'registration_events:{source_event_id}'), task_id=task_id,
+            run_id=event_run_id, source_system='registration_events', source_id=source_event_id,
+            created_at=event.get('created_at') or _common._now(), level=level, stage=stage,
+            event_type=event_type, error_category=category, error_code=code,
+            message=_common._text(event.get('message') or error or event_type, 1600),
+            detail=_common._decode(_common._json(detail)),
         )
+        fields = ('task_id', 'run_id', 'created_at', 'level', 'stage', 'event_type',
+                  'error_category', 'error_code', 'message', 'detail')
+        statement = statement.on_conflict_do_update(index_elements=[Event.source_system, Event.source_id],
+            set_={key: getattr(statement.excluded, key) for key in fields},
+            where=tuple_(*(getattr(Event, key) for key in fields)).is_distinct_from(
+                tuple_(*(getattr(statement.excluded, key) for key in fields))))
+        with orm.operation_session(cur.connection) as session:
+            session.execute(statement)
         projected += 1
     return projected

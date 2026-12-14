@@ -7,6 +7,9 @@ from contextlib import nullcontext
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run, DiagnosticRevision
+from sqlalchemy import func
 
 
 def _correct_registration_failure_projection(
@@ -20,16 +23,12 @@ def _correct_registration_failure_projection(
     tables = cur.fetchone()
     if not tables["runs"] or not tables["tasks"]:
         return
-    cur.execute(
-        f"SELECT id, task_id FROM {_common._table('operation_runs')} "
-        "WHERE source_system='registration_jobs' AND source_id=%s",
-        (str(int(job_id)),),
-    )
-    run = cur.fetchone()
+    run = orm.first(cur, Run, Run.source_system == 'registration_jobs', Run.source_id == str(int(job_id)),
+                    fields=[Run.id, Run.task_id])
     if not run:
         return
     # 与常规投影保持任务先于执行实例的加锁顺序。
-    cur.execute(f"SELECT id FROM {_common._table('operation_tasks')} WHERE id=%s FOR UPDATE", (run["task_id"],))
+    orm.first(cur, Task, Task.id == run["task_id"], fields=[Task.id], lock=True)
     category, code, message = _common._error_fields(
         error_message, stage="email_otp", task_type="registration",
         result_summary=diagnostic_summary, task_status="failed",
@@ -49,17 +48,14 @@ def _correct_registration_failure_projection(
     from core.operations.diagnostics.adapters.registration import registration_observation
     from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
 
-    cur.execute(f"SELECT * FROM {_common._table('operation_runs')} WHERE id=%s", (run["id"],))
+    current_run = orm.first(cur, Run, Run.id == run["id"])
     maintain_terminal_diagnostic_cur(
-        cur, run=cur.fetchone(), observation=registration_observation(diagnostic_summary, status="failed"),
+        cur, run=current_run, observation=registration_observation(diagnostic_summary, status="failed"),
         legacy={}, rule_id="registration_failure_corrected", reason="已核验注册原因更正后维护已保存诊断",
     )
     # 历史 Run 的诊断不能覆盖新一轮执行的当前任务错误。
-    cur.execute(
-        f"UPDATE {_common._table('operation_tasks')} SET error_category=%s, error_code=%s, error_message=%s "
-        "WHERE id=%s AND last_run_id=%s",
-        (category, code, message, run["task_id"], run["id"]),
-    )
+    orm.change(cur, Task, {'error_category': category, 'error_code': code, 'error_message': message},
+               Task.id == run['task_id'], Task.last_run_id == run['id'])
 
 
 def refresh_registration_diagnostic(
@@ -131,9 +127,8 @@ def refresh_registration_diagnostic(
                 return {'updated': False, 'reason': 'source_changed'}
             # 同一轮 sync 可先按已存摘要维护结果，再由真实观察补齐摘要无法保留的细节。
             # 仅替换该自动修订；已生效的人工更正仍由来源变化保护。
-            cur.execute(f"SELECT rule_id FROM {_common._table('operation_diagnostic_revisions')} "
-                        "WHERE run_id=%s AND to_revision=%s", (run['id'], run['diagnostic_revision']))
-            prior_revision = cur.fetchone()
+            prior_revision = orm.first(cur, DiagnosticRevision, DiagnosticRevision.run_id == run['id'],
+                                       DiagnosticRevision.to_revision == run['diagnostic_revision'], fields=[DiagnosticRevision.rule_id])
             automatic_projection = bool(prior_revision and prior_revision['rule_id'] == 'registration_result_sync')
             refreshed = maintain_terminal_diagnostic_cur(
                 cur, run=run, observation=diagnostic, legacy=run, only_if_source_changed=not automatic_projection,
@@ -149,9 +144,8 @@ def refresh_registration_diagnostic(
             return {'updated': False, 'reason': 'scope_changed'}
         if expected_source_token is not None and expected_source_token != value['basis']['source_token']:
             return {'updated': False, 'reason': 'source_changed'}
-        cur.execute(f"UPDATE {_common._table('operation_runs')} SET diagnostic=%s::jsonb, diagnostic_revision=1, "
-                    "diagnostic_updated_at=now() WHERE id=%s AND diagnostic IS NULL AND diagnostic_revision=0",
-                    (json.dumps(value, ensure_ascii=False, allow_nan=False), run['id']))
-        if cur.rowcount != 1:
+        changed = orm.change(cur, Run, {'diagnostic': value, 'diagnostic_revision': 1, 'diagnostic_updated_at': func.now()},
+                             Run.id == run['id'], Run.diagnostic.is_(None), Run.diagnostic_revision == 0)
+        if changed != 1:
             return {'updated': False, 'reason': 'source_changed'}
         return {'updated': True, 'diagnostic_revision': 1}

@@ -5,6 +5,11 @@ from core.operations.stages import normalize_stage
 from core.storage import postgres as postgres_store
 from core.storage import records as record_store
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationRun as Run, OperationEvent as Event, OperationTask as Task
+from sqlalchemy import case, func, or_
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts
 from core.storage.operations.projection_registration_attempt import _next_registration_actions
 
 
@@ -28,39 +33,24 @@ def _upsert_registration_progress_events(
             event_source_system = "registration_progress_events" if transition_id else "registration_progress"
             event_source_id = f"{job_id}:stage:{raw_stage}" + (f":{transition_id}" if transition_id else "")
             occurred_at = _common._registration_progress_occurrence(step, state_value)
-            cur.execute(
-                f"""
-                INSERT INTO {_common._table('operation_events')} (
-                    event_uuid, task_id, run_id, source_system, source_id, created_at, level,
-                    stage, event_type, error_category, error_code, message, detail
-                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-                ON CONFLICT (source_system, source_id) DO UPDATE SET
-                    task_id=EXCLUDED.task_id, run_id=EXCLUDED.run_id,
-                    created_at=CASE WHEN EXCLUDED.detail->>'event_time_known'='true'
-                                    THEN EXCLUDED.created_at ELSE {_common._table('operation_events')}.created_at END,
-                    level=EXCLUDED.level, stage=EXCLUDED.stage, event_type=EXCLUDED.event_type,
-                    error_category=EXCLUDED.error_category, error_code=EXCLUDED.error_code,
-                    message=EXCLUDED.message, detail=EXCLUDED.detail
-                """,
-                (
-                    transition_id or _common._uuid("event", f"registration_progress:{event_source_id}"), task_id, run_id,
-                    event_source_system,
-                    event_source_id,
-                    occurred_at or _common._legacy_registration_timestamp(step.get("started_at"))
-                    or updated_at or _common._now(),
-                    level, stage, f"stage.{state_value}", category, code,
-                    _common._text(step.get("detail") or state_value, 1200),
-                    _common._json({
-                        "state": state_value, "step_state": state_value, "raw_stage": raw_stage,
-                        "started_at": step.get("started_at"), "completed_at": step.get("completed_at"),
-                        "occurred_at": step.get("occurred_at"),
-                        "event_time_known": occurred_at is not None,
-                        "evidence": step.get("evidence") or "legacy_derived",
-                        "route_attempt_no": step.get("route_attempt_no"),
-                        "step_instance_id": step.get("step_instance_id") or step.get("transition_id"),
-                    }),
-                ),
-            )
+            orm.upsert(cur, Event, {
+                'event_uuid': transition_id or _common._uuid('event', f'registration_progress:{event_source_id}'),
+                'task_id': task_id, 'run_id': run_id, 'source_system': event_source_system, 'source_id': event_source_id,
+                'created_at': occurred_at or _common._legacy_registration_timestamp(step.get('started_at')) or updated_at or _common._now(),
+                'level': level, 'stage': stage, 'event_type': f'stage.{state_value}', 'error_category': category,
+                'error_code': code, 'message': _common._text(step.get('detail') or state_value, 1200),
+                'detail': _common._decode(_common._json({
+                    'state': state_value, 'step_state': state_value, 'raw_stage': raw_stage,
+                    'started_at': step.get('started_at'), 'completed_at': step.get('completed_at'),
+                    'occurred_at': step.get('occurred_at'), 'event_time_known': occurred_at is not None,
+                    'evidence': step.get('evidence') or 'legacy_derived', 'route_attempt_no': step.get('route_attempt_no'),
+                    'step_instance_id': step.get('step_instance_id') or step.get('transition_id'),
+                })),
+            }, lambda excluded: {
+                **{key: getattr(excluded, key) for key in ('task_id', 'run_id', 'level', 'stage', 'event_type',
+                    'error_category', 'error_code', 'message', 'detail')},
+                'created_at': case((excluded.detail['event_time_known'].astext == 'true', excluded.created_at), else_=Event.created_at),
+            }, returning=False)
 
 
 def _refresh_registration_task_latest_run(
@@ -71,27 +61,16 @@ def _refresh_registration_task_latest_run(
     # may arrive after the newer attempt has started, so selecting by run_no
     # alone can temporarily put the task back into a historical terminal state.
     # Prefer any active run first, then fall back to the newest terminal run.
-    cur.execute(
-        f"""
-        SELECT id, run_no, source_id, status, progress_stage, data,
-               error_category, error_code, error_message, completed_at
-        FROM {_common._table('operation_runs')}
-        WHERE task_id=%s
-        ORDER BY CASE WHEN status IN ('queued','running','cancelling','settling') THEN 0 ELSE 1 END,
-                 run_no DESC, id DESC
-        LIMIT 1
-        """,
-        (task_id,),
-    )
-    latest = cur.fetchone()
+    latest = orm.first(cur, Run, Run.task_id == task_id,
+        fields=[Run.id, Run.run_no, Run.source_id, Run.status, Run.progress_stage, Run.data,
+                Run.error_category, Run.error_code, Run.error_message, Run.completed_at],
+        order=(case((Run.status.in_(['queued', 'running', 'cancelling', 'settling']), 0), else_=1),
+               Run.run_no.desc(), Run.id.desc()), limit=1)
     latest_job = job
     latest_source_id = str(latest.get("source_id") or "") if latest else ""
     if latest and latest_source_id.isdigit() and latest_source_id != str(job_id):
-        cur.execute(
-            f"SELECT * FROM {postgres_store.qualified(record_store.JOBS.name)} WHERE id=%s",
-            (int(latest_source_id),),
-        )
-        raw_latest_job = cur.fetchone()
+        Job = MODELS['registration_jobs']
+        raw_latest_job = orm_facts.first(cur, Job, Job.id == int(latest_source_id))
         if raw_latest_job:
             latest_job = record_store.merge_row(record_store.JOBS, dict(raw_latest_job)) or dict(raw_latest_job)
     latest_status = str(latest["status"] or "queued") if latest else status
@@ -103,33 +82,16 @@ def _refresh_registration_task_latest_run(
             remote_account_state=state["remote_account_state"],
         )
     )
-    cur.execute(
-        f"""
-        UPDATE {task_table} SET
-            updated_at=CASE WHEN
-                {task_table}.last_run_id IS DISTINCT FROM %s
-                OR {task_table}.status IS DISTINCT FROM %s
-                OR {task_table}.current_stage IS DISTINCT FROM %s
-                OR {task_table}.error_category IS DISTINCT FROM %s
-                OR {task_table}.error_code IS DISTINCT FROM %s
-                OR {task_table}.error_message IS DISTINCT FROM %s
-                OR {task_table}.completed_at IS DISTINCT FROM %s
-                OR {task_table}.next_actions IS DISTINCT FROM %s::jsonb
-                THEN now() ELSE {task_table}.updated_at END,
-            last_run_id=%s, status=%s, current_stage=%s,
-            error_category=%s, error_code=%s, error_message=%s,
-            completed_at=%s, next_actions=%s::jsonb
-        WHERE id=%s
-        """,
-        (
-            latest["id"], latest_status, latest["progress_stage"], latest["error_category"],
-            latest["error_code"], latest["error_message"], latest["completed_at"],
-            _common._json(latest_next_actions),
-            latest["id"], latest_status, latest["progress_stage"], latest["error_category"],
-            latest["error_code"], latest["error_message"], latest["completed_at"],
-            _common._json(latest_next_actions), task_id,
-        ),
-    )
+    values = {
+        'last_run_id': latest['id'], 'status': latest_status, 'current_stage': latest['progress_stage'],
+        'error_category': latest['error_category'], 'error_code': latest['error_code'],
+        'error_message': latest['error_message'], 'completed_at': latest['completed_at'],
+        'next_actions': _common._decode(_common._json(latest_next_actions)),
+    }
+    values['updated_at'] = case(
+        (or_(*(getattr(Task, key).is_distinct_from(value) for key, value in values.items())), func.now()),
+        else_=Task.updated_at)
+    orm.change(cur, Task, values, Task.id == task_id)
     if task_type == "registration_resume" and (_common._decode(latest.get("data")) or {}).get("completion_handoff"):
         from core.storage.operations import registration_completion
 

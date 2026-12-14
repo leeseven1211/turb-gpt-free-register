@@ -6,6 +6,12 @@ from typing import Any
 from core.operations import run_log as task_run_log
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run, OperationBatch as Batch
+from core.storage.orm.legacy_task_entities import LegacyTask, LegacyBatch, LegacyEvent
+from sqlalchemy import func
+from core.storage.orm.record_entities import AccountIdentity
+from core.storage.registration import orm_facts
 from core.storage.operations import schema as _schema
 from core.storage.operations.projection_batches import _upsert_batch
 from core.storage.operations.projection_events import _upsert_account_event
@@ -48,16 +54,8 @@ def _upsert_account_task(
     target_status = "account_deactivated" if account_deactivated else account_state["target_status"]
     next_actions: list[dict[str, Any]] = []
     if target_status == "email_verification_pending" and account_id is not None:
-        cur.execute(
-            f"""
-            SELECT next_actions FROM {_common._table('operation_tasks')}
-            WHERE account_id=%s AND task_type='registration'
-              AND target_status='email_verification_pending'
-            ORDER BY id DESC LIMIT 1
-            """,
-            (account_id,),
-        )
-        registration_task = cur.fetchone()
+        registration_task = orm.first(cur, Task, Task.account_id == account_id, Task.task_type == 'registration',
+            Task.target_status == 'email_verification_pending', fields=[Task.next_actions], order=(Task.id.desc(),), limit=1)
         if registration_task:
             next_actions = _common._decode(registration_task["next_actions"]) or []
     elif status != "success" and not account_deactivated:
@@ -71,133 +69,78 @@ def _upsert_account_task(
     queued_at = _common._legacy_account_timestamp(task.get("queued_at")) or _common._now()
     started_at = _common._legacy_account_timestamp(task.get("started_at"))
     finished_at = _common._legacy_account_timestamp(task.get("finished_at"))
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_tasks')} (
-            task_uuid, source_system, source_id, batch_id, task_type, target_type, target_id,
-            account_id, email_snapshot, requested_action, status, target_status, current_stage,
-            next_actions, error_category, error_code, error_message, trigger,
-            created_at, updated_at, completed_at, data
-        ) VALUES (%s,'account_action_tasks',%s,%s,%s,'account',%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-        ON CONFLICT (source_system, source_id) DO UPDATE SET
-            batch_id=COALESCE(EXCLUDED.batch_id, {_common._table('operation_tasks')}.batch_id),
-            task_type=EXCLUDED.task_type, account_id=EXCLUDED.account_id,
-            target_id=EXCLUDED.target_id, email_snapshot=EXCLUDED.email_snapshot,
-            status=EXCLUDED.status, target_status=EXCLUDED.target_status,
-            current_stage=EXCLUDED.current_stage, next_actions=EXCLUDED.next_actions,
-            error_category=EXCLUDED.error_category, error_code=EXCLUDED.error_code,
-            error_message=EXCLUDED.error_message, created_at=EXCLUDED.created_at,
-            updated_at=EXCLUDED.updated_at,
-            completed_at=EXCLUDED.completed_at,
-            data={_common._table('operation_tasks')}.data || EXCLUDED.data
-        RETURNING id
-        """,
-        (
-            task_uuid, source_id, batch_id, task_type,
-            account_id, account_id, str(task.get("email_snapshot") or "")[:320], task_type,
-            status, target_status, "complete" if status in _common._TERMINAL_STATUSES else "queued",
-            _common._json(next_actions),
-            category, code, error, str(task.get("trigger") or "manual"),
-            queued_at, finished_at or started_at or queued_at,
-            finished_at, _common._json({"legacy_account_task_id": legacy_id}),
-        ),
-    )
-    operation_task_id = int(cur.fetchone()["id"])
-    cur.execute(
-        f"UPDATE {_common._table('operation_tasks')} SET root_task_id=id WHERE id=%s AND root_task_id IS NULL",
-        (operation_task_id,),
-    )
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_runs')} (
-            run_uuid, task_id, run_no, source_system, source_id, status, progress_stage,
-            started_at, completed_at, duration_ms, error_category, error_code, error_message,
-            result_summary, log_file, created_at, data
-        ) VALUES (%s,%s,1,'account_action_tasks',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s::jsonb)
-        ON CONFLICT (source_system, source_id) DO UPDATE SET
-            task_id=EXCLUDED.task_id, status=EXCLUDED.status, progress_stage=EXCLUDED.progress_stage,
-            started_at=EXCLUDED.started_at, completed_at=EXCLUDED.completed_at,
-            created_at=EXCLUDED.created_at,
-            duration_ms=EXCLUDED.duration_ms, error_category=EXCLUDED.error_category,
-            error_code=EXCLUDED.error_code, error_message=EXCLUDED.error_message,
-            result_summary=EXCLUDED.result_summary, log_file=COALESCE(EXCLUDED.log_file, {_common._table('operation_runs')}.log_file),
-            data={_common._table('operation_runs')}.data || EXCLUDED.data
-        RETURNING id
-        """,
-        (
-            run_uuid, operation_task_id, source_id, status,
-            "complete" if status in _common._TERMINAL_STATUSES else "queued",
-            started_at, finished_at, task.get("duration_ms"),
-            category, code, error, _common._json(task.get("result_summary") or {}),
-            run_log_file, queued_at,
-            _common._json({
-                "validation_method": task.get("validation_method"),
-                "network_route": task.get("network_route"),
-                "proxy_mode": task.get("proxy_mode"),
-                "proxy_provider": task.get("proxy_provider"),
-                "proxy_region": task.get("proxy_region"),
-                "proxy_used": task.get("proxy_used"),
-            }),
-        ),
-    )
-    run_id = int(cur.fetchone()["id"])
-    cur.execute(
-        f"UPDATE {_common._table('operation_tasks')} SET last_run_id=%s WHERE id=%s",
-        (run_id, operation_task_id),
-    )
+    operation_task_id = int(orm.upsert(cur, Task, {
+        'task_uuid': task_uuid, 'source_system': 'account_action_tasks', 'source_id': source_id,
+        'batch_id': batch_id, 'task_type': task_type, 'target_type': 'account', 'target_id': account_id,
+        'account_id': account_id, 'email_snapshot': str(task.get('email_snapshot') or '')[:320],
+        'requested_action': task_type, 'status': status, 'target_status': target_status,
+        'current_stage': 'complete' if status in _common._TERMINAL_STATUSES else 'queued',
+        'next_actions': _common._decode(_common._json(next_actions)), 'error_category': category,
+        'error_code': code, 'error_message': error, 'trigger': str(task.get('trigger') or 'manual'),
+        'created_at': queued_at, 'updated_at': finished_at or started_at or queued_at,
+        'completed_at': finished_at, 'data': {'legacy_account_task_id': legacy_id},
+    }, lambda excluded: {
+        'batch_id': func.coalesce(excluded.batch_id, Task.batch_id),
+        **{key: getattr(excluded, key) for key in (
+            'task_type', 'account_id', 'target_id', 'email_snapshot', 'status', 'target_status',
+            'current_stage', 'next_actions', 'error_category', 'error_code', 'error_message',
+            'created_at', 'updated_at', 'completed_at')},
+        'data': Task.data.op('||')(excluded.data),
+    }))
+    orm.change(cur, Task, {'root_task_id': Task.id}, Task.id == operation_task_id, Task.root_task_id.is_(None))
+    run_id = int(orm.upsert(cur, Run, {
+        'run_uuid': run_uuid, 'task_id': operation_task_id, 'run_no': 1,
+        'source_system': 'account_action_tasks', 'source_id': source_id, 'status': status,
+        'progress_stage': 'complete' if status in _common._TERMINAL_STATUSES else 'queued',
+        'started_at': started_at, 'completed_at': finished_at, 'duration_ms': task.get('duration_ms'),
+        'error_category': category, 'error_code': code, 'error_message': error,
+        'result_summary': _common._decode(_common._json(task.get('result_summary') or {})),
+        'log_file': run_log_file, 'created_at': queued_at,
+        'data': _common._decode(_common._json({key: task.get(key) for key in (
+            'validation_method', 'network_route', 'proxy_mode', 'proxy_provider', 'proxy_region', 'proxy_used')})),
+    }, lambda excluded: {
+        **{key: getattr(excluded, key) for key in (
+            'task_id', 'status', 'progress_stage', 'started_at', 'completed_at', 'created_at',
+            'duration_ms', 'error_category', 'error_code', 'error_message', 'result_summary')},
+        'log_file': func.coalesce(excluded.log_file, Run.log_file), 'data': Run.data.op('||')(excluded.data),
+    }))
+    orm.change(cur, Task, {'last_run_id': run_id}, Task.id == operation_task_id)
     return operation_task_id
 
 
 def sync_account_task(task_id: int, *, diagnostic=None) -> None:
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_common._table('account_action_tasks')} WHERE id=%s", (int(task_id),))
-        task = cur.fetchone()
+        task = orm.first(cur, LegacyTask, LegacyTask.id == int(task_id))
         if not task:
             return
         batch_map: dict[str, int] = {}
         if task.get("batch_id"):
-            cur.execute(
-                f"SELECT * FROM {_common._table('account_action_batches')} WHERE id=%s",
-                (str(task["batch_id"]),),
-            )
-            batch = cur.fetchone()
+            batch = orm.first(cur, LegacyBatch, LegacyBatch.id == str(task['batch_id']))
             if batch:
-                cur.execute(
-                    f"SELECT id FROM {_common._table('operation_batches')} "
-                    "WHERE source_system='account_action_batches' AND source_id=%s",
-                    (str(task["batch_id"]),),
-                )
-                existing_batch = cur.fetchone()
+                existing_batch = orm.first(cur, Batch, Batch.source_system == 'account_action_batches',
+                    Batch.source_id == str(task['batch_id']), fields=[Batch.id])
                 if existing_batch:
                     _lock_existing_projection_queue(cur, int(existing_batch["id"]))
                 batch_map[str(task["batch_id"])] = _upsert_account_batch(cur, dict(batch))
         accounts_by_id: dict[int, dict] = {}
         if task.get("account_id") is not None:
-            cur.execute(
-                f"SELECT * FROM {postgres_store.qualified('registered_accounts')} WHERE id=%s",
-                (int(task["account_id"]),),
-            )
-            raw_account = cur.fetchone()
+            raw_account = orm_facts.first(cur, AccountIdentity, AccountIdentity.id == int(task['account_id']))
             if raw_account:
                 account = record_store.merge_row(record_store.ACCOUNTS, dict(raw_account)) or {}
                 accounts_by_id[int(account["id"])] = account
-        cur.execute(f"SELECT * FROM {_common._table('operation_runs')} "
-                    "WHERE source_system='account_action_tasks' AND source_id=%s", (str(task_id),))
-        previous_run = cur.fetchone()
+        previous_run = orm.first(cur, Run, Run.source_system == "account_action_tasks", Run.source_id == str(task_id))
         operation_task_id = _upsert_account_task(cur, dict(task), batch_map, accounts_by_id)
-        cur.execute(f"SELECT * FROM {_common._table('account_action_events')} WHERE task_id=%s ORDER BY id", (int(task_id),))
+        events = orm.rows(cur, LegacyEvent, LegacyEvent.task_id == int(task_id), order=(LegacyEvent.id,))
         task_map = {int(task_id): operation_task_id}
-        for event in cur.fetchall():
+        for event in events:
             _upsert_account_event(cur, dict(event), task_map)
         if _common._status(task['status']) in _common._TERMINAL_STATUSES:
             from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur, write_terminal_diagnostic_cur
 
             # 使用 UPSERT 已锁定的实际 Run；本事务投影的事件此时也能参与引用核验。
-            cur.execute(f"SELECT * FROM {_common._table('operation_runs')} WHERE task_id=%s "
-                        "AND source_system='account_action_tasks' AND source_id=%s",
-                        (operation_task_id, str(task_id)))
-            run = cur.fetchone()
+            run = orm.first(cur, Run, Run.task_id == operation_task_id,
+                            Run.source_system == 'account_action_tasks', Run.source_id == str(task_id))
             if run and run['status'] in _common._TERMINAL_STATUSES:
                 if diagnostic is not None and not run['diagnostic_revision'] and run['diagnostic'] is None:
                     write_terminal_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)

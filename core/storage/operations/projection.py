@@ -10,6 +10,8 @@ from typing import Iterable
 from core.runtime.periodic import StopBudget, join_stopped
 from core.storage import records as record_store
 from core.storage.operations import common as _common
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationBatch as Batch, OperationTask as Task
 from core.storage.operations import projection_audit
 from core.storage.operations import schema as _schema
 from core.storage.operations.projection_account import _upsert_account_batch, _upsert_account_task, sync_account_task
@@ -239,20 +241,12 @@ def sync_registration_job(job_id: int) -> None:
         with _common._connect() as conn, conn.cursor() as cur:
             legacy_batch_id = str(job.get("batch_id") or "").strip()
             if legacy_batch_id:
-                cur.execute(
-                    f"SELECT id FROM {_common._table('operation_batches')} "
-                    "WHERE source_system='registration_batches' AND source_id=%s",
-                    (legacy_batch_id,),
-                )
-                existing_batch = cur.fetchone()
+                existing_batch = orm.first(cur, Batch, Batch.source_system == 'registration_batches',
+                                           Batch.source_id == legacy_batch_id, fields=[Batch.id])
                 if existing_batch:
                     _lock_existing_projection_queue(cur, int(existing_batch["id"]))
             operation_task_id = _upsert_registration_job(cur, job, accounts_by_id, accounts_by_email)
-            cur.execute(
-                f"SELECT batch_id FROM {_common._table('operation_tasks')} WHERE id=%s",
-                (int(operation_task_id),),
-            )
-            projected = cur.fetchone()
+            projected = orm.first(cur, Task, Task.id == int(operation_task_id), fields=[Task.batch_id])
             if projected and projected.get("batch_id"):
                 _enqueue_batch_projection_cur(
                     cur,

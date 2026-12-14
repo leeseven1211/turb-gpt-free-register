@@ -96,22 +96,24 @@ class ProjectionLockRace:
                 yield conn
 
         def observed_execute(cursor, query, params=None, **kwargs):
-            sql = str(query)
+            # ORM 与手写 SQL 对小写标识符的引号选择等价；探针只规范化
+            # 引号/大小写，触发点、真实执行、物理锁和等待次序全部保留。
+            sql = str(query).replace('"', '').casefold()
             role = getattr(self.participant, "role", "")
-            if self.scenario in {"batch", "task"} and role == "sync" and sql.lstrip().startswith("INSERT INTO"):
-                if common._table("operation_runs") in sql:
+            if self.scenario in {"batch", "task"} and role == "sync" and sql.lstrip().startswith("insert into"):
+                if common._table("operation_runs").replace('"', '').casefold() in sql:
                     self.observed_paths.append("同步写入同一 Run" if self.scenario == "batch" else "同步持有 Task 并请求 Run")
                     self.sync_requests_run.set()
-            if self.scenario == "task" and role == "projection" and common._table("operation_tasks") in sql:
-                if "SET status=latest.status" in sql:
+            if self.scenario == "task" and role == "projection" and common._table("operation_tasks").replace('"', '').casefold() in sql:
+                if "set status=latest.status" in sql:
                     self.observed_paths.append("投影进入 Task 收口")
                     self.repair_requests_task.set()
                     self._await(self.sync_requests_run, "同步没有取得 Task 锁后进入真实 Run UPSERT")
-            if self.scenario == "runtime" and role == "projection" and "WITH latest_fact AS" in sql:
+            if self.scenario == "runtime" and role == "projection" and "with latest_fact as" in sql:
                 self.observed_paths.append("投影请求 Run")
                 self.projection_requests_run.set()
             result = real_execute(cursor, query, params, **kwargs)
-            if self.scenario == "runtime" and role == "runtime" and "FOR UPDATE OF r" in sql:
+            if self.scenario == "runtime" and role == "runtime" and "for update of r" in sql:
                 self.observed_paths.append("运行时持有 Run")
                 self.runtime_locked_run.set()
                 self._await(self.projection_requests_run, "投影没有进入真实 Run 修复")
