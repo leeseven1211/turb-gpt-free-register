@@ -66,3 +66,29 @@ def managed_claim_boundary():
     facts["lock_run"] = lock.call_args.args[1]
     facts["claim_lock"] = lock.call_args.kwargs["claim"]
     return facts
+
+
+def fallback_preflight_boundary(*, legacy=False):
+    from core.storage.operations import bulk_preflight, plan_preflight
+    from core.storage.operations.bulk_execution_work import execution_scope
+
+    connection = object()
+    targets = [{'id': 31, 'target_id': 7}]
+    settings = {'auto_refresh_at_enabled': False}
+    expected = [{'target_id': 31, 'status': 'ready'}]
+    facts = {}
+    with execution_scope(connection, read_only=True) as work, patch.object(
+        bulk_preflight, 'plan_check_receipts', return_value=expected
+    ) as prepare:
+        value = connection if legacy else work
+        facts['result'] = plan_preflight.fallback_receipts(targets, value, settings=settings)
+        facts['original_connection'] = prepare.call_args.kwargs['conn'] is connection
+        facts['targets'] = prepare.call_args.args[0]
+        facts['settings'] = prepare.call_args.kwargs['settings']
+        facts['cursor'] = hasattr(work, 'cursor')
+    try:
+        plan_preflight.fallback_receipts(targets, work, settings=settings)
+        facts['expired'] = False
+    except RuntimeError:
+        facts['expired'] = True
+    return facts

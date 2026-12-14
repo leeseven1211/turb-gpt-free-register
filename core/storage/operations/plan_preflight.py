@@ -96,4 +96,5 @@ def freeze(cur, *, query, args, selection_id, basis_revision, settings, display,
 
 
 def fallback_receipts(targets, conn, *, settings):
-    return bulk_preflight.plan_check_receipts(targets, settings=settings, conn=conn)
+    from core.storage.operations.bulk_execution_work import execution_work
+    return execution_work(conn).plan_preflight_receipts(targets, settings=settings)

@@ -58,3 +58,15 @@ class BulkBoundaryWorkTests(TestCase):
         self.assertEqual(6, facts["claim_run"])
         self.assertEqual(6, facts["lock_run"])
         self.assertTrue(facts["claim_lock"])
+
+    def test_unicode_fallback_uses_finite_read_only_work_and_expires(self):
+        from tests.storage_support.bulk_boundary_work import fallback_preflight_boundary
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                facts = fallback_preflight_boundary(legacy=legacy)
+                self.assertEqual([{'target_id': 31, 'status': 'ready'}], facts['result'])
+                self.assertTrue(facts['original_connection'])
+                self.assertEqual([{'id': 31, 'target_id': 7}], facts['targets'])
+                self.assertEqual({'auto_refresh_at_enabled': False}, facts['settings'])
+                self.assertFalse(facts['cursor'])
+                self.assertTrue(facts['expired'])

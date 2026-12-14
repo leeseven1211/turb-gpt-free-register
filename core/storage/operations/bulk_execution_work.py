@@ -29,6 +29,9 @@ class BulkExecutionWork:
     def plan_preflight(self, targets, *, settings):
         return bulk_preflight.prepare_plan_check(targets, settings=settings, conn=self.__connection)
 
+    def plan_preflight_receipts(self, targets, *, settings):
+        return bulk_preflight.plan_check_receipts(targets, settings=settings, conn=self.__connection)
+
     def claim_stage(self, key, ids, *, queued_at, retry=False):
         self.__require_write()
         if key == 'token_refresh':
