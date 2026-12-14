@@ -7,6 +7,12 @@ from typing import Callable
 
 from cryptography.fernet import Fernet
 from psycopg.rows import dict_row
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.accounts.entities import AccountPasswordRecovery
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.session import orm_session
+from core.storage.orm.registration_entities import RegistrationFact
 
 from core.storage import postgres as pg, records
 from core.storage.accounts.password_recoveries.ownership import (
@@ -72,9 +78,12 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
     init()
     with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         account, attempts = _fence(cur, owner)
-        cur.execute(f"SELECT * FROM {pg.qualified(_TABLE)} WHERE account_id=%s AND email=%s AND state<>'confirmed' FOR UPDATE",
-                    (owner.account_id, owner.email))
-        pending = cur.fetchone()
+        model = AccountPasswordRecovery
+        statement = select(model).where(model.account_id == owner.account_id, model.email == owner.email,
+            model.state != 'confirmed').with_for_update()
+        with orm_session(conn) as session:
+            pending_entity = session.scalar(statement)
+            pending = entity_dict(pending_entity) if pending_entity is not None else None
         if pending:
             payload = _credentials(pending, cipher)
             pending, payload = _restore_recovery_intent(cur, pending, payload, cipher)
@@ -122,12 +131,10 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
                 payload["completion_task_ids"] = task_ids
             if changed:
                 encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-                cur.execute(
-                    f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,updated_at=now() "
-                    "WHERE id=%s RETURNING *",
-                    (encrypted, int(taken["id"])),
-                )
-                taken = cur.fetchone()
+                statement = update(model).where(model.id == int(taken['id'])).values(credential_ciphertext=encrypted,
+                    updated_at=func.now()).returning(model).execution_options(synchronize_session=False)
+                with orm_session(conn) as session:
+                    taken = entity_dict(session.scalar(statement))
             return _checkpoint(taken, cipher)
         if candidate_factory is None:
             return None
@@ -151,12 +158,12 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
         if task_id is not None:
             payload["completion_task_ids"] = [task_id]
         encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-        cur.execute(f"INSERT INTO {pg.qualified(_TABLE)} (account_id,email,purpose,state,operation_run_id,operation_execution_id,"
-                    "attempt_id,registration_run_id,registration_execution_id,credential_ciphertext) "
-                    "VALUES (%s,%s,%s,'prepared',%s,%s,%s,%s,%s,%s) RETURNING *",
-                    (owner.account_id, owner.email, owner.purpose, owner.operation_run_id, owner.operation_execution_id,
-                     owner.attempt_id, owner.registration_run_id, owner.registration_execution_id, encrypted))
-        return _checkpoint(cur.fetchone(), cipher)
+        statement = insert(model).values(account_id=owner.account_id, email=owner.email, purpose=owner.purpose,
+            state='prepared', operation_run_id=owner.operation_run_id, operation_execution_id=owner.operation_execution_id,
+            attempt_id=owner.attempt_id, registration_run_id=owner.registration_run_id,
+            registration_execution_id=owner.registration_execution_id, credential_ciphertext=encrypted).returning(model)
+        with orm_session(conn) as session:
+            return _checkpoint(entity_dict(session.scalar(statement)), cipher)
 
 
 def prepare_password_recovery(*, candidate_factory: Callable[[], str], intent: str = "password_change",
@@ -212,5 +219,7 @@ def _confirm(cur, row: dict, owner: _Owner, account: dict, attempts: list[dict],
         history = list(private.get("password_recovery_history") or [])
         history.append({"recovery_id": row["id"], "account_password_version": payload["account_password_version"]})
         private["password_recovery_history"] = history
-        cur.execute(f"UPDATE {pg.qualified('registration_attempts')} SET private_context=%s::jsonb,updated_at=now() WHERE id=%s",
-                    (json.dumps(private, ensure_ascii=False), attempt["id"]))
+        statement = update(RegistrationFact).where(RegistrationFact.id == attempt['id']).values(
+            private_context=private, updated_at=func.now()).execution_options(synchronize_session=False)
+        with orm_session(cur.connection) as session:
+            session.execute(statement)

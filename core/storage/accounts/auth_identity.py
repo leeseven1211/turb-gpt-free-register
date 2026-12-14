@@ -8,6 +8,11 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from typing import Any
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.accounts.entities import AccountProtocolIdentity
+from core.storage.orm.record_entities import AccountIdentity
+from core.storage.orm.session import orm_session
 
 from config.browser import BROWSER_PROFILE_POOL, build_browser_environment
 from core.storage import postgres as postgres_store
@@ -207,19 +212,25 @@ def _row_to_identity(row: dict[str, Any]) -> BrowserIdentity:
         raise AccountAuthStorageError("identity_row_invalid") from exc
 
 
+def _identity_columns():
+    model = AccountProtocolIdentity
+    return (model.id, model.account_id, model.profile_version, model.device_id, model.browser_profile, model.profile_ref)
+
+
+def _active_identity(session, account_id):
+    model = AccountProtocolIdentity
+    statement = select(*_identity_columns()).where(model.account_id == int(account_id),
+        model.retired_at.is_(None)).order_by(model.profile_version.desc()).limit(1)
+    row = session.execute(statement).mappings().first()
+    return dict(row) if row is not None else None
+
+
 def get_active_account_protocol_identity(account_id: int) -> BrowserIdentity | None:
-    """Read the active identity without exposing the private profile key."""
+    """读取有效身份，私有派生密钥从不进入投影。"""
     init()
     from psycopg.rows import dict_row
-
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, account_id, profile_version, device_id, browser_profile, profile_ref "
-            f"FROM {_qualified()} WHERE account_id = %s AND retired_at IS NULL "
-            f"ORDER BY profile_version DESC LIMIT 1",
-            (int(account_id),),
-        )
-        row = cur.fetchone()
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        row = _active_identity(session, account_id)
     return _row_to_identity(row) if row else None
 
 
@@ -228,68 +239,32 @@ def ensure_account_protocol_identity(
     *,
     profile_version: int = _PROFILE_VERSION,
 ) -> BrowserIdentity:
-    """Return or create one stable identity while holding the account row lock."""
+    """持有账号行锁后读取或创建稳定身份，保持原冲突后防御性回读。"""
     init()
     account_id = int(account_id)
     profile_version = int(profile_version)
     if profile_version < 1:
         raise AccountAuthStorageError("profile_version_invalid")
-
-    # Use a dict row factory only in this private module; record_store's normal
-    # serializer never sees this table.
     from psycopg.rows import dict_row
-
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id FROM {postgres_store.qualified('registered_accounts')} "
-            f"WHERE id = %s FOR UPDATE",
-            (account_id,),
-        )
-        if not cur.fetchone():
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        account = select(AccountIdentity.id).where(AccountIdentity.id == account_id).with_for_update()
+        if session.scalar(account) is None:
             raise AccountAuthStorageError("account_not_found", f"账号不存在: {account_id}")
-
-        cur.execute(
-            f"SELECT id, account_id, profile_version, device_id, browser_profile, profile_ref "
-            f"FROM {_qualified()} WHERE account_id = %s AND retired_at IS NULL "
-            f"ORDER BY profile_version DESC LIMIT 1",
-            (account_id,),
-        )
-        existing = cur.fetchone()
+        existing = _active_identity(session, account_id)
         if existing:
             return _row_to_identity(existing)
-
         profile_key = secrets.token_bytes(32)
         derived = _derive_identity(profile_key, profile_version)
-        cur.execute(
-            f"""
-            INSERT INTO {_qualified()}
-                (account_id, profile_version, profile_key, device_id, browser_profile, profile_ref)
-            VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-            ON CONFLICT (account_id, profile_version) DO NOTHING
-            RETURNING id, account_id, profile_version, device_id, browser_profile, profile_ref
-            """,
-            (
-                account_id,
-                derived["profile_version"],
-                profile_key.hex(),
-                derived["device_id"],
-                json.dumps(derived["browser_profile"], ensure_ascii=False),
-                derived["profile_ref"],
-            ),
-        )
-        inserted = cur.fetchone()
+        model = AccountProtocolIdentity
+        statement = insert(model).values(account_id=account_id, profile_version=derived['profile_version'],
+            profile_key=profile_key.hex(), device_id=derived['device_id'], browser_profile=derived['browser_profile'],
+            profile_ref=derived['profile_ref']).on_conflict_do_nothing(
+                index_elements=[model.account_id, model.profile_version]).returning(*_identity_columns())
+        inserted = session.execute(statement).mappings().first()
         if inserted:
-            return _row_to_identity(inserted)
-
-        # A defensive reread covers an identity inserted by a legacy process or
-        # a future caller that does not take the account-row lock.
-        cur.execute(
-            f"SELECT id, account_id, profile_version, device_id, browser_profile, profile_ref "
-            f"FROM {_qualified()} WHERE account_id = %s AND retired_at IS NULL "
-            f"ORDER BY profile_version DESC LIMIT 1",
-            (account_id,),
-        )
-        raced = cur.fetchone()
+            return _row_to_identity(dict(inserted))
+        # 兼容未持有账号锁的旧进程：冲突后仍执行原有防御性回读。
+        raced = _active_identity(session, account_id)
         if raced:
             return _row_to_identity(raced)
         raise AccountAuthStorageError("identity_create_failed")

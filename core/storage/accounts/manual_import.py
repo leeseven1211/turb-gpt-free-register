@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """手动账号导入的解析与私有材料存储。"""
 from __future__ import annotations
+from sqlalchemy import func, select
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 
 import json
 import re
@@ -128,17 +131,10 @@ def _parse_line(line: str) -> tuple[dict | None, str]:
 
 
 def _find_account(conn, normalized_email: str) -> bool:
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"""
-            SELECT 1 AS present
-            FROM {postgres_store.qualified(record_store.ACCOUNTS.name)}
-            WHERE lower(btrim(COALESCE(email, ''))) = %s
-            LIMIT 1
-            """,
-            (normalized_email,),
-        )
-        return cur.fetchone() is not None
+    model = record_model(record_store.ACCOUNTS)
+    statement = select(model.id).where(func.lower(func.btrim(func.coalesce(model.email, ''))) == normalized_email).limit(1)
+    with orm_session(conn) as session:
+        return session.scalar(statement) is not None
 
 
 from core.storage.accounts.manual_import_materials import (

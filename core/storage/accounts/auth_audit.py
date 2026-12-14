@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from core.storage import postgres as postgres_store
+from sqlalchemy import delete, func, select
+from core.storage.accounts.entities import AccountAuthAudit, AccountAuthContext
+from core.storage.orm.session import orm_session
 from core.storage.accounts.auth_schema import (
     AccountAuthStorageError,
     _AUDIT_TABLE,
@@ -29,28 +32,16 @@ def audit_auth_run_context_access(
         raise AccountAuthStorageError("context_audit_actor_required")
     from psycopg.rows import dict_row
 
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT operation_run_id, expires_at FROM {postgres_store.qualified(_CONTEXT_TABLE)} WHERE id=%s",
-            (int(context_id),),
-        )
-        context = cur.fetchone()
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        context = session.execute(select(AccountAuthContext.operation_run_id, AccountAuthContext.expires_at).where(
+            AccountAuthContext.id == int(context_id))).mappings().first()
         if not context:
             return None
-        cur.execute(
-            f"""
-            INSERT INTO {postgres_store.qualified(_AUDIT_TABLE)}
-                (context_id, operation_run_id, actor, purpose, scope, expires_at)
-            VALUES (%s,%s,%s,%s,%s,%s)
-            RETURNING id
-            """,
-            (
-                int(context_id), int(context["operation_run_id"]),
-                actor_value, purpose_value, scope_value, context["expires_at"],
-            ),
-        )
-        row = cur.fetchone()
-    return int(row["id"]) if row else None
+        audit = AccountAuthAudit(context_id=int(context_id), operation_run_id=int(context['operation_run_id']),
+            actor=actor_value, purpose=purpose_value, scope=scope_value, expires_at=context['expires_at'])
+        session.add(audit)
+        session.flush()
+        return int(audit.id)
 
 
 def cleanup_expired_auth_contexts(*, limit: int = 500) -> int:
@@ -59,32 +50,18 @@ def cleanup_expired_auth_contexts(*, limit: int = 500) -> int:
         return 0
     init_context()
     limit = max(1, min(int(limit), 5000))
-    with postgres_store.connect() as conn, conn.cursor() as cur:
+    with postgres_store.connect() as conn, orm_session(conn) as session:
         remaining = limit
-        cur.execute(
-            f"""
-            DELETE FROM {postgres_store.qualified(_CONTEXT_TABLE)}
-            WHERE id IN (
-                SELECT id FROM {postgres_store.qualified(_CONTEXT_TABLE)}
-                WHERE expires_at IS NOT NULL AND expires_at < now()
-                ORDER BY expires_at, id LIMIT %s
-            )
-            """,
-            (limit,),
-        )
-        removed = int(cur.rowcount)
+        context = AccountAuthContext
+        expired = select(context.id).where(context.expires_at.is_not(None), context.expires_at < func.now()).order_by(
+            context.expires_at, context.id).limit(limit)
+        statement = delete(context).where(context.id.in_(expired)).execution_options(synchronize_session=False)
+        removed = int(session.execute(statement).rowcount)
         remaining = max(0, remaining - removed)
         if remaining:
-            cur.execute(
-                f"""
-                DELETE FROM {postgres_store.qualified(_AUDIT_TABLE)}
-                WHERE id IN (
-                    SELECT id FROM {postgres_store.qualified(_AUDIT_TABLE)}
-                    WHERE expires_at IS NOT NULL AND expires_at < now()
-                    ORDER BY expires_at, id LIMIT %s
-                )
-                """,
-                (remaining,),
-            )
-            removed += int(cur.rowcount)
+            audit = AccountAuthAudit
+            expired = select(audit.id).where(audit.expires_at.is_not(None), audit.expires_at < func.now()).order_by(
+                audit.expires_at, audit.id).limit(remaining)
+            statement = delete(audit).where(audit.id.in_(expired)).execution_options(synchronize_session=False)
+            removed += int(session.execute(statement).rowcount)
         return removed

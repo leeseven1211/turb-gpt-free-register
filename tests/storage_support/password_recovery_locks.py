@@ -18,7 +18,8 @@ class _AttemptLock:
             for _ in range(100):
                 cursor.execute(
                     "SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() "
-                    "AND wait_event_type='Lock' AND query LIKE %s", (f'%"{schema}".%',),
+                    "AND wait_event_type='Lock' AND (query LIKE %s OR query LIKE %s)",
+                    (f'%"{schema}".%', f'%{schema}.%'),
                 )
                 if cursor.fetchone()[0]:
                     return True

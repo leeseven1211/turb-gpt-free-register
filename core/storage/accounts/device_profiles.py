@@ -13,9 +13,14 @@ import threading
 from datetime import datetime, timezone
 
 from psycopg.rows import dict_row
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.runtime_config import decrypt_private_text, encrypt_private_text
+from core.storage.accounts.entities import AccountDeviceProfile
+from core.storage.orm.record_entities import AccountIdentity
+from core.storage.orm.session import orm_session
 
 _TABLE = "account_device_profiles"
 _READY_KEY = ""
@@ -88,28 +93,21 @@ def save_profile(
         "version": 1, "account_id": int(account_id), "email": normalized,
         "updated_at": current.isoformat(), "payload": payload,
     }, ensure_ascii=False))
-    with postgres_store.connect() as conn, conn.cursor() as cur:
+    with postgres_store.connect() as conn, orm_session(conn) as session:
         # 与账号邮箱绑定，防止账号换绑后复用别人的设备画像。
-        cur.execute(
-            f"SELECT id FROM {postgres_store.qualified('registered_accounts')} "
-            "WHERE id=%s AND lower(trim(email))=%s FOR UPDATE",
-            (int(account_id), normalized),
-        )
-        if not cur.fetchone():
+        account = select(AccountIdentity.id).where(AccountIdentity.id == int(account_id),
+            func.lower(func.trim(AccountIdentity.email)) == normalized).with_for_update()
+        if session.scalar(account) is None:
             return False
-        conflict = """DO UPDATE SET
-                normalized_email=EXCLUDED.normalized_email,
-                encrypted_payload=EXCLUDED.encrypted_payload,
-                source=EXCLUDED.source,
-                last_used_at=EXCLUDED.last_used_at,
-                updated_at=now()""" if overwrite else "DO NOTHING"
-        cur.execute(f"""
-            INSERT INTO {postgres_store.qualified(_TABLE)}
-                (account_id, normalized_email, encrypted_payload, source, last_used_at, updated_at)
-            VALUES (%s,%s,%s,%s,%s,now())
-            ON CONFLICT (account_id) {conflict}
-        """, (int(account_id), normalized, encrypted, str(origin or "")[:64], current))
-        return cur.rowcount == 1
+        statement = insert(AccountDeviceProfile).values(account_id=int(account_id), normalized_email=normalized,
+            encrypted_payload=encrypted, source=str(origin or '')[:64], last_used_at=current, updated_at=func.now())
+        if overwrite:
+            statement = statement.on_conflict_do_update(index_elements=[AccountDeviceProfile.account_id], set_={
+                name: getattr(statement.excluded, name) for name in
+                ('normalized_email', 'encrypted_payload', 'source', 'last_used_at', 'updated_at')})
+        else:
+            statement = statement.on_conflict_do_nothing(index_elements=[AccountDeviceProfile.account_id])
+        return session.scalar(statement.returning(AccountDeviceProfile.account_id)) is not None
 
 
 def load_profile(account_id: int, email: str) -> dict | None:
@@ -118,13 +116,12 @@ def load_profile(account_id: int, email: str) -> dict | None:
     normalized = str(email or "").strip().lower()
     if not normalized:
         return None
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"""
-            SELECT d.encrypted_payload, d.source FROM {postgres_store.qualified(_TABLE)} d
-            JOIN {postgres_store.qualified('registered_accounts')} a ON a.id=d.account_id
-            WHERE d.account_id=%s AND d.normalized_email=%s AND lower(trim(a.email))=%s
-        """, (int(account_id), normalized, normalized))
-        row = cur.fetchone()
+    model = AccountDeviceProfile
+    statement = select(model.encrypted_payload, model.source).join(AccountIdentity, AccountIdentity.id == model.account_id).where(
+        model.account_id == int(account_id), model.normalized_email == normalized,
+        func.lower(func.trim(AccountIdentity.email)) == normalized)
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        row = session.execute(statement).mappings().first()
     if not row:
         return None
     try:
@@ -154,8 +151,7 @@ def remember_session(account_id: int, email: str, session_payload: dict, *, orig
 
 def forget(account_id: int, email: str) -> None:
     init()
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"DELETE FROM {postgres_store.qualified(_TABLE)} WHERE account_id=%s AND normalized_email=%s",
-            (int(account_id), str(email or "").strip().lower()),
-        )
+    statement = delete(AccountDeviceProfile).where(AccountDeviceProfile.account_id == int(account_id),
+        AccountDeviceProfile.normalized_email == str(email or '').strip().lower()).execution_options(synchronize_session=False)
+    with postgres_store.connect() as conn, orm_session(conn) as session:
+        session.execute(statement)

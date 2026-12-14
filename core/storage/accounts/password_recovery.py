@@ -3,6 +3,10 @@
 未完成候选独立于诊断及任务历史。旧密码保存在私有密文历史中。
 """
 from __future__ import annotations
+from sqlalchemy import case, func, update
+from core.storage.accounts.entities import AccountPasswordRecovery
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.session import orm_session
 
 import json
 from dataclasses import replace
@@ -148,11 +152,13 @@ def transition_password_recovery(recovery_id: int, *, expected_version: int, sta
         elif state == "started":
             _validate_password(identity, account, attempts, payload, key)
         encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-        cur.execute(f"UPDATE {pg.qualified(_TABLE)} SET state=%s,version=version+1,confirmation=%s,updated_at=now(),"
-                    "confirmed_at=CASE WHEN %s='confirmed' THEN now() ELSE confirmed_at END,"
-                    "credential_ciphertext=%s WHERE id=%s RETURNING *",
-                    (state, confirmation, state, encrypted, int(recovery_id)))
-        return replace(_checkpoint(cur.fetchone(), cipher), candidate_login_original_fact=original_fact)
+        model = AccountPasswordRecovery
+        statement = update(model).where(model.id == int(recovery_id)).values(state=state, version=model.version + 1,
+            confirmation=confirmation, updated_at=func.now(), credential_ciphertext=encrypted,
+            confirmed_at=case((state == 'confirmed', func.now()), else_=model.confirmed_at)).returning(model).execution_options(
+                synchronize_session=False)
+        with orm_session(conn) as session:
+            return replace(_checkpoint(entity_dict(session.scalar(statement)), cipher), candidate_login_original_fact=original_fact)
 
 
 __all__ = ["PrivateCheckpoint", "PasswordRecoveryError", "prepare_password_recovery", "resume_password_recovery",

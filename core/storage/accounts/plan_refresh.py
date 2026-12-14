@@ -1,27 +1,28 @@
 """独立套餐任务的单次 AT 恢复记录与受围栏保护的账号写回。"""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta
+from sqlalchemy import bindparam, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 
 from core.storage.accounts.plan_countries import _transaction
 from core.storage import records
+from core.storage.orm.operation_entities import OperationRun
+from core.storage.orm.session import orm_session
 
 
 def _read(conn, fence):
-    from core.storage.operations import store
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT data->'plan_auto_refresh_at' AS state FROM {store._table('operation_runs')} WHERE id=%s", (fence["run_id"],))
-        row = cur.fetchone()
-    state = row.get("state") if row else None
+    with orm_session(conn) as session:
+        state = session.scalar(select(OperationRun.data['plan_auto_refresh_at']).where(OperationRun.id == fence['run_id']))
     return dict(state) if isinstance(state, dict) and state.get("run_id") == fence["run_id"] else {}
 
 
 def _write(conn, fence, state):
-    from core.storage.operations import store
-    with conn.cursor() as cur:
-        cur.execute(f"UPDATE {store._table('operation_runs')} SET data=data || %s::jsonb WHERE id=%s",
-                    (json.dumps({"plan_auto_refresh_at": state}, ensure_ascii=False), fence["run_id"]))
+    statement = update(OperationRun).where(OperationRun.id == fence['run_id']).values(
+        data=OperationRun.data.op('||')(bindparam('refresh_state', {'plan_auto_refresh_at': state}, type_=JSONB)),
+    ).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
 
 
 def begin(account_id, *, fence, reason, budget_seconds):

@@ -1,5 +1,8 @@
 """手动导入的加密原始资料读写与缺失凭据恢复。"""
 from __future__ import annotations
+from sqlalchemy import select
+from core.storage.accounts.entities import AccountManualImportMaterial
+from core.storage.orm.session import orm_session
 
 
 def _save_private_material(
@@ -22,31 +25,19 @@ def _save_private_material(
     encrypted = owner.encrypt_private_text(
         owner.json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
     )
-    table = owner.postgres_store.qualified(owner.TABLE_NAME)
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""
-            INSERT INTO {table}
-                (account_id, normalized_email, encrypted_payload, created_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s)
-            """,
-            (int(account_id), normalized_email, encrypted, at, at),
-        )
+    with orm_session(conn) as session:
+        session.add(AccountManualImportMaterial(account_id=int(account_id), normalized_email=normalized_email,
+            encrypted_payload=encrypted, created_at=at, updated_at=at))
+        session.flush()
 
 
 def _read_import_materials(conn, account_id: int) -> dict | None:
     """在调用方连接内读取并校验原始资料，供复制和历史补齐共用。"""
-    table = owner.postgres_store.qualified(owner.TABLE_NAME)
-    with conn.cursor(row_factory=owner.dict_row) as cur:
-        cur.execute(
-            f"""
-            SELECT account_id, normalized_email, encrypted_payload
-            FROM {table}
-            WHERE account_id = %s
-            """,
-            (int(account_id),),
-        )
-        row = cur.fetchone()
+    model = AccountManualImportMaterial
+    statement = select(model.account_id, model.normalized_email, model.encrypted_payload).where(
+        model.account_id == int(account_id))
+    with orm_session(conn) as session:
+        row = session.execute(statement).mappings().first()
     if not row:
         return None
     try:

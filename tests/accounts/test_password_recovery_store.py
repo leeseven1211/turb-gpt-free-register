@@ -24,6 +24,17 @@ from tests.storage_support import password_recovery_store_scenario
 
 
 class Password_Recovery_Store(Password_Recovery_StoreCases1, Password_Recovery_StoreCases2, Password_Recovery_StoreCases3, PostgresTestCase):
+    def test_prepare_checkpoint_uses_mapped_entities_without_extra_queries(self):
+        from tests.storage_support.orm_rows import mapped_operations, query_count
+        self.store.init()
+        with mapped_operations() as mapped, query_count() as count:
+            checkpoint = self.store.prepare_password_recovery(candidate_factory=lambda: 'Synthetic-login-2', **self.owner)
+        self.assertEqual(checkpoint.state, 'prepared')
+        self.assertEqual(count.count, 8)
+        self.assertEqual(mapped['write'], ['account_password_recoveries'])
+        self.assertEqual(mapped['select'], ['operation_runs', 'operation_tasks', 'registration_attempts',
+            'registration_runs', 'registration_jobs', 'registered_accounts', 'account_password_recoveries'])
+
     def setUp(self):
         try:
             self.store = importlib.import_module("core.storage.accounts.password_recovery")

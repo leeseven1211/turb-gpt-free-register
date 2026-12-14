@@ -6,6 +6,7 @@ import json
 
 from core.accounts.password_status import password_auth_status
 from core.storage import postgres as postgres_store, records as record_store
+from core.storage.accounts import listing_entities
 from core.storage.accounts.listing_scope import (
     _ACCOUNT_MAIL_DETECTED,
     _account_page_sql,
@@ -55,13 +56,14 @@ def list_account_statuses(
         "plan_check_status", "deactivation_mail_scan_status", "updated_at",
     )
     selected = ", ".join(f"a.{postgres_store.quote_identifier(name)}" for name in fields)
-    selected += (
-        ", (a.data - ARRAY['access_token','id_token','refresh_token','password','login_password',"
+    data_expression = (
+        "(a.data - ARRAY['access_token','id_token','refresh_token','password','login_password',"
         "'registration_password','totp_secret','extra_json']::text[] "
         "|| jsonb_build_object('has_access_token', "
         f"{_ACCOUNT_ACCESS_TOKEN_PRESENT}, 'has_account_password', {_ACCOUNT_PASSWORD_PRESENT}, "
-        f"'deactivation_mail_detected', {_ACCOUNT_MAIL_DETECTED})) AS data"
+        f"'deactivation_mail_detected', {_ACCOUNT_MAIL_DETECTED}))"
     )
+    selected += ', ' + data_expression + ' AS data'
     with _connect() as conn, conn.cursor() as cur:
         cur.execute("SET LOCAL jit = off")
         if _account_password_shared_page_eligible(
@@ -72,19 +74,12 @@ def list_account_statuses(
             aggregate, raw_rows = _account_password_page_result(cur.fetchall())
             total = int(aggregate["total"] or 0)
         else:
-            cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest FROM {accounts} a{clause}", params)
-            aggregate = cur.fetchone()
+            aggregate = listing_entities.aggregate(conn, where, params)
             total = int(aggregate["total"] or 0)
             raw_rows = []
             if total:
-                cur.execute(
-                    _account_page_sql(
-                        accounts, selected, clause, request,
-                        total=total, plan=plan, q=q, date_from=date_from, date_to=date_to,
-                    ),
-                    (*params, request.limit, request.offset),
-                )
-                raw_rows = cur.fetchall()
+                raw_rows = listing_entities.page(conn, fields, data_expression, where, params, request,
+                    total=total, plan=plan, q=q, date_from=date_from, date_to=date_to)
         memberships = _read_account_memberships([row["id"] for row in raw_rows], conn=conn)
     wanted = {
         "plan_check_status", "plan_check_ok", "plan_check_error", "plan_check_trigger",

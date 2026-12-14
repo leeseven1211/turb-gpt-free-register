@@ -1,7 +1,12 @@
 """停用邮件扫描投影的集合 SQL，保持单条写入的证据与解封语义。"""
 from __future__ import annotations
 
-import json
+from sqlalchemy import bindparam, func, select, true, update
+from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import promoted_values
+from core.storage.orm.session import orm_session
+from core.storage.orm.operation_entities import OperationRun, OperationTask
 
 from core.storage import postgres as pg, records as store
 from core.storage.email.bulk_mutations import _patch_many
@@ -9,17 +14,19 @@ from core.storage.operations import common
 
 
 def load_many(account_ids, *, conn):
-    with conn.cursor() as cur:
-        cur.execute(f'SELECT * FROM {pg.qualified(store.ACCOUNTS.name)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE',
-                    (sorted(set(account_ids)),))
-        return {int(row['id']): store.merge_row(store.ACCOUNTS, row) for row in cur.fetchall()}
+    model = record_model(store.ACCOUNTS)
+    statement = select(model).where(model.id.in_(sorted(set(account_ids)))).order_by(model.id).with_for_update()
+    with orm_session(conn) as session:
+        return {int(row.id): store.merge_row(store.ACCOUNTS, entity_row(store.ACCOUNTS, row)) for row in session.scalars(statement)}
 
 
 def hme_anchor(*, conn):
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT id,email FROM {pg.qualified(store.ACCOUNTS.name)} "
-                    "WHERE archived=FALSE AND lower(btrim(email_source))='icloud_hide' ORDER BY id LIMIT 1")
-        return cur.fetchone()
+    model = record_model(store.ACCOUNTS)
+    statement = select(model.id, model.email).where(model.archived.is_(False),
+        func.lower(func.btrim(model.email_source)) == 'icloud_hide').order_by(model.id).limit(1)
+    with orm_session(conn) as session:
+        row = session.execute(statement).mappings().first()
+        return dict(row) if row is not None else None
 
 
 def lock_submission_targets(account_ids, *, conn):
@@ -42,20 +49,20 @@ def lock_submission_targets(account_ids, *, conn):
 
 def submission_runs(lock_ids, source_ids, *, first_run, conn):
     """按原请求或旧幂等键读取归属 Run，再读取已锁账号的活动扫描。"""
-    with conn.cursor() as cur:
+    task, run = OperationTask, OperationRun
+    with orm_session(conn) as session:
         prior = {}
         if source_ids:
-            order = "ASC" if first_run else "DESC"
-            cur.execute(f"""SELECT t.source_id,t.data,t.batch_id,t.id AS task_id,r.id AS run_id,r.status
-                FROM {common._table('operation_tasks')} t LEFT JOIN LATERAL (SELECT id,status
-                    FROM {common._table('operation_runs')} WHERE task_id=t.id
-                    ORDER BY run_no {order},id {order} LIMIT 1) r ON TRUE
-                WHERE t.source_system='native_operations' AND t.source_id=ANY(%s)""", (source_ids,))
-            prior = {row["source_id"]: dict(row) for row in cur.fetchall()}
-        cur.execute(f"""SELECT account_id,task_id,id AS run_id,status FROM {common._table('operation_runs')}
-            WHERE account_id=ANY(%s) AND resource_family='mailbox_scan' AND status=ANY(%s) ORDER BY id""",
-            (lock_ids, list(common._ACTIVE_RUN_STATUSES)))
-        return prior, {int(row["account_id"]): dict(row) for row in cur.fetchall()}
+            order = (run.run_no.asc(), run.id.asc()) if first_run else (run.run_no.desc(), run.id.desc())
+            selected = select(run.id, run.status).where(run.task_id == task.id).order_by(*order).limit(1).lateral('r')
+            statement = select(task.source_id, task.data, task.batch_id, task.id.label('task_id'),
+                selected.c.id.label('run_id'), selected.c.status).outerjoin(selected, true()).where(
+                    task.source_system == 'native_operations', task.source_id.in_(source_ids))
+            prior = {row['source_id']: dict(row) for row in session.execute(statement).mappings()}
+        statement = select(run.account_id, run.task_id, run.id.label('run_id'), run.status).where(
+            run.account_id.in_(lock_ids), run.resource_family == 'mailbox_scan',
+            run.status.in_(list(common._ACTIVE_RUN_STATUSES))).order_by(run.id)
+        return prior, {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
 
 
 def update_many(results, *, conn=None, accounts=None):
@@ -109,10 +116,12 @@ def update_many(results, *, conn=None, accounts=None):
                  'oauth_account_status_reason': 'account_deactivated', 'oauth_account_status_at': now,
                  'oauth_reauth_required': True, 'oauth_refresh_error': 'account_deactivated', 'updated_at': now}
         promoted, rest = store._split(store.CODEX_CREDENTIALS, patch, partial=True)
-        assignments = [f'{pg.quote_identifier(field)}=%s' for field in promoted]
-        assignments.append("data=COALESCE(data,'{}'::jsonb) || %s::jsonb")
-        with conn.cursor() as cur:
-            cur.execute(f'UPDATE {pg.qualified(store.CODEX_CREDENTIALS.name)} SET {", ".join(assignments)} '
-                        "WHERE lower(btrim(email))=ANY(%s)",
-                        (*promoted.values(), json.dumps(rest), sorted(dead_emails)))
+        model = record_model(store.CODEX_CREDENTIALS)
+        statement = update(model).where(func.lower(func.btrim(model.email)).in_(sorted(dead_emails))).values(
+            **promoted_values(store.CODEX_CREDENTIALS, promoted),
+            data=func.coalesce(model.data, bindparam('empty_data', {}, type_=JSONB)).op('||')(
+                bindparam('deactivation_changes', rest, type_=JSONB)),
+        ).execution_options(synchronize_session=False)
+        with orm_session(conn) as session:
+            session.execute(statement)
     return list(changes)

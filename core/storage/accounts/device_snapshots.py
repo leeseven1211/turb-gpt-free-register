@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """账号及邮箱绑定的不可变加密设备快照仓储。"""
 from __future__ import annotations
+from sqlalchemy import func, select
+from core.storage.orm.record_entities import AccountIdentity
 
 import threading
 from contextlib import nullcontext
@@ -54,12 +56,10 @@ def save_snapshot(account_id: int, email: str, snapshot: dict, *, conn=None) -> 
         if conn is not None and _READY_KEY != (postgres_store.database_url(), postgres_store.schema_name()):
             # DDL participates in the caller transaction; no independent commit.
             _create_table(connection)
-        with connection.cursor(row_factory=dict_row) as cur:
-            cur.execute(
-                f"SELECT id FROM {postgres_store.qualified('registered_accounts')} "
-                "WHERE id=%s AND lower(trim(email))=%s FOR UPDATE", (account_id, normalized),
-            )
-            if not cur.fetchone():
+        with orm_session(connection) as session:
+            statement = select(AccountIdentity.id).where(AccountIdentity.id == account_id,
+                func.lower(func.trim(AccountIdentity.email)) == normalized).with_for_update()
+            if session.scalar(statement) is None:
                 raise DeviceSnapshotError("device_snapshot_account_email_mismatch")
         with orm_session(connection) as session:
             row = find_existing(session, account_id, normalized, payload["capture_kind"], digest)

@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.accounts.listing_facets import _list_account_facet_query
+from core.storage.accounts import listing_entities
 from core.storage.accounts.listing_scope import (
     _ACCOUNT_MAIL_DETECTED,
     _account_page_sql,
@@ -99,20 +100,12 @@ def list_accounts(
             aggregate, page_rows = _account_password_page_result(cur.fetchall())
             total = int(aggregate["total"] or 0)
         else:
-            cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest, "
-                        f"SUM(a.xmin::text::bigint) AS version FROM {accounts} a{clause}", params)
-            aggregate = cur.fetchone()
+            aggregate = listing_entities.aggregate(conn, where, params, version=True)
             total = int(aggregate["total"] or 0)
             page_rows = []
             if total:
-                cur.execute(
-                    _account_page_sql(
-                        accounts, page_projection, clause, request,
-                        total=total, plan=plan, q=q, date_from=date_from, date_to=date_to,
-                    ),
-                    (*params, request.limit, request.offset),
-                )
-                page_rows = cur.fetchall()
+                page_rows = listing_entities.page(conn, promoted, safe_data, where, params, request,
+                    total=total, plan=plan, q=q, date_from=date_from, date_to=date_to)
         rows = [decorate_account(record_store.merge_row(record_store.ACCOUNTS, row)) for row in page_rows]
         _attach_account_memberships(rows, conn=conn)
         if include_facets and not share_search_scope:
@@ -141,10 +134,7 @@ def list_accounts(
                     {key: request.filters.get(key, "") for key in ("id", "email")},
                     team_scope=team_scope, plus_scope=plus_scope,
                 )
-                base_clause = f" WHERE {' AND '.join(base_where)}" if base_where else ""
-                cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest, "
-                            f"SUM(a.xmin::text::bigint) AS version FROM {accounts} a{base_clause}", base_params)
-                scope = cur.fetchone()
+                scope = listing_entities.aggregate(conn, base_where, base_params, version=True)
             # 自然过期不写账号，仍需用当前匹配总数和时间戳识别筛选结果变化。
             watermark = (
                 total, str(aggregate["latest"] or ""),

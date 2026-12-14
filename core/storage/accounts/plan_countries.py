@@ -3,14 +3,17 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
-import json
 import time
 from datetime import datetime
 from psycopg.rows import dict_row
+from sqlalchemy import bindparam, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.accounts.plans.countries import now_iso, public_country_results, safe_country_result
 from core.accounts.plans.promotion import sanitize_promotion_text
+from core.storage.orm.operation_entities import OperationRun
+from core.storage.orm.session import orm_session
 
 
 @contextmanager
@@ -48,12 +51,9 @@ def _update(account_id: int, transform, *, fence: dict | None = None, conn=None)
 def _read_progress(conn, fence: dict | None) -> dict | None:
     if fence is None:
         return None
-    from core.storage.operations import store as operation
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT data->'plan_country_progress' AS progress FROM {operation._table('operation_runs')} WHERE id=%s",
-                    (int(fence["run_id"]),))
-        row = cur.fetchone()
-    progress = row.get("progress") if row else None
+    with orm_session(conn) as session:
+        progress = session.scalar(select(OperationRun.data['plan_country_progress']).where(
+            OperationRun.id == int(fence['run_id'])))
     # 手动重跑会复制上一 Run.data；执行预算只属于其原 Run。
     if not isinstance(progress, dict) or progress.get("run_id") != int(fence["run_id"]):
         return None
@@ -63,10 +63,11 @@ def _read_progress(conn, fence: dict | None) -> dict | None:
 def _write_progress(conn, fence: dict | None, progress: dict) -> None:
     if fence is None:
         return
-    from core.storage.operations import store as operation
-    with conn.cursor() as cur:
-        cur.execute(f"UPDATE {operation._table('operation_runs')} SET data=data || %s::jsonb WHERE id=%s",
-                    (json.dumps({"plan_country_progress": progress}, ensure_ascii=False), int(fence["run_id"])))
+    statement = update(OperationRun).where(OperationRun.id == int(fence['run_id'])).values(
+        data=OperationRun.data.op('||')(bindparam('country_progress', {'plan_country_progress': progress}, type_=JSONB)),
+    ).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
 
 
 def _settle_slice(state: dict, now: float, *, timed_out: bool = False) -> None:

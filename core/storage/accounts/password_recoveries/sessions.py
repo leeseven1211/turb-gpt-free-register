@@ -5,6 +5,10 @@ import json
 from datetime import datetime, timezone
 
 from psycopg.rows import dict_row
+from sqlalchemy import func, update
+from core.storage.accounts.entities import AccountPasswordRecovery
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as pg, records
 from core.storage.accounts.password_recoveries.checkpoints import _checkpoint, _confirm
@@ -58,11 +62,12 @@ def save_password_recovery_session(recovery_id: int, *, access_token: str, sessi
             payload["password"] = verified_password
             _confirm(cur, row, identity, account, attempts, payload, key)
             encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-            cur.execute(f"UPDATE {pg.qualified(_TABLE)} SET state='confirmed',version=version+1,"
-                        "confirmation='existing_password_login',credential_ciphertext=%s,"
-                        "confirmed_at=now(),updated_at=now() WHERE id=%s RETURNING *",
-                        (encrypted, int(recovery_id)))
-            confirmed_checkpoint = _checkpoint(cur.fetchone(), cipher)
+            model = AccountPasswordRecovery
+            statement = update(model).where(model.id == int(recovery_id)).values(state='confirmed', version=model.version + 1,
+                confirmation='existing_password_login', credential_ciphertext=encrypted, confirmed_at=func.now(),
+                updated_at=func.now()).returning(model).execution_options(synchronize_session=False)
+            with orm_session(conn) as session:
+                confirmed_checkpoint = _checkpoint(entity_dict(session.scalar(statement)), cipher)
             account = records.get_row(records.ACCOUNTS, identity.account_id, conn=cur.connection)
         extra = _json_object(account.get("extra_json"))
         extra["registration_checkpoint"] = "registered"
@@ -123,11 +128,11 @@ def save_manual_password_change_session(
             raise PasswordRecoveryError("protocol_session_persistence_failed")
         payload["protocol_session_digest"] = _protocol_session_digest(protocol_session)
         encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-        cur.execute(
-            f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,updated_at=now() "
-            "WHERE id=%s",
-            (encrypted, int(recovery_id)),
-        )
+        model = AccountPasswordRecovery
+        statement = update(model).where(model.id == int(recovery_id)).values(credential_ciphertext=encrypted,
+            updated_at=func.now()).execution_options(synchronize_session=False)
+        with orm_session(conn) as session:
+            session.execute(statement)
         changes = {
             "access_token": access_token,
             "expires_at": session_info.get("expires") or account.get("expires_at"),
@@ -187,9 +192,8 @@ def complete_manual_password_change(
         _validate_password(identity, account, attempts, payload, key, confirmed=True)
         payload["completion_pending"] = False
         encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-        cur.execute(
-            f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,version=version+1,"
-            "updated_at=now() WHERE id=%s RETURNING *",
-            (encrypted, int(recovery_id)),
-        )
-        return _checkpoint(cur.fetchone(), cipher)
+        model = AccountPasswordRecovery
+        statement = update(model).where(model.id == int(recovery_id)).values(credential_ciphertext=encrypted,
+            version=model.version + 1, updated_at=func.now()).returning(model).execution_options(synchronize_session=False)
+        with orm_session(conn) as session:
+            return _checkpoint(entity_dict(session.scalar(statement)), cipher)

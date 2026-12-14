@@ -1,5 +1,9 @@
 """账号封号、恢复及相关邮件证据的仓储。"""
 from __future__ import annotations
+from sqlalchemy import func, or_, select
+from core.storage.orm.operation_entities import OperationRun, OperationTask
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 import logging
 from datetime import datetime
@@ -214,15 +218,12 @@ def restore_account_after_deactivation(acc_id: int, *, reason: str) -> bool:
             for key, value in account.items()
         ):
             raise ValueError("账号仍有任务正在执行，请等待结束后恢复")
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT 1 FROM {operation._table('operation_runs')} run "
-                f"JOIN {operation._table('operation_tasks')} task ON task.id=run.task_id "
-                "WHERE (run.account_id=%s OR task.account_id=%s OR LOWER(task.email_snapshot)=LOWER(%s)) "
-                "AND run.status IN ('queued','running','cancelling','settling','stopping','waiting') LIMIT 1",
-                (int(acc_id), int(acc_id), str(account.get("email") or "")),
-            )
-            if cur.fetchone():
+        statement = select(OperationRun.id).join(OperationTask, OperationTask.id == OperationRun.task_id).where(
+            or_(OperationRun.account_id == int(acc_id), OperationTask.account_id == int(acc_id),
+                func.lower(OperationTask.email_snapshot) == func.lower(str(account.get('email') or ''))),
+            OperationRun.status.in_(('queued', 'running', 'cancelling', 'settling', 'stopping', 'waiting'))).limit(1)
+        with orm_session(conn) as session:
+            if session.scalar(statement) is not None:
                 raise ValueError("账号仍有任务正在执行，请等待结束后恢复")
         now = _now_utc()
         history = list(account.get("account_deactivation_history") or [])
@@ -260,13 +261,12 @@ def restore_account_after_deactivation(acc_id: int, *, reason: str) -> bool:
             "deactivation_mail_detected": False,
             "updated_at": now,
         }, conn=conn)
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT * FROM {postgres_store.qualified(record_store.CODEX_CREDENTIALS.name)} "
-                "WHERE LOWER(BTRIM(email))=LOWER(BTRIM(%s)) ORDER BY id FOR UPDATE",
-                (str(account.get("email") or ""),),
-            )
-            credentials = [record_store.merge_row(record_store.CODEX_CREDENTIALS, row) for row in cur.fetchall()]
+        model = record_model(record_store.CODEX_CREDENTIALS)
+        statement = select(model).where(func.lower(func.btrim(model.email)) == func.lower(func.btrim(
+            str(account.get('email') or '')))).order_by(model.id).with_for_update()
+        with orm_session(conn) as session:
+            credentials = [record_store.merge_row(record_store.CODEX_CREDENTIALS, entity_row(record_store.CODEX_CREDENTIALS, row))
+                for row in session.scalars(statement)]
         for credential in credentials:
             credential_history = list(credential.get("oauth_deactivation_history") or [])
             credential_history.append({

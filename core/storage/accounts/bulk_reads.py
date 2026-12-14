@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from core.storage import postgres, records
 from psycopg.rows import dict_row
+from sqlalchemy import Text, bindparam, func, select
+from sqlalchemy.dialects.postgresql import ARRAY
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 
 MAX_ID = 2**63 - 1
 
@@ -34,13 +38,12 @@ def read_accounts(account_ids, *, include_session=False):
     records.init()
     excluded = [] if include_session else ["chatgpt_session"]
     columns = ["id", *(key for key in records.ACCOUNTS.promoted if key not in excluded)]
-    selected = ", ".join(postgres.quote_identifier(key) for key in columns)
-    with postgres.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT {selected}, (data - %s::text[]) AS data "
-                    f"FROM {postgres.qualified(records.ACCOUNTS.name)} WHERE id=ANY(%s)",
-                    (excluded, ids))
+    model = record_model(records.ACCOUNTS)
+    statement = select(*(getattr(model, key) for key in columns),
+        model.data.op('-')(bindparam('excluded', excluded, type_=ARRAY(Text))).label('data')).where(model.id.in_(ids))
+    with postgres.connect() as conn, orm_session(conn) as session:
         result = {}
-        for raw in cur.fetchall():
+        for raw in session.execute(statement).mappings():
             try:
                 result[int(raw["id"])] = _decode_account(dict(raw))
             except Exception as exc:
@@ -55,12 +58,13 @@ def local_codex_filenames(emails):
     if not selected:
         return {}
     records.init()
-    with postgres.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT email,filename FROM {postgres.qualified(records.CODEX_CREDENTIALS.name)} "
-                    "WHERE archived IS FALSE AND LOWER(BTRIM(COALESCE(email,'')))=ANY(%s) "
-                    "ORDER BY COALESCE(mtime,updated_at) DESC,id DESC", (selected,))
+    model = record_model(records.CODEX_CREDENTIALS)
+    statement = select(model.email, model.filename).where(model.archived.is_(False),
+        func.lower(func.btrim(func.coalesce(model.email, ''))).in_(selected)).order_by(
+            func.coalesce(model.mtime, model.updated_at).desc(), model.id.desc())
+    with postgres.connect() as conn, orm_session(conn) as session:
         result = {}
-        for row in cur.fetchall():
+        for row in session.execute(statement).mappings():
             email = str(row["email"] or "").strip().lower()
             name = str(row["filename"] or "").strip()
             if email and name:

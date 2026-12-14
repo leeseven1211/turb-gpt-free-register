@@ -3,6 +3,11 @@ from __future__ import annotations
 
 from core.storage.accounts.query import compile_query
 from core.storage import postgres as postgres_store, records as record_store
+from sqlalchemy import delete
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 
 def validate_scope(archived):
@@ -22,8 +27,9 @@ def delete_deactivated(archived, *, plus_scope="all", team_scope="all"):
     """在账号行锁内按最新状态删除；不修改邮箱池与任务审计。"""
     scope, params = scope_predicate(archived, plus_scope, team_scope)
     record_store.init()
-    table = postgres_store.qualified(record_store.ACCOUNTS.name)
+    model = aliased(record_model(record_store.ACCOUNTS), name='a')
     where = "(deactivated OR lower(trim(COALESCE(live_check_status,'')))='deactivated')"
-    with record_store._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"DELETE FROM {table} a WHERE {where} AND {scope} RETURNING id", params)
-        return len(cur.fetchall())
+    statement = delete(model).where(trusted_clause(f'{where} AND {scope}', params)).returning(model.id).execution_options(
+        synchronize_session=False)
+    with record_store._connect() as conn, orm_session(conn) as session:
+        return len(session.scalars(statement).all())

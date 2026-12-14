@@ -3,7 +3,11 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime
-import json
+from sqlalchemy import bindparam, func, or_, select, true, update
+from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.operation_entities import OperationBatch, OperationRun, OperationTask
+from core.storage.orm.session import orm_session
 
 from psycopg.rows import dict_row
 
@@ -23,54 +27,43 @@ def _submission_transaction():
 
 def _lock_accounts(conn, account_ids):
     """按 ID 顺序锁定本批账号。"""
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT * FROM {records._qualified(records.ACCOUNTS)} "
-            "WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (account_ids,),
-        )
-        return {int(row["id"]): records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
+    model = record_model(records.ACCOUNTS)
+    statement = select(model).where(model.id.in_(account_ids)).order_by(model.id).with_for_update()
+    with orm_session(conn) as session:
+        return {int(row.id): records.merge_row(records.ACCOUNTS, entity_row(records.ACCOUNTS, row)) for row in session.scalars(statement)}
 
 
 def _first_runs_for_sources(conn, source_system, source_ids):
     """查询原请求来源对应的首个 Run，供幂等回执复用。"""
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"""SELECT t.id AS task_id,t.account_id,t.source_id,t.source_system,t.trigger,
-                    t.email_snapshot AS email,t.data,t.status AS task_status,
-                    r.id AS run_id,r.status FROM {common._table('operation_tasks')} t
-                JOIN LATERAL (SELECT id,status FROM {common._table('operation_runs')}
-                    WHERE task_id=t.id ORDER BY run_no,id LIMIT 1) r ON TRUE
-                WHERE t.source_system=%s AND t.source_id=ANY(%s)""",
-            (source_system, source_ids),
-        )
-        return {int(row["account_id"]): dict(row) for row in cur.fetchall()}
+    task, run = OperationTask, OperationRun
+    first = select(run.id, run.status).where(run.task_id == task.id).order_by(run.run_no, run.id).limit(1).lateral('r')
+    statement = select(task.id.label('task_id'), task.account_id, task.source_id, task.source_system, task.trigger,
+        task.email_snapshot.label('email'), task.data, task.status.label('task_status'), first.c.id.label('run_id'), first.c.status).join(
+            first, true()).where(task.source_system == source_system, task.source_id.in_(source_ids))
+    with orm_session(conn) as session:
+        return {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
 
 
 def _active_runs_for_accounts(conn, account_ids, family):
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"""SELECT account_id,resource_family,task_id,id AS run_id,status
-                FROM {common._table('operation_runs')}
-                WHERE account_id=ANY(%s) AND resource_family=%s AND status=ANY(%s)
-                ORDER BY account_id,id""",
-            (account_ids, family, list(common._ACTIVE_RUN_STATUSES)),
-        )
-        return {int(row["account_id"]): dict(row) for row in cur.fetchall()}
+    model = OperationRun
+    statement = select(model.account_id, model.resource_family, model.task_id, model.id.label('run_id'), model.status).where(
+        model.account_id.in_(account_ids), model.resource_family == family,
+        model.status.in_(list(common._ACTIVE_RUN_STATUSES))).order_by(model.account_id, model.id)
+    with orm_session(conn) as session:
+        return {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
 
 
 def _registration_conflicts(conn, account_ids, emails):
     """保留按账号 ID 及规范邮箱查找活动注册和注册续跑的方式。"""
     registration_ids, registration_emails = set(), set()
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"""SELECT account_id,LOWER(BTRIM(email)) AS email FROM {records._qualified(records.JOBS)}
-                WHERE status=ANY(%s) AND COALESCE(NULLIF(job_type,''),'registration') IN ('registration','registration_resume')
-                  AND (account_id=ANY(%s) OR LOWER(BTRIM(email))=ANY(%s))""",
-            (["pending", "queued", "running", "stopping", "cancelling", "settling", "waiting", "debug_paused"],
-             account_ids, emails),
-        )
-        for row in cur.fetchall():
+    model = record_model(records.JOBS)
+    normalized = func.lower(func.btrim(model.email))
+    statement = select(model.account_id, normalized.label('email')).where(
+        model.status.in_(['pending', 'queued', 'running', 'stopping', 'cancelling', 'settling', 'waiting', 'debug_paused']),
+        func.coalesce(func.nullif(model.job_type, ''), 'registration').in_(('registration', 'registration_resume')),
+        or_(model.account_id.in_(account_ids), normalized.in_(emails)))
+    with orm_session(conn) as session:
+        for row in session.execute(statement).mappings():
             if row.get("account_id"):
                 registration_ids.add(int(row["account_id"]))
             registration_emails.add(str(row.get("email") or ""))
@@ -98,13 +91,13 @@ def _claim_stages(conn, account_ids, *, stage, trigger):
 
 def _finish_batch(conn, batch_id, skipped):
     """更新本批跳过明细和状态投影。"""
+    model = OperationBatch
+    statement = update(model).where(model.id == batch_id).values(skipped_count=len(skipped),
+        data=model.data.op('||')(bindparam('skipped', {'skipped': skipped, 'skipped_count': len(skipped)}, type_=JSONB)),
+    ).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"UPDATE {common._table('operation_batches')} "
-            "SET skipped_count=%s,data=data || %s::jsonb WHERE id=%s",
-            (len(skipped), json.dumps({"skipped": skipped, "skipped_count": len(skipped)}, ensure_ascii=False),
-             batch_id),
-        )
         bulk_retry_projection.refresh_batches_many(cur, [batch_id])
 
 

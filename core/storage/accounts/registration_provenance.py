@@ -6,6 +6,10 @@ import json
 from psycopg.rows import dict_row
 
 from core.storage import postgres as pg, records, registration
+from sqlalchemy import select
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.registration_entities import RegistrationFact, RegistrationRun
+from core.storage.orm.session import orm_session
 
 
 def _object(value) -> dict:
@@ -43,11 +47,9 @@ def fill_pending_registration_driver(
     registration.init()
     records.init()
     with pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {pg.qualified('registration_attempts')} WHERE id=%s FOR UPDATE",
-            (attempt_id,),
-        )
-        attempt = cur.fetchone() or {}
+        with orm_session(conn) as session:
+            entity = session.scalar(select(RegistrationFact).where(RegistrationFact.id == attempt_id).with_for_update())
+            attempt = entity_dict(entity) if entity is not None else {}
         if (not attempt
                 or str(attempt.get("email_snapshot") or attempt.get("email") or "").strip().casefold()
                 != normalized_email):
@@ -58,8 +60,9 @@ def fill_pending_registration_driver(
             )
         except ValueError:
             return unchanged("execution_mismatch")
-        cur.execute(f"SELECT * FROM {pg.qualified('registration_runs')} WHERE id=%s", (run_id,))
-        run = cur.fetchone() or {}
+        with orm_session(conn) as session:
+            entity = session.scalar(select(RegistrationRun).where(RegistrationRun.id == run_id))
+            run = entity_dict(entity) if entity is not None else {}
         if run.get("action_type") != "registration":
             return unchanged("not_new_registration")
         if run.get("job_id") != job_id or attempt.get("account_id") != account_id:

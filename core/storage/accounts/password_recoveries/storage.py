@@ -16,6 +16,11 @@ from psycopg_pool import PoolTimeout
 
 from core.storage import postgres as pg
 from core.storage.operations import store as operations
+from sqlalchemy import select, update
+from core.storage.accounts.entities import AccountPasswordRecovery
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.operation_entities import OperationRun, OperationTask
+from core.storage.orm.session import orm_session
 
 _TABLE = "account_password_recoveries"
 _READY_KEY = ""
@@ -199,12 +204,10 @@ def _restore_recovery_intent(cur, row: dict, payload: dict, cipher: Fernet) -> t
     """旧候选先按原任务确定用途，不能由接管它的新操作猜测用途。"""
     if "intent" in payload:
         return row, payload
-    cur.execute(
-        f"SELECT task.task_type, task.data FROM {pg.qualified('operation_runs')} run "
-        f"JOIN {pg.qualified('operation_tasks')} task ON task.id=run.task_id WHERE run.id=%s",
-        (row["operation_run_id"],),
-    )
-    task = cur.fetchone() or {}
+    statement = select(OperationTask.task_type, OperationTask.data).select_from(OperationRun).join(
+        OperationTask, OperationTask.id == OperationRun.task_id).where(OperationRun.id == row['operation_run_id'])
+    with orm_session(cur.connection) as session:
+        task = session.execute(statement).mappings().first() or {}
     steps = _json_object(task.get("data")).get("steps")
     add_task = task.get("task_type") == "password_setup" or (
         task.get("task_type") == "account_setup_retry"
@@ -212,14 +215,17 @@ def _restore_recovery_intent(cur, row: dict, payload: dict, cipher: Fernet) -> t
     )
     payload["intent"] = "password_add" if add_task and not payload["old_password"] else "password_change"
     ciphertext = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-    cur.execute(f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s WHERE id=%s RETURNING *",
-                (ciphertext, row["id"]))
-    return cur.fetchone(), payload
+    statement = update(AccountPasswordRecovery).where(AccountPasswordRecovery.id == row['id']).values(
+        credential_ciphertext=ciphertext).returning(AccountPasswordRecovery).execution_options(synchronize_session=False)
+    with orm_session(cur.connection) as session:
+        return entity_dict(session.scalar(statement)), payload
 
 
 def _owned_checkpoint(cur, recovery_id: int, owner: _Owner) -> dict:
-    cur.execute(f"SELECT * FROM {pg.qualified(_TABLE)} WHERE id=%s FOR UPDATE", (int(recovery_id),))
-    row = cur.fetchone()
+    statement = select(AccountPasswordRecovery).where(AccountPasswordRecovery.id == int(recovery_id)).with_for_update()
+    with orm_session(cur.connection) as session:
+        entity = session.scalar(statement)
+        row = entity_dict(entity) if entity is not None else None
     if not row:
         raise PasswordRecoveryError("recovery_not_found")
     if not _identity(row, owner):

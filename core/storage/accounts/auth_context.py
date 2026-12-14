@@ -1,12 +1,17 @@
 """操作 Run 的私有认证上下文、会话和历史 Roxy Profile 读取。"""
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from sqlalchemy import case, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 
 from core.storage import postgres as postgres_store
+from core.storage.accounts.entities import AccountAuthContext
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.operation_entities import OperationRun
+from core.storage.orm.session import orm_session
 from core.storage.accounts.auth_schema import (
     AccountAuthStorageError,
     _CONTEXT_TABLE,
@@ -56,15 +61,11 @@ def operation_run_id_for_account_action_task(task_id: int | None) -> int | None:
     init_context()
     from psycopg.rows import dict_row
 
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id FROM {postgres_store.qualified('operation_runs')} "
-            "WHERE source_system = 'account_action_tasks' AND source_id = %s "
-            "ORDER BY id DESC LIMIT 1",
-            (str(int(task_id)),),
-        )
-        row = cur.fetchone()
-    return int(row["id"]) if row else None
+    statement = select(OperationRun.id).where(OperationRun.source_system == 'account_action_tasks',
+        OperationRun.source_id == str(int(task_id))).order_by(OperationRun.id.desc()).limit(1)
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        row_id = session.scalar(statement)
+        return int(row_id) if row_id is not None else None
 
 
 def create_auth_run_context(
@@ -109,60 +110,35 @@ def create_auth_run_context(
     route_context = _clean_allowlist(proxy_context, _PROXY_CONTEXT_FIELDS)
     operation_run_id = int(operation_run_id)
     session_no = max(1, int(session_no))
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id FROM {postgres_store.qualified('operation_runs')} "
-            f"WHERE id=%s{' FOR UPDATE' if context_no is None else ''}",
-            (operation_run_id,),
-        )
-        if not cur.fetchone():
+    model = AccountAuthContext
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        run = select(OperationRun.id).where(OperationRun.id == operation_run_id)
+        if context_no is None:
+            run = run.with_for_update()
+        if session.scalar(run) is None:
             raise AccountAuthStorageError("operation_run_not_found")
         if context_no is None:
-            cur.execute(
-                f"SELECT COALESCE(MAX(context_no), 0) + 1 AS next_no "
-                f"FROM {postgres_store.qualified(_CONTEXT_TABLE)} WHERE operation_run_id=%s",
-                (operation_run_id,),
-            )
-            context_no = int(cur.fetchone()["next_no"])
+            context_no = int(session.scalar(select(func.coalesce(func.max(model.context_no), 0) + 1).where(
+                model.operation_run_id == operation_run_id)))
         context_no = max(1, int(context_no))
-        cur.execute(
-            f"""
-            INSERT INTO {postgres_store.qualified(_CONTEXT_TABLE)} (
-                operation_run_id, context_no, parent_context_id, account_id, action, driver,
-                auth_method, route_attempt_no, session_no, protocol_identity_id,
-                protocol_profile_ref, device_id, session_identifiers, proxy_lease_id,
-                proxy_url, proxy_context, roxy_profile_id, expires_at
-            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s::jsonb,%s,%s)
-            ON CONFLICT (operation_run_id, context_no) DO NOTHING
-            RETURNING id
-            """,
-            (
-                operation_run_id, context_no, parent_context_id,
-                int(account_id) if account_id is not None else None,
-                str(action or "unknown")[:80], str(driver or "unknown")[:80],
-                str(auth_method)[:80] if auth_method else None,
-                int(route_attempt_no) if route_attempt_no is not None else None,
-                session_no, int(protocol_identity_id) if protocol_identity_id is not None else None,
-                str(protocol_profile_ref)[:80] if protocol_profile_ref else None,
-                str(device_id)[:200] if device_id else None,
-                json.dumps(identifiers, ensure_ascii=False),
-                str(proxy_lease_id)[:160] if proxy_lease_id else None,
-                str(proxy_url)[:2048] if proxy_url else None,
-                json.dumps(route_context, ensure_ascii=False),
-                str(roxy_profile_id)[:200] if roxy_profile_id else None,
-                expires_at,
-            ),
-        )
-        inserted = cur.fetchone()
-        if inserted:
-            return int(inserted["id"])
-        cur.execute(
-            f"SELECT id FROM {postgres_store.qualified(_CONTEXT_TABLE)} "
-            "WHERE operation_run_id=%s AND context_no=%s",
-            (operation_run_id, context_no),
-        )
-        existing = cur.fetchone()
-    return int(existing["id"]) if existing else None
+        statement = insert(model).values(operation_run_id=operation_run_id, context_no=context_no,
+            parent_context_id=parent_context_id, account_id=int(account_id) if account_id is not None else None,
+            action=str(action or 'unknown')[:80], driver=str(driver or 'unknown')[:80],
+            auth_method=str(auth_method)[:80] if auth_method else None,
+            route_attempt_no=int(route_attempt_no) if route_attempt_no is not None else None, session_no=session_no,
+            protocol_identity_id=int(protocol_identity_id) if protocol_identity_id is not None else None,
+            protocol_profile_ref=str(protocol_profile_ref)[:80] if protocol_profile_ref else None,
+            device_id=str(device_id)[:200] if device_id else None, session_identifiers=identifiers,
+            proxy_lease_id=str(proxy_lease_id)[:160] if proxy_lease_id else None,
+            proxy_url=str(proxy_url)[:2048] if proxy_url else None, proxy_context=route_context,
+            roxy_profile_id=str(roxy_profile_id)[:200] if roxy_profile_id else None, expires_at=expires_at,
+        ).on_conflict_do_nothing(index_elements=[model.operation_run_id, model.context_no]).returning(model.id)
+        inserted = session.scalar(statement)
+        if inserted is not None:
+            return int(inserted)
+        existing = session.scalar(select(model.id).where(model.operation_run_id == operation_run_id,
+            model.context_no == context_no))
+        return int(existing) if existing is not None else None
 
 
 def get_auth_run_context(context_id: int) -> dict[str, Any] | None:
@@ -172,13 +148,9 @@ def get_auth_run_context(context_id: int) -> dict[str, Any] | None:
     init_context()
     from psycopg.rows import dict_row
 
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {postgres_store.qualified(_CONTEXT_TABLE)} WHERE id=%s",
-            (int(context_id),),
-        )
-        row = cur.fetchone()
-    return dict(row) if row else None
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        row = session.scalar(select(AccountAuthContext).where(AccountAuthContext.id == int(context_id)))
+        return entity_dict(row) if row is not None else None
 
 
 def latest_roxy_profile_id(account_id: int | None) -> str:
@@ -189,20 +161,13 @@ def latest_roxy_profile_id(account_id: int | None) -> str:
         init_context()
         from psycopg.rows import dict_row
 
-        with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                SELECT roxy_profile_id
-                  FROM {postgres_store.qualified(_CONTEXT_TABLE)}
-                 WHERE account_id=%s
-                   AND NULLIF(BTRIM(COALESCE(roxy_profile_id, '')), '') IS NOT NULL
-                 ORDER BY COALESCE(completed_at, created_at) DESC, id DESC
-                 LIMIT 1
-                """,
-                (int(account_id),),
-            )
-            row = cur.fetchone()
-        return str(row["roxy_profile_id"] or "").strip() if row else ""
+        model = AccountAuthContext
+        statement = select(model.roxy_profile_id).where(model.account_id == int(account_id),
+            func.nullif(func.btrim(func.coalesce(model.roxy_profile_id, '')), '').is_not(None)).order_by(
+                func.coalesce(model.completed_at, model.created_at).desc(), model.id.desc()).limit(1)
+        with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+            profile_id = session.scalar(statement)
+        return str(profile_id or '').strip()
     except Exception as exc:
         logger.warning("[认证上下文] 读取历史 Roxy Profile ID 失败：%s", type(exc).__name__)
         return ""
@@ -223,22 +188,11 @@ def finish_auth_run_context(
     final_status = str(status or "failed").strip().lower()
     if final_status not in {"active", "rotated", "success", "failed", "interrupted", "released"}:
         final_status = "failed"
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {postgres_store.qualified(_CONTEXT_TABLE)}
-            SET status=%s, result_code=%s, cleanup_status=%s,
-                cleanup_error_code=%s,
-                completed_at=CASE WHEN %s IN ('active') THEN completed_at ELSE COALESCE(completed_at, now()) END
-            WHERE id=%s
-            """,
-            (
-                final_status,
-                str(result_code)[:160] if result_code else None,
-                str(cleanup_status or "done")[:40],
-                str(cleanup_error_code)[:120] if cleanup_error_code else None,
-                final_status,
-                int(context_id),
-            ),
-        )
-        return cur.rowcount > 0
+    model = AccountAuthContext
+    statement = update(model).where(model.id == int(context_id)).values(status=final_status,
+        result_code=str(result_code)[:160] if result_code else None, cleanup_status=str(cleanup_status or 'done')[:40],
+        cleanup_error_code=str(cleanup_error_code)[:120] if cleanup_error_code else None,
+        completed_at=case((final_status == 'active', model.completed_at), else_=func.coalesce(model.completed_at, func.now())),
+    ).execution_options(synchronize_session=False)
+    with postgres_store.connect() as conn, orm_session(conn) as session:
+        return session.execute(statement).rowcount > 0

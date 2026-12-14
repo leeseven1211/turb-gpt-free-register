@@ -6,6 +6,11 @@ import json
 import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import PoolTimeout
+from sqlalchemy import func, select, update
+from core.storage.accounts.entities import AccountPasswordRecovery
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.operation_entities import OperationRun
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as pg
 from core.storage.accounts.password_recoveries.checkpoints import _checkpoint
@@ -42,13 +47,13 @@ def resume_manual_password_change(*, device_replay_provenance: dict | None = Non
     with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         account, attempts = _fence(cur, identity)
         current_task_id = _operation_task_id(cur, identity.operation_run_id)
-        cur.execute(
-            f"SELECT * FROM {pg.qualified(_TABLE)} "
-            "WHERE account_id=%s AND email=%s AND purpose='manual' AND state='confirmed' FOR UPDATE",
-            (identity.account_id, identity.email),
-        )
+        model = AccountPasswordRecovery
+        statement = select(model).where(model.account_id == identity.account_id, model.email == identity.email,
+            model.purpose == 'manual', model.state == 'confirmed').with_for_update()
+        with orm_session(conn) as session:
+            rows = [entity_dict(row) for row in session.scalars(statement)]
         candidates = []
-        for row in cur.fetchall():
+        for row in rows:
             payload = _credentials(row, cipher)
             task_ids = _completion_task_ids(payload)
             is_p1 = "completion_pending" in payload and bool(task_ids)
@@ -103,12 +108,10 @@ def resume_manual_password_change(*, device_replay_provenance: dict | None = Non
             task_ids.append(current_task_id)
             payload["completion_task_ids"] = task_ids
             encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-            cur.execute(
-                f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,updated_at=now() "
-                "WHERE id=%s RETURNING *",
-                (encrypted, int(taken["id"])),
-            )
-            taken = cur.fetchone()
+            statement = update(model).where(model.id == int(taken['id'])).values(credential_ciphertext=encrypted,
+                updated_at=func.now()).returning(model).execution_options(synchronize_session=False)
+            with orm_session(conn) as session:
+                taken = entity_dict(session.scalar(statement))
         return _checkpoint(taken, cipher)
 
 
@@ -141,12 +144,9 @@ def has_manual_password_change_checkpoint(
         cipher, _ = _cipher()
         with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
             if run_id is not None:
-                cur.execute(
-                    f"SELECT task_id, execution_id FROM {pg.qualified('operation_runs')} "
-                    "WHERE id=%s",
-                    (run_id,),
-                )
-                run = cur.fetchone()
+                with orm_session(conn) as session:
+                    run = session.execute(select(OperationRun.task_id, OperationRun.execution_id).where(
+                        OperationRun.id == run_id)).mappings().first()
                 if not run:
                     raise PasswordRecoveryError("manual_password_change_checkpoint_identity_invalid")
                 if execution_id and run.get("execution_id") != execution_id:
@@ -156,13 +156,12 @@ def has_manual_password_change_checkpoint(
                     raise PasswordRecoveryError("manual_password_change_checkpoint_identity_mismatch")
                 if current_task_id is None and isinstance(resolved_task_id, int) and resolved_task_id > 0:
                     current_task_id = resolved_task_id
-            cur.execute(
-                f"SELECT account_id,email,state,credential_ciphertext FROM {pg.qualified(_TABLE)} "
-                "WHERE account_id=%s AND lower(email)=%s AND purpose='manual' "
-                "ORDER BY id DESC",
-                (account_id, normalized),
-            )
-            for row in cur.fetchall():
+            model = AccountPasswordRecovery
+            statement = select(model.account_id, model.email, model.state, model.credential_ciphertext).where(
+                model.account_id == account_id, func.lower(model.email) == normalized, model.purpose == 'manual').order_by(model.id.desc())
+            with orm_session(conn) as session:
+                rows = [dict(row) for row in session.execute(statement).mappings()]
+            for row in rows:
                 payload = _credentials(row, cipher)
                 if payload.get("intent", "password_change") != "password_change":
                     continue

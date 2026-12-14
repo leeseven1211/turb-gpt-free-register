@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import func, select
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage._common import _POOL_SOURCE_SPECS, _locked_row_by_email, _now
@@ -9,13 +12,10 @@ from core.storage.accounts.stage_claims import _claim_account_stage, _mark_accou
 
 
 def _locked_account_by_id(conn, account_id: int) -> dict | None:
-    table = postgres_store.qualified(record_store.ACCOUNTS.name)
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {table} WHERE id=%s FOR UPDATE",
-            (int(account_id),),
-        )
-        return record_store.merge_row(record_store.ACCOUNTS, cur.fetchone())
+    model = record_model(record_store.ACCOUNTS)
+    with orm_session(conn) as session:
+        row = session.scalar(select(model).where(model.id == int(account_id)).with_for_update())
+        return record_store.merge_row(record_store.ACCOUNTS, entity_row(record_store.ACCOUNTS, row)) if row is not None else None
 
 
 def claim_account_email_change(
@@ -117,12 +117,10 @@ def finish_account_email_change(
         normalized_token = str(access_token or "").strip()
         if access_token is not None and not normalized_token:
             raise ValueError("邮箱换绑成功写回缺少 access_token")
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT id FROM {table} WHERE lower(email)=lower(%s) AND id<>%s FOR UPDATE",
-                (target, int(acc_id)),
-            )
-            if cur.fetchone() is not None:
+        model = record_model(record_store.ACCOUNTS)
+        statement = select(model.id).where(func.lower(model.email) == func.lower(target), model.id != int(acc_id)).with_for_update()
+        with orm_session(conn) as session:
+            if session.scalar(statement) is not None:
                 raise ValueError("新邮箱已被其它账号占用")
 
         # Preserve the original source line even for imported historical rows

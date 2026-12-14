@@ -4,7 +4,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import nullcontext
 from datetime import datetime, timezone
-import json
+from sqlalchemy import BigInteger, Boolean, bindparam, cast, column, delete as delete_statement, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import patch_values
+from core.storage.orm.session import orm_session
 
 from core.operations.contracts import BulkItemResult
 from core.storage import postgres, records as rs
@@ -34,15 +39,11 @@ def _targets(account_ids):
 
 
 def _account_rows(conn, ids=None, *, addresses=None):
-    predicate, values = ("id = ANY(%s::bigint[])", ids) if addresses is None else (
-        "LOWER(BTRIM(email)) = ANY(%s::text[])", addresses,
-    )
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, email FROM {postgres.qualified(rs.ACCOUNTS.name)} "
-            f"WHERE {predicate} ORDER BY id FOR UPDATE", (values,),
-        )
-        return [dict(row) for row in cur.fetchall()]
+    model = record_model(rs.ACCOUNTS)
+    predicate = model.id.in_(ids) if addresses is None else func.lower(func.btrim(model.email)).in_(addresses)
+    statement = select(model.id, model.email).where(predicate).order_by(model.id).with_for_update()
+    with orm_session(conn) as session:
+        return [dict(row) for row in session.execute(statement).mappings()]
 
 
 def _receipt(ids, rows, *, changes=None, skipped=None, invalid=()):
@@ -71,17 +72,12 @@ def _write_many(account_ids, changes=None, *, delete=False, conn=None):
         rows = _account_rows(connection, ids)
         selected = [row["id"] for row in rows]
         if selected:
-            with connection.cursor() as cur:
-                table = postgres.qualified(rs.ACCOUNTS.name)
-                if delete:
-                    cur.execute(f"DELETE FROM {table} WHERE id = ANY(%s::bigint[]) RETURNING id, email", (selected,))
-                else:
-                    sets, args = rs._build_set_clause(rs.ACCOUNTS, changes, partial=True)
-                    cur.execute(
-                        f"UPDATE {table} SET {', '.join(sets)} WHERE id = ANY(%s::bigint[]) RETURNING id, email",
-                        [*args, selected],
-                    )
-                rows = [dict(row) for row in cur.fetchall()]
+            model = record_model(rs.ACCOUNTS)
+            statement = delete_statement(model) if delete else update(model).values(**patch_values(rs.ACCOUNTS, model, changes))
+            statement = statement.where(model.id.in_(selected)).returning(model.id, model.email).execution_options(
+                synchronize_session=False)
+            with orm_session(connection) as session:
+                rows = [dict(row) for row in session.execute(statement).mappings()]
         return _receipt(ids, rows, changes=changes, invalid=invalid)
 
 
@@ -110,18 +106,19 @@ def _patch_facts(spec, values, *, conn):
         return
     payload = [{"id": row_id, "facts": facts} for row_id, facts in values]
     at = _now()
-    promoted = "email_invalid" in spec.promoted
-    sets = ("email_invalid = (patch.facts->>'email_invalid')::boolean, " if promoted else "")
-    fragment = "(patch.facts - 'email_invalid')" if promoted else "patch.facts"
-    with conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE {postgres.qualified(spec.name)} AS target "
-            f"SET {sets}data = target.data || {fragment}, updated_at = %s "
-            "FROM jsonb_to_recordset(%s::jsonb) AS patch(id bigint, facts jsonb) "
-            "WHERE target.id = patch.id RETURNING target.id",
-            (at, json.dumps(payload, ensure_ascii=False)),
-        )
-        cur.fetchall()
+    model = aliased(record_model(spec), name='target')
+    patch = func.jsonb_to_recordset(bindparam('facts', payload, type_=JSONB)).table_valued(
+        column('id', BigInteger), column('facts', JSONB)).render_derived(name='patch', with_types=True)
+    facts = patch.c.facts
+    updates = {'updated_at': at}
+    if 'email_invalid' in spec.promoted:
+        updates['email_invalid'] = cast(facts['email_invalid'].astext, Boolean)
+        facts = facts.op('-')('email_invalid')
+    updates['data'] = model.data.op('||')(facts)
+    statement = update(model).where(model.id == patch.c.id).values(**updates).returning(model.id).execution_options(
+        synchronize_session=False)
+    with orm_session(conn) as session:
+        session.scalars(statement).all()
 
 
 def _locked_resources(spec, where, params, *, conn):

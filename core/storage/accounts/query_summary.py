@@ -14,6 +14,11 @@ from core.storage.accounts.query import (
     compile_account_predicates as _compile_account_predicates,
 )
 from core.storage.query_support import _connect, _facet_dict, _q
+from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 
 def account_query_facets(spec: dict, *, exclude_sales: bool = False) -> dict:
@@ -92,13 +97,10 @@ def account_query_count(spec: dict, *, exclude_sales: bool = False) -> int:
         sql, params = compile_query(spec, strict=False, exclude_sales=exclude_sales)
     except Exception:
         return 0
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT COUNT(*) AS count FROM {_q(record_store.ACCOUNTS)} a WHERE {sql}", params)
-        row = cur.fetchone()
-        if not row:
-            return 0
-        value = row.get("count") if isinstance(row, dict) else row[0]
-        return int(value or 0)
+    account = aliased(record_model(record_store.ACCOUNTS), name='a')
+    statement = select(func.count()).select_from(account).where(trusted_clause(sql, params))
+    with _connect() as conn, orm_session(conn) as session:
+        return int(session.scalar(statement) or 0)
 
 
 def account_query_cache_identity() -> str:
