@@ -26,7 +26,6 @@ def list_tasks(*, page: int = 1, page_size: int = 50, task_type: str = "", statu
         where.append("(email_snapshot ILIKE %s OR CAST(account_id AS TEXT) ILIKE %s OR CAST(id AS TEXT) ILIKE %s)")
         needle = f"%{str(q).strip()}%"
         params.extend((needle, needle, needle))
-    clause = f" WHERE {' AND '.join(where)}" if where else ""
     offset = (page - 1) * page_size
     predicate = trusted_clause(" AND ".join(where) if where else "TRUE", params)
     with legacy.task_read_connection(legacy._connect, legacy.init) as conn, legacy_session(conn) as session:

@@ -10,6 +10,9 @@ from core.operations.diagnostics import validate_observation
 from core.storage.operations import common
 from core.storage.operations.diagnostics import prepare_diagnostic_cur, diagnostic_event_token_sql
 from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
+from sqlalchemy import select
+from core.storage.orm.operation_entities import DiagnosticRevision, OperationRun, OperationTask
+from core.storage.orm.operation_commands import by_id, columns, first, insert_returning
 
 _REVISION_TABLE = "operation_diagnostic_revisions"
 _PROPOSAL_FIELDS = {
@@ -61,11 +64,10 @@ def _metadata(*, rule_id, rule_version, reason, batch_key, rule_context):
 
 
 def _run(cur, run_id, *, lock=False):
-    cur.execute(f"SELECT r.*, t.task_uuid, t.task_type FROM {common._table('operation_runs')} r "
-                f"JOIN {common._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s" +
-                (" FOR UPDATE OF r" if lock else ""), (int(positive_id(run_id)),))
-    row = cur.fetchone()
-    return dict(row) if row else None
+    statement = select(*columns(OperationRun), OperationTask.task_uuid, OperationTask.task_type).join(
+        OperationTask, OperationTask.id == OperationRun.task_id,
+    ).where(OperationRun.id == int(positive_id(run_id)))
+    return first(cur.connection, statement.with_for_update(of=OperationRun) if lock else statement)
 
 
 def prepare_diagnostic_proposal_cur(cur, *, run_id: int, observation: Mapping | None,
@@ -92,8 +94,7 @@ def prepare_diagnostic_proposal_cur(cur, *, run_id: int, observation: Mapping | 
 
 
 def _restore_target(cur, run, audit_id):
-    cur.execute(f"SELECT * FROM {common._table(_REVISION_TABLE)} WHERE id=%s", (int(positive_id(audit_id)),))
-    target = cur.fetchone()
+    target = by_id(cur.connection, DiagnosticRevision, int(positive_id(audit_id)))
     if (not target or target["run_uuid"] != run["run_uuid"] or target["run_id"] != run["id"]
             or run["diagnostic_revision"] != target["to_revision"]
             or run["diagnostic"] != target["after_diagnostic"]):
@@ -154,8 +155,7 @@ def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str, 
     # 幂等键锁不锁业务 Task，也不改变准入或重跑资格。
     cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (f"{common._schema_name()}:diagnostic-change:{change_key}",))
-    cur.execute(f"SELECT * FROM {common._table(_REVISION_TABLE)} WHERE change_key=%s", (change_key,))
-    prior = cur.fetchone()
+    prior = first(cur.connection, select(*columns(DiagnosticRevision)).where(DiagnosticRevision.change_key == change_key))
     if prior:
         if prior["proposal_hash"] != digest:
             raise ValueError("诊断幂等键对应不同清单")
@@ -226,14 +226,14 @@ def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str, 
         return conflict
     fingerprint = {"source": proposal["expected_source_token"], "evidence": proposal["expected_evidence_tokens"],
                    "rule_input": proposal["rule_input_fingerprint"]}
-    cur.execute(f"""INSERT INTO {common._table(_REVISION_TABLE)}
-        (change_key,batch_key,run_id,run_uuid,task_uuid,from_revision,to_revision,before_diagnostic,
-         after_diagnostic,basis_fingerprint,reason,rule_id,rule_version,rule_context,proposal_hash)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s,%s,%s,%s::jsonb,%s) RETURNING *""",
-        (change_key, metadata["batch_key"], run["id"], run["run_uuid"], run["task_uuid"], version-1, version,
-         json_value(proposal["before_diagnostic"]), json_value(after), json_value(fingerprint), metadata["reason"],
-         metadata["rule_id"], metadata["rule_version"], json_value(metadata["rule_context"]), digest))
-    return _receipt(cur.fetchone(), "applied")
+    revision = insert_returning(cur.connection, DiagnosticRevision, {
+        "change_key": change_key, "batch_key": metadata["batch_key"], "run_id": run["id"],
+        "run_uuid": run["run_uuid"], "task_uuid": run["task_uuid"], "from_revision": version-1,
+        "to_revision": version, "before_diagnostic": proposal["before_diagnostic"], "after_diagnostic": after,
+        "basis_fingerprint": fingerprint, "reason": metadata["reason"], "rule_id": metadata["rule_id"],
+        "rule_version": metadata["rule_version"], "rule_context": metadata["rule_context"], "proposal_hash": digest,
+    })
+    return _receipt(revision, "applied")
 
 
 # 纯数据契约供业务清单校验使用，不暴露数据库能力。

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations.task_reads_common import (
     _task_read_connection,
@@ -290,6 +291,6 @@ def list_tasks(
             )
         _attach_plan_failure_summaries(items, conn=conn)
         _common._attach_admission_wait(items, conn=conn)
-        bulk_execution.attach_context(conn, items)
+        bulk_execution.attach_context(bulk_fact_work(conn), items)
     return {"ok": True, "items": items, "total": total, "page": page, "page_size": page_size,
             **({"facets": facets} if include_facets else {})}

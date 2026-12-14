@@ -1,14 +1,16 @@
 """受控历史清单的专用持久化，不经过通用批量参数裁剪。"""
 from core.storage.operations import common
 from core.storage.operations.diagnostic_revisions import json_value, proposal_digest, positive_id
+from sqlalchemy import select
+from core.storage.orm.operation_entities import DiagnosticManifest as Manifest, OperationTask
+from core.storage.orm.operation_commands import by_id, change, columns, first, insert_returning
 
 TABLE = "operation_diagnostic_manifests"
 
 
 def find_cur(cur, batch_key, *, lock=False):
-    cur.execute(f"SELECT * FROM {common._table(TABLE)} WHERE batch_key=%s" + (" FOR UPDATE" if lock else ""), (batch_key,))
-    row = cur.fetchone()
-    return dict(row) if row else None
+    statement = select(*columns(Manifest)).where(Manifest.batch_key == batch_key)
+    return first(cur.connection, statement.with_for_update() if lock else statement)
 
 
 def save_cur(cur, manifest):
@@ -18,20 +20,20 @@ def save_cur(cur, manifest):
         if prior["manifest_hash"] != digest:
             raise ValueError("批次已对应另一份诊断清单")
         return prior, True
-    cur.execute(f"INSERT INTO {common._table(TABLE)} (batch_key,manifest_hash,manifest) "
-                "VALUES (%s,%s,%s::jsonb) RETURNING *", (manifest["batch_key"], digest, json_value(manifest)))
-    return dict(cur.fetchone()), False
+    return insert_returning(cur.connection, Manifest, {
+        "batch_key": manifest["batch_key"], "manifest_hash": digest, "manifest": manifest,
+    }), False
 
 
 def attach_cur(cur, manifest_id, *, command_id, task_id):
-    cur.execute(f"UPDATE {common._table(TABLE)} SET command_id=%s,task_id=%s, "
-                f"task_uuid=(SELECT task_uuid FROM {common._table('operation_tasks')} WHERE id=%s) WHERE id=%s",
-                (command_id, task_id, task_id, manifest_id))
+    change(cur.connection, Manifest, {
+        "command_id": command_id, "task_id": task_id,
+        "task_uuid": select(OperationTask.task_uuid).where(OperationTask.id == task_id).scalar_subquery(),
+    }, Manifest.id == manifest_id)
 
 
 def get_cur(cur, manifest_id):
-    cur.execute(f"SELECT * FROM {common._table(TABLE)} WHERE id=%s", (int(positive_id(manifest_id)),))
-    row = cur.fetchone()
+    row = by_id(cur.connection, Manifest, int(positive_id(manifest_id)))
     if not row:
         raise LookupError("诊断清单不存在")
     return dict(row)

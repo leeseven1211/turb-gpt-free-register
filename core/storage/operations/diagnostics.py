@@ -199,11 +199,14 @@ def write_terminal_diagnostic_cur(cur, *, run: Mapping, observation: Mapping | N
     if observation is None or run.get("diagnostic_revision", 0) != 0:
         return dict(run)
     diagnostic = prepare_diagnostic_cur(cur, run=run, observation=observation, legacy=legacy, include_legacy=include_legacy)
-    cur.execute(f"""UPDATE {common._table("operation_runs")}
-                    SET diagnostic=%s::jsonb, diagnostic_revision=1, diagnostic_updated_at=now()
-                    WHERE id=%s AND diagnostic IS NULL AND diagnostic_revision=0
-                    RETURNING *""", (json.dumps(diagnostic, ensure_ascii=False, allow_nan=False), run["id"]))
-    saved = cur.fetchone()
+    from sqlalchemy import func, update
+    from core.storage.orm.operation_entities import OperationRun
+    from core.storage.orm.operation_commands import columns, first
+
+    saved = first(cur.connection, update(OperationRun).values(
+        diagnostic=diagnostic, diagnostic_revision=1, diagnostic_updated_at=func.now(),
+    ).where(OperationRun.id == run["id"], OperationRun.diagnostic.is_(None),
+            OperationRun.diagnostic_revision == 0).returning(*columns(OperationRun)))
     if saved is None:
         raise RuntimeError("已锁定的任务终态 Run 诊断版本与预期不符")
     return dict(saved)

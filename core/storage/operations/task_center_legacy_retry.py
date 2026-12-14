@@ -1,11 +1,16 @@
 """任务中心历史来源的重试读写与阶段账号投影。"""
 from __future__ import annotations
 
-import json
-
 from core.storage import records
 from core.storage.accounts import stage_claims
-from core.storage.operations import legacy_task_store, store
+from core.storage.operations import legacy_task_store
+from sqlalchemy import BigInteger, bindparam, column, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm import legacy_task_entities as legacy_orm
+from core.storage.orm.operation_entities import OperationRun as Run
+from core.storage.orm.operation_commands import rows
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import row_session, trusted_clause
 
 _CHUNK_SIZE = 500
 
@@ -13,31 +18,26 @@ _CHUNK_SIZE = 500
 def read_sources(conn, selected):
     if not selected:
         return {}
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {legacy_task_store._table('account_action_tasks')} WHERE id=ANY(%s)",
-            (sorted(set(selected.values())),))
-        sources = {int(row["id"]): legacy_task_store._decode_row(dict(row)) for row in cur.fetchall()}
+    selected_rows = legacy_orm.read(conn, legacy_orm.LegacyTask, legacy_orm.LegacyTask.id.in_(sorted(set(selected.values()))))
+    sources = {int(row["id"]): legacy_task_store._decode_row(row) for row in selected_rows}
     return {task_id: sources.get(source_id) for task_id, source_id in selected.items()}
 
 
 def active_runs_by_resource(conn, account_ids: list[int]) -> dict[tuple[int, str], dict]:
-    with conn.cursor() as cur:
-        # 原普通 submit 唯一约束仅覆盖四状态，不增加 waiting/stopping 限制。
-        cur.execute(f"""SELECT account_id,resource_family,task_id,id AS run_id,status
-            FROM {store._table('operation_runs')} WHERE account_id=ANY(%s)
-              AND status IN ('queued','running','cancelling','settling') ORDER BY id DESC""", (account_ids,))
-        active = {}
-        for row in cur.fetchall():
-            active.setdefault((row["account_id"], row["resource_family"]), dict(row))
+    selected = rows(conn, select(Run.account_id, Run.resource_family, Run.task_id, Run.id.label("run_id"), Run.status).where(
+        Run.account_id.in_(account_ids), Run.status.in_(("queued", "running", "cancelling", "settling")),
+    ).order_by(Run.id.desc()))
+    active = {}
+    for row in selected:
+        active.setdefault((row["account_id"], row["resource_family"]), row)
     return active
 
 
 def available_stage_accounts(conn, stage: str, account_ids: list[int]) -> set[int]:
     guard, params = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT id FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) AND ({guard})",
-            (account_ids, *params))
-        return {row["id"] for row in cur.fetchall()}
+    account = record_model(records.ACCOUNTS)
+    with row_session(conn) as session:
+        return set(session.scalars(select(account.id).where(account.id.in_(account_ids), trusted_clause(guard, params))))
 
 
 def queue_stage(conn, stage: str, candidates) -> set[int]:
@@ -52,19 +52,18 @@ def queue_stage(conn, stage: str, candidates) -> set[int]:
             changes.update(live_check_ok=False, live_checked_at=None, live_check_http_status=None)
         rows.append({"account_id": spec["account_id"], "patch": changes})
     allowed = set()
-    with conn.cursor() as cur:
+    account = record_model(records.ACCOUNTS)
+    with row_session(conn) as session:
         for offset in range(0, len(rows), _CHUNK_SIZE):
-            cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)} account
-                SET {stage}_status='queued',updated_at=%s,data=account.data || item.patch
-                FROM jsonb_to_recordset(%s::jsonb) item(account_id BIGINT,patch JSONB)
-                WHERE account.id=item.account_id AND ({guard}) RETURNING account.id""",
-                (at, json.dumps(rows[offset:offset + _CHUNK_SIZE], ensure_ascii=False), *params))
-            allowed.update(row["id"] for row in cur.fetchall())
+            item = func.jsonb_to_recordset(bindparam("stage_rows", rows[offset:offset + _CHUNK_SIZE], type_=JSONB)).table_valued(
+                column("account_id", BigInteger), column("patch", JSONB),
+            ).render_derived(name="item", with_types=True)
+            statement = update(account).values({
+                f"{stage}_status": "queued", "updated_at": at, "data": account.data.op("||")(item.c.patch),
+            }).where(account.id == item.c.account_id, trusted_clause(guard, params)).returning(account.id)
+            allowed.update(session.scalars(statement, execution_options={"synchronize_session": False}))
     return allowed
 
 
 def run_log_paths(conn, run_ids: list[int]) -> list[dict]:
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT id,task_id,log_file FROM {store._table('operation_runs')} WHERE id=ANY(%s)",
-            (run_ids,))
-        return list(cur.fetchall())
+    return rows(conn, select(Run.id, Run.task_id, Run.log_file).where(Run.id.in_(run_ids)))

@@ -5,13 +5,15 @@ from core.storage.operations import common
 from core.storage.operations import diagnostic_revisions as revisions
 from core.storage.operations.diagnostic_history_sources import attach_registration_source_cur, history_input_fingerprint_sql
 from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
+from sqlalchemy import and_, or_, select
+from core.storage.orm.operation_entities import DiagnosticRevision, OperationRun
+from core.storage.orm.operation_commands import columns, first, rows
 
 
 def read_run_cur(cur, run_id, *, lock=False):
     identity = int(revisions.positive_id(run_id))
-    cur.execute(f"SELECT r.source_system FROM {common._table('operation_runs')} r WHERE r.id=%s" +
-                (" FOR UPDATE OF r" if lock else ""), (identity,))
-    owner = cur.fetchone()
+    statement = select(OperationRun.source_system).where(OperationRun.id == identity)
+    owner = first(cur.connection, statement.with_for_update(of=OperationRun) if lock else statement)
     if owner is None:
         return None
     # 与最终 CAS 共用来源选择；原生 Run 不依赖任何可选旧来源表。
@@ -38,15 +40,15 @@ def set_readonly_cur(cur):
 
 
 def terminal_ids_cur(cur, *, after, limit):
-    cur.execute(f"SELECT id FROM {common._table('operation_runs')} WHERE id>%s "
-                f"AND (status IN ({common._TERMINAL_STATUS_SQL}) OR "
-                "(source_system='registration_jobs' AND status IN ('request_unknown','manual_reconcile'))) ORDER BY id LIMIT %s", (after, limit))
-    return [str(row["id"]) for row in cur.fetchall()]
+    selected = rows(cur.connection, select(OperationRun.id).where(OperationRun.id > after, or_(
+        OperationRun.status.in_(common._TERMINAL_STATUSES), and_(OperationRun.source_system == "registration_jobs",
+        OperationRun.status.in_(("request_unknown", "manual_reconcile"))),
+    )).order_by(OperationRun.id).limit(limit))
+    return [str(row["id"]) for row in selected]
 
 
 def revision_run_cur(cur, audit_id):
-    cur.execute(f"SELECT run_id FROM {common._table('operation_diagnostic_revisions')} WHERE id=%s", (audit_id,))
-    return cur.fetchone()
+    return first(cur.connection, select(DiagnosticRevision.run_id).where(DiagnosticRevision.id == audit_id))
 
 
 def lock_batch_cur(cur, batch_key):
@@ -54,10 +56,8 @@ def lock_batch_cur(cur, batch_key):
 
 
 def previous_change_cur(cur, key):
-    cur.execute(f"SELECT * FROM {common._table('operation_diagnostic_revisions')} WHERE change_key=%s", (key,))
-    return cur.fetchone()
+    return first(cur.connection, select(*columns(DiagnosticRevision)).where(DiagnosticRevision.change_key == key))
 
 
 def count_applied_cur(cur, batch_key):
-    cur.execute(f"SELECT to_revision FROM {common._table('operation_diagnostic_revisions')} WHERE batch_key=%s", (batch_key,))
-    return len(cur.fetchall())
+    return len(rows(cur.connection, select(DiagnosticRevision.to_revision).where(DiagnosticRevision.batch_key == batch_key)))

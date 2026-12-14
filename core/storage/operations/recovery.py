@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations import projection as _projection
 from core.storage.operations import recovery_projection, recovery_runs
@@ -24,6 +25,10 @@ from core.storage.operations.recovery_reads import (
     list_reconciliation_accounts,
     mark_runtime_run_projection_reconciled,
 )
+from sqlalchemy import func, literal_column
+from core.storage.orm.operation_runtime_entities import OperationDependency
+from core.storage.orm.operation_commands import change
+from core.storage.orm.record_statements import trusted_clause
 
 _SETTLEMENT_RECOVERY_LOCK = threading.RLock()
 _SETTLEMENT_RECOVERY_CURSOR: dict[str, str] = {}
@@ -100,19 +105,13 @@ def recover_stale_task_dependencies(*, stale_after_seconds: int = 15 * 60) -> in
     age = max(1, int(stale_after_seconds))
     with _common._connect() as conn, conn.cursor() as cur:
         permits.admission_lock(conn)
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_task_dependencies')}
-            SET status='ready', next_attempt_at=now(), updated_at=now(),
-                last_error=COALESCE(last_error, 'dispatcher claim timed out')
-            WHERE status='running'
-              AND updated_at < now() - (%s * interval '1 second')
-              AND NOT EXISTS (SELECT 1 FROM {_common._permit_table()} p
-                WHERE p.execution_key='operation_dependency:' || id::text AND p.released_at IS NULL)
-            """,
-            (age,),
-        )
-        return cur.rowcount
+        return change(conn, OperationDependency, {
+            "status": "ready", "next_attempt_at": func.now(), "updated_at": func.now(),
+            "last_error": func.coalesce(OperationDependency.last_error, "dispatcher claim timed out"),
+        }, OperationDependency.status == "running",
+            OperationDependency.updated_at < func.now() - age * literal_column("interval '1 second'"),
+            trusted_clause(f"NOT EXISTS (SELECT 1 FROM {_common._permit_table()} p "
+                           "WHERE p.execution_key='operation_dependency:' || id::text AND p.released_at IS NULL)"))
 
 
 def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> int:
@@ -137,7 +136,7 @@ def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> i
         recovery_projection.project_orphaned_codex_accounts_cur(cur, recovered)
         _projection._refresh_batches(cur, [row.get("batch_id") for row in recovered])
         for managed in managed_targets.values():
-            bulk_execution.changed(conn, managed, event_kind="recovered")
+            bulk_execution.changed(bulk_fact_work(conn), managed, event_kind="recovered")
     if ready_dependencies:
         from core.operations import task_gateway
 

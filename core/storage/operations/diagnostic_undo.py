@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from core.storage.operations import common, diagnostic_revisions as revisions
+from sqlalchemy import select
+from core.storage.orm.operation_entities import DiagnosticRevision
+from core.storage.orm.operation_commands import columns, first
 
 
 def undo_diagnostic_correction_cur(cur, *, run_id: int, target_audit_id: int, change_key: str,
@@ -13,8 +16,7 @@ def undo_diagnostic_correction_cur(cur, *, run_id: int, target_audit_id: int, ch
     # 重放在重新准备之前处理，否则本次撤销已经追加的版本会被误判为后续修改。
     cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
         (f"{common._schema_name()}:diagnostic-change:{change_key}",))
-    cur.execute(f"SELECT * FROM {common._table('operation_diagnostic_revisions')} WHERE change_key=%s", (change_key,))
-    prior = cur.fetchone()
+    prior = first(cur.connection, select(*columns(DiagnosticRevision)).where(DiagnosticRevision.change_key == change_key))
     if prior:
         if (str(prior["run_id"]) != run_id or prior["rule_id"] != "restore_original"
                 or str((prior["rule_context"] or {}).get("target_audit_id")) != target_audit_id

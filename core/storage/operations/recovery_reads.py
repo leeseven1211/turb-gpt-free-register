@@ -5,6 +5,15 @@ from typing import Any, Iterable
 
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
+from sqlalchemy import bindparam, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import aliased
+from core.storage.orm.operation_entities import OperationRun, OperationTask
+from core.storage.orm.operation_commands import columns, first, rows as entity_rows
+from core.storage.orm.record_statements import trusted_clause
+
+r = aliased(OperationRun, name="r")
+t = aliased(OperationTask, name="t")
 
 
 def list_interrupted_runtime_runs(
@@ -25,40 +34,23 @@ def list_interrupted_runtime_runs(
         params.append(str(task_type))
     params.append(max(1, min(5000, int(limit or 500))))
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT r.*, t.task_type, t.email_snapshot, t.trigger, t.parent_task_id
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE {' AND '.join(clauses)}
-            ORDER BY r.id
-            LIMIT %s
-            """,
-            tuple(params),
-        )
-        return [_common._row(dict(row)) or {} for row in cur.fetchall()]
+        selected = entity_rows(conn, select(*columns(r), t.task_type, t.email_snapshot, t.trigger, t.parent_task_id).join(
+            t, t.id == r.task_id,
+        ).where(trusted_clause(" AND ".join(clauses), params[:-1])).order_by(r.id).limit(params[-1]))
+        return [_common._row(row) or {} for row in selected]
 
 
 def mark_runtime_run_projection_reconciled(run_id: int, *, repaired_count: int = 0) -> bool:
     """标记一次中断 Run 的业务投影已经收口，避免周期重复扫描。"""
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')}
-            SET result_summary=COALESCE(result_summary, '{{}}'::jsonb) ||
-                jsonb_build_object(
-                    'projection_reconciled', true,
-                    'projection_reconciled_count', %s
-                )
-            WHERE id=%s
-              AND status='interrupted'
-              AND result_summary->>'recovery_reason'='worker_restart'
-            RETURNING id
-            """,
-            (max(0, int(repaired_count or 0)), int(run_id)),
-        )
-        return cur.fetchone() is not None
+        statement = update(OperationRun).values(result_summary=func.coalesce(
+            OperationRun.result_summary, bindparam("empty_summary", {}, type_=JSONB),
+        ).op("||")({"projection_reconciled": True, "projection_reconciled_count": max(0, int(repaired_count or 0))})).where(
+            OperationRun.id == int(run_id), OperationRun.status == "interrupted",
+            OperationRun.result_summary["recovery_reason"].astext == "worker_restart",
+        ).returning(OperationRun.id)
+        return first(conn, statement) is not None
 
 
 def has_active_runtime_operations(
@@ -83,17 +75,9 @@ def has_active_runtime_operations(
         clauses.append("t.source_system = ANY(%s)")
         params.append(values)
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT 1
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE {' AND '.join(clauses)}
-            LIMIT 1
-            """,
-            tuple(params),
-        )
-        return cur.fetchone() is not None
+        return first(conn, select(r.id).join(t, t.id == r.task_id).where(
+            trusted_clause(" AND ".join(clauses), params),
+        ).limit(1)) is not None
 
 
 def list_active_runtime_recovery_exclusions(
@@ -125,18 +109,10 @@ def list_active_runtime_recovery_exclusions(
         clauses.append("t.source_system = ANY(%s)")
         params.append(values)
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT DISTINCT t.account_id, t.source_system, t.source_id,
-                            t.task_type,
-                            NULLIF(t.data->>'source_job_id', '') AS source_job_id
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE {' AND '.join(clauses)}
-            """,
-            tuple(params),
-        )
-        rows = cur.fetchall()
+        rows = entity_rows(conn, select(t.account_id, t.source_system, t.source_id, t.task_type,
+            func.nullif(t.data["source_job_id"].astext, "").label("source_job_id")).select_from(r).join(
+                t, t.id == r.task_id,
+            ).where(trusted_clause(" AND ".join(clauses), params)).distinct())
     account_ids = sorted({
         int(row["account_id"])
         for row in rows
@@ -232,32 +208,17 @@ def list_reconciliation_accounts(
     )
     params.append(effective_limit)
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            WITH candidates AS (
-                SELECT DISTINCT ON (t.account_id)
-                       t.account_id, t.id AS task_id, t.status AS task_status,
-                       r.id AS run_id, r.status AS run_status,
-                       r.data->'remote_intent'->>'action' AS remote_action,
-                       COALESCE(r.data->'remote_intent'->>'receipt_state',
-                                r.data->'remote_intent'->>'state') AS remote_intent_state,
-                       r.result_summary
-                FROM {_common._table('operation_tasks')} t
-                JOIN {_common._table('operation_runs')} r ON r.task_id=t.id
-                WHERE {' AND '.join(clauses)}
-                ORDER BY t.account_id, r.id DESC
-            )
-            SELECT account_id, task_id, task_status, run_id, run_status,
-                   remote_action, remote_intent_state, result_summary
-            FROM candidates
-            ORDER BY account_id
-            LIMIT %s
-            """,
-            tuple(params),
-        )
+        candidates = select(t.account_id, t.id.label("task_id"), t.status.label("task_status"),
+            r.id.label("run_id"), r.status.label("run_status"), r.data["remote_intent"]["action"].astext.label("remote_action"),
+            func.coalesce(r.data["remote_intent"]["receipt_state"].astext,
+                          r.data["remote_intent"]["state"].astext).label("remote_intent_state"),
+            r.result_summary).join(r, r.task_id == t.id).where(trusted_clause(" AND ".join(clauses), params[:-1])).distinct(
+                t.account_id,
+            ).order_by(t.account_id, r.id.desc()).cte("candidates")
+        selected = entity_rows(conn, select(candidates).order_by(candidates.c.account_id).limit(params[-1]))
         rows = []
         seen_accounts: set[int] = set()
-        for raw in cur.fetchall():
+        for raw in selected:
             row = dict(raw)
             account_id = int(row["account_id"]) if row.get("account_id") else None
             if account_id is None or account_id in seen_accounts:

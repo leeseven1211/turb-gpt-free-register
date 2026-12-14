@@ -1,5 +1,6 @@
 """Rollback only an admitted dependency whose business callback never started."""
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common
 
 
@@ -8,7 +9,7 @@ def requeue_dependency(dependency_id: int, *, permit_id: str, execution_id: str,
     # Dependencies have no execution_id column. The existing unreleased permit
     # plus the exact claimed attempt fences this transition without new DDL.
     with common._connect() as conn, conn.cursor() as cur, bulk_execution.dependency_update(
-            conn, dependency_id=int(dependency_id)):
+            bulk_fact_work(conn), dependency_id=int(dependency_id)):
         cur.execute(
             f"""SELECT permit_id FROM {common._table('operation_execution_permits')}
                 WHERE permit_id=%s AND execution_id=%s AND execution_key=%s

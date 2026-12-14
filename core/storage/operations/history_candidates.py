@@ -6,6 +6,9 @@ from datetime import datetime
 
 from core.storage.operations import common
 from core.storage.operations.common import _table as table
+from sqlalchemy import select, tuple_
+from core.storage.orm.operation_entities import OperationBatch, OperationRun, OperationTask
+from core.storage.orm.operation_commands import rows
 
 
 def _eligible_tasks():
@@ -100,14 +103,11 @@ class ScanPosition:
 def _candidate_page(cur, relation, eligibility, alias, cutoff, limit, after):
     # Evaluate the joins only for this page. A LIMIT after the joins can scan the
     # entire protected history without returning a cursor before the SQL deadline.
-    sql = f"""SELECT id, completed_at FROM {table(relation)}
-        WHERE status IN ({common._TERMINAL_STATUS_SQL}) AND completed_at < %s"""
-    params = [cutoff]
+    model = {"operation_tasks": OperationTask, "operation_batches": OperationBatch}[relation]
+    statement = select(model.id, model.completed_at).where(model.status.in_(common._TERMINAL_STATUSES), model.completed_at < cutoff)
     if after:
-        sql += ' AND (completed_at, id) > (%s, %s)'
-        params.extend(after)
-    cur.execute(sql + ' ORDER BY completed_at,id LIMIT %s', (*params, limit))
-    page = cur.fetchall()
+        statement = statement.where(tuple_(model.completed_at, model.id) > tuple_(*after))
+    page = rows(cur.connection, statement.order_by(model.completed_at, model.id).limit(limit))
     if not page:
         return [], None
     next_key = (page[-1]['completed_at'], page[-1]['id']) if len(page) == limit else None
@@ -126,18 +126,15 @@ def _candidates(cutoff, limit, after):
         )
         proposed = _ids(candidates)
         if proposed:
-            runs = f"SELECT task_id,id FROM {table('operation_runs')} WHERE task_id=ANY(%s) ORDER BY id"
-            cur.execute(runs, (proposed,))
-            seen = {(r['task_id'], r['id']) for r in cur.fetchall()}
-            cur.execute(runs + ' FOR UPDATE SKIP LOCKED', (proposed,))
-            held = {(r['task_id'], r['id']) for r in cur.fetchall()}
+            runs = select(OperationRun.task_id, OperationRun.id).where(OperationRun.task_id.in_(proposed)).order_by(OperationRun.id)
+            seen = {(r['task_id'], r['id']) for r in rows(conn, runs)}
+            held = {(r['task_id'], r['id']) for r in rows(conn, runs.with_for_update(skip_locked=True))}
             busy = {task for task, _ in seen ^ held}
-            cur.execute(f"SELECT id FROM {table('operation_tasks')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED",
-                        ([i for i in proposed if i not in busy],))
-            held_tasks = set(_ids(cur.fetchall()))
+            held_tasks = set(_ids(rows(conn, select(OperationTask.id).where(OperationTask.id.in_(
+                [i for i in proposed if i not in busy],
+            )).order_by(OperationTask.id).with_for_update(skip_locked=True))))
             # A Run may have committed between probing Runs and locking their parents.
-            cur.execute(runs, (proposed,))
-            busy.update(task for task, _ in held ^ {(r['task_id'], r['id']) for r in cur.fetchall()})
+            busy.update(task for task, _ in held ^ {(r['task_id'], r['id']) for r in rows(conn, runs)})
             busy.update(set(proposed) - held_tasks)
         else:
             busy = set()
@@ -145,9 +142,9 @@ def _candidates(cutoff, limit, after):
             cur, 'operation_batches', _eligible_batches(), 'b', cutoff, limit, after.batches if after else None,
         )
         proposed_batches = _ids(batches)
-        cur.execute(f"SELECT id FROM {table('operation_batches')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED",
-                    (proposed_batches,))
-        empty_batches = _ids(cur.fetchall())
+        empty_batches = _ids(rows(conn, select(OperationBatch.id).where(OperationBatch.id.in_(proposed_batches)).order_by(
+            OperationBatch.id,
+        ).with_for_update(skip_locked=True)))
     cursor = ScanPosition(task_key, batch_key) if task_key or batch_key else None
     available = [r for r in candidates if r['id'] not in busy]
     return available, empty_batches, len(busy) + len(proposed_batches) - len(empty_batches), cursor

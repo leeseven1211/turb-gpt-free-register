@@ -12,6 +12,9 @@ from core.storage.operations.diagnostic_reads import apply_read_state, stored_di
 from core.storage.operations.task_reads_common import (
     _task_read_connection,
 )
+from sqlalchemy import func, select
+from core.storage.orm.operation_entities import OperationEvent as Event, OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_commands import columns, first, rows
 
 
 _PROGRESS_SNAPSHOT_CACHE: dict[int, tuple[float, tuple, dict]] = {}
@@ -29,11 +32,7 @@ _PROGRESS_SNAPSHOT_CACHE_TTL = 300.0
 def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) -> dict:
     """Build progress from the complete selected Run, independent of event pages."""
     with _task_read_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, task_type, team_id FROM {_common._table('operation_tasks')} WHERE id=%s",
-            (int(task_id),),
-        )
-        task = cur.fetchone()
+        task = first(conn, select(Task.id, Task.task_type, Task.team_id).where(Task.id == int(task_id)))
         if not task:
             raise LookupError("任务不存在")
         cur.execute(
@@ -45,17 +44,10 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         run_row = cur.fetchone()
         if not run_row:
             raise LookupError("执行实例不存在")
-        cur.execute(
-            f"""
-            SELECT e.*, r.run_no
-            FROM {_common._table('operation_events')} e
-            LEFT JOIN {_common._table('operation_runs')} r ON r.id=e.run_id
-            WHERE e.task_id=%s AND e.run_id=%s
-            ORDER BY e.created_at, e.id
-            """,
-            (int(task_id), int(run_id)),
-        )
-        events = [_common._normalize_compatibility_event(_common._read_event(dict(row))) for row in cur.fetchall()]
+        selected = rows(conn, select(*columns(Event), Run.run_no).outerjoin(Run, Run.id == Event.run_id).where(
+            Event.task_id == int(task_id), Event.run_id == int(run_id),
+        ).order_by(Event.created_at, Event.id))
+        events = [_common._normalize_compatibility_event(_common._read_event(row)) for row in selected]
         events.sort(key=_common._event_time_sort_key)
         run = apply_read_state(_common._normalize_compatibility_run(_common._row(dict(run_row)) or {}))
         internal_status = run.get("status")
@@ -136,14 +128,12 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
         if not runs:
             return {}
         run_ids = [int(run["id"]) for run in runs]
-        cur.execute(
-            f"SELECT run_id, MAX(id) AS last_event_id "
-            f"FROM {_common._table('operation_events')} WHERE run_id=ANY(%s) GROUP BY run_id",
-            (run_ids,),
-        )
+        selected = rows(conn, select(Event.run_id, func.max(Event.id).label("last_event_id")).where(
+            Event.run_id.in_(run_ids),
+        ).group_by(Event.run_id))
         last_event_ids = {
             int(row["run_id"]): int(row["last_event_id"] or 0)
-            for row in cur.fetchall()
+            for row in selected
         }
 
         now = time.monotonic()
@@ -167,12 +157,8 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
         by_run: dict[int, list[dict]] = {}
         pending_ids = [int(run["id"]) for run in pending]
         if pending_ids:
-            cur.execute(
-                f"SELECT * FROM {_common._table('operation_events')} "
-                "WHERE run_id=ANY(%s) ORDER BY created_at, id",
-                (pending_ids,),
-            )
-            for raw in cur.fetchall():
+            selected = rows(conn, select(*columns(Event)).where(Event.run_id.in_(pending_ids)).order_by(Event.created_at, Event.id))
+            for raw in selected:
                 event = _common._normalize_compatibility_event(_common._read_event(dict(raw)))
                 by_run.setdefault(int(event["run_id"]), []).append(event)
 

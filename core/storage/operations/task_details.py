@@ -7,12 +7,17 @@ from core.operations.stages import flow_for
 from core.storage.operations import common as _common, schema as _schema
 from core.storage.operations.diagnostic_reads import apply_read_state, stored_diagnostic_sql
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations.task_reads_common import (
     _task_read_connection,
 )
 from core.storage.operations.task_read_page import (
     _attach_plan_failure_summaries,
 )
+from sqlalchemy import func, select
+from core.storage.orm.operation_entities import OperationBatch as Batch, OperationEvent as Event
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_commands import by_id, columns, first, rows
 
 
 def list_batches(*, limit: int = 50, team_id: int | None = None) -> list[dict]:
@@ -68,18 +73,12 @@ def get_task_types(task_ids: Iterable[int]) -> dict[int, str]:
 
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT id, task_type
-            FROM {_common._table('operation_tasks')}
-            WHERE id=ANY(%s)
-              AND lower(COALESCE(data->>'deleted_by_user', '')) <> 'true'
-            """,
-            (sorted(normalized),),
-        )
+        selected = rows(conn, select(Task.id, Task.task_type).where(
+            Task.id.in_(sorted(normalized)), func.lower(func.coalesce(Task.data["deleted_by_user"].astext, "")) != "true",
+        ))
         return {
             int(row["id"]): str(row.get("task_type") or "")
-            for row in cur.fetchall()
+            for row in selected
         }
 
 
@@ -97,32 +96,18 @@ def get_run_task_links(run_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
         return {}
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT r.id AS run_id, t.id AS task_id, t.task_type, t.account_id
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.id=ANY(%s)
-              AND lower(COALESCE(t.data->>'deleted_by_user', '')) <> 'true'
-            """,
-            (sorted(normalized),),
-        )
-        return {int(row["run_id"]): dict(row) for row in cur.fetchall()}
+        selected = rows(conn, select(Run.id.label("run_id"), Task.id.label("task_id"), Task.task_type, Task.account_id).join(
+            Task, Task.id == Run.task_id,
+        ).where(Run.id.in_(sorted(normalized)), func.lower(func.coalesce(Task.data["deleted_by_user"].astext, "")) != "true"))
+        return {int(row["run_id"]): row for row in selected}
 
 
 def get_task(task_id: int, *, include_events: bool = True, for_display: bool = False) -> dict | None:
     """读取已保存结果；公开展示选最新 Run，内部动作仍选当前活动 Run。"""
     with _task_read_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT t.*, b.batch_uuid, b.title AS batch_title, b.batch_type
-            FROM {_common._table('operation_tasks')} t
-            LEFT JOIN {_common._table('operation_batches')} b ON b.id=t.batch_id
-            WHERE t.id=%s
-            """,
-            (int(task_id),),
-        )
-        task = cur.fetchone()
+        task = first(conn, select(*columns(Task), Batch.batch_uuid, Batch.title.label("batch_title"), Batch.batch_type).outerjoin(
+            Batch, Batch.id == Task.batch_id,
+        ).where(Task.id == int(task_id)))
         if not task or _common._task_is_user_deleted(dict(task)):
             return None
         cur.execute(
@@ -134,16 +119,10 @@ def get_task(task_id: int, *, include_events: bool = True, for_display: bool = F
         runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {})) for row in cur.fetchall()]
         events: list[dict] = []
         if include_events:
-            cur.execute(
-                f"""
-                SELECT e.*, r.run_no
-                FROM {_common._table('operation_events')} e
-                LEFT JOIN {_common._table('operation_runs')} r ON r.id=e.run_id
-                WHERE e.task_id=%s ORDER BY e.created_at, e.id
-                """,
-                (int(task_id),),
-            )
-            events = [_common._normalize_compatibility_event(_common._read_event(dict(row))) for row in cur.fetchall()]
+            selected = rows(conn, select(*columns(Event), Run.run_no).outerjoin(Run, Run.id == Event.run_id).where(
+                Event.task_id == int(task_id),
+            ).order_by(Event.created_at, Event.id))
+            events = [_common._normalize_compatibility_event(_common._read_event(row)) for row in selected]
             events.sort(key=_common._event_time_sort_key)
         cur.execute(
             f"""
@@ -157,16 +136,15 @@ def get_task(task_id: int, *, include_events: bool = True, for_display: bool = F
         resources = [_common._row(dict(row)) or {} for row in cur.fetchall()]
         attempt = None
         if task.get("attempt_id"):
+            # 注册事实迁移可追加列，旧 operation-only schema 仍需保留原详情形状。
             cur.execute(f"SELECT * FROM {_common._table('registration_attempts')} WHERE id=%s", (int(task["attempt_id"]),))
             raw_attempt = cur.fetchone()
             attempt = _common._row(dict(raw_attempt)) if raw_attempt else None
         parent = None
         if task.get("parent_task_id"):
-            cur.execute(
-                f"SELECT id, task_uuid, task_type, status, target_status FROM {_common._table('operation_tasks')} WHERE id=%s",
-                (int(task["parent_task_id"]),),
-            )
-            raw_parent = cur.fetchone()
+            raw_parent = first(conn, select(Task.id, Task.task_uuid, Task.task_type, Task.status, Task.target_status).where(
+                Task.id == int(task["parent_task_id"]),
+            ))
             parent = _common._row(dict(raw_parent)) if raw_parent else None
         if task.get("task_type") == "plan_check":
             for run in runs:
@@ -186,8 +164,8 @@ def get_task(task_id: int, *, include_events: bool = True, for_display: bool = F
     with _common._connect() as conn:
         _common._attach_admission_wait(runs, conn=conn, run_rows=True)
         _common._attach_admission_wait([result], conn=conn)
-        bulk_execution.attach_context(conn, runs, run_rows=True)
-        bulk_execution.attach_context(conn, [result])
+        bulk_execution.attach_context(bulk_fact_work(conn), runs, run_rows=True)
+        bulk_execution.attach_context(bulk_fact_work(conn), [result])
     return result
 
 
@@ -211,19 +189,11 @@ def find_task_by_source(
     """按任务来源查找；显式兼容已迁到 Run 的执行来源。"""
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {_common._table('operation_tasks')} WHERE source_system=%s AND source_id=%s",
-            (str(source_system), str(source_id)),
-        )
-        raw = cur.fetchone()
+        raw = first(conn, select(*columns(Task)).where(Task.source_system == str(source_system), Task.source_id == str(source_id)))
         if raw is None and include_runs:
-            cur.execute(
-                f"SELECT t.* FROM {_common._table('operation_tasks')} t "
-                f"JOIN {_common._table('operation_runs')} r ON r.task_id=t.id "
-                "WHERE r.source_system=%s AND r.source_id=%s ORDER BY r.id DESC LIMIT 1",
-                (str(source_system), str(source_id)),
-            )
-            raw = cur.fetchone()
+            raw = first(conn, select(*columns(Task)).join(Run, Run.task_id == Task.id).where(
+                Run.source_system == str(source_system), Run.source_id == str(source_id),
+            ).order_by(Run.id.desc()).limit(1))
         return _common._row(dict(raw)) if raw else None
 
 
@@ -231,17 +201,9 @@ def find_account_request_receipts(request_key: str) -> list[dict[str, str]]:
     """读取已持久化的任务和初次执行编号，回执查询不创建或重跑任务。"""
     prefix = account_receipts.source_prefix(request_key)
     with _task_read_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT task.id AS task_id, run.id AS run_id
-            FROM {_common._table('operation_tasks')} task
-            JOIN {_common._table('operation_runs')} run ON run.task_id=task.id AND run.run_no=1
-            WHERE task.source_system='native_operations'
-              AND task.source_id >= %s AND task.source_id < %s
-              AND starts_with(task.source_id, %s)
-              AND lower(COALESCE(task.data->>'deleted_by_user', '')) <> 'true'
-            ORDER BY task.id
-            """,
-            (prefix, account_receipts.source_prefix_end(request_key), prefix + ":"),
-        )
-        return [{"task_id": str(row["task_id"]), "run_id": str(row["run_id"])} for row in cur.fetchall()]
+        selected = rows(conn, select(Task.id.label("task_id"), Run.id.label("run_id")).join(
+            Run, (Run.task_id == Task.id) & (Run.run_no == 1),
+        ).where(Task.source_system == "native_operations", Task.source_id >= prefix,
+                Task.source_id < account_receipts.source_prefix_end(request_key), func.starts_with(Task.source_id, prefix + ":"),
+                func.lower(func.coalesce(Task.data["deleted_by_user"].astext, "")) != "true").order_by(Task.id))
+        return [{"task_id": str(row["task_id"]), "run_id": str(row["run_id"])} for row in selected]

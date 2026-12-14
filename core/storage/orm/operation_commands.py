@@ -1,7 +1,7 @@
 """任务实体的有限会话辅助；会话复用调用方连接及事务。"""
 from contextlib import contextmanager
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import Text, cast, func, insert, select, update
 
 from core.storage.orm.session import orm_session
 
@@ -44,3 +44,8 @@ def change(connection, model, values, *conditions):
     with operation_session(connection) as session:
         return session.execute(update(model).values(**values).where(*conditions),
                                execution_options={"synchronize_session": False}).rowcount
+
+
+def jsonb_object(*values):
+    """多态 JSON 函数的字符串常量显式为 text，不新增数据库读取。"""
+    return func.jsonb_build_object(*(cast(value, Text) if isinstance(value, str) else value for value in values))

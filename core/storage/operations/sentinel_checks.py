@@ -6,6 +6,9 @@ import re
 
 from core.storage import records
 from core.storage.operations import common, schema
+from sqlalchemy import select
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_commands import first, rows
 
 _KEY = re.compile(r"^[0-9a-f]{64}$")
 _ACTIVE = "'queued','running','cancelling','settling','stopping','waiting'"
@@ -24,16 +27,10 @@ def active_check(cache_key, *, conn=None):
     with (nullcontext(conn) if conn is not None else common._connect()) as active, active.cursor() as cur:
         # Filter the Run state, not a potentially lagging Task projection.
         # Read any active run for this cache, including a queued explicit retry.
-        cur.execute(f"""
-            SELECT r.task_id, r.id AS run_id, r.status
-            FROM {common._table('operation_tasks')} AS t
-            JOIN {common._table('operation_runs')} AS r ON r.task_id = t.id
-            WHERE t.task_type = %s AND r.data->>'cache_key' = %s
-              AND r.status IN ({_ACTIVE})
-            ORDER BY r.id DESC LIMIT 1
-        """, ("sentinel_maintenance_check", cache_key))
-        row = cur.fetchone()
-        return dict(row) if row else None
+        return first(active, select(Run.task_id, Run.id.label("run_id"), Run.status).join(Task, Task.id == Run.task_id).where(
+            Task.task_type == "sentinel_maintenance_check", Run.data["cache_key"].astext == cache_key,
+            Run.status.in_(("queued", "running", "cancelling", "settling", "stopping", "waiting")),
+        ).order_by(Run.id.desc()).limit(1))
 
 
 def request_check(cache_key, *, create):
@@ -52,14 +49,9 @@ def request_check(cache_key, *, create):
 
 
 def active_checks_many(conn, cache_keys: list[str]) -> dict[str, dict]:
-    with conn.cursor() as cur:
-        cur.execute(f"""SELECT DISTINCT ON (r.data->>'cache_key') r.task_id,r.id AS run_id,r.status,
-                r.data->>'cache_key' AS cache_key
-            FROM {common._table('operation_tasks')} task
-            JOIN {common._table('operation_runs')} r ON r.task_id=task.id
-            WHERE task.task_type='sentinel_maintenance_check'
-              AND r.data->>'cache_key'=ANY(%s)
-              AND r.status=ANY(%s)
-            ORDER BY r.data->>'cache_key',r.id DESC""",
-            (cache_keys, list(common._ACTIVE_RUN_STATUSES)))
-        return {row["cache_key"]: dict(row) for row in cur.fetchall()}
+    cache = Run.data["cache_key"].astext
+    selected = rows(conn, select(Run.task_id, Run.id.label("run_id"), Run.status, cache.label("cache_key")).join(
+        Task, Task.id == Run.task_id,
+    ).where(Task.task_type == "sentinel_maintenance_check", cache.in_(cache_keys),
+            Run.status.in_(common._ACTIVE_RUN_STATUSES)).distinct(cache).order_by(cache, Run.id.desc()))
+    return {row["cache_key"]: row for row in selected}

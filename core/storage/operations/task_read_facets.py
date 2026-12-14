@@ -18,6 +18,10 @@ from core.storage.operations.task_read_run_selection import (
     _operation_task_current_run_relation_sql,
     _operation_task_query_base,
 )
+from sqlalchemy import func, select
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_commands import first
+from core.storage.orm.record_statements import trusted_clause
 
 
 _OPERATION_FACET_CACHE: dict[tuple, tuple[float, tuple, dict]] = {}
@@ -56,19 +60,16 @@ def clear_facet_cache() -> None:
 
 def _operation_facets_watermark(cur) -> tuple:
     """用仅走索引的轻量聚合生成分面缓存水位，避免对任务/运行表做顺序扫描。"""
-    tasks_tbl = _common._table("operation_tasks")
-    runs_tbl = _common._table("operation_runs")
-    cur.execute(
-        f"""
-        SELECT
-            COALESCE((SELECT MAX(id) FROM {tasks_tbl}), 0) AS max_task_id,
-            COALESCE((SELECT COUNT(*) FROM {tasks_tbl} WHERE task_deleted_by_user IS FALSE), 0) AS visible_tasks,
-            COALESCE((SELECT COUNT(*) FROM {tasks_tbl} WHERE status IN ('queued','running','waiting','stopping','cancelling','settling')), 0) AS active_tasks,
-            COALESCE((SELECT MAX(id) FROM {runs_tbl}), 0) AS max_run_id,
-            COALESCE((SELECT COUNT(*) FROM {runs_tbl} WHERE status IN ('queued','running','waiting','stopping','cancelling','settling')), 0) AS active_runs
-        """
+    active = ("queued", "running", "waiting", "stopping", "cancelling", "settling")
+    values = (
+        select(func.max(Task.id)).scalar_subquery(),
+        select(func.count()).select_from(Task).where(trusted_clause("task_deleted_by_user IS FALSE")).scalar_subquery(),
+        select(func.count()).select_from(Task).where(Task.status.in_(active)).scalar_subquery(),
+        select(func.max(Run.id)).scalar_subquery(),
+        select(func.count()).select_from(Run).where(Run.status.in_(active)).scalar_subquery(),
     )
-    row = cur.fetchone() or {}
+    names = ("max_task_id", "visible_tasks", "active_tasks", "max_run_id", "active_runs")
+    row = first(cur.connection, select(*(func.coalesce(value, 0).label(name) for name, value in zip(names, values)))) or {}
     return (
         int(row.get("max_task_id") or 0),
         int(row.get("visible_tasks") or 0),

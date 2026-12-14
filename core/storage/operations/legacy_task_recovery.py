@@ -19,8 +19,6 @@ def recover_interrupted(
 
     permits.ensure_tables()
     now = legacy._now()
-    tasks = legacy._table("account_action_tasks")
-    events = legacy._table("account_action_events")
     excluded_accounts = sorted({int(item) for item in (excluded_account_ids or ())})
     excluded_sources = sorted({str(item).strip() for item in (excluded_source_ids or ()) if str(item).strip()})
     where_parts = ["status IN ('queued','running')"]

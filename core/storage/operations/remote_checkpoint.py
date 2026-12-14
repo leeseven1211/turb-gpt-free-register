@@ -6,11 +6,15 @@ import uuid
 from typing import Any
 
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations.remote_checkpoint_fence import (
     _is_accountless_manual_upload,
     _remote_checkpoint_fence,
 )
+from sqlalchemy import func, insert, update
+from core.storage.orm.operation_entities import OperationEvent, OperationRun
+from core.storage.orm.operation_commands import columns, first, operation_session
 
 
 _REMOTE_INTENT_KINDS = frozenset({"remote_write", "read"})
@@ -39,21 +43,14 @@ def _remote_checkpoint_event(
     detail: dict[str, Any],
 ) -> None:
     event_uuid = uuid.uuid4().hex
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_events')} (
-            event_uuid, task_id, run_id, source_system, source_id,
-            level, stage, event_type, message, detail
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-        """,
-        (
-            event_uuid, int(run["task_id"]), int(run["id"]),
-            str(run.get("source_system") or "native_operations"), event_uuid,
-            "WARNING" if "unknown" in event_type else "INFO",
-            "reconcile" if "unknown" in event_type else "remote_request",
-            event_type, _common._text(message, 1400), _common._json(detail),
-        ),
-    )
+    with operation_session(cur.connection) as session:
+        session.execute(insert(OperationEvent).values(
+            event_uuid=event_uuid, task_id=int(run["task_id"]), run_id=int(run["id"]),
+            source_system=str(run.get("source_system") or "native_operations"), source_id=event_uuid,
+            level="WARNING" if "unknown" in event_type else "INFO",
+            stage="reconcile" if "unknown" in event_type else "remote_request",
+            event_type=event_type, message=_common._text(message, 1400), detail=_common._decode(_common._json(detail)),
+        ))
 
 
 def record_remote_intent(
@@ -77,7 +74,7 @@ def record_remote_intent(
     action_value = _common._text(action, 160).strip() or "remote_operation"
     request_value = _common._text(request_id, 240).strip() if request_id else ""
     safe_detail = _common._scrub(detail or {})
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(conn, int(run_id)):
+    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
         run = _remote_checkpoint_fence(
             cur, int(run_id), execution_id=execution_id, lease_token=lease_token,
             require_lease=kind == "remote_write",
@@ -116,16 +113,9 @@ def record_remote_intent(
             intent["request_id"] = request_value
         if safe_detail:
             intent["detail"] = safe_detail
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')}
-            SET data=data || %s::jsonb, heartbeat_at=now()
-            WHERE id=%s AND execution_id=%s
-            RETURNING *
-            """,
-            (_common._json({"remote_intent": intent}), int(run_id), str(execution_id)),
-        )
-        updated = dict(cur.fetchone())
+        updated = first(conn, update(OperationRun).values(
+            data=OperationRun.data.op("||")(_common._decode(_common._json({"remote_intent": intent}))), heartbeat_at=func.now(),
+        ).where(OperationRun.id == int(run_id), OperationRun.execution_id == str(execution_id)).returning(*columns(OperationRun)))
         _remote_checkpoint_event(
             cur, updated,
             event_type="remote.request_started",
@@ -211,7 +201,7 @@ def record_remote_receipt(
                 "confirmed receipt 必须明确 local_readback_confirmed=true"
             )
     safe_detail = _common._scrub(raw_detail)
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(conn, int(run_id)):
+    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
         run = _remote_checkpoint_fence(
             cur, int(run_id), execution_id=execution_id, lease_token=lease_token,
             require_lease=False,
@@ -254,19 +244,10 @@ def record_remote_receipt(
             receipt["request_id"] = request_value
         if safe_detail:
             receipt["detail"] = safe_detail
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')}
-            SET data=data || %s::jsonb, heartbeat_at=now()
-            WHERE id=%s AND execution_id=%s
-            RETURNING *
-            """,
-            (
-                _common._json({"remote_intent": intent, "remote_receipt": receipt}),
-                int(run_id), str(execution_id),
-            ),
-        )
-        updated = dict(cur.fetchone())
+        updated = first(conn, update(OperationRun).values(
+            data=OperationRun.data.op("||")(_common._decode(_common._json({"remote_intent": intent, "remote_receipt": receipt}))),
+            heartbeat_at=func.now(),
+        ).where(OperationRun.id == int(run_id), OperationRun.execution_id == str(execution_id)).returning(*columns(OperationRun)))
         _remote_checkpoint_event(
             cur, updated,
             event_type=(

@@ -3,6 +3,11 @@ from __future__ import annotations
 
 from core.storage import postgres, records
 from core.storage.operations import store as operations
+from sqlalchemy import select, true
+from sqlalchemy.orm import aliased
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_commands import first, rows
+from core.storage.orm.record_statements import trusted_clause
 
 
 def lock_sales_request(conn, key):
@@ -10,45 +15,31 @@ def lock_sales_request(conn, key):
 
 
 def read_sales_request(source_system, source_id, *, conn):
-    tasks = operations._table("operation_tasks")
-    runs = operations._table("operation_runs")
-    with conn.cursor() as cur:
-        cur.execute(f"""
-            SELECT t.id AS task_id, t.data, r.id AS run_id, r.status
-            FROM {tasks} t LEFT JOIN LATERAL (
-                SELECT id, status FROM {runs} WHERE task_id=t.id ORDER BY run_no DESC LIMIT 1
-            ) r ON TRUE
-            WHERE t.source_system=%s AND t.source_id=%s
-            """, (source_system, source_id))
-        return cur.fetchone()
+    latest = select(Run.id, Run.status).where(Run.task_id == Task.id).order_by(Run.run_no.desc()).limit(1).lateral()
+    return first(conn, select(Task.id.label("task_id"), Task.data, latest.c.id.label("run_id"), latest.c.status).outerjoin(
+        latest, true(),
+    ).where(Task.source_system == source_system, Task.source_id == source_id))
 
 
 def active_sales_payloads(task_type, source_system, *, conn):
-    tasks = operations._table("operation_tasks")
-    runs = operations._table("operation_runs")
-    with conn.cursor() as cur:
-        cur.execute(f"""
-            SELECT t.data
-            FROM {tasks} t JOIN {runs} r ON r.task_id=t.id
-            WHERE t.task_type=%s AND t.source_system=%s
-              AND r.status IN ('queued','running','cancelling','settling','stopping','waiting')
-            """, (task_type, source_system))
-        return [row["data"] for row in cur.fetchall()]
+    selected = rows(conn, select(Task.data).join(Run, Run.task_id == Task.id).where(
+        Task.task_type == task_type, Task.source_system == source_system,
+        Run.status.in_(("queued", "running", "cancelling", "settling", "stopping", "waiting")),
+    ))
+    return [row["data"] for row in selected]
 
 
 def list_sales_job_rows(task_type, source_system, *, limit):
     operations.init()
-    tasks = operations._table("operation_tasks")
-    runs = operations._table("operation_runs")
-    with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f"""
-            SELECT t.id, t.data, r.id AS run_id, r.status, r.result_summary,
-                   r.error_code, r.error_message, t.created_at, t.updated_at
-            FROM {tasks} t JOIN LATERAL (
-                SELECT id, status, result_summary, error_code, error_message, created_at
-                FROM {runs} WHERE task_id=t.id ORDER BY run_no DESC LIMIT 1
-            ) r ON TRUE
-            WHERE t.task_type=%s AND t.source_system=%s AND t.task_deleted_by_user IS FALSE
-            ORDER BY r.created_at DESC, r.id DESC LIMIT %s
-            """, (task_type, source_system, limit))
-        return cur.fetchall()
+    task = aliased(Task, name="t")
+    latest = select(Run.id, Run.status, Run.result_summary, Run.error_code, Run.error_message, Run.created_at).where(
+        Run.task_id == task.id,
+    ).order_by(Run.run_no.desc()).limit(1).lateral()
+    # 生成索引列只做谓词，不加载到实体返回值。
+    statement = select(task.id, task.data, latest.c.id.label("run_id"), latest.c.status, latest.c.result_summary,
+                       latest.c.error_code, latest.c.error_message, task.created_at, task.updated_at).join(
+        latest, true(),
+    ).where(task.task_type == task_type, task.source_system == source_system,
+            trusted_clause("t.task_deleted_by_user IS FALSE")).order_by(latest.c.created_at.desc(), latest.c.id.desc()).limit(limit)
+    with records.transaction() as conn:
+        return rows(conn, statement)

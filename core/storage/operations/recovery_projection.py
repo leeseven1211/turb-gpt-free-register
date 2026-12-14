@@ -7,6 +7,12 @@ from datetime import datetime
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import common as _common
 from core.storage.operations import runtime as _runtime
+from sqlalchemy import case, func, insert, select, update
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.orm.operation_runtime_entities import OperationResource as Resource, OperationDependency as Dependency
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import row_session
+from core.storage.orm.operation_commands import change, columns, rows, operation_session
 
 
 def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -> tuple[list[int], list[dict]]:
@@ -19,47 +25,24 @@ def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -
         for row in recovered
     }
     if task_ids:
-        cur.execute(
-            f"SELECT id, source_system FROM {_common._table('operation_tasks')} WHERE id = ANY(%s)",
-            (task_ids,),
-        )
-        source_by_task = {
-            int(row["id"]): str(row.get("source_system") or "native_operations")
-            for row in cur.fetchall()
-        }
+        source_by_task = {int(row["id"]): str(row.get("source_system") or "native_operations")
+                          for row in rows(cur.connection, select(Task.id, Task.source_system).where(Task.id.in_(task_ids)))}
         for row in recovered:
             recovered_status = status_by_task[int(row["task_id"])]
             category, code, error_message = _common._error_fields(
                 row.get("error_message"), stage="complete", task_type=str(row.get("task_type") or ""),
                 result_summary=_common._decode(row.get("result_summary")), task_status=recovered_status,
             )
-            cur.execute(
-                f"UPDATE {_common._table('operation_runs')} SET error_category=%s, error_code=%s WHERE id=%s",
-                (category, code, int(row["id"])),
-            )
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_tasks')}
-                SET status=%s,
-                    current_stage=%s,
-                    completed_at=now(),
-                    updated_at=now(),
-                    error_message=%s, error_category=%s, error_code=%s,
-                    target_status=CASE WHEN %s='attention_required'
-                        THEN 'attention_required' ELSE target_status END,
-                    next_actions=%s::jsonb
-                WHERE id=%s AND last_run_id=%s
-                """,
-                (
-                    recovered_status,
-                    "complete" if recovered_status == "attention_required" else "interrupted",
-                    error_message, category, code,
-                    recovered_status,
-                    _common._json([{"action": "retry", "label": "重新执行"}]),
-                    int(row["task_id"]), int(row["id"]),
-                ),
-            )
-            if cur.rowcount:
+            change(cur.connection, Run, {"error_category": category, "error_code": code}, Run.id == int(row["id"]))
+            changed = change(cur.connection, Task, {
+                "status": recovered_status,
+                "current_stage": "complete" if recovered_status == "attention_required" else "interrupted",
+                "completed_at": func.now(), "updated_at": func.now(),
+                "error_message": error_message, "error_category": category, "error_code": code,
+                "target_status": "attention_required" if recovered_status == "attention_required" else Task.target_status,
+                "next_actions": [{"action": "retry", "label": "重新执行"}],
+            }, Task.id == int(row["task_id"]), Task.last_run_id == int(row["id"]))
+            if changed:
                 current_task_ids.append(int(row["task_id"]))
         from core.operations.diagnostics.adapters.control import control_observation
         from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
@@ -69,51 +52,28 @@ def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -
             source_systems=tuple(sorted({str(row["source_system"]) for row in recovered})),
             include_legacy=False,
         )
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_resources')}
-            SET state='reconciliation_required',
-                detail=detail || '{{"reason":"worker_restart"}}'::jsonb
-            WHERE run_id = ANY(%s) AND state='acquired'
-            """,
-            (run_ids,),
-        )
+        change(cur.connection, Resource, {"state": "reconciliation_required",
+            "detail": Resource.detail.op("||")({"reason": "worker_restart"}),
+        }, Resource.run_id.in_(run_ids), Resource.state == "acquired")
         for row in recovered:
             recovered_status = status_by_task[int(row["task_id"])]
             event_uuid = uuid.uuid4().hex
-            cur.execute(
-                f"""
-                INSERT INTO {_common._table('operation_events')} (
-                    event_uuid, task_id, run_id, source_system, source_id,
-                    level, stage, event_type, message, detail
-                ) VALUES (%s, %s, %s, %s, %s,
-                          'WARNING', %s, %s, %s, %s::jsonb)
-                """,
-                (
-                    event_uuid, int(row["task_id"]), int(row["id"]),
-                    source_by_task.get(int(row["task_id"]), "native_operations"),
-                    event_uuid,
-                    "complete" if recovered_status == "attention_required" else "interrupted",
-                    "run.attention_required" if recovered_status == "attention_required" else "run.interrupted",
-                    str(row.get("error_message") or "执行进程已中断，当前步骤未完成"),
-                    _common._json({
-                        "reason": "worker_restart",
-                        "outcome": "request_unknown"
-                        if recovered_status == "attention_required" else "interrupted",
-                        "reconcile_required": recovered_status == "attention_required",
-                    }),
-                ),
-            )
+            with operation_session(cur.connection) as session:
+                session.execute(insert(Event).values(
+                    event_uuid=event_uuid, task_id=int(row["task_id"]), run_id=int(row["id"]),
+                    source_system=source_by_task.get(int(row["task_id"]), "native_operations"), source_id=event_uuid,
+                    level="WARNING", stage="complete" if recovered_status == "attention_required" else "interrupted",
+                    event_type="run.attention_required" if recovered_status == "attention_required" else "run.interrupted",
+                    message=str(row.get("error_message") or "执行进程已中断，当前步骤未完成"),
+                    detail=_common._decode(_common._json({"reason": "worker_restart",
+                        "outcome": "request_unknown" if recovered_status == "attention_required" else "interrupted",
+                        "reconcile_required": recovered_status == "attention_required"})),
+                ))
         if current_task_ids:
-            cur.execute(
-                f"""
-                SELECT DISTINCT parent_task_id
-                FROM {_common._table('operation_tasks')}
-                WHERE id = ANY(%s) AND parent_task_id IS NOT NULL
-                """,
-                (current_task_ids,),
-            )
-            for parent in cur.fetchall():
+            parents = rows(cur.connection, select(Task.parent_task_id).where(
+                Task.id.in_(current_task_ids), Task.parent_task_id.is_not(None),
+            ).distinct())
+            for parent in parents:
                 _runtime._reconcile_parent_task_cur(cur, int(parent["parent_task_id"]))
             from core.storage.operations import registration_completion
 
@@ -133,32 +93,15 @@ def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -
                     ]
                     if not source_task_ids:
                         continue
-                    cur.execute(
-                        f"""
-                        UPDATE {_common._table('operation_task_dependencies')} dependency
-                        SET status='ready', child_status=%s,
-                            child_result=%s::jsonb, ready_at=now(),
-                            next_attempt_at=NULL, last_error=NULL, updated_at=now()
-                        WHERE dependency.status='waiting'
-                          AND dependency.child_source_system=%s
-                          AND dependency.child_source_id = ANY(%s)
-                        RETURNING dependency.*
-                        """,
-                        (
-                            recovered_status,
-                            _common._json({
-                                "status": recovered_status,
-                                "reason": "worker_restart",
-                                "outcome": "request_unknown"
-                                if recovered_status == "attention_required" else "interrupted",
-                                "reconcile_required": recovered_status == "attention_required",
-                            }),
-                            source_system, source_task_ids,
-                        ),
-                    )
-                    ready_dependencies.extend(
-                        _common._row(dict(dependency)) or {} for dependency in cur.fetchall()
-                    )
+                    statement = update(Dependency).values(
+                        status="ready", child_status=recovered_status,
+                        child_result=_common._decode(_common._json({"status": recovered_status, "reason": "worker_restart",
+                            "outcome": "request_unknown" if recovered_status == "attention_required" else "interrupted",
+                            "reconcile_required": recovered_status == "attention_required"})),
+                        ready_at=func.now(), next_attempt_at=None, last_error=None, updated_at=func.now(),
+                    ).where(Dependency.status == "waiting", Dependency.child_source_system == source_system,
+                            Dependency.child_source_id.in_(source_task_ids)).returning(*columns(Dependency))
+                    ready_dependencies.extend(_common._row(dependency) or {} for dependency in rows(cur.connection, statement))
     return task_ids, ready_dependencies
 
 
@@ -176,20 +119,10 @@ def project_orphaned_codex_accounts_cur(cur, recovered: list[dict]) -> None:
                 else "interrupted"
             )
     for account_number, last_status in codex_status_by_account.items():
-        cur.execute(
-            f"""
-            UPDATE {postgres_store.qualified(record_store.ACCOUNTS.name)}
-            SET codex_execution_status='empty', codex_active_run_id=NULL,
-                codex_last_run_status=%s,
-                codex_status=CASE
-                    WHEN codex_status='success' THEN codex_status
-                    ELSE %s
-                END,
-                updated_at=%s
-            WHERE id=%s
-            """,
-            (
-                last_status, last_status,
-                datetime.now().isoformat(timespec="seconds"), account_number,
-            ),
-        )
+        account = record_model(record_store.ACCOUNTS)
+        with row_session(cur.connection) as session:
+            session.execute(update(account).values(
+                codex_execution_status="empty", codex_active_run_id=None, codex_last_run_status=last_status,
+                codex_status=case((account.codex_status == "success", account.codex_status), else_=last_status),
+                updated_at=datetime.now().isoformat(timespec="seconds"),
+            ).where(account.id == account_number), execution_options={"synchronize_session": False})
