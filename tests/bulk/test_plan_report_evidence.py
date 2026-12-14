@@ -1,4 +1,5 @@
 """Report facts must stay bound to this round, with missing evidence explicit."""
+from tests.storage_support import internal_value_observations as values
 from copy import deepcopy
 import unittest
 
@@ -108,7 +109,7 @@ class PlanReportEvidenceTests(unittest.TestCase):
         result = response()
         result["account_promotions"] *= 70
         result["account_promotions"].append({"plan": "plus", "kind": "free_trial", "eligible": True})
-        summary = _scrub(_plan_result_summary(result))
+        summary = values.scrub_operation_value(_plan_result_summary(result))
         out = self.normalize(summary)
         self.assertTrue(out["offer"]["has_offer"])
         self.assertFalse(out["offer"]["confirmed_none"])

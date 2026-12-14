@@ -1,4 +1,5 @@
 """纯协议补密码的执行、准入和持久任务接入。"""
+from tests.storage_support import internal_value_observations as values
 
 import unittest
 from unittest.mock import patch
@@ -66,7 +67,7 @@ class PasswordSetupReceiptTests(PasswordSetupFixture, unittest.TestCase):
         self.assertEqual("partial_success", runtime._safe_operation_result(result).status)
 
     def test_storage_preserves_only_password_policy_and_safe_outcome_metadata(self):
-        value = operation_store._scrub(
+        value = values.scrub_operation_value(
             {
                 "password_driver": "protocol",
                 "password_enabled": True,
@@ -109,7 +110,7 @@ class PasswordSetupReceiptTests(PasswordSetupFixture, unittest.TestCase):
             {"endpoint": "password_reset_send_otp", "exception_text": "fixture-private-error"},
         ):
             with self.subTest(diagnostics=diagnostics):
-                value = operation_store._scrub({
+                value = values.scrub_operation_value({
                     "password_setup": {"ok": False, "cause_diagnostics": diagnostics},
                 })
                 self.assertNotIn("cause_diagnostics", value["password_setup"])
@@ -154,7 +155,7 @@ class PasswordSetupReceiptTests(PasswordSetupFixture, unittest.TestCase):
         assert "cooldownUntil" not in public["cause_diagnostics"]
         assert "retryAfter" not in public["cause_diagnostics"]
 
-        stored = operation_store._scrub({
+        stored = values.scrub_operation_value({
             "password_setup": {
                 "ok": False,
                 "cause_diagnostics": diagnostics,

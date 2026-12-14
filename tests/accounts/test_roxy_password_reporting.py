@@ -1,4 +1,5 @@
 """Roxy 密码事实与邮箱、会话结果分别展示和持久化。"""
+from tests.storage_support import internal_value_observations as values
 from unittest.mock import Mock
 
 from core.accounts.liveness import service
@@ -28,7 +29,7 @@ def test_accepted_creation_does_not_claim_login_password_verified():
 def test_auth_facts_survive_secret_filter_without_storing_credentials():
     from core.storage.operations.store import _scrub
 
-    result = _scrub({"auth_facts": {
+    result = values.scrub_operation_value({"auth_facts": {
         "credential_check": "verified", "email_challenge": "failed", "session_acquired": False,
     }, "password": "private", "access_token": "private"})
     assert result == {"auth_facts": {

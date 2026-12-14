@@ -1,5 +1,6 @@
 """结算恢复的许可、释放凭据与原执行归属。"""
 from __future__ import annotations
+from tests.storage_support import internal_value_observations as values
 import unittest
 import json
 from contextlib import ExitStack
@@ -254,13 +255,13 @@ class SettlementRecoveryPolicyTests(unittest.TestCase):
         self.assertFalse(recovery._original_process_exited(owner))
 
     def test_rejected_remote_write_is_interrupted_without_fabricated_unknown(self):
-        result = recovery._recovery_result({"data": {"remote_intent": {
+        result = values.classify_lost_receipt({"data": {"remote_intent": {
             "kind": "remote_write", "state": "rejected"}}})
         self.assertEqual("interrupted", result["status"])
         self.assertEqual("interrupted", result["result_summary"]["outcome"])
 
     def test_remote_write_without_rejection_classifies_attention_unknown(self):
-        result = recovery._recovery_result({"data": {"remote_intent": {
+        result = values.classify_lost_receipt({"data": {"remote_intent": {
             "kind": "remote_write", "receipt_state": "started", "action": "password_submit"}}})
         self.assertEqual("attention_required", result["status"])
         self.assertEqual("request_unknown", result["result_summary"]["outcome"])

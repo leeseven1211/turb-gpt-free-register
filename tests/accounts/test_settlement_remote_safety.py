@@ -4,6 +4,7 @@ The loopback remote is an in-process synthetic call ledger. It represents no
 password, token, account, payment, or real external business result.
 """
 from __future__ import annotations
+from tests.storage_support import internal_value_observations as values
 
 import copy
 import os
@@ -151,7 +152,7 @@ def test_native_checkpoint_failure_freezes_original_intent_without_remote_replay
         assert store.receipts == 1
         assert store.checkpoints >= 1
         # This is the real pure recovery classifier, not elapsed PG recovery.
-        recovered = recovery._recovery_result({"execution_id": "s03-original", "data": store.data})
+        recovered = values.classify_lost_receipt({"execution_id": "s03-original", "data": store.data})
         assert recovered["status"] == crash_status
 
 
@@ -163,7 +164,7 @@ def test_native_checkpoint_failure_freezes_original_intent_without_remote_replay
     ({"remote_intent": {"kind": "remote_write", "receipt_state": "confirmed"}}, "attention_required"),
 ])
 def test_crash_without_terminal_receipt_never_reconstructs_success(no_database, data, status):
-    result = recovery._recovery_result({"data": data, "execution_id": "lost-original"})
+    result = values.classify_lost_receipt({"data": data, "execution_id": "lost-original"})
     assert result["status"] == status
     assert result["status"] != "success"
     if status == "attention_required":
@@ -248,7 +249,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                                 result = exercise_once(context, remote, mode)
                             stored = operations.get_run(run_id)
                             self.assertEqual(receipt_state, stored["data"]["remote_intent"]["receipt_state"])
-                            self.assertEqual(crash_status, recovery._recovery_result(stored)["status"])
+                            self.assertEqual(crash_status, values.classify_lost_receipt(stored)["status"])
                             with self.assertRaises(gateway.OperationSettlementPending):
                                 context.finish(result)
                             intent = context._settlement_intent

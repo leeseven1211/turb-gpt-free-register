@@ -1,4 +1,5 @@
 """组合补全逐项保存结果，成功的 2FA 不能掩盖密码缺项。"""
+from tests.storage_support import internal_value_observations as values
 from contextlib import ExitStack
 from pathlib import Path
 import tempfile
@@ -115,7 +116,7 @@ class AccountSetupStepResultTests(unittest.TestCase):
         result, *_ = self._browser_worker(PasswordSetupUnsupportedError("本轮无密码入口"), finishes=finishes)
         self.assertEqual("partial_success", result["status"])
         self.assertEqual("partial_success", finishes[-1]["status"])
-        summary = operation_store._scrub(finishes[-1]["result_summary"])
+        summary = values.scrub_operation_value(finishes[-1]["result_summary"])
         self.assertEqual(["password", "twofa"], summary["requested_steps"])
         self.assertFalse(summary["password_setup"]["ok"])
         self.assertTrue(summary["twofa_setup"]["ok"])
