@@ -5,21 +5,18 @@ this file never probes a database or imports tests.support_pg.
 """
 from __future__ import annotations
 import os
-import time
 import unittest
-import hashlib
-import json
-from contextlib import contextmanager
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from core.operations.settlement_contracts import SettlementDomain, seal_intent, OperationSettlementConflict
-from core.storage.operations import common, settlements, settlement_cleanup_queue, settlement_cleanup_worker
-from core.storage.operations import settlement_receipts, settlement_reconciliation
-from tests.operations.settlement_store_offline_support import _UNIT_DOMAIN_ID, make_intent
+from core.operations.settlement_contracts import SettlementDomain, seal_intent
+from core.storage.operations import common, settlements
+from tests.operations.settlement_store_offline_support import _UNIT_DOMAIN_ID
 from tests.operations.settlement_store_offline_receipts_cases import OfflineReceiptCases
 from tests.operations.settlement_store_offline_cleanup_cases import OfflineCleanupCases
 from tests.operations.settlement_store_offline_context_cases import OfflineContextCases
 from tests.storage_support import record_fixtures
+from tests.storage_support import settlement_store_facts as facts
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class SettlementStoreOfflineTests(OfflineReceiptCases, OfflineCleanupCases, OfflineContextCases, unittest.TestCase):
@@ -54,8 +51,8 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
             self.enterContext(patch.object(legacy_task_store, "_SCHEMA", self.schema))
             self.enterContext(patch.object(legacy_task_store, "_READY_KEY", ""))
             legacy_task_store.init()
-            store.reset_ready()
-            store.init()
+            lifecycle.reset_operation_readiness()
+            lifecycle.initialize_operation_store()
             self.domain = self._domain(self.schema, self.schema)
 
         def _domain(self, operation_schema, permit_schema):
@@ -112,12 +109,6 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
                 return result
 
         def _transition_counts(self, run_id):
-            with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-                cur.execute(f'''SELECT
-                    (SELECT count(*) FROM {common._table('operation_settlement_receipts')} WHERE run_id=%s) receipts,
-                    (SELECT count(*) FROM {common._table('operation_events')} WHERE run_id=%s
-                       AND (event_type='run.requeued' OR event_type IN
-                         ('run.success','run.failed','run.cancelled','run.stopped','run.attention_required'))) transitions,
-                    (SELECT count(*) FROM {common._table('operation_settlement_cleanup')} WHERE run_id=%s) cleanups''',
-                    (run_id,run_id,run_id))
-                return dict(cur.fetchone())
+            with facts.scope_1():
+                observed_1 = facts._transition_counts_facts_1(run_id)
+                return dict(observed_1)

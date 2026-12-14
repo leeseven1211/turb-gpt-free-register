@@ -13,40 +13,19 @@ import uuid
 from unittest.mock import patch
 
 from core.operations.settlement_contracts import seal_intent, thaw
+from tests.storage_support import settlement_dependencies_facts as facts
 
 
-def existing_child_obligation(parent, child):
-    """Same typed shape emitted by the native completion adapter."""
-    return {
-        "action_kind": "completion_dependency",
-        "resource_identity": f"completion:{parent['run']['id']}:{child['source_system']}:{child['id']}",
-        "blocks_permit": False,
-        "payload": {
-            "parent_source_system": parent["source_system"],
-            "parent_source_id": str(parent["id"]),
-            "parent_run_id": parent["run"]["id"],
-            "child_source_system": child["source_system"],
-            "child_source_id": str(child["id"]),
-            "dependency_type": "account_completion",
-            "payload": {"parent_run_id": parent["run"]["id"], "remaining_steps": [],
-                        "settings": {}, "result_summary": {"completed_steps": ["existing_child"]}},
-        },
-    }
 
 
-class SettlementDependencyShapeTests(unittest.TestCase):
-    def test_existing_child_handoff_freezes_original_parent_generation(self):
-        parent = {"id": 1, "source_system": "webui_runtime", "run": {"id": 11}}
-        child = {"id": 2, "source_system": "webui_runtime", "run": {"id": 22}}
-        obligation = existing_child_obligation(parent, child)
-        frozen = seal_intent(kind="terminal", origin={"run_id": 11},
-            payload={"status": "partial_success"}, obligations=(obligation,))
-        obligation["payload"]["parent_run_id"] = 999
-        obligation["payload"]["payload"]["remaining_steps"].append("never-replay")
-        actual = thaw(frozen.obligations)[0]
-        self.assertEqual(11, actual["payload"]["parent_run_id"])
-        self.assertEqual("2", actual["payload"]["child_source_id"])
-        self.assertEqual([], actual["payload"]["payload"]["remaining_steps"])
+from tests.operations.settlement_dependencies_existing_child_handoff_cases_1 import SettlementDependencyShapeTestsPart1
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.operations.settlement_dependencies_support import (
+    existing_child_obligation,
+)
+
+class SettlementDependencyShapeTests(SettlementDependencyShapeTestsPart1, unittest.TestCase):
+    pass
 
 
 if os.getenv("SETTLEMENT_DB_TESTS") == "1":
@@ -62,9 +41,9 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             self.enterContext(patch.object(legacy_task_store, "_SCHEMA", self.schema))
             self.enterContext(patch.object(legacy_task_store, "_READY_KEY", ""))
             legacy_task_store.init()
-            store.reset_ready()
-            store.init()
-            permits.ensure_tables()
+            lifecycle.reset_operation_readiness()
+            lifecycle.initialize_operation_store()
+            lifecycle.initialize_execution_permits()
             previous_thread = settlement._THREAD
             if previous_thread is not None:
                 # Native stop_runtime joins its carrier without clearing the
@@ -237,153 +216,27 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             return results
 
         def _dependencies(self):
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT * FROM {common._table('operation_task_dependencies')} ORDER BY id")
-                return [dict(row) for row in cur.fetchall()]
+            with facts.scope_1():
+                observed_1 = facts._dependencies_facts_1()
+                return [dict(row) for row in observed_1]
 
         def _counts(self, parent, child):
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_tasks')}")
-                tasks = int(cur.fetchone()["n"])
-                cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_runs')} WHERE task_id=%s", (parent["id"],))
-                runs = int(cur.fetchone()["n"])
-                cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_events')} WHERE run_id=%s AND event_type='run.success'", (child["run"]["id"],))
-                events = int(cur.fetchone()["n"])
+            with facts.scope_1():
+                observed_3 = facts._counts_facts_3()
+                tasks = int(observed_3["n"])
+                observed_4 = facts._counts_facts_4(parent)
+                runs = int(observed_4["n"])
+                observed_5 = facts._counts_facts_5(child)
+                events = int(observed_5["n"])
             return tasks, runs, events
 
-    class SettlementDependencyPostgresTests(_SettlementNativePostgresFixture):
-        def test_s11_native_waiting_parent_projection_rollback_and_once_confirmation(self):
-            from core.operations.settlement_contracts import OperationSettlementPending
-            parent = self._new_task("account_completion")
-            child = store.create_runtime_task(task_type="live_check", account_id=None,
-                email="waiting-child@example.test", parent_task_id=parent["id"],
-                trigger="settlement_s11", resource_family="dependency_test")
-            self.assertEqual("waiting", store.get_task(parent["id"])["status"])
-            execution = self._claim(child)
-            origin = {**thaw(execution.settlement_ticket), "lease_requirement": "accountless", "leases": []}
-            intent = seal_intent(kind="terminal", origin=origin,
-                payload={"status": "success", "result_summary": {"business_writeback": "already_saved"}})
-            def submit(original, deadline):
-                return settlements.submit_intent(original, domain=execution.settlement_domain, deadline=deadline)
-            with patch.object(runtime, "_reconcile_parent_task_cur", side_effect=OSError("parent projection interrupted")):
-                with self.assertRaises(OperationSettlementPending):
-                    settlement.settle(execution, intent, submit)
-            self.assertEqual("waiting", store.get_task(parent["id"])["status"])
-            self.assertEqual("running", store.get_run(child["run"]["id"])["status"])
-            self.assertIsNone(settlements.read_receipt(intent, domain=execution.settlement_domain))
-            self._assert_permit_ledger("parent_projection_rollback_pending")
-            receipt = settlement.settle(execution, intent, submit)
-            settlement.callback_exited(execution)
-            settlements.mark_cleanup_handoff(execution.settlement_ticket, domain=execution.settlement_domain)
-            self.assertEqual("success", store.get_task(parent["id"])["status"])
-            before = (store.get_task(parent["id"]), self._counts(parent, child))
-            # Readback must not enter the original native parent projection.
-            with patch.object(runtime, "_reconcile_parent_task_cur", side_effect=AssertionError("parent projection replayed")):
-                again = settlements.submit_intent(intent, domain=execution.settlement_domain)
-            self.assertEqual(receipt["receipt_id"], again["receipt_id"])
-            self.assertEqual(before, (store.get_task(parent["id"]), self._counts(parent, child)))
-            self.assertEqual(2, before[1][0])
-            self.assertEqual(1, before[1][2])
-            self._assert_permit_ledger("parent_projection_exact_confirmation")
+    from tests.operations.settlement_dependencies_s11_native_waiting_cases_2 import SettlementDependencyPostgresTestsPart1
 
-        def test_s11_fast_child_projection_interruption_and_parent_continuation_ack_loss(self):
-            parent, child = self._new_task("account_completion"), self._new_task("password_setup")
-            parent_execution, child_execution = self._claim(parent), self._claim(child)
-            child_intent, child_receipt = self._finish(child_execution)
-            obligation = existing_child_obligation(parent, child)
-            self._finish(parent_execution, status="partial_success", obligations=(obligation,))
-            # Real child already terminal; fail before handoff projection.
-            with patch.object(completion_execution, "apply_settlement_dependency",
-                              side_effect=OSError("local dependency projection unavailable")):
-                self._drain_cleanup(parent_execution)
-            self.assertEqual([], self._dependencies())
-            self.assertEqual("partial_success", store.get_task(parent["id"])["status"])
-            self.assertEqual("pending", self._jobs(parent_execution, kind="completion_dependency")[0]["state"])
-            self._assert_permit_ledger("completion_dependency_projection_pending")
-            self._due(parent_execution)
-            self._drain_cleanup(parent_execution)
-            edge = self._dependencies()[0]
-            self.assertEqual("ready", edge["status"])
-            self.assertEqual("success", edge["child_status"])
-            self.assertEqual(2, self._counts(parent, child)[0])
-            # Native continuation commits the new parent Run before its edge ACK.
-            # The injected local ACK error returns this same edge to ready.
-            claimed = store.claim_task_dependency(edge["id"])
-            real_complete = store.complete_task_dependency
-            failures = []
-            def ack(dependency_id, *, success, error=None):
-                if success and not failures:
-                    failures.append(dependency_id)
-                    raise OSError("dependency complete ACK unavailable")
-                return real_complete(dependency_id, success=success, error=error)
-            with patch.object(store, "complete_task_dependency", side_effect=ack):
-                completion_dependencies.handle_ready_completion_dependency(claimed)
-            self.assertEqual(2, self._counts(parent, child)[1])
-            self._assert_permit_ledger("parent_continuation_committed_ack_pending")
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {common._table('operation_task_dependencies')} SET next_attempt_at=now() WHERE id=%s", (edge["id"],))
-            retried = store.claim_task_dependency(edge["id"])
-            completion_dependencies.handle_ready_completion_dependency(retried)
-            self.assertEqual("completed", self._dependencies()[0]["status"])
-            self.assertEqual(2, self._counts(parent, child)[0])  # no second logical child
-            self.assertEqual(2, self._counts(parent, child)[1])  # one continuation only
-            self.assertEqual(child_receipt["receipt_id"], settlements.read_receipt(
-                child_intent, domain=child_execution.settlement_domain)["receipt_id"])
-            self._assert_permit_ledger("parent_continuation_exact_confirmation")
-
-        def test_s11_child_after_waiting_edge_retries_exact_ready_projection_after_commit(self):
-            parent, child = self._new_task("account_completion"), self._new_task("password_setup")
-            parent_execution, child_execution = self._claim(parent), self._claim(child)
-            self._finish(parent_execution, status="partial_success", obligations=(existing_child_obligation(parent, child),))
-            # Simulate commit-before-ACK on native dependency registration itself.
-            original = store.register_task_dependency
-            def lost(*args, **kwargs):
-                original(*args, **kwargs)
-                raise OSError("dependency registration ACK unavailable")
-            with patch.object(store, "register_task_dependency", side_effect=lost):
-                self._drain_cleanup(parent_execution)
-            self.assertEqual(1, len(self._dependencies()))
-            self.assertEqual("waiting", self._dependencies()[0]["status"])
-            self._assert_permit_ledger("dependency_registration_commit_ack_pending")
-            self._due(parent_execution)
-            self._drain_cleanup(parent_execution)
-            self.assertEqual(1, len(self._dependencies()))
-            self.assertEqual("waiting", self._dependencies()[0]["status"])
-            _, receipt = self._finish(child_execution)
-            with patch.object(runtime, "mark_task_dependency_ready", side_effect=OSError("ready projection unavailable")):
-                self._drain_cleanup(child_execution)
-            self.assertEqual("success", store.get_run(child["run"]["id"])["status"])
-            self.assertEqual("waiting", self._dependencies()[0]["status"])
-            self.assertEqual("pending", self._jobs(child_execution, kind="dependency_ready")[0]["state"])
-            self._assert_permit_ledger("child_ready_projection_pending")
-            self._due(child_execution)
-            self._drain_cleanup(child_execution)
-            self.assertEqual("ready", self._dependencies()[0]["status"])
-            self.assertEqual(1, len(self._dependencies()))
-            self.assertEqual(2, self._counts(parent, child)[0])
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT event_uuid FROM {common._table('operation_events')} WHERE run_id=%s AND event_type='run.success'",
-                    (child["run"]["id"],))
-                terminal_events = [row["event_uuid"] for row in cur.fetchall()]
-            self.assertEqual([receipt["transition_event_uuid"]], terminal_events)
-            self._assert_permit_ledger("child_ready_projection_exact_confirmation")
-
-        def test_s11_old_parent_obligation_cannot_attach_after_new_parent_run(self):
-            parent, child = self._new_task("account_completion"), self._new_task("password_setup")
-            parent_execution, child_execution = self._claim(parent), self._claim(child)
-            self._finish(parent_execution, status="partial_success", obligations=(existing_child_obligation(parent, child),))
-            replacement = store.retry_runtime_task(parent["id"], trigger="explicit_new_parent")
-            before = store.get_task(parent["id"])
-            self._finish(child_execution)
-            self._drain_cleanup(parent_execution)
-            self._drain_cleanup(child_execution)
-            self.assertEqual([], self._dependencies())
-            self.assertEqual(before, store.get_task(parent["id"]))
-            self.assertEqual(replacement["id"], store.get_task(parent["id"])["last_run_id"])
-            self.assertEqual(2, self._counts(parent, child)[0])
-            self._assert_permit_ledger("old_parent_generation_obligation_rejected")
+    class SettlementDependencyPostgresTests(SettlementDependencyPostgresTestsPart1, _SettlementNativePostgresFixture):
+        pass
 else:
+    from tests.operations.settlement_dependencies_root_exclusive_native_cases_3 import SettlementDependencyPostgresTestsPart1
+
     @unittest.skip("root-exclusive SETTLEMENT_DB_TESTS=1 required for native PG acceptance")
-    class SettlementDependencyPostgresTests(unittest.TestCase):
-        def test_root_exclusive_native_dependency_acceptance(self):
-            pass
+    class SettlementDependencyPostgresTests(SettlementDependencyPostgresTestsPart1, unittest.TestCase):
+        pass

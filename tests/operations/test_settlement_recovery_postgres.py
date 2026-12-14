@@ -10,6 +10,9 @@ from core.storage import postgres
 from psycopg.rows import dict_row
 from tests.operations.support_recovery_postgres import RecoveryPostgresFixture
 from tests.storage_support import record_fixtures
+from tests.storage_support import settlement_recovery_postgres_scenario
+from tests.storage_support import settlement_recovery_postgres_facts as facts
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 if os.getenv("SETTLEMENT_DB_TESTS") == "1":
@@ -51,10 +54,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             self.assertIsNotNone(proof)
             self.assertEqual("cleanup_pending", proof["result"]["resource_disposition"])
             self.assertIsNone(self._facts(ticket)[1]["released_at"])
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT id FROM {common._table('operation_resources')} WHERE run_id=%s",
-                            (ticket["run_id"],))
-                resource_id = cur.fetchone()["id"]
+            resource_id = settlement_recovery_postgres_scenario.terminal_resources_keep_permit_until_exact_release_then_recover_database_9(ticket)
             store.release_resource(resource_id)
 
             recovery.recover_participating_executions()
@@ -82,9 +82,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
 
         def test_terminal_without_authoritative_event_does_not_release(self):
             ticket = self._claim_dead()
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {common._table('operation_runs')} SET status='stopped' WHERE id=%s",
-                            (ticket["run_id"],))
+            settlement_recovery_postgres_scenario.terminal_without_authoritative_event_does_not_release_database_2(ticket)
 
             recovery.recover_participating_executions()
 
@@ -153,8 +151,8 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
         def test_managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once(self):
             from core.storage import records
             from tests.bulk.test_bulk_storage import BulkStorageTests
-            bulk.reset_ready()
-            bulk.init()
+            lifecycle.reset_bulk_readiness()
+            lifecycle.initialize_bulk_store()
             account_id = record_fixtures.create_account({"email": "managed-recovery@example.test"})
             with patch("core.bulk_operations.catalog.capture_settings",
                        return_value={"config_revision": "test-v1", "effective_settings": {}}):
@@ -167,21 +165,15 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                     operation_key="plan_check", parameters={}, config_revision="test-v1", max_concurrency=1)
                 bulk.process_batch(batch["id"], lambda conn, targets, context:
                                    BulkStorageTests.submitter(self, conn, targets, context))
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"""UPDATE {common._table('operation_runs')} run
-                    SET data=run.data || jsonb_build_object('bulk_target_round_id',link.target_round_id)
-                    FROM {common._table('operation_batch_run_links')} link
-                    WHERE link.run_id=run.id AND run.batch_id=%s""", (batch["id"],))
-                cur.execute(f"""SELECT task.*,link.target_round_id FROM {common._table('operation_tasks')} task
-                    JOIN {common._table('operation_batch_run_links')} link ON link.task_id=task.id
-                    WHERE task.batch_id=%s""", (batch["id"],))
-                task = dict(cur.fetchone())
+            with facts.scope_1():
+                facts.managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once_facts_1(batch)
+                observed_2 = facts.managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once_facts_2(batch)
+                task = dict(observed_2)
             ticket = self._claim_dead(task=task)
             target_id = int(task["target_round_id"])
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT source_revision FROM {common._table('operation_batch_target_rounds')} WHERE id=%s",
-                            (target_id,))
-                before = int(cur.fetchone()["source_revision"])
+            with facts.scope_1():
+                observed_4 = facts.managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once_facts_4(target_id)
+                before = int(observed_4["source_revision"])
             with patch.object(bulk_schema, "_READY_KEY", "different-domain-is-now-ready"):
                 recovery.recover_participating_executions()
                 recovery.recover_participating_executions()
@@ -189,14 +181,11 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             self.assertEqual("interrupted", run["status"])
             self.assertIsNotNone(permit["released_at"])
             self.assertEqual(1, events)
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT source_revision FROM {common._table('operation_batch_target_rounds')} WHERE id=%s",
-                            (target_id,))
-                self.assertEqual(before + 1, int(cur.fetchone()["source_revision"]))
-                cur.execute(f"""SELECT COUNT(*) AS count FROM {common._table('operation_projection_outbox')}
-                    WHERE target_round_id=%s AND source_revision=%s AND event_kind='recovered'""",
-                    (target_id, before + 1))
-                self.assertEqual(1, cur.fetchone()["count"])
+            with facts.scope_1():
+                observed_6 = facts.managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once_facts_6(target_id)
+                self.assertEqual(before + 1, int(observed_6["source_revision"]))
+                observed_7 = facts.managed_recovery_after_ready_domain_drift_locks_exact_target_and_emits_once_facts_7(before, target_id)
+                self.assertEqual(1, observed_7["count"])
 
         def test_unmanaged_recovery_waits_for_run_without_holding_task(self):
             import threading

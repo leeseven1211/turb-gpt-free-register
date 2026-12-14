@@ -11,6 +11,7 @@ from core.storage import postgres
 from psycopg.rows import dict_row
 import uuid
 from tests.storage_support import record_fixtures
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class NativeDomainCases:
@@ -20,8 +21,8 @@ class NativeDomainCases:
         operation_schema = self.schema + '_op'
         self.addCleanup(drop_schema, operation_schema)
         with patch.dict(os.environ, {'OPERATION_TASK_DB_SCHEMA':operation_schema}):
-            store.reset_ready()
-            store.init()
+            lifecycle.reset_operation_readiness()
+            lifecycle.initialize_operation_store()
             self.domain = self._domain(operation_schema, self.schema)
             account_id = record_fixtures.create_account({'email':'split@example.test'})
             task = store.create_runtime_task(task_type='plan_check', account_id=account_id,
@@ -46,8 +47,8 @@ class NativeDomainCases:
         from core.storage.operations import bulk, bulk_schema
         from tests.bulk.test_bulk_storage import BulkStorageTests
         from psycopg.errors import LockNotAvailable, QueryCanceled
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         account_id = record_fixtures.create_account({'email':'managed-origin@example.test'})
         with patch('core.bulk_operations.catalog.capture_settings',
                    return_value={'config_revision':'test-v1','effective_settings':{}}):
@@ -166,8 +167,8 @@ class NativeDomainCases:
         account_id=record_fixtures.create_account({'email':'scoped-create@example.test',
             'access_token':'private-reference'})
         with patch.dict(os.environ,{'OPERATION_TASK_DB_SCHEMA':operation_schema}):
-            store.reset_ready()
-            store.init()
+            lifecycle.reset_operation_readiness()
+            lifecycle.initialize_operation_store()
             domain=self._domain(operation_schema,self.schema)
         with common.settlement_scope(domain,deadline=time.monotonic()+3), \
              patch.object(records,'init',side_effect=AssertionError('scoped native create triggered DDL')), \

@@ -1,0 +1,45 @@
+"""有限数据库事实与原事务作用域；用例保留独立断言。"""
+from contextlib import contextmanager
+from contextvars import ContextVar
+from contextlib import contextmanager
+from core.storage import postgres
+from core.storage.operations import common as operation_common
+from tests.storage_support.isolation import require_isolated
+
+_cursor = ContextVar("execution_permits_facts_cursor", default=None)
+
+
+@contextmanager
+def scope_1():
+    require_isolated()
+    with postgres.connect() as conn, conn.cursor() as cur:
+        token = _cursor.set(cur)
+        try:
+            yield
+        finally:
+            _cursor.reset(token)
+
+
+def claim_failure_rolls_back_its_business_write_facts_1():
+    require_isolated()
+    cur = _cursor.get()
+    cur.execute(f"CREATE TABLE {postgres.qualified('permit_claim_probe')} (id INTEGER)")
+
+
+
+
+def claim_failure_rolls_back_its_business_write_facts_3():
+    require_isolated()
+    cur = _cursor.get()
+    cur.execute(f"SELECT count(*) FROM {postgres.qualified('permit_claim_probe')}")
+    return cur.fetchone()
+
+
+
+
+def native_running_callback_rejects_future_rollback_after_cancel_facts_5(execution):
+    require_isolated()
+    cur = _cursor.get()
+    cur.execute(f"SELECT count(*),min(transition_kind) FROM {operation_common._table('operation_settlement_receipts')} "
+                        "WHERE permit_id=%s AND execution_id=%s", (execution.permit_id, execution.execution_id))
+    return cur.fetchone()
