@@ -6,6 +6,7 @@ import json
 from core.operations.stages import normalize_stage
 from core.storage import postgres, records
 from core.storage.operations import common, projection
+from core.storage.registration import stop_projection_reads as reads
 
 
 def _json(value) -> str:
@@ -24,9 +25,7 @@ def _ensure_chunk(cur, jobs: list[dict], accounts: list[dict]) -> set[int]:
     if not jobs:
         return set()
     ids = [str(row["id"]) for row in jobs]
-    cur.execute(f"""SELECT source_id FROM {common._table('operation_runs')}
-        WHERE source_system='registration_jobs' AND source_id=ANY(%s)""", (ids,))
-    existing = {row["source_id"] for row in cur.fetchall()}
+    existing = reads.existing_sources(cur, ids)
     missing = [row for row in jobs if str(row["id"]) not in existing]
     if not missing:
         return set()
@@ -121,9 +120,7 @@ def _ensure_chunk(cur, jobs: list[dict], accounts: list[dict]) -> set[int]:
             remote_identity_state text,remote_account_state text,local_account_state text,target_status text,
             status text,completed_at timestamptz)
         WHERE {attempt_root}=f.root_id""", (checkpoints, checkpoints, _json(list(roots.values()))))
-    cur.execute(f"SELECT a.*,{attempt_root} AS resolved_root FROM {attempts} a WHERE {attempt_root}=ANY(%s)",
-                (list(roots),))
-    by_root = {int(row["resolved_root"]): dict(row) for row in cur.fetchall()}
+    by_root = reads.attempts_by_root(cur, list(roots))
     for fact, job in zip(facts, missing):
         attempt = by_root[fact["root_id"]]
         fact.update(attempt_id=attempt["id"], target_status=attempt["target_status"])
@@ -146,9 +143,7 @@ def _ensure_chunk(cur, jobs: list[dict], accounts: list[dict]) -> set[int]:
         FROM jsonb_to_recordset(%s::jsonb) f(batch_uuid text,batch_source text,task_type text,batch_size integer,
             workers integer,created_at timestamptz)
         ON CONFLICT (source_system,source_id) DO NOTHING""", (_json(list(selected_batches.values())),))
-    cur.execute(f"""SELECT id,source_id FROM {batches} WHERE source_system='registration_batches'
-        AND source_id=ANY(%s)""", (list(selected_batches),))
-    batch_ids = {row["source_id"]: row["id"] for row in cur.fetchall()}
+    batch_ids = reads.batch_ids(cur, list(selected_batches))
     for fact in facts:
         fact["batch_id"] = batch_ids.get(fact["batch_source"])
     tasks = common._table("operation_tasks")
@@ -176,8 +171,7 @@ def _ensure_chunk(cur, jobs: list[dict], accounts: list[dict]) -> set[int]:
             email_snapshot=COALESCE(NULLIF(EXCLUDED.email_snapshot,''),task.email_snapshot),
             target_status=EXCLUDED.target_status,data=task.data || EXCLUDED.data,
             updated_at=now()""", (_json(list(task_facts.values())),))
-    cur.execute(f"""SELECT id,task_uuid FROM {tasks} WHERE task_uuid=ANY(%s)""", (list(task_facts),))
-    task_ids = {row["task_uuid"]: row["id"] for row in cur.fetchall()}
+    task_ids = reads.task_ids(cur, list(task_facts))
     for fact in facts:
         fact["task_id"] = task_ids[fact["task_uuid"]]
     cur.execute(f"""UPDATE {tasks} task

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
-
 from core.storage import registration
 from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
 from core.storage.orm.record_entities import MODELS
 from core.storage.registration import orm_facts as orm
-from sqlalchemy import func, cast, literal
+from sqlalchemy import func, cast, literal, Text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import JSONB
 
 
@@ -73,12 +72,13 @@ def correct_run_failure_diagnostics(
                     or not isinstance(step, dict) or step.get("state") != "failed"):
                 raise ValueError("关联任务必须仍是同一 Attempt 的邮箱验证终态失败")
             # 只替换当前步骤文案；transitions、原日志和其他 JSON 字段全部保留。
-            cur.execute(
-                f"UPDATE {registration._table('registration_jobs')} "
-                "SET data=jsonb_set(data || %s::jsonb, '{progress_steps,email_otp,detail}', %s::jsonb) WHERE id=%s",
-                (json.dumps({"error_message": message}, ensure_ascii=False),
-                 json.dumps(message, ensure_ascii=False), int(job_id)),
-            )
+            orm.change(cur, Job, {
+                'data': func.jsonb_set(
+                    Job.data.op('||')(cast({'error_message': message}, JSONB)),
+                    cast(['progress_steps', 'email_otp', 'detail'], ARRAY(Text)),
+                    cast(message, JSONB),
+                ),
+            }, Job.id == int(job_id))
         patch = {"cause_code": "email_otp_no_mail", "registration_diagnostics": diagnostics}
         # 新字段已逐项清洗；JSONB 合并不重新清洗、截断原 Run 的恢复事实。
         updated = registration._row(orm.change(cur, Run, {

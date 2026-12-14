@@ -143,11 +143,16 @@ def admit(plans: list[RetryAdmission]) -> dict[int, tuple[dict, bool] | dict]:
                        FROM {jobs} WHERE id=ANY(%s) OR root_job_id=ANY(%s)
                        GROUP BY COALESCE(root_job_id,id)""", (roots, roots))
         history = {row['root']: row for row in cur.fetchall()}
-        cur.execute(f"""SELECT attempt_id,MAX(run_no)+1 AS next_run_no,
-                       bool_or(status IN ('queued','running')) AS active
-                       FROM {runs} WHERE attempt_id=ANY(%s) GROUP BY attempt_id""",
-                    ([a['id'] for a in locked_attempts.values()],))
-        run_state = {row['attempt_id']: row for row in cur.fetchall()}
+        run_rows = _mapped.registration(
+            cur,
+            _mapped.select(
+                _mapped.FactRun.attempt_id,
+                (_mapped.func.max(_mapped.FactRun.run_no) + 1).label("next_run_no"),
+                _mapped.func.bool_or(_mapped.FactRun.status.in_(("queued", "running"))).label("active"),
+            ).where(_mapped.any_values(_mapped.FactRun.attempt_id, [a['id'] for a in locked_attempts.values()]))
+            .group_by(_mapped.FactRun.attempt_id),
+        ).fetchall()
+        run_state = {row['attempt_id']: row for row in run_rows}
         cur.execute(f"""SELECT a.id,{projection_root} AS source_root_job_id,
                               a.target_status,t.id AS root_task_id
                        FROM {op_attempts} a JOIN {tasks} t ON t.attempt_id=a.id

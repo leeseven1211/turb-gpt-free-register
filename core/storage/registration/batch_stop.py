@@ -183,9 +183,14 @@ def request_stops(job_ids: list[int], *, active_job_ids: set[int], now_iso: str)
                 emails = sorted({str(row.get("email") or "").strip().lower() for row in changed.values()
                                  if row.get("email")})
                 account_ids = sorted({int(row["account_id"]) for row in changed.values() if row.get("account_id")})
-                cur.execute(f"""SELECT * FROM {records._qualified(records.ACCOUNTS)}
-                    WHERE id=ANY(%s) OR lower(email)=ANY(%s) ORDER BY id DESC""", (account_ids, emails))
-                accounts = [records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()]
+                account_rows = _mapped.registration(
+                    cur,
+                    _mapped.select(*_mapped.columns(_mapped.Account)).where(_mapped.or_(
+                        _mapped.any_values(_mapped.Account.id, account_ids),
+                        _mapped.any_values(_mapped.func.lower(_mapped.Account.email, type_=_mapped.Text), emails),
+                    )).order_by(_mapped.Account.id.desc()),
+                ).fetchall()
+                accounts = [records.merge_row(records.ACCOUNTS, row) for row in account_rows]
                 by_account = {row["id"]: row for row in accounts}
                 by_email = {str(row.get("email") or "").strip().lower(): row for row in accounts}
                 from core.storage.registration.batch_stop_projection import ensure_missing

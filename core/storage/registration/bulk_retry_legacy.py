@@ -11,6 +11,7 @@ from core.storage import postgres, registration
 from core.storage.operations import common
 from core.storage.operations import projection_orm as orm
 from core.storage.registration import orm_facts
+from core.storage.registration.retry_orm_commands import fill_unlinked_attempts
 from core.storage.orm.registration_entities import RegistrationFact as Attempt
 from core.storage.orm.operation_entities import OperationBatch as Batch
 from sqlalchemy import or_
@@ -50,18 +51,7 @@ def prepare(cur, plans, *, attempts, projected, batch_ids, run_state) -> None:
         ON CONFLICT (source_root_job_id) DO NOTHING""", (payload,))
     # ensure_attempt_for_job fills additive columns when an unlinked old Job
     # reuses its root Attempt. An already linked Attempt keeps its email identity.
-    cur.execute(f"""UPDATE {table} a SET root_job_id=COALESCE(a.root_job_id,f.root),
-        email_snapshot=CASE WHEN a.email_snapshot='' THEN f.email ELSE a.email_snapshot END,
-        email=COALESCE(NULLIF(a.email,''),f.email),email_source=COALESCE(a.email_source,f.email_source),
-        checkpoint=CASE WHEN a.checkpoint IN ('unknown','') THEN 'created' ELSE a.checkpoint END,
-        remote_identity_state=CASE WHEN a.remote_identity_state IN ('unknown','') THEN 'not_started'
-                                  ELSE a.remote_identity_state END,
-        remote_account_state=CASE WHEN a.remote_account_state IN ('unknown','') THEN 'not_started'
-                                 ELSE a.remote_account_state END,
-        local_account_state=CASE WHEN a.local_account_state IN ('unknown','missing','') THEN 'none'
-                                ELSE a.local_account_state END,
-        target_status=CASE WHEN a.target_status IN ('unknown','') THEN 'pending' ELSE a.target_status END
-        FROM {src} WHERE COALESCE(a.source_root_job_id,a.root_job_id)=f.root AND f.legacy_unlinked""", (payload,))
+    fill_unlinked_attempts(cur, facts)
     attempt_rows = orm_facts.rows(cur, Attempt, or_(array_member(Attempt.source_root_job_id, selected), array_member(Attempt.root_job_id, selected)))
     attempts.update({int(row['source_root_job_id'] or row['root_job_id']): registration._row(row) for row in attempt_rows})
     op_attempts = common._table("registration_attempts")
