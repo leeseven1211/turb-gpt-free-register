@@ -1,5 +1,5 @@
 """注册事实的完整映射；操作投影继续复用旧 schema 的基础 Attempt 映射。"""
-from sqlalchemy import BigInteger, DateTime, FetchedValue, Integer, MetaData, Text
+from sqlalchemy import BigInteger, Column, DateTime, FetchedValue, Integer, MetaData, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column
 
@@ -21,7 +21,6 @@ for _name, _kind in (
     ('active_execution_id', Text), ('heartbeat_at', DateTime(timezone=True)),
     ('terminal_at', DateTime(timezone=True)), ('private_context', JSONB(none_as_null=True)),
 ):
-    from sqlalchemy import Column
     _attempt_table.append_column(Column(_name, _kind, server_default=FetchedValue()))
 
 

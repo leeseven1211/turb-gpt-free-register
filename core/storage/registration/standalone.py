@@ -8,6 +8,11 @@ import socket
 
 from core.storage import records as record_store
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.orm.record_entities import AccountIdentity
+from core.storage.registration import orm_facts as orm
+from sqlalchemy import case, cast, func, literal
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 def _local_pid_exited(pid) -> bool:
@@ -23,12 +28,7 @@ def _local_pid_exited(pid) -> bool:
 
 def _recover_exited_cli_run(cur, raw_attempt, *, entrypoint: str = "protocol_cli") -> None:
     """持有原 Attempt 锁，只收口具有本机归属且 PID 已退出的 CLI Run。"""
-    cur.execute(
-        f"SELECT * FROM {registration._table('registration_runs')} "
-        "WHERE attempt_id=%s AND status='running' FOR UPDATE",
-        (int(raw_attempt["id"]),),
-    )
-    for run in cur.fetchall():
+    for run in orm.rows(cur, Run, Run.attempt_id == int(raw_attempt['id']), Run.status == 'running', lock=True):
         data = dict(registration._decode(run.get("data")) or {})
         from core.operations.concurrency import current_execution, has_active_execution
 
@@ -50,23 +50,22 @@ def _recover_exited_cli_run(cur, raw_attempt, *, entrypoint: str = "protocol_cli
         core_saved = raw_attempt.get("account_id") and raw_attempt.get("local_account_state") == "persisted"
         status = "partial_success" if core_saved else "request_unknown" if unknown else "interrupted"
         completed = registration._now()
-        cur.execute(
-            f"UPDATE {registration._table('registration_runs')} "
-            "SET status=%s, completed_at=%s, heartbeat_at=NULL, "
-            "result_summary=COALESCE(result_summary,'{}'::jsonb) || %s::jsonb, "
-            "error_code='cli_worker_exited', error_message='本机旧 CLI 进程已退出，保留原意图继续执行' "
-            "WHERE id=%s AND status='running'",
-            (status, completed, registration._json({"entrypoint": entrypoint, "registration_success": bool(core_saved),
-                "postprocess_success": False, "core_persisted": bool(core_saved), "worker_recovered": True}), int(run["id"])),
-        )
-        cur.execute(
-            f"UPDATE {registration._table('registration_attempts')} "
-            "SET active_execution_id=CASE WHEN active_execution_id=%s THEN NULL ELSE active_execution_id END, "
-            "remote_account_state=CASE WHEN %s AND remote_account_state<>'confirmed' THEN 'request_unknown' ELSE remote_account_state END, "
-            "target_status=CASE WHEN %s THEN 'request_unknown' ELSE target_status END, "
-            "updated_at=%s WHERE id=%s",
-            (run.get("execution_id"), unknown and not core_saved, unknown and not core_saved, completed, int(raw_attempt["id"])),
-        )
+        orm.change(cur, Run, {
+            'status': status, 'completed_at': completed, 'heartbeat_at': None,
+            'result_summary': func.coalesce(Run.result_summary, cast(literal('{}'), JSONB)).op('||')(
+                cast(registration._decode(registration._json({'entrypoint': entrypoint,
+                    'registration_success': bool(core_saved), 'postprocess_success': False,
+                    'core_persisted': bool(core_saved), 'worker_recovered': True})), JSONB)),
+            'error_code': 'cli_worker_exited', 'error_message': '本机旧 CLI 进程已退出，保留原意图继续执行',
+        }, Run.id == int(run['id']), Run.status == 'running')
+        orm.change(cur, Attempt, {
+            'active_execution_id': case((Attempt.active_execution_id == literal(run.get('execution_id')), None),
+                                        else_=Attempt.active_execution_id),
+            'remote_account_state': case((Attempt.remote_account_state != 'confirmed',
+                'request_unknown' if unknown and not core_saved else Attempt.remote_account_state), else_=Attempt.remote_account_state),
+            'target_status': 'request_unknown' if unknown and not core_saved else Attempt.target_status,
+            'updated_at': completed,
+        }, Attempt.id == int(raw_attempt['id']))
         registration._insert_event(
             cur, attempt_id=int(raw_attempt["id"]), run_id=int(run["id"]), job_id=None,
             checkpoint=raw_attempt.get("checkpoint") or "created", event_type="cli_run_interrupted",
@@ -97,12 +96,8 @@ def prepare_attempt(
     blocked_reason = None
     with registration._connect() as conn, conn.cursor() as cur:
         record_store.advisory_xact_lock(conn, "protocol-cli:" + address.casefold())
-        cur.execute(
-            f"SELECT * FROM {registration._table('registration_attempts')} "
-            "WHERE lower(email_snapshot)=lower(%s) ORDER BY id DESC FOR UPDATE",
-            (address,),
-        )
-        candidates = cur.fetchall()
+        candidates = orm.rows(cur, Attempt, func.lower(Attempt.email_snapshot) == func.lower(address),
+                              order=(Attempt.id.desc(),), lock=True)
         if any(row["attempt_uuid"] != identifier for row in candidates):
             raise RuntimeError("此邮箱已有注册任务链，请从原任务继续执行")
         if candidates:
@@ -125,20 +120,14 @@ def prepare_attempt(
             else:
                 return attempt
         else:
-            cur.execute(
-                f"SELECT id FROM {registration._table(record_store.ACCOUNTS.name)} "
-                "WHERE lower(email)=lower(%s) LIMIT 1",
-                (address,),
-            )
-            if cur.fetchone():
-                raise RuntimeError("此邮箱已有账号记录，请使用原账号恢复入口")
-            cur.execute(
-                f"INSERT INTO {registration._table('registration_attempts')} "
-                "(attempt_uuid,email_snapshot,email,email_source,driver,data) "
-                "VALUES (%s,%s,%s,%s,%s,%s::jsonb) RETURNING *",
-                (identifier, address, address, email_source, driver_name,
-                 registration._json({"entrypoint": source, "driver": driver_name})),
-            )
-            return registration._row(cur.fetchone())
+            if orm.first(cur, AccountIdentity, func.lower(AccountIdentity.email) == func.lower(address),
+                         fields=[AccountIdentity.id], limit=1):
+                raise RuntimeError('此邮箱已有账号记录，请使用原账号恢复入口')
+            saved = orm.add(cur, Attempt, {
+                'attempt_uuid': identifier, 'email_snapshot': address, 'email': address,
+                'email_source': email_source, 'driver': driver_name,
+                'data': registration._decode(registration._json({'entrypoint': source, 'driver': driver_name})),
+            })
+            return registration._row(saved)
     # 恢复收口先提交，再拒绝重复注册；在事务内抛错会回滚旧 Run 的收口。
     raise RuntimeError(blocked_reason)

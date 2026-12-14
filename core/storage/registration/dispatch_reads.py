@@ -4,6 +4,10 @@ from __future__ import annotations
 from psycopg.rows import dict_row
 
 from core.storage import postgres, records
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
+from sqlalchemy import exists, func, select
+from sqlalchemy.orm import aliased
 
 
 def pending_jobs() -> list[dict]:
@@ -18,18 +22,11 @@ def pending_jobs() -> list[dict]:
 def auto_retry_candidates(max_attempts: int, *, scan_limit: int) -> list[dict]:
     table = postgres.qualified("registration_jobs")
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT j.id, j.email, j.status, j.job_type, j.data,
-                       COALESCE(j.job_retry_attempt, 0) AS retry_attempt
-                FROM {table} j
-                WHERE j.status = 'failed'
-                  AND j.job_type IN ('registration', 'registration_resume')
-                  AND NOT EXISTS (
-                      SELECT 1 FROM {table} child WHERE child.parent_job_id = j.id
-                  )
-                  AND COALESCE(j.job_retry_attempt, 0) < %s
-                ORDER BY j.id DESC
-                LIMIT %s""",
-            (int(max_attempts), scan_limit),
-        )
-        return cur.fetchall()
+        Job = MODELS['registration_jobs']
+        child = aliased(Job)
+        return orm.rows(cur, Job, Job.status == 'failed', Job.job_type.in_(['registration', 'registration_resume']),
+            ~exists(select(child.id).where(child.parent_job_id == Job.id)),
+            func.coalesce(Job.job_retry_attempt, 0) < int(max_attempts),
+            fields=[Job.id, Job.email, Job.status, Job.job_type, Job.data,
+                    func.coalesce(Job.job_retry_attempt, 0).label('retry_attempt')],
+            order=(Job.id.desc(),), limit=scan_limit)

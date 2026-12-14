@@ -5,6 +5,11 @@ from __future__ import annotations
 import json
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
+from sqlalchemy import func, cast, literal
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 def correct_run_failure_diagnostics(
@@ -35,8 +40,7 @@ def correct_run_failure_diagnostics(
     job_id = None
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_runs')} WHERE id=%s FOR UPDATE", (int(run_id),))
-        run = cur.fetchone()
+        run = orm.first(cur, Run, Run.id == int(run_id), lock=True)
         if run is None:
             raise LookupError(f"RegistrationRun 不存在: {run_id}")
         if run["status"] not in {"failed", "request_unknown", "manual_reconcile"}:
@@ -57,8 +61,8 @@ def correct_run_failure_diagnostics(
             message = "request_unknown: " + message
         job_id = run.get("job_id")
         if job_id is not None:
-            cur.execute(f"SELECT * FROM {registration._table('registration_jobs')} WHERE id=%s FOR UPDATE", (int(job_id),))
-            job = cur.fetchone()
+            Job = MODELS["registration_jobs"]
+            job = orm.first(cur, Job, Job.id == int(job_id), lock=True)
             data = registration._decode(job.get("data")) if job else None
             data = data if isinstance(data, dict) else {}
             steps = data.get("progress_steps")
@@ -77,15 +81,11 @@ def correct_run_failure_diagnostics(
             )
         patch = {"cause_code": "email_otp_no_mail", "registration_diagnostics": diagnostics}
         # 新字段已逐项清洗；JSONB 合并不重新清洗、截断原 Run 的恢复事实。
-        cur.execute(
-            f"UPDATE {registration._table('registration_runs')} "
-            "SET error_message=%s, result_summary=COALESCE(result_summary,'{}'::jsonb) || %s::jsonb "
-            "WHERE id=%s RETURNING *",
-            (message, json.dumps(patch, ensure_ascii=False), int(run_id)),
-        )
-        updated = registration._row(cur.fetchone()) or {}
-        cur.execute(f"SELECT checkpoint FROM {registration._table('registration_attempts')} WHERE id=%s", (run["attempt_id"],))
-        attempt = cur.fetchone()
+        updated = registration._row(orm.change(cur, Run, {
+            'error_message': message,
+            'result_summary': func.coalesce(Run.result_summary, cast(literal('{}'), JSONB)).op('||')(cast(patch, JSONB)),
+        }, Run.id == int(run_id), returning=True)) or {}
+        attempt = orm.first(cur, Attempt, Attempt.id == run['attempt_id'], fields=[Attempt.checkpoint])
         registration._insert_event(
             cur, attempt_id=run["attempt_id"], run_id=run["id"], job_id=job_id,
             checkpoint=attempt["checkpoint"], event_type="diagnostic.corrected", level="INFO",

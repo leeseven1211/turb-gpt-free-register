@@ -7,6 +7,8 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres, records, registration
 from core.storage.task_query_context import readonly_task_query
+from core.storage.orm.record_entities import AccountIdentity as Account
+from core.storage.registration import orm_facts as orm
 
 
 def retry_source_id(value) -> int | None:
@@ -60,14 +62,9 @@ def read_account_retry_sources(
     attempts_table = postgres.qualified("registration_attempts")
     jobs_table = postgres.qualified(records.JOBS.name)
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, email, deactivated, codex_status, "
-            f"data->>'account_status' AS account_status, "
-            f"data->>'codex_credential_state' AS codex_credential_state "
-            f"FROM {accounts_table} WHERE id = ANY(%s)",
-            (account_ids,),
-        )
-        accounts = list(cur.fetchall())
+        accounts = orm.rows(cur, Account, Account.id.in_(account_ids), fields=[Account.id, Account.email,
+            Account.deactivated, Account.codex_status, Account.data['account_status'].astext.label('account_status'),
+            Account.data['codex_credential_state'].astext.label('codex_credential_state')])
         by_account = {int(row["id"]): row for row in accounts}
         if not by_account:
             return {}, {}, {}

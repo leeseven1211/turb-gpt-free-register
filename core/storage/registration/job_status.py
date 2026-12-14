@@ -5,6 +5,8 @@ from typing import Any, Iterable
 
 from core.storage import postgres as postgres_store
 from core.storage import records as record_store
+from core.storage.orm.registration_entities import RegistrationRun as Run
+from core.storage.registration import orm_facts as orm
 from core.storage.registration.job_legacy_callbacks import _patch_job, _registration_now, _sync_operation_job
 
 
@@ -56,15 +58,9 @@ def _cancel_queued_registration_runs(conn, job_ids: Iterable[int], *, completed_
     if not ids:
         return
     with conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {postgres_store.qualified('registration_runs')}
-               SET status='cancelled', completed_at=%s, heartbeat_at=%s,
-                   error_message=%s
-             WHERE job_id = ANY(%s) AND status='queued'
-            """,
-            (completed_at, completed_at, error_message, ids),
-        )
+        orm.change(cur, Run, {'status': 'cancelled', 'completed_at': completed_at,
+                             'heartbeat_at': completed_at, 'error_message': error_message},
+                   Run.job_id.in_(ids), Run.status == 'queued')
 
 
 def transition_job_status(

@@ -6,6 +6,8 @@ import uuid
 from typing import Any, Iterable
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.registration import orm_facts as orm
 
 
 def recover_interrupted_runs(
@@ -54,20 +56,11 @@ def recover_interrupted_runs(
         rows = cur.fetchall()
         for run in rows:
             completed = registration._now()
-            cur.execute(
-                f"""
-                UPDATE {registration._table('registration_runs')}
-                SET status='interrupted', completed_at=%s,
-                    error_code='worker_interrupted',
-                    error_message='执行进程中断，等待同一 Attempt 恢复', heartbeat_at=%s
-                WHERE id=%s
-                """,
-                (completed, completed, int(run["id"])),
-            )
-            cur.execute(
-                f"UPDATE {registration._table('registration_attempts')} SET active_execution_id=NULL, updated_at=%s WHERE id=%s",
-                (completed, int(run["attempt_id"])),
-            )
+            orm.change(cur, Run, {'status': 'interrupted', 'completed_at': completed,
+                'error_code': 'worker_interrupted', 'error_message': '执行进程中断，等待同一 Attempt 恢复',
+                'heartbeat_at': completed}, Run.id == int(run['id']))
+            orm.change(cur, Attempt, {'active_execution_id': None, 'updated_at': completed},
+                       Attempt.id == int(run['attempt_id']))
             registration._insert_event(
                 cur, attempt_id=int(run["attempt_id"]), run_id=int(run["id"]),
                 job_id=run.get("job_id"), checkpoint="manual_reconcile", event_type="run_interrupted",
@@ -102,10 +95,7 @@ def recover_stale_runs(*, stale_seconds: int = 180) -> int:
         except (KeyError, TypeError, IndexError):
             items = [(int(row["id"]), int(row["attempt_id"])) for row in rows]
         for _run_id, attempt_id in items:
-            cur.execute(
-                f"UPDATE {registration._table('registration_attempts')} SET active_execution_id=NULL, updated_at=%s WHERE id=%s",
-                (registration._now(), attempt_id),
-            )
+            orm.change(cur, Attempt, {"active_execution_id": None, "updated_at": registration._now()}, Attempt.id == attempt_id)
     return len(items)
 
 

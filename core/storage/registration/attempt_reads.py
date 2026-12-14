@@ -9,7 +9,7 @@ from core.storage import registration
 from core.storage.orm.registration_entities import RegistrationFact as Attempt
 from core.storage.orm.record_entities import MODELS
 from core.storage.registration import orm_facts as orm
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select, union
 from core.storage.orm.operation_commands import columns
 
 
@@ -55,26 +55,16 @@ def get_attempts_for_root_jobs(root_job_ids: list[int], *, projection: str = "re
     table = registration._table("registration_attempts")
     with registration._connect() as conn, conn.cursor() as cur:
         if projection == "retry":
-            # 列表重试投影仅读取判定所需的窄字段，避免整批解码 data/private_context 大 JSON。
-            cols = (
-                "id, root_job_id, source_root_job_id, account_id, email, email_snapshot, email_source, "
-                "checkpoint, remote_identity_state, remote_account_state, local_account_state, target_status, "
-                "jsonb_build_object('has_password', NULLIF(BTRIM(COALESCE(private_context->>'password', '')), '') IS NOT NULL) AS data"
-            )
-            cur.execute(
-                f"SELECT {cols} FROM {table} WHERE root_job_id = ANY(%s) "
-                f"UNION "
-                f"SELECT {cols} FROM {table} WHERE source_root_job_id = ANY(%s) "
-                "ORDER BY id DESC",
-                (roots, roots),
-            )
-            attempts = [
-                {
-                    **item,
-                    "data": registration._decode(item.get("data")),
-                }
-                for item in cur.fetchall()
-            ]
+            # 保留两个索引分支的 UNION 和窄字段；私有密码只在数据库内判定存在性。
+            fields = [getattr(Attempt, key) for key in (
+                'id', 'root_job_id', 'source_root_job_id', 'account_id', 'email', 'email_snapshot', 'email_source',
+                'checkpoint', 'remote_identity_state', 'remote_account_state', 'local_account_state', 'target_status')]
+            fields.append(func.jsonb_build_object('has_password',
+                func.nullif(func.btrim(func.coalesce(Attempt.private_context['password'].astext, '')), '').is_not(None)).label('data'))
+            statement = union(select(*fields).where(Attempt.root_job_id.in_(roots)),
+                              select(*fields).where(Attempt.source_root_job_id.in_(roots))).order_by(Attempt.id.desc())
+            attempts = [{**item, 'data': registration._decode(item.get('data'))}
+                        for item in orm.execute_rows(cur, statement)]
         else:
             attempts = [registration._row(item) for item in orm.rows(
                 cur, Attempt, or_(Attempt.root_job_id.in_(roots), Attempt.source_root_job_id.in_(roots)),
@@ -108,12 +98,9 @@ def get_latest_attempts_by_accounts(account_ids: list[int]) -> dict[int, dict]:
         return {}
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT DISTINCT ON (account_id) * FROM {registration._table('registration_attempts')} "
-            "WHERE account_id=ANY(%s) ORDER BY account_id,updated_at DESC,id DESC",
-            (account_ids,),
-        )
-        return {row["account_id"]: registration._row(row) for row in cur.fetchall()}
+        statement = select(*columns(Attempt)).distinct(Attempt.account_id).where(Attempt.account_id.in_(account_ids)).order_by(
+            Attempt.account_id, Attempt.updated_at.desc(), Attempt.id.desc())
+        return {row['account_id']: registration._row(row) for row in orm.execute_rows(cur, statement)}
 
 
 

@@ -6,6 +6,8 @@ import uuid
 from typing import Any
 
 from core.storage import registration
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
 
 
 def _migrate_legacy_checkpoints(cur) -> int:
@@ -176,8 +178,8 @@ def backfill(*, apply: bool = True) -> dict[str, int | bool]:
     registration.init()
     migrated_checkpoints = registration._LAST_LEGACY_CHECKPOINT_MIGRATED
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_jobs')} ORDER BY id")
-        jobs = [registration._row(item) for item in cur.fetchall()]
+        Job = MODELS["registration_jobs"]
+        jobs = [registration._row(item) for item in orm.rows(cur, Job, order=(Job.id,))]
     created_attempts = 0
     created_runs = 0
     for job in jobs:

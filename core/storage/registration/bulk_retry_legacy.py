@@ -5,6 +5,11 @@ import uuid
 
 from core.storage import postgres, registration
 from core.storage.operations import common
+from core.storage.operations import projection_orm as orm
+from core.storage.registration import orm_facts
+from core.storage.orm.registration_entities import RegistrationFact as Attempt
+from core.storage.orm.operation_entities import OperationBatch as Batch
+from sqlalchemy import or_
 from core.storage.registration.bulk_submission import _json
 
 
@@ -53,10 +58,8 @@ def prepare(cur, plans, *, attempts, projected, batch_ids, run_state) -> None:
                                 ELSE a.local_account_state END,
         target_status=CASE WHEN a.target_status IN ('unknown','') THEN 'pending' ELSE a.target_status END
         FROM {src} WHERE COALESCE(a.source_root_job_id,a.root_job_id)=f.root AND f.legacy_unlinked""", (payload,))
-    cur.execute(f"SELECT * FROM {table} WHERE source_root_job_id=ANY(%s) OR root_job_id=ANY(%s)",
-                (list(selected), list(selected)))
-    attempts.update({int(row["source_root_job_id"] or row["root_job_id"]): registration._row(row)
-                     for row in cur.fetchall()})
+    attempt_rows = orm_facts.rows(cur, Attempt, or_(Attempt.source_root_job_id.in_(selected), Attempt.root_job_id.in_(selected)))
+    attempts.update({int(row['source_root_job_id'] or row['root_job_id']): registration._row(row) for row in attempt_rows})
     op_attempts = common._table("registration_attempts")
     projection_root = ("COALESCE(a.source_root_job_id,a.root_job_id)" if common._schema_name() == postgres.schema_name()
                        else "a.source_root_job_id")
@@ -79,10 +82,9 @@ def prepare(cur, plans, *, attempts, projected, batch_ids, run_state) -> None:
                batch_size,'webui',COALESCE(created_at,now()),jsonb_build_object('legacy_batch_id',batch_id,'workers',workers)
         FROM {src} WHERE batch_id IS NOT NULL
         ON CONFLICT (source_system,source_id) DO NOTHING""", (payload,))
-    cur.execute(f"""SELECT id,source_id FROM {batches}
-        WHERE source_system='registration_batches' AND source_id=ANY(%s)""",
-        ([plan.batch_id for plan in selected.values() if plan.batch_id],))
-    batch_ids.update({row["source_id"]: row["id"] for row in cur.fetchall()})
+    batch_rows = orm.rows(cur, Batch, Batch.source_system == 'registration_batches',
+        Batch.source_id.in_([plan.batch_id for plan in selected.values() if plan.batch_id]), fields=[Batch.id, Batch.source_id])
+    batch_ids.update({row['source_id']: row['id'] for row in batch_rows})
     batch_ids[None] = None
     tasks = common._table("operation_tasks")
     cur.execute(f"""INSERT INTO {tasks}

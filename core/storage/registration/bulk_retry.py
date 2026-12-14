@@ -8,6 +8,8 @@ from core import db
 from core.operations.stages import normalize_stage
 from core.storage import postgres, records, registration
 from core.storage.operations import common, schema
+from core.storage.operations import projection_orm as orm
+from core.storage.orm.operation_entities import OperationBatch as Batch
 from core.storage.registration.bulk_submission import _json
 
 
@@ -91,10 +93,9 @@ def admit(plans: list[RetryAdmission]) -> dict[int, tuple[dict, bool] | dict]:
     roots = sorted({p.root_id for p in plans})
     with records.transaction() as conn, conn.cursor() as cur:
         _advisory_locks(cur, [f'registration-retry:{root}' for root in roots])
-        cur.execute(f"""SELECT id,source_id FROM {batches}
-                        WHERE source_system='registration_batches' AND source_id=ANY(%s)""",
-                    (sorted({p.batch_id for p in plans if p.batch_id}),))
-        batch_ids = {row['source_id']: row['id'] for row in cur.fetchall()}
+        batch_rows = orm.rows(cur, Batch, Batch.source_system == 'registration_batches',
+            Batch.source_id.in_(sorted({p.batch_id for p in plans if p.batch_id})), fields=[Batch.id, Batch.source_id])
+        batch_ids = {row['source_id']: row['id'] for row in batch_rows}
         # The projection writer also locks queue rows before changing any projected facts.
         cur.execute(f'SELECT batch_id FROM {queue} WHERE batch_id=ANY(%s) ORDER BY batch_id FOR UPDATE',
                     (sorted(batch_ids.values()),))

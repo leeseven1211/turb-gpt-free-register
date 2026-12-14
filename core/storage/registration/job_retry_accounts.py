@@ -8,6 +8,8 @@ from typing import Mapping
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.accounts.repository import _decorate_account
 from core.storage.task_query_context import readonly_task_query
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
 
 _RETRY_ACCOUNT_PROJECTION: ContextVar[bool] = ContextVar("_RETRY_ACCOUNT_PROJECTION", default=False)
 _RETRY_ROOT_JOBS: ContextVar[Mapping[int, dict] | None] = ContextVar("_RETRY_ROOT_JOBS", default=None)
@@ -44,13 +46,11 @@ def list_retry_root_jobs(job_ids: list[int]) -> dict[int, dict]:
 
     table = postgres_store.qualified(record_store.JOBS.name)
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, root_job_id, parent_job_id, attempt_id, account_id, email, "
-            f"batch_id, status, job_type, job_email_source AS email_source "
-            f"FROM {table} WHERE id = ANY(%s)",
-            (ids,),
-        )
-        return {int(row["id"]): dict(row) for row in cur.fetchall()}
+        Job = MODELS['registration_jobs']
+        found = orm.rows(cur, Job, Job.id.in_(ids), fields=[Job.id, Job.root_job_id, Job.parent_job_id,
+            Job.attempt_id, Job.account_id, Job.email, Job.batch_id, Job.status, Job.job_type,
+            Job.job_email_source.label('email_source')])
+        return {int(row['id']): row for row in found}
 
 
 def _fetch_retry_account_candidates(

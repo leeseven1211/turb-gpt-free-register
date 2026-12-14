@@ -9,7 +9,7 @@ from core.storage import postgres as postgres_store, records as record_store
 
 from core.storage import registration
 from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
-from core.storage.orm.record_entities import MODELS
+from core.storage.orm.record_entities import MODELS, AccountIdentity
 from core.storage.orm.operation_commands import columns
 from core.storage.registration import orm_facts as orm
 from sqlalchemy import case, func, or_
@@ -197,11 +197,7 @@ def persist_core_account(
                     or (attempt.get("active_execution_id") and attempt["active_execution_id"] != current_execution)):
                 raise ValueError("失败续跑执行实例已变化，不能覆盖注册断点")
         if account_id is not None:
-            cur.execute(
-                f"SELECT * FROM {postgres_store.qualified(record_store.ACCOUNTS.name)} WHERE id=%s",
-                (int(account_id),),
-            )
-            existing = cur.fetchone()
+            existing = orm.first(cur, AccountIdentity, AccountIdentity.id == int(account_id))
             if recovering_terminal:
                 saved_account = record_store.merge_row(record_store.ACCOUNTS, existing) or {}
                 if (str(saved_account.get("email") or "").strip().casefold() != expected_email
@@ -246,9 +242,5 @@ def persist_core_account(
         if job_id is not None:
             Job = MODELS["registration_jobs"]
             orm.change(cur, Job, {"account_id": int(account_id), "attempt_id": int(attempt_id)}, Job.id == int(job_id))
-        cur.execute(
-            f"SELECT * FROM {postgres_store.qualified(record_store.ACCOUNTS.name)} WHERE id=%s",
-            (int(account_id),),
-        )
-        saved = record_store.merge_row(record_store.ACCOUNTS, cur.fetchone())
+        saved = record_store.merge_row(record_store.ACCOUNTS, orm.first(cur, AccountIdentity, AccountIdentity.id == int(account_id)))
         return {"attempt": registration._attempt_from_cursor(cur, int(attempt_id)), "account": saved, "account_id": int(account_id)}

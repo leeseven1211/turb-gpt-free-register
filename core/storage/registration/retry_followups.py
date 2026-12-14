@@ -15,6 +15,9 @@ from core.operations import run_log, task_gateway
 from core.storage import records, registration
 from core.storage.accounts import stage_claims
 from core.storage.operations import common, schema
+from core.storage.operations import projection_orm as orm
+from core.storage.registration import orm_facts as fact_orm
+from core.storage.orm.operation_entities import OperationTask as Task
 
 
 @dataclass(frozen=True)
@@ -83,11 +86,10 @@ def resolve_followup_context_task_ids(conn, specs: list[RetryFollowup]) -> list[
     with conn.cursor(row_factory=dict_row) as cur:
         parents = _parents(cur, [int(spec.source["id"]) for spec in specs if spec.action != "plan_check"])
         setup_sources = [f"registration-account-setup:{spec.source['id']}" for spec in specs if spec.action == "twofa"]
-        cur.execute(f"""SELECT parent_task_id FROM {common._table('operation_tasks')}
-            WHERE source_system='webui_runtime' AND source_id=ANY(%s)
-              AND parent_task_id IS NOT NULL""", (setup_sources,))
-        return sorted({int(parent["id"]) for parent in parents.values()}
-                      | {int(row["parent_task_id"]) for row in cur.fetchall()})
+        references = orm.rows(cur, Task, Task.source_system == 'webui_runtime', Task.source_id.in_(setup_sources),
+                              Task.parent_task_id.is_not(None), fields=[Task.parent_task_id])
+        return sorted({int(parent['id']) for parent in parents.values()}
+                      | {int(row['parent_task_id']) for row in references})
 
 
 def _caller_transaction(conn) -> None:
