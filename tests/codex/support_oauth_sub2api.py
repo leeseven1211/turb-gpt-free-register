@@ -9,11 +9,12 @@ from core import account_task_store
 from core.codex import oauth, operation_service as service
 from core.integrations.sub2api import client as sub2api_client
 from core.operations import run_log
-from core.storage import codex as codex_store, records
-from core.storage.operations import store as operation
+from core.storage import codex as codex_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import other_records
+from tests.storage_support import integration_record_reads
+from tests.storage_support import integration_lifecycle
 
 
 class OAuthSub2ApiCase(PostgresTestCase):
@@ -28,10 +29,10 @@ class OAuthSub2ApiCase(PostgresTestCase):
         stack.enter_context(patch.object(account_task_store, "_READY_KEY", ""))
         stack.enter_context(patch.object(service, "_feature_ready", return_value=(True, "")))
         stack.enter_context(patch.object(sub2api_client, "configured_backend_identity", return_value="backend-test"))
-        account_task_store.init()
+        integration_lifecycle.initialize_legacy_task_store()
         # Each native test truncates the capability marker but retains readiness.
-        operation.reset_ready()
-        operation.init()
+        integration_lifecycle.operation_reset_ready()
+        integration_lifecycle.operation_init()
         install_native_settlement_fixture(self)
         self.email = "oauth-sub2api@example.test"
         self.account_id = other_records.create_account( {
@@ -82,5 +83,5 @@ class OAuthSub2ApiCase(PostgresTestCase):
             returned = service._execute_run(run_id)
             self.settlement_fixture.wait_for_run_released(run_id)
         run = service.operation_task_store.get_run(int(task["run"]["id"]))
-        row = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        row = integration_record_reads.find_codex_credential_by_filename( self.filename)
         return returned, run, row, upload

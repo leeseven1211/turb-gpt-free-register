@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from core.storage import records
 from core.storage.operations import store as operation
 from core.operations import task_gateway
 from tests.support_pg import PostgresTestCase
 from tests.integrations.sub2api_job_fixture import Sub2ApiJobFixture
 from tests.storage_support import other_records
 from tests.storage_support import sub2api_jobs_retry_facts as db_facts
+from tests.storage_support import integration_private_facts, sub2api_retry_fixture
 
 
 class Sub2ApiJobRetryTests(Sub2ApiJobFixture, PostgresTestCase):
@@ -62,7 +62,6 @@ class Sub2ApiJobRetryTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertEqual("queued", current["status"])
 
     def test_task_center_retry_preserves_selected_generic_job_with_duplicate_target(self):
-        from core.storage import postgres
 
         self.jobs.queue_sync(self.filename)
         previous = self.rows()[0]
@@ -78,13 +77,9 @@ class Sub2ApiJobRetryTests(Sub2ApiJobFixture, PostgresTestCase):
             remote_account_ids=[41], trigger="monitor",
         )
         # 直接建立同目标的 exact 历史行，覆盖旧泛上传与后来的定向上传同时存在的情况。
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"INSERT INTO {postgres.qualified('sub2api_sync_jobs')} "
-                        "(filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,status) "
-                        "VALUES (%s,'backend-a',41,41,%s,%s,%s,%s,'success') RETURNING id",
-                        (self.filename, self.account_id, previous["credential_id"], self.credential["email"],
-                         previous["generation"]))
-            exact_id = cur.fetchone()[0]
+        exact_id = sub2api_retry_fixture.create_exact_success(
+            self.filename, self.account_id, previous["credential_id"], self.credential["email"], previous["generation"],
+        )
         receipt = self.jobs._retry(operation.get_task(previous["task_id"]))
         self.assertTrue(receipt["accepted"])
         by_id = {row["id"]: row for row in self.rows()}
@@ -97,7 +92,7 @@ class Sub2ApiJobRetryTests(Sub2ApiJobFixture, PostgresTestCase):
         run_id = self.rows()[0]["run_id"]
 
         def cancel_before_request(auth, remote_id, **kwargs):
-            operation.request_run_cancel(run_id, reason="用户取消补传")
+            integration_private_facts.operations_store_request_run_cancel(run_id, reason="用户取消补传")
             kwargs["checkpoint"]()
 
         with patch.object(

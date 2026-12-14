@@ -4,11 +4,11 @@ from unittest.mock import Mock, patch
 from config import c2a as config
 from core.integrations.c2a import client
 from core.operations import task_gateway
-from core.storage import postgres
 from core.storage.operations import bulk, runtime
 from tests.support_pg import PostgresTestCase
 from tests.integrations.c2a_monitor_fixture import C2AMonitorFixture, remote
 from tests.storage_support import c2a_monitor_facts as db_facts
+from tests.storage_support import integration_private_facts
 
 
 class C2AMonitorTests(C2AMonitorFixture, PostgresTestCase):
@@ -33,7 +33,7 @@ class C2AMonitorTests(C2AMonitorFixture, PostgresTestCase):
                 self._scan()
         intent = self.store.list_repairs(self.backend)[0]
         old_id = bulk.find_selection_request(f"{intent['refresh_key']}:selection")["id"]
-        bulk.freeze_selection(old_id)
+        integration_private_facts.operations_bulk_freeze_selection(old_id)
         db_facts._assert_scan_recovers_expired_refresh_selection_fixture(old_id)
         if cleaned:
             self.assertEqual(bulk.expire_selections(), 1)
@@ -183,7 +183,7 @@ class C2AMonitorTests(C2AMonitorFixture, PostgresTestCase):
         bulk.project_pending()
         context = Mock(run={"data": {"backend_identity": self.backend}})
         result = self.monitor._handle_scan(context)
-        scan_id = runtime.create_runtime_task(
+        scan_id = integration_private_facts.operations_runtime_create_runtime_task(
             task_type=self.monitor.TASK_TYPE, account_id=None, email="", source_id="c2a-test-reason-scrub",
         )["run"]["id"]
         runtime.finish_run(scan_id, status=result.status, result_summary=result.summary)

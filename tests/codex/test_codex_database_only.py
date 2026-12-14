@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 
 from core.storage import compat_export
-from core import db
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import integration_record_reads
@@ -33,7 +32,7 @@ class CodexDatabaseOnlyTests(PostgresTestCase):
 
     def assert_no_collection_copies(self):
         observed_1 = codex_database_only_scenario.assert_no_collection_copies_database_1()
-        self.assertEqual(*observed_1)
+        self.assertEqual(observed_1, 0, 'Codex 操作不得生成全量集合副本')
 
     def test_credential_lifecycle_persists_without_generating_snapshots(self):
         codex_compatibility.save_codex_credential_record(self.filename, self.content)

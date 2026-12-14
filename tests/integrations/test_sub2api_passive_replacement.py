@@ -1,10 +1,11 @@
 """Sub2API 非活跃目标被动替代的隔离数据库回归。"""
 
-from core.storage import postgres, records, sub2api as store
-from core.storage import sub2api_monitor as monitor_store
-from core.storage.operations import store as operation
+from core.storage import sub2api as store
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import other_records
+from tests.storage_support import other_records, sub2api_job_state
+from tests.storage_support import sub2api_passive_replacement_scenario
+from tests.storage_support import integration_private_facts
+from tests.storage_support import sub2api_passive_replacement_transactions
 
 
 class Sub2ApiPassiveReplacementTests(PostgresTestCase):
@@ -34,9 +35,8 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         )[0]
 
     def _set_job(self, job, **changes):
-        assignments = ", ".join(f"{key}=%s" for key in changes)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table()} SET {assignments} WHERE id=%s", (*changes.values(), job["id"]))
+        sub2api_job_state.set_job_fields(job["id"], changes)
+
 
     def _repair(self, **changes):
         data = {"remote_account_ids": [318], "stage": "idle", "source_generation": self.generation, **changes}
@@ -67,7 +67,7 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         })
         self.assertEqual(318, jobs[0]["remote_account_id"])
         self.assertFalse(jobs[320]["dispatch_requested"])
-        self.assertEqual([320], [row["remote_account_id"] for row in store.list_association_targets(self.backend)])
+        self.assertEqual([320], [row["remote_account_id"] for row in integration_private_facts.sub2api_list_association_targets(self.backend)])
 
         row = other_records.snapshot_codex_credential( self.credential_id)
         self.assertEqual((320, 2, self.content), (row["sub2api_account_id"], row["sub2_uploaded_count"], row["content"]))
@@ -79,10 +79,10 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
 
     def test_cancelled_target_migrates_without_enabling_automatic_dispatch(self):
         old = self._queue(318)
-        run = operation.create_runtime_task(task_type="sub2api_sync", account_id=self.account_id, email=self.email)["run"]
+        run = integration_private_facts.operations_store_create_runtime_task(task_type="sub2api_sync", account_id=self.account_id, email=self.email)["run"]
         run_id = run["id"]
-        operation.request_run_cancel(run_id, reason="用户取消补传")
-        before = operation.get_run(run_id)
+        integration_private_facts.operations_store_request_run_cancel(run_id, reason="用户取消补传")
+        before = integration_private_facts.operations_store_get_run(run_id)
         self._set_job(old, status="cancelled", run_id=run_id, error_code="sub2api_sync_cancelled")
         self._repair(stage="waiting_manual", last_code="sub2api_sync_cancelled", run_id=run_id)
 
@@ -90,23 +90,19 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         jobs = self._jobs()
         self.assertEqual(("superseded", run_id), (jobs[318]["status"], jobs[318]["run_id"]))
         self.assertEqual(("cancelled", False, None), (jobs[320]["status"], jobs[320]["dispatch_requested"], jobs[320]["run_id"]))
-        self.assertEqual(before, operation.get_run(run_id))
+        self.assertEqual(before, integration_private_facts.operations_store_get_run(run_id))
         state = store.get_repair(self.backend, self.account_id)
         self.assertEqual(("waiting_manual", [320], "sub2api_sync_cancelled"), (state["stage"], state["remote_account_ids"], state["last_code"]))
-        self.assertEqual({"queued": 0, "pending": 0}, store.enqueue_due(
+        self.assertEqual({"queued": 0, "pending": 0}, integration_private_facts.sub2api_enqueue_due(
             self.backend, lambda row, conn: self.fail("取消后不应创建补传 Run"),
         ))
-        self.assertEqual([320], [row["remote_account_id"] for row in store.list_association_targets(self.backend)])
+        self.assertEqual([320], [row["remote_account_id"] for row in integration_private_facts.sub2api_list_association_targets(self.backend)])
 
         new_content = {**self.content, "access_token": "new-generation"}
         other_records.update_codex_credential( self.credential_id, {"content": new_content})
         updated_generation = store.credential_generation(new_content)
         self.assertEqual("cancelled", self._queue(320, generation=updated_generation)["status"])
-        with records.transaction() as conn:
-            monitor_store.queue_sync_many(conn, self.backend, [{
-                "filename": self.filename, "account_id": self.account_id, "credential_id": self.credential_id,
-                "email": self.email, "generation": updated_generation, "remote_account_ids": [320],
-            }])
+        sub2api_passive_replacement_transactions.cancelled_target_migrates_without_enabling_automatic_dispatch_database_21(self.account_id, self.backend, self.credential_id, self.email, self.filename, updated_generation)
         self.assertEqual("cancelled", self._jobs()[320]["status"])
 
     def test_redacted_credentials_only_queue_targeted_sync(self):
@@ -120,7 +116,7 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         ))
         state = store.get_repair(self.backend, self.account_id)
         self.assertEqual(("sync_wait", [320]), (state["stage"], state["remote_account_ids"]))
-        self.assertEqual([320], [row["remote_account_id"] for row in store.list_association_targets(self.backend)])
+        self.assertEqual([320], [row["remote_account_id"] for row in integration_private_facts.sub2api_list_association_targets(self.backend)])
 
     def test_cancelled_replacement_stops_pending_untargeted_sync_without_touching_other_targets(self):
         self._queue(None)
@@ -134,14 +130,14 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         })
         self.assertIsNone(jobs[0]["remote_account_id"])
         self.assertFalse(jobs[0]["dispatch_requested"])
-        self.assertEqual({"queued": 0, "pending": 0}, store.enqueue_due(
+        self.assertEqual({"queued": 0, "pending": 0}, integration_private_facts.sub2api_enqueue_due(
             self.backend, lambda row, conn: self.fail("停止后的泛补传不应创建 Run"),
         ))
 
     def test_concurrent_account_run_leaves_storage_untouched(self):
         self._set_job(self._queue(318), status="success")
         before = self._repair()
-        operation.create_runtime_task(task_type="sub2api_manual_upload", account_id=self.account_id, email=self.email)
+        integration_private_facts.operations_store_create_runtime_task(task_type="sub2api_manual_upload", account_id=self.account_id, email=self.email)
 
         self.assertFalse(self._reconcile())
         self.assertEqual([318], list(self._jobs()))
@@ -153,9 +149,8 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         self._set_job(old, status="success")
         before = self._repair()
 
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id FROM {store._table()} WHERE id=%s FOR UPDATE", (old["id"],))
-            self.assertFalse(self._reconcile())
+        observed = sub2api_passive_replacement_scenario.locked_old_job_defers_entire_migration_database_4(old, self._reconcile)
+        self.assertFalse(observed)
 
         self.assertEqual([318], list(self._jobs()))
         self.assertEqual(before, store.get_repair(self.backend, self.account_id))
@@ -195,8 +190,7 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         self._set_job(self._queue(318), status="success")
         store.save_repair("other-backend", self.account_id, remote_account_ids=[318], stage="idle")
         self._repair()
-        records.patch_row(records.CODEX_CREDENTIALS, self.credential_id, {},
-                          remove_data_keys=("sub2api_backend_identity",))
+        sub2api_job_state.clear_legacy_backend_identity(self.credential_id)
         extra = {"sub2api_account_id": 318, "note": 4}
         other_records.update_account( self.account_id, {"extra_json": extra})
 

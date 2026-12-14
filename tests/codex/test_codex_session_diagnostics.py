@@ -231,7 +231,7 @@ class CodexSessionDiagnosticTests(unittest.TestCase):
 
     def test_actual_persistence_and_run_log_scrub_preserve_fixed_safe_evidence(self):
         from core.operations.run_log import scrub
-        from core.storage.operations.store import _scrub
+        from tests.storage_support.codex_compatibility import scrub_persisted_state as _scrub
 
         self.base.session.cookies.jar.set_cookie(cookie("oai-client-auth-session", "private-state"))
         self.session.post(ORIGIN + "/api/accounts/password/verify")

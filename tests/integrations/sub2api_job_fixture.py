@@ -1,14 +1,17 @@
 """Sub2API 补传使用隔离 PostgreSQL，所有远端客户端均为模拟。"""
 
 from __future__ import annotations
+from tests.storage_support import other_records
 
 from unittest.mock import patch
 
-from core.storage import codex, records
-from core.storage.operations import store as operation
+from core.storage import codex
 from core.storage.operations import legacy_task_store
 from core.operations import task_gateway
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import integration_record_reads
+from tests.storage_support import integration_lifecycle
+from tests.storage_support import sub2api_job_fixture_transactions
 
 
 class Sub2ApiJobFixture:
@@ -19,18 +22,10 @@ class Sub2ApiJobFixture:
         self.jobs, self.store = jobs, store
         self.enterContext(patch.object(legacy_task_store, "_SCHEMA", self.schema))
         self.enterContext(patch.object(legacy_task_store, "_READY_KEY", ""))
-        operation.reset_ready()
-        operation.init()
+        integration_lifecycle.operation_reset_ready()
+        integration_lifecycle.operation_init()
         store.init()
-        self.account_id = records.insert_row(
-            records.ACCOUNTS,
-            {
-                "email": "sync-job@example.test",
-                "created_at": "2026-11-03T00:00:00Z",
-                "updated_at": "2026-11-03T00:00:00Z",
-                "access_token": "local-original",
-            },
-        )
+        self.account_id = other_records.create_account({'email': 'sync-job@example.test', 'created_at': '2026-11-03T00:00:00Z', 'updated_at': '2026-11-03T00:00:00Z', 'access_token': 'local-original'})
         self.filename = "codex-sync-job@example.test-free.json"
         self.credential = {
             "email": "sync-job@example.test",
@@ -59,11 +54,8 @@ class Sub2ApiJobFixture:
         return self.store.list_jobs(filename=self.filename)
 
     def link_targets(self, *targets):
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         generation = self.store.credential_generation(credential["content"])
-        with records.transaction() as conn:
-            for target in targets:
-                self.assertTrue(self.store.restore_manual_association(
-                    conn, credential_id=credential["id"], backend="backend-a", generation=generation,
-                    remote_account_id=target,
-                ))
+        results = sub2api_job_fixture_transactions.link_targets_database_3(credential, generation, targets)
+        for result in results:
+            self.assertTrue(result)

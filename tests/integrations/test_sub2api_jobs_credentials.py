@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from core.storage import codex, records
+from core.storage import codex
 from tests.support_pg import PostgresTestCase
 from tests.integrations.sub2api_job_fixture import Sub2ApiJobFixture
 from tests.storage_support import other_records
+from tests.storage_support import integration_record_reads
 
 
 class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
@@ -29,7 +30,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertEqual([(42, "success")], [
             (row["remote_account_id"], row["status"]) for row in self.rows()
         ])
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(1, credential["sub2_uploaded_count"])
 
     def test_oauth_existing_associations_queue_persisted_fixed_targets(self):
@@ -50,16 +51,16 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
         upload.assert_not_called()
         self.assertEqual([41, 42], [row["remote_account_id"] for row in self.rows()])
         self.assertEqual([41, 42], [row["target_key"] for row in self.rows()])
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(1, credential["sub2_uploaded_count"])
 
     def test_success_receipt_does_not_attach_to_recreated_same_filename(self):
         from core.codex import sub2api_sync
 
-        original = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        original = integration_record_reads.find_codex_credential_by_filename( self.filename)
 
         def recreate_during_upload(*args, **kwargs):
-            records.delete_rows(records.CODEX_CREDENTIALS, [original["id"]])
+            integration_record_reads.remove_codex_credentials( [original["id"]])
             codex.save_codex_credential_record(self.filename, self.credential)
             return {"uploaded": True, "enabled": True, "sub2api_account_id": 42,
                     "backend_identity": "backend-a"}
@@ -74,7 +75,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
             )
         self.assertTrue(result["uploaded"])
         self.assertEqual("sub2api_local_confirmation_conflict", result["error_code"])
-        replacement = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        replacement = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertNotEqual(original["id"], replacement["id"])
         self.assertEqual(0, int(replacement.get("sub2_uploaded_count") or 0))
         self.assertIsNone(replacement.get("sub2_sync_error"))
@@ -83,7 +84,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
     def test_success_receipt_follows_renamed_credential_by_original_id(self):
         from core.codex import sub2api_sync
 
-        original = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        original = integration_record_reads.find_codex_credential_by_filename( self.filename)
         new_name = "codex-sync-job@example.test-plus.json"
 
         def rename_during_upload(*args, **kwargs):
@@ -118,7 +119,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertEqual([(42, "success")], [
             (row["remote_account_id"], row["status"]) for row in self.rows()
         ])
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(2, credential["sub2_uploaded_count"])
 
     def test_new_credential_generation_rejects_old_worker_result(self):
@@ -209,7 +210,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
     def test_renamed_credential_uses_stable_reference(self):
         self.jobs.queue_sync(self.filename, remote_account_ids=[41])
         row = self.rows()[0]
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         new_name = "codex-sync-job@example.test-plus.json"
         other_records.update_codex_credential( credential["id"], {"filename": new_name})
         with patch.object(
@@ -226,8 +227,8 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
     def test_deleted_credential_is_blocked_without_infinite_recovery(self):
         self.jobs.queue_sync(self.filename, remote_account_ids=[41])
         row = self.rows()[0]
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
-        records.delete_rows(records.CODEX_CREDENTIALS, [credential["id"]])
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
+        integration_record_reads.remove_codex_credentials( [credential["id"]])
         with patch.object(self.jobs.client, "update_and_enable_configured_account", create=True) as update:
             self.execute(row["run_id"])
         update.assert_not_called()

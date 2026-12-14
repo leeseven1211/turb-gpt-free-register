@@ -8,12 +8,15 @@ from cryptography.fernet import Fernet
 
 from core.integrations.sub2api import client, manual_upload
 from core.operations import concurrency, task_gateway
-from core.storage import codex, records, runtime_config, sub2api as sub2api_store
+from core.storage import codex, runtime_config, sub2api as sub2api_store
 from core.storage.operations import store as operation
 from core.storage.operations import legacy_task_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import other_records
+from tests.storage_support import integration_record_reads
+from tests.storage_support import integration_lifecycle, integration_failure_injection
+from tests.storage_support import integration_private_facts
 
 
 class Sub2ApiManualUploadTests(PostgresTestCase):
@@ -22,8 +25,8 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
         legacy_schema.start()
         self.addCleanup(legacy_schema.stop)
         self.enterContext(patch.object(legacy_task_store, "_READY_KEY", ""))
-        operation.reset_ready()
-        operation.init()
+        integration_lifecycle.operation_reset_ready()
+        integration_lifecycle.operation_init()
         task_gateway.init()
         self.account_id = other_records.create_account( {
             "email": "manual-upload@example.test", "codex_status": "success",
@@ -56,7 +59,7 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
         upload.assert_not_called()
         self.assertTrue(result["accepted"])
         self.assertEqual("queued", result["status"])
-        run = operation.get_run(result["run_id"])
+        run = integration_private_facts.operations_store_get_run(result["run_id"])
         self.assertEqual(manual_upload.TASK_TYPE, run["task_type"])
         self.assertEqual("sub2api_sync", concurrency.resolve_admission_class(run).key)
         self.assertNotIn("fixture-at", str(run["data"]))
@@ -86,7 +89,7 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
             "upload", "sub2api_auth_rejected", "Sub2API 鉴权失败"
         )):
             self.assertFalse(self.execute(result)["ok"])
-        run = operation.get_run(result["run_id"])
+        run = integration_private_facts.operations_store_get_run(result["run_id"])
         self.assertEqual("failed", run["status"])
         self.assertEqual("sub2api_auth_rejected", run["result_summary"]["error_code"])
         row = codex.list_codex_accounts(archived="all")[0]
@@ -100,20 +103,20 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
             "sub2api_account_id": 321, "backend_identity": "fixture-backend",
         }):
             self.assertTrue(self.execute(queued)["ok"])
-        reference = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        reference = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(321, reference.get("sub2api_account_id"))
         self.assertEqual("fixture-backend", reference.get("sub2api_backend_identity"))
         self.assertEqual(1, reference["sub2_uploaded_count"])
 
     def _disconnect_original_target(self):
-        reference = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        reference = integration_record_reads.find_codex_credential_by_filename( self.filename)
         credential_id = reference["id"]
         generation = sub2api_store.credential_generation(self.auth)
         self.assertTrue(sub2api_store.confirm_sync(
             credential_id=credential_id, backend="fixture-backend",
             generation=generation, remote_account_id=320, count_upload=True,
         ))
-        self.assertTrue(sub2api_store.disconnect_target(
+        self.assertTrue(integration_private_facts.sub2api_disconnect_target(
             credential_id, "fixture-backend", 320, generation=generation,
         ))
         return credential_id
@@ -130,7 +133,7 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
                     "ok": True, "sub2api_account_id": remote_id, "backend_identity": "fixture-backend",
                 }):
                     self.assertTrue(self.execute(queued)["ok"])
-                self.assertEqual(policy, sub2api_store.association_policy(credential_id, "fixture-backend"))
+                self.assertEqual(policy, integration_private_facts.sub2api_association_policy(credential_id, "fixture-backend"))
         self.assertEqual([(320, "disconnected", False), (321, "linked", False)], [
             (item["remote_account_id"], item["status"], item["dispatch_requested"])
             for item in sub2api_store.list_jobs(filename=self.filename)
@@ -150,12 +153,12 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
         ):
             self.assertFalse(self.execute(queued)["ok"])
         restore.assert_called_once()
-        reference = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        reference = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(0, reference["exported_count"])
         self.assertEqual(1, reference["sub2_uploaded_count"])
         self.assertIsNone(reference.get("sub2api_account_id"))
-        self.assertTrue(sub2api_store.association_policy(credential_id, "fixture-backend")["disconnected"])
-        run = operation.get_run(queued["run_id"])
+        self.assertTrue(integration_private_facts.sub2api_association_policy(credential_id, "fixture-backend")["disconnected"])
+        run = integration_private_facts.operations_store_get_run(queued["run_id"])
         self.assertEqual("attention_required", run["status"])
         self.assertEqual("sub2api_manual_local_writeback_failed", run["result_summary"]["error_code"])
         diagnostic = run["diagnostic"]
@@ -183,19 +186,19 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
         ) as upload:
             self.execute(result)
         upload.assert_not_called()
-        self.assertEqual("sub2api_backend_changed", operation.get_run(result["run_id"])["result_summary"]["error_code"])
+        self.assertEqual("sub2api_backend_changed", integration_private_facts.operations_store_get_run(result["run_id"])["result_summary"]["error_code"])
 
     def test_deleted_original_id_never_falls_back_to_recreated_same_filename(self):
         result = manual_upload.queue_filename(self.filename)
-        original_id = operation.get_run(result["run_id"])["data"]["credential_id"]
-        records.delete_rows(records.CODEX_CREDENTIALS, [original_id])
+        original_id = integration_private_facts.operations_store_get_run(result["run_id"])["data"]["credential_id"]
+        integration_record_reads.remove_codex_credentials( [original_id])
         codex.save_codex_credential_record(self.filename, self.auth)
-        replacement = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        replacement = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertNotEqual(original_id, replacement["id"])
         with patch.object(client, "upload_configured_codex_oauth_credential") as upload:
             self.execute(result)
         upload.assert_not_called()
-        self.assertEqual("sub2api_credential_missing", operation.get_run(result["run_id"])["result_summary"]["error_code"])
+        self.assertEqual("sub2api_credential_missing", integration_private_facts.operations_store_get_run(result["run_id"])["result_summary"]["error_code"])
         self.assertEqual(0, other_records.snapshot_codex_credential( replacement["id"])["exported_count"])
 
     def test_remote_success_cannot_increment_new_generation_or_same_name_replacement(self):
@@ -203,36 +206,30 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
             with self.subTest(replace_row=replace_row):
                 codex.save_codex_credential_record(self.filename, self.auth)
                 queued = manual_upload.queue_filename(self.filename)
-                original_id = operation.get_run(queued["run_id"])["data"]["credential_id"]
+                original_id = integration_private_facts.operations_store_get_run(queued["run_id"])["data"]["credential_id"]
                 def upload(*_args, **_kwargs):
                     if replace_row:
-                        records.delete_rows(records.CODEX_CREDENTIALS, [original_id])
+                        integration_record_reads.remove_codex_credentials( [original_id])
                     codex.save_codex_credential_record(self.filename, {**self.auth, "refresh_token": "fixture-new-generation"})
                     return {"ok": True, "status_code": 200}
                 with patch.object(client, "upload_configured_codex_oauth_credential", side_effect=upload):
                     self.assertFalse(self.execute(queued)["ok"])
-                run = operation.get_run(queued["run_id"])
+                run = integration_private_facts.operations_store_get_run(queued["run_id"])
                 self.assertEqual("attention_required", run["status"])
                 self.assertTrue(run["result_summary"]["uploaded"])
                 self.assertEqual("local_writeback", run["result_summary"]["stage"])
-                current = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+                current = integration_record_reads.find_codex_credential_by_filename( self.filename)
                 self.assertEqual(0, current["exported_count"])
                 self.assertEqual(0, int(current.get("sub2_uploaded_count") or 0))
 
     def test_counter_write_and_readback_failure_rolls_back_both_counters(self):
         queued = manual_upload.queue_filename(self.filename)
-        original_patch = records.patch_row
-        def broken_patch(table, row_id, changes, **kwargs):
-            applied = original_patch(table, row_id, changes, **kwargs)
-            if table is records.CODEX_CREDENTIALS and "sub2_uploaded_count" in changes:
-                raise RuntimeError("测试原子写回失败")
-            return applied
-        with patch.object(client, "upload_configured_codex_oauth_credential", return_value={"ok": True}), patch.object(records, "patch_row", side_effect=broken_patch):
+        with patch.object(client, "upload_configured_codex_oauth_credential", return_value={"ok": True}), integration_failure_injection.fail_upload_counter_write():
             self.execute(queued)
-        current = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        current = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(0, current["exported_count"])
         self.assertEqual(0, int(current.get("sub2_uploaded_count") or 0))
-        run = operation.get_run(queued["run_id"])
+        run = integration_private_facts.operations_store_get_run(queued["run_id"])
         self.assertEqual("attention_required", run["status"])
         self.assertEqual("sub2api_manual_local_writeback_failed", run["result_summary"]["error_code"])
 

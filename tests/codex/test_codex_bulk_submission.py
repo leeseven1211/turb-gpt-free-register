@@ -1,8 +1,6 @@
 """执行类 Codex 批量受理使用集合数据库事实，不调用外部服务。"""
 from unittest.mock import patch
-from psycopg import Cursor
 
-from core.storage import records
 from core.storage.operations import store as operations
 from core.operations import task_gateway
 from core.codex import operation_service, token_refresh_service
@@ -10,14 +8,19 @@ from core.integrations.sub2api import client, manual_upload
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import codex_bulk_submission_facts as db_facts
+from tests.storage_support import codex_bulk_submission_scenario
+from tests.storage_support import integration_lifecycle
+from tests.storage_support import integration_private_facts
+from tests.storage_support import integration_failure_injection
+from tests.storage_support import integration_sql_observation, codex_cancellation_races
 
 
 class CodexBulkSubmissionTests(PostgresTestCase):
     def setUp(self):
         from core.codex import bulk_submission
         self.service = bulk_submission
-        operations.reset_ready()
-        operations.init()
+        integration_lifecycle.operation_reset_ready()
+        integration_lifecycle.operation_init()
         self.names = []
         self.ids = []
         for index in range(20):
@@ -45,11 +48,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
 
     def measured(self, call):
         statements = []
-        execute = Cursor.execute
-        def capture(cursor, query, *args, **kwargs):
-            statements.append(str(query))
-            return execute(cursor, query, *args, **kwargs)
-        with patch.object(Cursor, "execute", capture):
+        with integration_sql_observation.capture(statements):
             result = call()
         return result, statements
 
@@ -61,9 +60,9 @@ class CodexBulkSubmissionTests(PostgresTestCase):
             result, queries = self.measured(lambda: self.service.submit_refresh(self.names))
         self.assertEqual(result["started_count"], 20)
         self.assertLess(len(queries), 25, queries)
-        self.assertEqual(len([q for q in queries if "INSERT INTO" in q and "operation_tasks" in q]), 1)
+        self.assertEqual(integration_sql_observation.operation_task_insert_count(queries), 1)
         for item in result["started"]:
-            run = operations.get_run(item["run_id"])
+            run = integration_private_facts.operations_store_get_run(item["run_id"])
             self.assertEqual(run["task_type"], "codex_token_refresh")
             self.assertNotIn("private-", str(run["data"]))
             self.assertEqual(run["data"]["config_snapshot"]["request_timeout"], 30)
@@ -87,12 +86,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         for targets in cases:
             with self.subTest(targets=targets):
                 result = self.service.submit_reauthorization(**targets)
-                with operations._connect() as conn, conn.cursor() as cur:
-                    cur.execute(
-                        f"SELECT requested_count FROM {operations._table('operation_batches')} WHERE id=%s",
-                        (result["batch_id"],),
-                    )
-                    self.assertEqual(cur.fetchone()["requested_count"], 3)
+                self.assertEqual(codex_cancellation_races.requested_batch_count(result["batch_id"]), 3)
 
     def test_reauthorization_by_filename_deduplicates_registered_accounts(self):
         with patch.object(operation_service, "submit", side_effect=AssertionError("single submit")):
@@ -113,7 +107,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
             result, queries = self.measured(lambda: manual_upload.queue_filenames(self.names))
         self.assertEqual(result["queued_count"], 20)
         self.assertLess(len(queries), 25, queries)
-        first = operations.get_run(result["queued"][0]["run_id"])
+        first = integration_private_facts.operations_store_get_run(result["queued"][0]["run_id"])
         self.assertEqual(first["task_type"], manual_upload.TASK_TYPE)
         self.assertEqual(first["data"]["backend_identity"], "test-backend")
         self.assertGreater(first["data"]["credential_id"], 0)
@@ -149,16 +143,14 @@ class CodexBulkSubmissionTests(PostgresTestCase):
             self.assertNotIn("private-synthetic-secret", response.get_data(as_text=True))
             capture.assert_called_once()
             notify.assert_not_called()
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT COUNT(*) AS n FROM {operations._table('operation_tasks')}")
-            self.assertEqual(cur.fetchone()["n"], 0)
-            cur.execute(f"SELECT COUNT(*) AS n FROM {operations._table('operation_batches')}")
-            self.assertEqual(cur.fetchone()["n"], 0)
+        observed_1, observed_2 = codex_bulk_submission_scenario.upload_backend_config_failure_keeps_both_bulk_routes_classified_database_4()
+        self.assertEqual(observed_1, 0)
+        self.assertEqual(observed_2, 0)
 
     def test_busy_missing_deactivated_and_refresh_unknown_are_stable_skips(self):
         other_records.update_account( self.ids[1], {"account_status": "deactivated"})
         other_records.update_codex_credential( 3, {"oauth_refresh_error": token_refresh_service.REQUEST_UNKNOWN})
-        operations.create_runtime_task(task_type="plan_check", account_id=self.ids[0], email="bulk-0@example.test")
+        integration_private_facts.operations_store_create_runtime_task(task_type="plan_check", account_id=self.ids[0], email="bulk-0@example.test")
         result = self.service.submit_refresh([*self.names[:4], self.names[3], "codex-missing.json", "../bad.json"])
         self.assertEqual(result["started_count"], 1)
         self.assertEqual({item["reason_code"] for item in result["skipped"]},
@@ -166,7 +158,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
                           "credential_missing", "invalid_filename"})
 
     def test_refresh_durable_unknown_fence_blocks_without_local_marker(self):
-        prior = operations.create_runtime_task(task_type="codex_token_refresh", account_id=self.ids[0],
+        prior = integration_private_facts.operations_store_create_runtime_task(task_type="codex_token_refresh", account_id=self.ids[0],
                                                email="bulk-0@example.test")
         db_facts.refresh_durable_unknown_fence_blocks_without_local_marker_fixture(prior)
         result = self.service.submit_refresh(self.names[:1])
@@ -174,20 +166,18 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.assertEqual(result["skipped"][0]["reason_code"], "refresh_reconciliation_required")
 
     def test_failed_set_creation_rolls_back_batch_tasks_and_account_projection(self):
-        from core.storage.codex import bulk_submission as storage
-        with patch.object(storage, "create_tasks", side_effect=RuntimeError("database failure")):
+        with integration_failure_injection.fail_codex_task_creation():
             with self.assertRaises(RuntimeError):
                 self.service.submit_reauthorization(account_ids=self.ids)
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT COUNT(*) AS n FROM {operations._table('operation_batches')}")
-            self.assertEqual(cur.fetchone()["n"], 0)
+        observed_1 = codex_bulk_submission_scenario.failed_set_creation_rolls_back_batch_tasks_and_account_projection_database_3()
+        self.assertEqual(observed_1, 0)
         self.assertFalse(other_records.snapshot_account( self.ids[0]).get("codex_execution_status"))
 
     def test_cancel_reauthorization_prefetches_runs_and_cancels_only_selected(self):
-        first = operations.create_runtime_task(
+        first = integration_private_facts.operations_store_create_runtime_task(
             task_type="codex_retry", account_id=self.ids[0], email="bulk-0@example.test",
         )
-        second = operations.create_runtime_task(
+        second = integration_private_facts.operations_store_create_runtime_task(
             task_type="codex_retry", account_id=self.ids[1], email="bulk-1@example.test",
         )
         other_records.update_account( self.ids[0], {"codex_active_run_id": first["run"]["id"]})
@@ -197,14 +187,14 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.assertEqual({item["run_id"] for item in result["stopped"]},
                          {first["run"]["id"], second["run"]["id"]})
         self.assertEqual(result["skipped"][0]["reason_code"], "account_missing")
-        self.assertEqual(operations.get_run(first["run"]["id"])["status"], "cancelled")
-        self.assertEqual(operations.get_run(second["run"]["id"])["status"], "cancelled")
+        self.assertEqual(integration_private_facts.operations_store_get_run(first["run"]["id"])["status"], "cancelled")
+        self.assertEqual(integration_private_facts.operations_store_get_run(second["run"]["id"])["status"], "cancelled")
         self.assertEqual(other_records.snapshot_account( self.ids[0])["codex_execution_status"], "empty")
         self.assertIsNone(other_records.snapshot_account( self.ids[0])["codex_active_run_id"])
 
     def test_cancel_reauthorization_skips_other_task_types_sources_and_unselected_runs(self):
         created = [
-            operations.create_runtime_task(
+            integration_private_facts.operations_store_create_runtime_task(
                 task_type=task_type, source_system=source_system,
                 account_id=self.ids[index], email=f"bulk-{index}@example.test",
                 resource_family="completion_coordinator" if task_type == "account_completion" else "openai_interactive",
@@ -221,25 +211,13 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.assertEqual(result["stopped_count"], 0)
         self.assertEqual(len(result["skipped"]), 4)
         for queued in created:
-            self.assertEqual(operations.get_run(queued["run"]["id"])["status"], "queued")
+            self.assertEqual(integration_private_facts.operations_store_get_run(queued["run"]["id"])["status"], "queued")
 
     def test_stop_does_not_overwrite_result_when_run_finishes_after_prefetch(self):
-        from core.storage.operations import cancellation
-        queued = operations.create_runtime_task(task_type="codex_retry", account_id=self.ids[0],
+        queued = integration_private_facts.operations_store_create_runtime_task(task_type="codex_retry", account_id=self.ids[0],
                                                email="bulk-0@example.test")
         other_records.update_account( self.ids[0], {"codex_active_run_id": queued["run"]["id"]})
-        cancel = cancellation.cancel_runs_many
-
-        def finish_before_cancel(conn, expected_runs, **kwargs):
-            with conn.cursor() as cur:
-                cur.execute(f"UPDATE {operations._table('operation_runs')} SET status='success' WHERE id=%s", (queued["run"]["id"],))
-                cur.execute(f"UPDATE {operations._table('operation_tasks')} SET status='success' WHERE id=%s", (queued["id"],))
-            records.patch_row(records.ACCOUNTS, self.ids[0],
-                              {"codex_execution_status": "empty", "codex_last_run_status": "success",
-                               "codex_active_run_id": 0}, conn=conn)
-            return cancel(conn, expected_runs, **kwargs)
-
-        with patch.object(cancellation, "cancel_runs_many", side_effect=finish_before_cancel):
+        with codex_cancellation_races.finish_before_cancellation(queued, self.ids[0]):
             result = self.service.cancel_reauthorization(account_ids=self.ids[:1])
         self.assertEqual(result["stopped_count"], 0)
         self.assertEqual(result["skipped"][0]["reason_code"], "run_state_changed")
@@ -250,7 +228,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
             "content": {"email": "bulk-1@example.test", "access_token": "private-at", "refresh_token": "private-rt"},
         })
         result = manual_upload.queue_filenames(self.names[:1])
-        run = operations.get_run(result["queued"][0]["run_id"])
+        run = integration_private_facts.operations_store_get_run(result["queued"][0]["run_id"])
         self.assertEqual(run["account_id"], self.ids[1])
         self.assertEqual(run["email_snapshot"], "bulk-1@example.test")
         bound = manual_upload._bound_reference(run["data"], expected_email=run["email_snapshot"])
@@ -282,10 +260,9 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.assertEqual(second["batch_id"], first["batch_id"])
         self.assertEqual(second["started"][0]["run_id"], queued["run_id"])
         self.assertTrue(second["started"][0]["reused"])
-        self.assertEqual(operations.get_run(queued["run_id"])["data"]["config_snapshot"]["request_timeout"], 30)
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT COUNT(*) AS n FROM {operations._table('operation_batches')}")
-            self.assertEqual(cur.fetchone()["n"], 1)
+        self.assertEqual(integration_private_facts.operations_store_get_run(queued["run_id"])["data"]["config_snapshot"]["request_timeout"], 30)
+        observed_1 = codex_bulk_submission_scenario.reused_refresh_keeps_original_batch_and_frozen_snapshot_database_9()
+        self.assertEqual(observed_1, 1)
 
     def test_bulk_submission_never_registers_executable_handlers_in_web_process(self):
         with (

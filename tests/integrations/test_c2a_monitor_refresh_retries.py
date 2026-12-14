@@ -1,7 +1,7 @@
+from tests.storage_support import other_records
 import os
 from unittest.mock import patch
 
-from core.storage import records
 from core.storage.operations import bulk, runtime
 from tests.support_pg import PostgresTestCase
 from tests.integrations.c2a_monitor_fixture import C2AMonitorFixture, at, remote
@@ -138,9 +138,7 @@ class C2AMonitorRefreshRetryTests(C2AMonitorFixture, PostgresTestCase):
         self.assertEqual(bulk.process_batch(batch_id, submit_chunk)["submitted"], 1)
         current = bulk.list_targets(batch_id)["items"][0]
         self.assertEqual(current["round_id"], retry_round)
-        records.patch_row(records.ACCOUNTS, account_id, changes={
-            "access_token": at(email, issued=self.now, expires=self.now + 7200),
-        })
+        other_records.update_account(account_id, changes={'access_token': at(email, issued=self.now, expires=self.now + 7200)})
         self._scan()
         self.assertFalse(self.queued_upload.called, "人工新轮尚未收口时不得启动上传")
         self._finish_refreshed(account_id, email, current["run_id"])
@@ -163,9 +161,7 @@ class C2AMonitorRefreshRetryTests(C2AMonitorFixture, PostgresTestCase):
         self._scan()
         self._fail_second_refresh()
         self.assertEqual(self.store.list_repairs(self.backend)[0]["stage"], "refresh_exhausted")
-        records.patch_row(records.ACCOUNTS, account_id, changes={
-            "access_token": at(email, issued=self.now, expires=self.now + 7200),
-        })
+        other_records.update_account(account_id, changes={'access_token': at(email, issued=self.now, expires=self.now + 7200)})
         self._scan()
         self.assertEqual(self._selection_count(), 2)
         self.assertEqual(self.queued_upload.call_args.args[1], "original")
@@ -179,9 +175,7 @@ class C2AMonitorRefreshRetryTests(C2AMonitorFixture, PostgresTestCase):
         row = self._leave_refresh_pending()
         row.update(stage="refresh_retry", next_attempt_at=self.now, last_code="c2a_refresh_token_unchanged")
         self.store.save_repairs(self.backend, [row])
-        records.patch_row(records.ACCOUNTS, account_id, changes={
-            "access_token": at("newer@example.test", issued=self.now, expires=self.now + 7200),
-        })
+        other_records.update_account(account_id, changes={'access_token': at('newer@example.test', issued=self.now, expires=self.now + 7200)})
         with patch.object(self.monitor.bulk_service, "create_selection") as select:
             self._scan()
         self.assertFalse(select.called)
@@ -193,7 +187,7 @@ class C2AMonitorRefreshRetryTests(C2AMonitorFixture, PostgresTestCase):
         row = self._leave_refresh_pending()
         row.update(stage="refresh_retry", next_attempt_at=self.now, last_code="c2a_refresh_token_unchanged")
         self.store.save_repairs(self.backend, [row])
-        records.patch_row(records.ACCOUNTS, account_id, changes={"access_token": ""})
+        other_records.update_account(account_id, changes={'access_token': ''})
         self._scan(continuation_only=True)
         self.assertFalse(self.store.has_pending(self.backend))
         self.assertEqual(self.store.list_repairs(self.backend)[0]["last_code"], "c2a_local_at_missing")

@@ -5,8 +5,8 @@ from unittest.mock import patch
 from core.codex import operation_service as service
 from core.integrations.sub2api import client as sub2api_client
 from core.storage import codex as codex_store
-from core.storage.operations import store as operation
 from tests.codex.support_oauth_sub2api import OAuthSub2ApiCase
+from tests.storage_support import integration_private_facts
 
 
 class CodexOAuthSub2ApiTests(OAuthSub2ApiCase):
@@ -137,7 +137,7 @@ class CodexOAuthSub2ApiTests(OAuthSub2ApiCase):
         self.assertTrue(sync["uploaded"])
 
     def test_sync_finish_fence_rejection_does_not_rewrite_oauth_as_unknown(self):
-        from psycopg.errors import InsufficientPrivilege
+        from tests.storage_support.codex_compatibility import insufficient_privilege as InsufficientPrivilege
         from core.operations import settlement
         from core.operations.settlement_contracts import OperationSettlementPending
         from core.storage.operations import permits, settlements
@@ -158,7 +158,7 @@ class CodexOAuthSub2ApiTests(OAuthSub2ApiCase):
                 self.assertTrue(intent.payload["result_summary"]["credential_confirmed"])
                 self.assertNotIn("request_unknown", json.dumps(settlement.thaw(intent.payload["result_summary"])))
                 self.assertEqual("valid", service.db.get_account(self.account_id)["codex_credential_state"])
-                self.assertEqual("running", operation.get_run(int(execution.claimed_run["id"]))["status"])
+                self.assertEqual("running", integration_private_facts.operations_store_get_run(int(execution.claimed_run["id"]))["status"])
                 self.assertFalse(execution.released)
                 self.assertFalse(owner.released)
                 self.assertTrue(owner.callback_exited)
@@ -188,7 +188,7 @@ class CodexOAuthSub2ApiTests(OAuthSub2ApiCase):
         self.assertEqual(intent.transition_id, receipt["transition_id"])
         self.assertEqual(intent.request_digest, receipt["request_digest"])
         self.assertEqual("success", receipt["actual_result"]["status"])
-        self.assertEqual("success", operation.get_run(int(execution.claimed_run["id"]))["status"])
+        self.assertEqual("success", integration_private_facts.operations_store_get_run(int(execution.claimed_run["id"]))["status"])
         self.assertEqual("valid", service.db.get_account(self.account_id)["codex_credential_state"])
         self.assertNotIn("request_unknown", json.dumps(receipt["actual_result"]["result_summary"]))
         self.assertEqual(1, self._oauth_grant.call_count)

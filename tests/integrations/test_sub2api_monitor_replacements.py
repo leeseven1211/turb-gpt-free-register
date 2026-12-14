@@ -1,21 +1,22 @@
 """巡检内存决策在补传前使用已确认的替代目标。"""
 from __future__ import annotations
 
-import json
 from unittest.mock import patch
 
 from core.integrations.sub2api import monitor, monitor_collections
-from core.storage import postgres, records, sub2api, sub2api_monitor
-from core.storage.operations import store as operations
+from core.storage import sub2api, sub2api_monitor
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
+from tests.storage_support import sub2api_monitor_replacements_scenario
+from tests.storage_support import integration_lifecycle
+from tests.storage_support import integration_private_facts
 
 
 class Sub2ApiMonitorReplacementTests(PostgresTestCase):
     def setUp(self):
-        records.init()
-        operations.reset_ready()
-        operations.init()
+        integration_lifecycle.record_init()
+        integration_lifecycle.operation_reset_ready()
+        integration_lifecycle.operation_init()
         sub2api.init()
         self.backend = "monitor-replacement-backend"
         self.email = "replacement@example.test"
@@ -45,10 +46,7 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
             self.filename, backend=self.backend, generation=generation or self.generation,
             account_id=self.account_id, email=self.email, credential_id=self.credential_id,
             remote_account_ids=[target], trigger="sub2api_monitor")[0]
-        with postgres.connect() as conn:
-            scope = {"email": self.email, "account_id": "provider-identity", "user_id": "provider-member"}
-            conn.execute(f"""UPDATE {sub2api._table()} SET status=%s,stage=%s,credential_scope=%s::jsonb,
-                dispatch_requested=FALSE WHERE id=%s""", (status, status, json.dumps(scope), row["id"]))
+        sub2api_monitor_replacements_scenario.set_replacement_job_scope(row, self.email, status)
 
     def scan(self):
         accounts = {self.account_id: other_records.snapshot_account( self.account_id)}
@@ -91,11 +89,7 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
         self.assertEqual(scan.sync, [])
 
     def defer_pending_job(self, target):
-        with postgres.connect() as conn:
-            conn.execute(
-                f"UPDATE {sub2api._table()} SET error_code='sub2api_timeout',next_attempt_at=now()+interval '1 hour' "
-                "WHERE backend=%s AND remote_account_id=%s", (self.backend, target),
-            )
+        sub2api_monitor_replacements_scenario.defer_pending_target(self.backend, target)
 
     def test_collection_flush_queues_same_generation_linked_target_and_keeps_pending_backoff(self):
         self.mapping_only_state(targets=(41, 50))
@@ -115,7 +109,7 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
         sub2api_monitor.enqueue_due_many(self.backend, include_retries=False)
         rows = {row["remote_account_id"]: row for row in sub2api.list_jobs(backend=self.backend)}
         self.assertEqual(rows[42]["status"], "queued")
-        self.assertEqual(operations.get_run(rows[42]["run_id"])["task_type"], "sub2api_sync")
+        self.assertEqual(integration_private_facts.operations_store_get_run(rows[42]["run_id"])["task_type"], "sub2api_sync")
         self.assertEqual(rows[50]["status"], "pending")
         self.assertEqual(rows[50]["error_code"], "sub2api_timeout")
         self.assertFalse(rows[50]["dispatch_requested"])

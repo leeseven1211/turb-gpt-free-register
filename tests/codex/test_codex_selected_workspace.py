@@ -9,11 +9,13 @@ from core import account_task_store
 from core.codex import bulk_submission, oauth, operation_service
 from core.codex.workspace_policy import workspace_target_scope
 from core.operations import run_log, task_gateway
-from core.storage import records
 from core.storage.operations import store as operations
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import other_records
+from tests.storage_support import integration_record_reads
+from tests.storage_support import integration_lifecycle
+from tests.storage_support import integration_private_facts
 
 
 EMAIL = "selected-member@example.test"
@@ -62,9 +64,9 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
         self.enterContext(patch.object(run_log, "_TASK_LOG_ROOT", log_root / "tasks"))
         self.enterContext(patch.object(account_task_store, "_SCHEMA", self.schema))
         self.enterContext(patch.object(account_task_store, "_READY_KEY", ""))
-        account_task_store.init()
-        operations.reset_ready()
-        operations.init()
+        integration_lifecycle.initialize_legacy_task_store()
+        integration_lifecycle.operation_reset_ready()
+        integration_lifecycle.operation_init()
         install_native_settlement_fixture(self)
 
     def submit(self, *filenames, **kwargs):
@@ -82,7 +84,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
         ):
             operation_service._execute_run(run_id)
             self.settlement_fixture.wait_for_run_released(run_id)
-        return operations.get_run(run_id)
+        return integration_private_facts.operations_store_get_run(run_id)
 
     def test_team_filename_freezes_original_credential_and_survives_token_rotation(self):
         from webui.app import create_app
@@ -101,7 +103,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
             "credential_id": self.team_id, "workspace_id": TEAM, "kind": "team",
             "email": EMAIL, "user_id": MEMBER,
         }
-        for row in (operations.get_task(task_id), operations.get_run(run_id)):
+        for row in (integration_private_facts.operations_store_get_task(task_id), integration_private_facts.operations_store_get_run(run_id)):
             self.assertEqual(row["data"].get(TARGET_KEY), expected)
             self.assertNotIn("private-refresh", json.dumps(row["data"]))
             self.assertNotIn("access_token", json.dumps(row["data"]))
@@ -138,7 +140,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
         self.assertEqual(result["skipped"], [])
         started = result["started"][0]
         self.assertEqual(started["filename"], TEAM_FILENAME)
-        self.assertEqual(operations.get_run(started["run_id"])["data"].get(TARGET_KEY, {}).get("credential_id"), self.team_id)
+        self.assertEqual(integration_private_facts.operations_store_get_run(started["run_id"])["data"].get(TARGET_KEY, {}).get("credential_id"), self.team_id)
 
     def test_unconfirmed_workspace_is_skipped_without_an_implicit_account_target(self):
         other_records.update_codex_credential( self.team_id, credential(workspace=""))
@@ -156,7 +158,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
 
     def test_same_filename_cannot_replace_deleted_original_credential(self):
         run_id = self.submit(TEAM_FILENAME)["started"][0]["run_id"]
-        records.delete_rows(records.CODEX_CREDENTIALS, [self.team_id])
+        integration_record_reads.remove_codex_credentials( [self.team_id])
         replacement = other_records.create_codex_credential( credential())
         self.assertNotEqual(self.team_id, replacement)
 
@@ -222,7 +224,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
         self.assertEqual(run["result_summary"]["cause_code"], "codex_workspace_mismatch")
 
     def test_invalid_explicit_target_does_not_use_legacy_account_resolution(self):
-        task = operations.create_runtime_task(
+        task = integration_private_facts.operations_store_create_runtime_task(
             task_type="codex_retry", account_id=self.account_id, email=EMAIL, data={TARGET_KEY: None},
         )
         run = self.execute(task["run"]["id"])

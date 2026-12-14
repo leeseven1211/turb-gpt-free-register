@@ -8,12 +8,14 @@ from core.runtime.periodic import PeriodicThread
 from tests.runtime.test_periodic_lifecycle import FakeThread
 from unittest.mock import patch
 
-from core.storage import codex, records
+from core.storage import codex
 from core.storage.operations import store as operation
 from core.operations import task_gateway
 from tests.support_pg import PostgresTestCase
 from tests.integrations.sub2api_job_fixture import Sub2ApiJobFixture
 from tests.storage_support import sub2api_jobs_facts as db_facts
+from tests.storage_support import integration_record_reads
+from tests.storage_support import integration_private_facts
 
 
 class Sub2ApiJobTests(Sub2ApiJobFixture, PostgresTestCase):
@@ -39,7 +41,7 @@ class Sub2ApiJobTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertEqual("backend-a", update.call_args.kwargs["expected_backend"])
         self.assertEqual("success", self.rows()[0]["status"])
         self.assertEqual("local-original", codex.get_account_by_email(self.credential["email"])["access_token"])
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(41, credential.get("sub2api_account_id"))
         self.assertEqual("backend-a", credential.get("sub2api_backend_identity"))
 
@@ -118,7 +120,7 @@ class Sub2ApiJobTests(Sub2ApiJobFixture, PostgresTestCase):
         rows = self.rows()
         self.assertEqual(1, len(rows))
         stored = json.dumps(rows, default=str)
-        run = operation.get_run(rows[0]["run_id"])
+        run = integration_private_facts.operations_store_get_run(rows[0]["run_id"])
         for secret in self.credential.values():
             if secret.startswith("fixture-"):
                 self.assertNotIn(secret, stored)
@@ -221,7 +223,6 @@ class Sub2ApiJobTests(Sub2ApiJobFixture, PostgresTestCase):
 
     def test_explicit_pending_drains_with_global_switches_off_without_repeating_failure(self):
         from config import sub2api as cfg
-        from core.storage import postgres
 
         parent = task_gateway.submit_durable_operation(
             task_type="codex_token_refresh", account_id=self.account_id, email=self.credential["email"], dispatch=False

@@ -7,5 +7,5 @@ def assert_no_collection_copies_database_1():
     require_isolated()
     with postgres_store.connect() as conn, conn.cursor() as cur:
         cur.execute(f"SELECT COUNT(*) FROM {postgres_store.qualified('app_collections')}")
-        observed_1 = (cur.fetchone()[0], 0, 'Codex 操作不得生成全量集合副本')
+        observed_1 = cur.fetchone()[0]
     return observed_1

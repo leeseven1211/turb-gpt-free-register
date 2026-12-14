@@ -7,6 +7,8 @@ from unittest.mock import Mock, patch
 
 from core.codex import operation_service as oauth, token_refresh_service as refresh
 from core.operations.settlement_contracts import OperationSettlementConflict, OperationSettlementPending
+from tests.storage_support.codex_marker_repository import marker_repository
+from tests.storage_support.codex_cleanup_observation import cleanup_snapshot
 
 
 class CodexSettlementCleanupTests(unittest.TestCase):
@@ -17,40 +19,7 @@ class CodexSettlementCleanupTests(unittest.TestCase):
         self.stack.enter_context(patch("requests.sessions.Session.request", side_effect=AssertionError("offline")))
 
     def marker_repository(self, row):
-        from core.storage import postgres, records
-        cursor = Mock()
-        cursor.__enter__ = Mock(return_value=cursor)
-        cursor.__exit__ = Mock(return_value=False)
-        cursor.rowcount = 1
-        write = Mock()
-        state = dict(row)
-        state.setdefault("filename", "synthetic.json")
-
-        def execute(sql, params):
-            if sql.startswith("UPDATE "):
-                write(sql, params)
-                if str(state["__record_version"]) == str(params[-1]):
-                    state.update(json.loads(params[0]))
-                    state["__record_version"] = str(int(state["__record_version"]) + 1)
-                else:
-                    cursor.rowcount = 0
-
-        def fetchone():
-            raw = {key: value for key, value in state.items()
-                   if key in records.CODEX_CREDENTIALS.promoted or key in {"id", "__record_version"}}
-            raw["data"] = {key: value for key, value in state.items()
-                           if key not in records.CODEX_CREDENTIALS.promoted and key not in {"id", "__record_version"}}
-            return raw
-
-        cursor.execute.side_effect = execute
-        cursor.fetchone.side_effect = fetchone
-        connection = Mock()
-        connection.__enter__ = Mock(return_value=connection)
-        connection.__exit__ = Mock(return_value=False)
-        connection.cursor.return_value = cursor
-        self.stack.enter_context(patch.object(postgres, "connect", return_value=connection))
-        self.stack.enter_context(patch.object(records, "init", side_effect=AssertionError("cleanup attempted DDL")))
-        return write
+        return marker_repository(self.stack, row)
 
     def test_marker_cleanup_clears_exact_original_generation_and_rechecks_by_xmin(self):
         payload = {"filename": "synthetic.json", "credential_id": 9, "run_id": 73,
@@ -106,24 +75,15 @@ class CodexSettlementCleanupTests(unittest.TestCase):
         self.assertEqual(1, route.release.call_count)
 
     def test_route_cleanup_early_provider_released_flag_cannot_replace_persistent_confirmation(self):
-        from core.storage import postgres, records
         route = Mock()
         route.lease = SimpleNamespace(lease_id="original-proxy", state="released",
                                       metadata={"persistent_lease": True})
         cleanup = oauth._RouteCleanup(route, 83, 11)
-        cursor = Mock()
-        cursor.__enter__ = Mock(return_value=cursor)
-        cursor.__exit__ = Mock(return_value=False)
-        cursor.fetchone.side_effect = [
-            {"lease_id": "original-proxy", "state": "leased"},
-            {"lease_id": "original-proxy", "state": "released"},
-        ]
-        connection = Mock(__enter__=Mock(), __exit__=Mock(return_value=False))
-        connection.__enter__.return_value = connection
-        connection.cursor.return_value = cursor
         with (
-            patch.object(postgres, "connect", return_value=connection),
-            patch.object(records, "init", side_effect=AssertionError("cleanup attempted DDL")),
+            cleanup_snapshot([
+                {"lease_id": "original-proxy", "state": "leased"},
+                {"lease_id": "original-proxy", "state": "released"},
+            ]) as observed,
             patch.object(oauth.operation_task_store, "release_resource", return_value=True) as mark,
         ):
             with self.assertRaises(OperationSettlementPending):
@@ -132,42 +92,27 @@ class CodexSettlementCleanupTests(unittest.TestCase):
             mark.assert_not_called()
             self.assertTrue(cleanup.release())
             self.assertEqual(["original-proxy", "original-proxy"], [
-                call.args[1][0] for call in cursor.execute.call_args_list
+                call[1][0] for call in observed.executions
             ])
         self.assertEqual(1, route.release.call_count)
 
     def test_marker_cleanup_captured_domain_never_reinitializes_records_after_cache_drift(self):
-        from core.storage import postgres, records
-        from core.storage.operations.common import settlement_scope
         from core.operations.settlement_contracts import SettlementDomain
 
         payload = {"filename": "synthetic.json", "credential_id": 9, "run_id": 73,
                    "marker_version": "original", "expected_record_version": "104", "expected_mtime": "v1"}
-        cursor = Mock()
-        cursor.__enter__ = Mock(return_value=cursor)
-        cursor.__exit__ = Mock(return_value=False)
-        cursor.fetchone.return_value = {
+        row = {
             "id": 9, "filename": "synthetic.json", "__record_version": "104", "mtime": "v1",
             "data": {"oauth_refresh_error": "request_pending", "oauth_refresh_settlement_run_id": 73,
                      "oauth_refresh_settlement_version": "original"},
         }
-        cursor.rowcount = 1
-        connection = Mock()
-        connection.__enter__ = Mock(return_value=connection)
-        connection.__exit__ = Mock(return_value=False)
-        connection.cursor.return_value = cursor
         domain = SettlementDomain("synthetic-offline", "operation_origin", "credential_origin", "synthetic-domain")
-        with (
-            patch.object(postgres, "connect", return_value=connection) as connect,
-            patch.object(records, "_READY_KEY", "different-database-schema"),
-            patch.object(records, "init", side_effect=AssertionError("cleanup attempted DDL")) as init,
-            settlement_scope(domain, deadline=123.0),
-        ):
+        with cleanup_snapshot(row, drift=True, domain=domain) as observed:
             self.assertIs(True, refresh.apply_settlement_marker(payload, deadline=123.0))
-        init.assert_not_called()
-        connect.assert_called_once()
-        self.assertEqual(123.0, connect.call_args.kwargs["deadline"])
-        sql = [str(call.args[0]) for call in cursor.execute.call_args_list]
+        self.assertEqual(0, observed.initialization_calls)
+        self.assertEqual(1, observed.connect_calls)
+        self.assertEqual(123.0, observed.deadline)
+        sql = [str(call[0]) for call in observed.executions]
         self.assertTrue(any('"credential_origin"."codex_credentials"' in statement for statement in sql))
         self.assertFalse(any("CREATE" in statement.upper() for statement in sql))
 
@@ -191,7 +136,6 @@ class CodexSettlementCleanupTests(unittest.TestCase):
         self.assertNotIn("synthetic-refresh", json.dumps(payload))
 
     def test_route_cleanup_persistent_readback_never_initializes_records(self):
-        from core.storage import postgres, records
         from core.operations.settlement_contracts import SettlementDomain
 
         route = Mock()
@@ -199,24 +143,13 @@ class CodexSettlementCleanupTests(unittest.TestCase):
                                       metadata={"persistent_lease": True})
         domain = SettlementDomain("synthetic-offline", "operation_origin", "credential_origin", "synthetic-domain")
         cleanup = oauth._RouteCleanup(route, 83, None, domain=domain)
-        cursor = Mock()
-        cursor.__enter__ = Mock(return_value=cursor)
-        cursor.__exit__ = Mock(return_value=False)
-        cursor.fetchone.return_value = {"lease_id": "original-proxy", "state": "released"}
-        connection = Mock()
-        connection.__enter__ = Mock(return_value=connection)
-        connection.__exit__ = Mock(return_value=False)
-        connection.cursor.return_value = cursor
-        with (
-            patch.object(postgres, "connect", return_value=connection) as connect,
-            patch.object(records, "_READY_KEY", "different-database-schema"),
-            patch.object(records, "init", side_effect=AssertionError("cleanup attempted DDL")) as init,
-        ):
+        row = {"lease_id": "original-proxy", "state": "released"}
+        with cleanup_snapshot(row, drift=True) as observed:
             self.assertTrue(cleanup.release(deadline=123.0))
-        init.assert_not_called()
-        self.assertEqual(123.0, connect.call_args.kwargs["deadline"])
-        self.assertIn('"credential_origin"."proxy_leases"', cursor.execute.call_args.args[0])
-        self.assertEqual(("original-proxy",), cursor.execute.call_args.args[1])
+        self.assertEqual(0, observed.initialization_calls)
+        self.assertEqual(123.0, observed.deadline)
+        self.assertIn('"credential_origin"."proxy_leases"', observed.executions[-1][0])
+        self.assertEqual(("original-proxy",), observed.executions[-1][1])
 
 
 if __name__ == "__main__":

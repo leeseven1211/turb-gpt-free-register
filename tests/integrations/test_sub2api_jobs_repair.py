@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from core.storage import codex, records
-from core.storage.operations import store as operation
+from core.storage import codex
 from tests.support_pg import PostgresTestCase
 from tests.integrations.sub2api_job_fixture import Sub2ApiJobFixture
+from tests.storage_support import integration_record_reads
+from tests.storage_support import integration_private_facts
 
 
 class Sub2ApiJobRepairTests(Sub2ApiJobFixture, PostgresTestCase):
@@ -37,7 +38,7 @@ class Sub2ApiJobRepairTests(Sub2ApiJobFixture, PostgresTestCase):
         repair = self.store.get_repair("backend-a", self.account_id)
         self.assertEqual([], repair["remote_account_ids"])
         self.assertEqual("disconnected", repair["stage"])
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(0, int(credential.get("sub2_uploaded_count") or 0))
         self.assertEqual(0, self.jobs.enqueue_due()["queued"])
 
@@ -71,7 +72,7 @@ class Sub2ApiJobRepairTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertIn(by_target[42]["status"], ("pending", "queued"))
         repair = self.store.get_repair("backend-a", self.account_id)
         self.assertEqual(([42], "sync_wait"), (repair["remote_account_ids"], repair["stage"]))
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(1, credential["sub2_uploaded_count"])
         self.assertEqual(42, credential["sub2api_account_id"])
         self.assertIsNone(credential.get("sub2_sync_error"))
@@ -84,7 +85,7 @@ class Sub2ApiJobRepairTests(Sub2ApiJobFixture, PostgresTestCase):
             self.assertTrue(self.execute(by_target[42]["run_id"])["ok"])
         self.assertEqual(42, update.call_args.args[1])
         self.assertEqual("success", {row["remote_account_id"]: row for row in self.rows()}[42]["status"])
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(2, credential["sub2_uploaded_count"])
         self.assertIsNone(credential.get("sub2_sync_error"))
 
@@ -150,7 +151,7 @@ class Sub2ApiJobRepairTests(Sub2ApiJobFixture, PostgresTestCase):
         run_id = self.rows()[0]["run_id"]
 
         def cancel_then_report_missing(*args, **kwargs):
-            operation.request_run_cancel(run_id, reason="用户取消补传")
+            integration_private_facts.operations_store_request_run_cancel(run_id, reason="用户取消补传")
             raise self.jobs.client.Sub2ApiSyncError(
                 "resolve_account", "sub2api_account_missing", "模拟旧目标不存在", sub2api_account_id=41,
             )
@@ -188,7 +189,7 @@ class Sub2ApiJobRepairTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertEqual(self.jobs.credential_generation(newer), self.rows()[0]["generation"])
         self.assertNotEqual("superseded", self.rows()[0]["status"])
         self.assertNotEqual("disconnected", self.rows()[0]["status"])
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertIsNone(credential.get("sub2_sync_error"))
 
     def test_automatic_generic_job_redirects_existing_associations_to_fixed_targets(self):
@@ -208,7 +209,7 @@ class Sub2ApiJobRepairTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertEqual("superseded", by_target[0]["status"])
         self.assertEqual([41, 42], [by_target[target]["remote_account_id"] for target in (41, 42)])
         self.assertTrue(all(by_target[target]["status"] in ("pending", "queued") for target in (41, 42)))
-        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential = integration_record_reads.find_codex_credential_by_filename( self.filename)
         self.assertEqual(1, credential["sub2_uploaded_count"])
         self.credential["access_token"] = "fixture-at-new-generation"
         codex.save_codex_credential_record(self.filename, self.credential)

@@ -7,11 +7,11 @@ from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
 from config import c2a as config
-from core import db
 from core.integrations.c2a import client
-from core.storage import postgres, records
 from core.storage.operations import bulk, runtime
 from tests.storage_support import c2a_monitor_fixture_facts as db_facts
+from tests.storage_support import codex_compatibility
+from tests.storage_support import integration_private_facts, other_records, c2a_receipt_fixture
 
 
 def at(email, *, issued, expires):
@@ -62,7 +62,7 @@ class C2AMonitorFixture:
         bulk.init()
 
     def _queue_target(self, account, remote_id, *, expected_backend, idempotency_key, trigger):
-        created = runtime.create_runtime_task(
+        created = integration_private_facts.operations_runtime_create_runtime_task(
             task_type="c2a_session_reimport", account_id=account["id"], email=account["email"],
             trigger=trigger, source_id=idempotency_key,
             data={"backend_identity": expected_backend, "remote_account_id": remote_id, "monitor_managed": True},
@@ -74,7 +74,7 @@ class C2AMonitorFixture:
 
     def _seed_account(self, email, *, fresh=False):
         token = at(email, issued=self.now - (120 if fresh else 7200), expires=self.now + (3600 if fresh else -60))
-        return self.seed(records.ACCOUNTS, [{"email": email, "status": "success", "access_token": token}])[0]
+        return other_records.seed_accounts([{"email": email, "status": "success", "access_token": token}])[0]
 
     def _start_refresh(self, rows):
         self.remote_list.return_value = rows
@@ -90,15 +90,10 @@ class C2AMonitorFixture:
         return self.store.list_repairs(self.backend)[0]
 
     def _set_refresh_receipt(self, run_id, receipt_state):
-        table = postgres.qualified("operation_runs")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {table} SET data=data || %s::jsonb WHERE id=%s",
-                (json.dumps({"remote_intent": {"kind": "remote_write", "action": "token_refresh", "receipt_state": receipt_state}}), run_id),
-            )
+        c2a_receipt_fixture.set_refresh_receipt(run_id, receipt_state)
 
     def _finish_refreshed(self, account_id, email, run_id):
-        self.assertTrue(db.update_account_liveness(account_id, {
+        self.assertTrue(codex_compatibility.update_account_liveness(account_id, {
             "ok": True, "status": "live",
             "access_token": at(email, issued=self.now, expires=self.now + 7200),
         }))
@@ -119,7 +114,7 @@ class C2AMonitorFixture:
         if receipt_unknown:
             self._set_refresh_receipt(run_id, "started")
         # 在终结 Run 前模拟真实刷新 worker 对查活阶段的写回。
-        self.assertTrue(db.update_account_liveness(target["account_id"], {
+        self.assertTrue(codex_compatibility.update_account_liveness(target["account_id"], {
             "ok": False, "status": "failed", "error": "invalid_credentials",
         }))
         finished = runtime.finish_run(run_id, status="failed", result_summary={"error_code": "invalid_credentials"})

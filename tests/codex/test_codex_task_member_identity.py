@@ -7,9 +7,10 @@ from unittest.mock import patch
 from core import db
 from core.codex import oauth
 from core.codex.workspace_policy import CodexWorkspaceError, workspace_target_scope
-from core.storage import records
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
+from tests.storage_support import integration_record_reads
+from tests.storage_support import codex_compatibility, integration_lifecycle
 
 
 def member_credential(email):
@@ -77,11 +78,11 @@ class CodexTaskMemberIdentityTests(unittest.TestCase):
 
 class CodexTaskMemberPersistenceTests(PostgresTestCase):
     def test_matching_member_reauthorization_preserves_existing_organization_mapping(self):
-        records.reset_ready()
-        records.init()
+        integration_lifecycle.record_reset_ready()
+        integration_lifecycle.record_init()
         old_filename = "codex-member-a@example.test-team.json"
-        db.save_codex_credential_record(old_filename, member_credential("member-a@example.test"))
-        before = records.get_row_by(records.CODEX_CREDENTIALS, "filename", old_filename)
+        codex_compatibility.save_codex_credential_record(old_filename, member_credential("member-a@example.test"))
+        before = integration_record_reads.find_codex_credential_by_filename( old_filename)
         other_records.update_codex_credential( before["id"], {
             "sub2api_account_id": 321,
             "sub2api_backend_identity": "synthetic-backend",
@@ -96,7 +97,7 @@ class CodexTaskMemberPersistenceTests(PostgresTestCase):
                 auth_url="https://auth.example.test", state="synthetic",
                 submit_payload={"auth_json": member_credential("Member-A@example.test")},
             )
-        rows = records.list_rows(records.CODEX_CREDENTIALS)
+        rows = integration_record_reads.all_codex_credentials()
         self.assertTrue(result["credential_confirmed"])
         self.assertEqual(1, len(rows))
         self.assertEqual(before["id"], rows[0]["id"])
