@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import json
+import re
 import threading
 from unittest.mock import patch
 
@@ -29,10 +30,16 @@ def orphan_run_chunks(sizes, fail_second_chunk):
 
     def bounded(cursor, query, params=None, **kwargs):
         text = str(query)
-        if threading.get_ident() == owner_thread and text.startswith(
-            f"UPDATE {postgres.qualified('registration_runs')} run"
-        ):
-            sizes.append(len(params[-1]))
+        run_update = re.match(
+            r'^\s*UPDATE\s+(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\.'
+            r'(?:"registration_runs"|registration_runs)(?:\s|$)', text,
+        )
+        if threading.get_ident() == owner_thread and run_update:
+            values = params.values() if isinstance(params, dict) else (params or ())
+            chunks = [value for value in values if isinstance(value, (list, tuple))]
+            if len(chunks) != 1:
+                raise AssertionError("Run 收口必须携带唯一Job集合绑定")
+            sizes.append(len(chunks[0]))
             if sizes[-1] > 500:
                 raise AssertionError("Run 收口块超过500项")
             if fail_second_chunk and len(sizes) == 2:
