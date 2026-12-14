@@ -21,11 +21,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from psycopg.rows import dict_row
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
+from core.storage.migrations.legacy_collections import load_collection_readonly, normalise, do_apply, do_verify, existing_count, check_connection
 from core import db
 from core.storage import postgres as postgres_store, records as record_store  # noqa: E402
 from core.storage.records import ACCOUNTS, CODEX_CREDENTIALS, DOMAIN_POOL, GENERIC_API_POOL, ICLOUD_HIDE_POOL, JOBS, OUTLOOK_POOL
@@ -41,23 +41,6 @@ MIGRATIONS = [
 ]
 
 # 写时派生、读时会重算的字段，不入库（见 db._decorate_account）
-DROP_FIELDS = {"copy_line"}
-# Codex 迁移投影每次读取都会重新计算这两个运行时字段：updated_at 是本次投影时间，
-# oauth_seconds_left 会随时钟递减。它们不是旧集合里的源字段，不能参与逐字段对账。
-CODEX_VOLATILE_FIELDS = {"updated_at", "oauth_seconds_left"}
-
-
-def load_collection_readonly(name: str) -> tuple[bool, object]:
-    """读取旧集合但不触发 ``ensure_schema``，保证 dry-run 不执行 DDL。"""
-    table = postgres_store.qualified("app_collections")
-    relation = f"{postgres_store.schema_name()}.app_collections"
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute("SELECT to_regclass(%s) AS relation", (relation,))
-        if cur.fetchone()["relation"] is None:
-            return False, None
-        cur.execute(f"SELECT payload FROM {table} WHERE name = %s", (name,))
-        row = cur.fetchone()
-    return (False, None) if row is None else (True, row["payload"])
 
 
 def load_source(collection: str, filename: str | None = None) -> tuple[list[dict], str]:
@@ -114,84 +97,13 @@ def load_codex_source() -> tuple[list[dict], str]:
     return rows, origin
 
 
-def normalise(record: dict, spec) -> dict:
-    out = {k: v for k, v in record.items() if k not in DROP_FIELDS}
-    # created_at / updated_at 在表里是 NOT NULL，历史记录偶有缺失
-    stamp = out.get("created_at") or out.get("updated_at") or "1970-01-01T00:00:00"
-    out["created_at"] = out.get("created_at") or stamp
-    out["updated_at"] = out.get("updated_at") or stamp
-    if spec is not JOBS and not str(out.get("email") or "").strip():
-        out["email"] = ""
-    return out
-
-
 def report(collection: str, spec, rows: list[dict], origin: str) -> None:
-    relation = f"{postgres_store.schema_name()}.{spec.name}"
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute("SELECT to_regclass(%s) AS relation", (relation,))
-        if cur.fetchone()["relation"] is None:
-            existing = 0
-        else:
-            cur.execute(f"SELECT COUNT(*) AS total FROM {postgres_store.qualified(spec.name)}")
-            existing = int(cur.fetchone()["total"] or 0)
+    existing = existing_count(spec.name)
     ids = [r.get("id") for r in rows if r.get("id") is not None]
     dupes = len(ids) - len(set(ids))
     no_id = sum(1 for r in rows if r.get("id") is None)
     print(f"  {collection:28s} -> {spec.name:24s} 源={origin:16s} "
           f"{len(rows):5d} 条 | 表中已有 {existing:5d} | 重复 id {dupes} | 缺 id {no_id}")
-
-
-def do_apply(collection: str, spec, rows: list[dict], origin: str) -> tuple[int, list[str]]:
-    inserted, errors = 0, []
-    existing_rows = record_store.list_rows(spec, order_by="id")
-    existing_ids = {r["id"] for r in existing_rows}
-    unique_col = spec.unique[0] if spec.unique else None
-    existing_unique = {r.get(unique_col) for r in existing_rows} if unique_col else set()
-    with record_store.transaction() as conn:
-        for record in rows:
-            payload = normalise(record, spec)
-            rid = payload.get("id")
-            if rid is not None and int(rid) in existing_ids:
-                continue   # 幂等：重复执行不会翻倍
-            if unique_col and payload.get(unique_col) in existing_unique:
-                continue
-            try:
-                record_store.insert_row(spec, payload, conn=conn)
-                inserted += 1
-            except Exception as exc:
-                errors.append(f"{spec.name} id={rid}: {type(exc).__name__}: {exc}")
-    record_store.sync_identity(spec)
-    return inserted, errors
-
-
-def do_verify(collection: str, spec, rows: list[dict], origin: str) -> list[str]:
-    """逐条比对：表里的记录必须能完整还原出源 blob 的每个字段。"""
-    problems = []
-    ignored_fields = DROP_FIELDS | (CODEX_VOLATILE_FIELDS if spec is CODEX_CREDENTIALS else set())
-    stored = record_store.list_rows(spec, order_by="id")
-    unique_col = spec.unique[0] if spec.unique else None
-    use_unique = bool(unique_col and rows and all(row.get("id") is None for row in rows))
-    table_rows = {
-        (row.get(unique_col) if use_unique else row["id"]): row
-        for row in stored
-    }
-    if len(table_rows) != len(rows):
-        problems.append(f"{spec.name}: 条数不一致，源 {len(rows)} vs 表 {len(table_rows)}")
-
-    for record in rows:
-        rid = record.get(unique_col) if use_unique else record.get("id")
-        got = table_rows.get(rid)
-        if got is None:
-            problems.append(f"{spec.name} id={rid}: 表里缺失")
-            continue
-        for key, want in record.items():
-            if key in ignored_fields:
-                continue
-            have = got.get(key)
-            if have != want:
-                problems.append(
-                    f"{spec.name} id={rid} 字段 {key}: 源={want!r:.60} 表={have!r:.60}")
-    return problems
 
 
 def main() -> int:
@@ -204,8 +116,7 @@ def main() -> int:
 
     if args.dry_run:
         # 纯连接检查；不创建 schema/table，和命令帮助里的“只报告，不写库”一致。
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT 1")
+        check_connection()
     else:
         postgres_store.require_ready()
         record_store.init()

@@ -250,19 +250,8 @@ def run_migration(
                     raise MigrationError("encryption_key_persist_failed") from None
                 bootstrap[_MASTER_KEY] = master_key
                 with _migration_environment({_MASTER_KEY: master_key}):
-                    with store.transaction() as conn:
-                        store.ensure_tables(conn)
-                        # 在未提交的同一事务里解密已有值；冲突时连激活标志一起回滚。
-                        store.write_values({}, conn=conn, activate=True, source="migration")
-                        existing = store.read_values(conn=conn) or {}
-                        conflicts = [key for key, value in runtime.items() if key in existing and existing[key] != value]
-                        if conflicts:
-                            raise MigrationError("database_conflict", keys=conflicts)
-                        changed = store.write_values(runtime, conn=conn, activate=True, source="migration")
-                        persisted = store.read_values(conn=conn)
-                        mismatches = [key for key, value in runtime.items() if (persisted or {}).get(key) != value]
-                        if mismatches:
-                            raise MigrationError("database_verification_failed", keys=mismatches)
+                    from core.storage.migrations.runtime_configuration import persist
+                    changed = persist(runtime, migration_error=MigrationError)
                     # 数据库 commit 已完成；这里失败时源值与主密钥仍齐全，允许重放。
                     try:
                         _prune_env(root, bootstrap, keyed_text)

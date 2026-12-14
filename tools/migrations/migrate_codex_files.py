@@ -21,6 +21,7 @@ from psycopg_pool import PoolTimeout
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
+from core.storage.migrations.codex_files import _existing_metadata, _identity, _identity_exists, apply_pending
 from core import db
 from core.storage import postgres as postgres_store, records as record_store  # noqa: E402
 
@@ -129,66 +130,6 @@ def inspect_files(source_root: Path) -> tuple[dict, set[str], Counter, Counter]:
     return candidates, state_names, counts, errors
 
 
-def _existing_metadata(table: str, columns: tuple[str, ...] = ("filename",)) -> list[dict]:
-    """不调用 init，保证 dry-run 不执行建表或其他迁移。"""
-    qualified = postgres_store.qualified(table)
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT to_regclass(%s)", (qualified,))
-        if cur.fetchone()[0] is None:
-            return []
-        selected = ", ".join(postgres_store.quote_identifier(column) for column in columns)
-        cur.execute(f"SELECT {selected} FROM {qualified}")
-        return [dict(zip(columns, row)) for row in cur.fetchall()]
-
-
-def _identity(filename: str, content: dict) -> tuple[str, tuple[str, ...]]:
-    """沿用运行时锁和查询身份；邮箱及套餐比较不区分大小写。"""
-    lock_key, identity = db._codex_identity_lock_key(filename, content)
-    if identity[0] == "email_plan":
-        identity = (identity[0], str(identity[1]).lower(), str(identity[2]).lower())
-    return lock_key, identity
-
-
-def _identity_exists(identity: tuple[str, ...], rows: list[dict]) -> bool:
-    if identity[0] == "account_id":
-        return any(str(row.get("account_id") or "") == identity[1] for row in rows)
-    if identity[0] == "account_email":
-        return any(
-            str(row.get("account_id") or "") == identity[1]
-            and str(row.get("email") or "").strip().lower() == identity[2]
-            for row in rows
-        )
-    return any(
-        str(row.get("email") or "").lower() == identity[1]
-        and str(row.get("plan") or "").lower() == identity[2]
-        for row in rows
-    )
-
-
-def _current_credential_match(conn, filename: str, identity: tuple[str, ...]) -> str | None:
-    """在运行时身份锁内重查，防止 dry-run 之后并发授权或更名造成重复。"""
-    table = postgres_store.qualified("codex_credentials")
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT 1 FROM {table} WHERE filename = %s LIMIT 1", (filename,))
-        if cur.fetchone() is not None:
-            return "filename"
-        if identity[0] == "account_id":
-            cur.execute(f"SELECT 1 FROM {table} WHERE account_id = %s LIMIT 1", (identity[1],))
-        elif identity[0] == "account_email":
-            cur.execute(
-                f"SELECT 1 FROM {table} WHERE account_id = %s "
-                "AND lower(btrim(COALESCE(email, ''))) = %s LIMIT 1",
-                identity[1:],
-            )
-        else:
-            cur.execute(
-                f"SELECT 1 FROM {table} WHERE lower(COALESCE(email, '')) = %s "
-                "AND lower(COALESCE(plan, '')) = %s LIMIT 1",
-                identity[1:],
-            )
-        return "identity" if cur.fetchone() is not None else None
-
-
 def migrate(source_root: Path, *, apply: bool = False) -> dict:
     """返回无凭据的数量报告；有文件错误或新记录冲突时整次拒绝写入。"""
     candidates, state_names, counts, errors = inspect_files(source_root)
@@ -252,27 +193,8 @@ def migrate(source_root: Path, *, apply: bool = False) -> dict:
     if not apply or errors:
         return report
 
-    record_store.init()
-    # 先完成所有解析和校验，再在同一事务补缺；并发新增由唯一索引兜底。
-    with record_store.transaction() as conn:
-        # 全部锁按稳定顺序获取，两个迁移进程扫描目录顺序不同时也不会互相死锁。
-        lock_keys = sorted({
-            _identity(payload["filename"], payload["content"])[0]
-            for kind, payload in pending if kind == "credentials"
-        })
-        for lock_key in lock_keys:
-            record_store.advisory_xact_lock(conn, lock_key)
-        for kind, payload in pending:
-            spec = record_store.CODEX_CREDENTIALS if kind == "credentials" else record_store.CODEX_CALLBACK_RECEIPTS
-            if kind == "credentials":
-                identity = _identity(payload["filename"], payload["content"])[1]
-                current_match = _current_credential_match(conn, payload["filename"], identity)
-                if current_match:
-                    report["missing_credentials"] -= 1
-                    report["existing_credentials" if current_match == "filename" else "existing_identity_credentials"] += 1
-                    continue
-            if record_store.insert_row_if_absent(spec, "filename", payload, conn=conn) is not None:
-                report[f"inserted_{kind}"] += 1
+    apply_pending(pending, report)
+
     return report
 
 

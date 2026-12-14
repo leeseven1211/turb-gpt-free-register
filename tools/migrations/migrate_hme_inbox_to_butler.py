@@ -23,9 +23,9 @@ def main(argv=None):
     if args.apply and not args.rollback and not args.receipt:
         parser.error("迁移执行必须指定 --receipt，以便恢复原固定路由")
     from config import email as cfg
-    from core.storage import postgres as postgres_store, records as record_store
-    from core.storage.email.inbox_cutover import apply_cutover, plan_cutover, rollback_cutover
-    from psycopg.rows import dict_row
+    from core.storage import records as record_store
+    from core.storage.email.inbox_cutover import rollback_cutover
+    from core.storage.migrations.hme_inbox_cutover import execute
 
     if args.rollback:
         receipt = json.loads(args.rollback.read_text(encoding="utf-8"))
@@ -43,26 +43,23 @@ def main(argv=None):
     identity = hashlib.sha256(f"butler:{base}:{mailbox}".encode()).hexdigest()
     version = hashlib.sha256(f"{identity}:{key}".encode()).hexdigest()
     reference = f"EMAIL_DERIVATION_BUTLER_SECRET_{version[:20].upper()}"
-    if args.apply:
-        # 初始化会执行 DDL，必须在预览 SELECT 或迁移行锁的事务之前完成。
-        record_store.init()
-    with postgres_store.connect(row_factory=dict_row) as conn:
-        if not args.apply:
-            conn.execute("SET TRANSACTION READ ONLY")
-        plan = plan_cutover(api_base=base, mailbox_email=mailbox, credential_ref=reference,
-            include_unpinned_parents=args.include_unpinned_parents, conn=conn)
-        if args.apply:
-            # 凭据只进入 .env；即使 PG 事务失败也保留此版本，不覆盖旧凭据。
-            from core.email.derivation import _save_profile_secret
-            _save_profile_secret(reference, key)
-            receipt = apply_cutover(plan, conn=conn)
-            target = args.receipt.expanduser().resolve()
-            target.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(receipt, stream, ensure_ascii=False, indent=2)
-                stream.flush()
-                os.fsync(stream.fileno())
+    def save_secret():
+        # 凭据只进入 .env；即使事务失败也保留此版本，不覆盖旧凭据。
+        from core.email.derivation import _save_profile_secret
+        _save_profile_secret(reference, key)
+
+    def save_receipt(receipt):
+        target = args.receipt.expanduser().resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(receipt, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+
+    plan = execute(apply=args.apply, api_base=base, mailbox_email=mailbox,
+                   credential_ref=reference, include_unpinned_parents=args.include_unpinned_parents,
+                   save_secret=save_secret, save_receipt=save_receipt)
     print(json.dumps({"dry_run": not args.apply, "allocation_count": plan["allocation_count"], "parent_count": plan["parent_count"]}, ensure_ascii=False))
     return 0
 
