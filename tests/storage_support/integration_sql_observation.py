@@ -1,5 +1,6 @@
 """隔离 PostgreSQL 的语句观测，不向测试编排暴露游标。"""
 from contextlib import contextmanager
+import re
 from unittest.mock import patch
 
 from psycopg import Cursor
@@ -85,5 +86,10 @@ def fixed_table_insert_count(statements, table):
 
 
 def account_select_count(statements):
-    from core.storage import records
-    return sum(text.lstrip().startswith("SELECT") and f'"{records.ACCOUNTS.name}"' in text for text in statements)
+    # ORM 按 PostgreSQL 标识符规则省略普通表名的引号，仍精确识别 FROM/JOIN 的目标表。
+    account_table = re.compile(
+        r'\b(?:FROM|JOIN)\s+(?:(?:"[^"]+"|[A-Za-z_]\w*)\.)?'
+        r'(?:"registered_accounts"|registered_accounts)(?=\s|$)', re.IGNORECASE,
+    )
+    return sum(text.lstrip().upper().startswith("SELECT") and bool(account_table.search(text))
+        for text in statements)
