@@ -20,10 +20,10 @@ class OperationResourceCleanupPending(OperationSettlementPending):
             raise ValueError("cleanup resource identity is required")
         if facts is not None and not isinstance(facts, Mapping):
             raise TypeError("cleanup facts must be a mapping")
-        from core.storage.operations.common import _scrub
+        from core.storage.operations.policy import scrub_operation_data
         self.cleanup = cleanup
         self.resource_identity = resource_identity
-        self.facts = seal_intent(kind="terminal", origin={}, payload=_scrub(_thaw(facts or {}))).payload
+        self.facts = seal_intent(kind="terminal", origin={}, payload=scrub_operation_data(_thaw(facts or {}))).payload
         super().__init__("registered_resource_cleanup_pending")
 
 
@@ -66,8 +66,8 @@ class OperationContextSettlement:
         with self._transition_lock:
             if self._settlement_intent is not None:
                 raise OperationSettlementConflict("settlement intent already frozen")
-            from core.storage.operations.common import _scrub
-            safe_payload = _scrub(_thaw(payload))
+            from core.storage.operations.policy import scrub_operation_data
+            safe_payload = scrub_operation_data(_thaw(payload))
             item = settlement_thaw(seal_intent(kind="terminal", origin={}, payload={
                 "action_kind": action_kind, "resource_identity": str(resource_identity),
                 "payload": safe_payload, "blocks_permit": bool(blocks_permit),

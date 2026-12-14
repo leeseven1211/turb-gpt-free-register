@@ -27,9 +27,15 @@ def attach_context(conn, items, *, run_rows: bool = False) -> None:
                         bulk_target_id=str(row["canonical_target_id"]))
 
 
+def managed_identity(conn, run_id: int) -> int | None:
+    return bulk_fact_work(conn).managed_identity(run_id)
+
+
 def lock_run(conn, run_id: int, *, claim: bool = False):
     """必须在取得账号、Task、Run 行锁之前调用。"""
-    return bulk_fact_work(conn).lock_run(run_id, claim=claim)
+    if not managed_identity(conn, run_id):
+        return None
+    return bulk_fact_work(conn).lock_run(run_id, claim=claim, identified=True)
 
 
 @contextmanager

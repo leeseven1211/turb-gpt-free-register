@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 
-from core import db
+from core.storage.operations import legacy_account_intents as db
 from core.storage.operations.retry_work import retry_work
 from core.accounts import bulk_submission as account_submission
 from core.operations import run_log, task_gateway

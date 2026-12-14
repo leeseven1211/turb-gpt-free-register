@@ -22,7 +22,7 @@ from typing import Any
 from core.storage.operations.errors import RETRYABLE_ROLLBACKS as _RETRYABLE_ROLLBACKS
 from core.storage.operations.identity import retention_domain
 
-from core import operation_task_store
+from core.storage.operations import store as operation_task_store
 from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
 from core.runtime.paths import task_log_root

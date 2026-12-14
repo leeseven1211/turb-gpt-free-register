@@ -5,8 +5,8 @@ import inspect
 import logging
 from collections.abc import Mapping
 
-from core import db as db
-from core import operation_task_store
+from core.storage.operations import legacy_account_intents as db
+from core.storage.operations import store as operation_task_store
 from core.accounts import operation_settings as operation_settings
 from core.accounts.operation_coordinator import RUNTIME_SOURCE_SYSTEM as RUNTIME_SOURCE_SYSTEM
 from core.accounts.deactivation import mail_scan as deactivation_mail_service  # noqa: F401

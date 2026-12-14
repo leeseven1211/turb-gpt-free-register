@@ -90,7 +90,7 @@ def activate(context) -> Activation | None:
     """为原生刷新建立当前采集会话，保留调用方已有的注册调试上下文。"""
     if context is None or registration_debug.current_session() is not None:
         return None
-    from core import operation_task_store
+    from core.storage.operations import store as operation_task_store
 
     task = operation_task_store.get_task(int(context.task_id), include_events=False)
     if not task or task.get("source_system") != "native_operations":

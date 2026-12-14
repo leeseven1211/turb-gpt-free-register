@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 
-from core import operation_task_store
+from core.storage.operations import store as operation_task_store
 
 
 def _team_bulk_payload_hash(action: str, task_ids: list[int]) -> str:

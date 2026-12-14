@@ -6,7 +6,7 @@ import logging
 import uuid
 from collections import defaultdict
 
-from core import operation_task_store
+from core.storage.operations import store as operation_task_store
 from core.accounts.operation_coordinator import RUNTIME_SOURCE_SYSTEM
 from core.operations import task_gateway
 from core.operations.control_policy import TERMINATION_UNAVAILABLE_MESSAGE, supports_task_center_termination

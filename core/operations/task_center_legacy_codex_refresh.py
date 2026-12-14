@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from core import db
+from core.storage.operations import legacy_account_intents as db
 from core.storage.operations.retry_work import retry_work, legacy_refresh_scope
 from core.codex import token_refresh_service as refresh
 from core.operations import task_gateway

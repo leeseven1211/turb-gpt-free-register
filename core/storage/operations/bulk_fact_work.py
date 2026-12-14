@@ -12,9 +12,9 @@ class BulkFactWork:
     def managed_links(self, ids, *, initialized):
         return bulk_execution.managed_links(self.__connection, ids, initialized=initialized)
 
-    def lock_run(self, run_id, *, claim=False):
+    def lock_run(self, run_id, *, claim=False, identified=False):
         from core.storage.operations import bulk
-        if not self.managed_identity(run_id):
+        if not identified and not self.managed_identity(run_id):
             return None
         target = (bulk.ensure_managed_claim(self.__connection, int(run_id)) if claim
                   else bulk.lock_managed_target(self.__connection, int(run_id)))
