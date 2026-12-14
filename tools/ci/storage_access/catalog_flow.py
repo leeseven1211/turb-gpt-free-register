@@ -125,16 +125,24 @@ def finite_parameter(root, full, parameter, public, depth=0):
     module = target.rpartition(".")[0]
     bindings = declarations(root, module)
     for node in ast.walk(function):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and (
+                isinstance(node.func.value, ast.Name) and node.func.value.id == parameter or
+                isinstance(node.func.value, ast.BoolOp) and any(isinstance(value, ast.Name) and value.id == parameter for value in node.func.value.values)):
+            if any(finite_member(root, cls, node.func.attr) for cls in public.unit_classes):
+                return True
+        if not isinstance(node, ast.Call) or not isinstance(node.func, (ast.Name, ast.Attribute)):
             continue
         arguments = node.args
-        reference = bindings.get(node.func.id)
-        reference = reference if isinstance(reference, str) else module + "." + node.func.id
+        from .symbols import assignment_reference
+        reference = assignment_reference(root, module, node.func)
         if public.public(reference) and unit_adapter(root, reference) and any(isinstance(arg, ast.Name) and arg.id == parameter for arg in arguments):
             return True
         _, callee = canonical(root, reference)
         if isinstance(callee, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for arg, expected in zip(arguments, [*callee.args.posonlyargs, *callee.args.args]):
+            positional = [*callee.args.posonlyargs, *callee.args.args]
+            expected_keywords = {arg.arg: arg for arg in [*positional, *callee.args.kwonlyargs]}
+            pairs = [*zip(arguments, positional), *((keyword.value, expected_keywords[keyword.arg]) for keyword in node.keywords if keyword.arg in expected_keywords)]
+            for arg, expected in pairs:
                 if isinstance(arg, ast.Name) and arg.id == parameter and finite_parameter(root, reference, expected.arg, public, depth + 1):
                     return True
     return False
@@ -189,7 +197,7 @@ def finite_type(root, full, visiting=()):
     if full in visiting:
         return False
     target, node = canonical(root, full)
-    if not isinstance(node, ast.ClassDef) or wrapper_error(node):
+    if not target.startswith("core.storage.") or not isinstance(node, ast.ClassDef) or wrapper_error(node):
         return False
     bindings = declarations(root, target.rpartition('.')[0])
     for base in node.bases:

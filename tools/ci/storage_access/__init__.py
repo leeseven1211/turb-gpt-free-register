@@ -40,6 +40,8 @@ def _scan(root: Path) -> list[Finding]:
     pure_storage_symbol.cache_clear()
     from .returns import raw_result
     raw_result.cache_clear()
+    from .results import result_kind
+    result_kind.cache_clear()
     from .choices import function_choices
     function_choices.cache_clear()
     from .catalog_flow import finite_member, finite_parameter, finite_type, unit_adapter, unit_factory

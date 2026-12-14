@@ -75,7 +75,8 @@ class Scanner(Flow, ast.NodeVisitor):
                 if isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                     return node.args[0].value
                 return "__dynamic_module__"
-            module_result = returned_module(self.root, name)
+            module = self.path.removesuffix(".py").replace("/", ".")
+            module_result = returned_module(self.root, module + "." + name if "." not in name else name)
             return module_result or name + "()"
         return ""
 
@@ -219,7 +220,7 @@ class Scanner(Flow, ast.NodeVisitor):
                 self.add(node, "raw-db-handle")
             if kind == "unit" and (node.attr.startswith("_") or node.attr in RAW_METHODS | {"connection", "raw", "session"}):
                 base = self.resolve(node.value).removesuffix("()")
-                if node.attr.startswith("_") or not finite_member(self.root, base, node.attr):
+                if node.attr.startswith("_") or not (finite_member(self.root, base, node.attr) or node.attr == "savepoint" and any(finite_member(self.root, cls, node.attr) for cls in self.public.unit_classes)):
                     self.add(node, "raw-db-handle")
         self.generic_visit(node)
 

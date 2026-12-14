@@ -8,6 +8,7 @@ from .model import Finding
 from .effects import pure_storage_symbol
 from .offline import MOCKS, PURE, offline_class
 from .symbols import relative_module
+from .results import result_kind
 
 
 class Flow:
@@ -51,6 +52,10 @@ class Flow:
             module = self.path.removesuffix(".py").replace("/", ".")
             if self.testing and (offline_class(self.root, called) or isinstance(node.func, ast.Name) and offline_class(self.root, module + "." + node.func.id)):
                 return "offline"
+            local_reference = module + "." + called if isinstance(node.func, ast.Name) and "." not in called else called
+            result = result_kind(self.root, local_reference, self.public)
+            if result != "unknown":
+                return result
             if forbidden(called) or called.startswith("core.storage."):
                 return "raw"
         if isinstance(node, ast.Attribute) and self.kind(node.value) in {"offline", "mock"}:
@@ -66,6 +71,10 @@ class Flow:
         return isinstance(node, ast.Name) and node.id in RAW_NAMES - {"cursor", "cur"}
 
     def assigned(self, target, value):
+        if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)) and len(target.elts) == len(value.elts):
+            for destination, source in zip(target.elts, value.elts):
+                self.assigned(destination, source)
+            return
         if not isinstance(target, (ast.Name, ast.Attribute)):
             return
         key = target.id if isinstance(target, ast.Name) else self.resolve(target)

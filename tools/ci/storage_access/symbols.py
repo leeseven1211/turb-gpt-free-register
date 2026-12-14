@@ -64,6 +64,15 @@ def canonical(root: Path, full: str, seen=None):
         return full, None
     seen.add(full)
     module, _, name = full.rpartition(".")
+    if source_tree(root, module) is None:
+        parts = full.split(".")
+        for index in range(len(parts) - 2, 0, -1):
+            owner = ".".join(parts[:index])
+            if source_tree(root, owner) is not None:
+                binding = declarations(root, owner).get(parts[index])
+                if isinstance(binding, str):
+                    return canonical(root, binding + "." + ".".join(parts[index + 1:]), seen)
+                break
     target = COMPAT_TARGETS.get(module)
     if target:
         declaration = declarations(root, module).get("_implementation")
@@ -94,11 +103,12 @@ class PublicSymbols:
         self.root, self.modules = root, modules
         self.entries = {module + "." + name for module, names in modules.items() for name in names}
         self.canonical = {canonical(root, entry)[0] for entry in self.entries}
+        self.unit_classes = tuple(target for target in self.canonical if isinstance(canonical(root, target)[1], ast.ClassDef))
         self.prefixes = {".".join(module.split(".")[:index]) for module in modules for index in range(2, len(module.split(".")) + 1)}
         self.cache = {}
 
     def public(self, full: str) -> bool:
-        if not full.startswith(("core.storage.", *(name + "." for name in COMPAT_TARGETS))):
+        if not full.startswith(("core.", "tools.", "webui.")) or "()" in full:
             return False
         if full in self.cache:
             return self.cache[full]
