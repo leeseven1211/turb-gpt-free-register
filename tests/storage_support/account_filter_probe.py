@@ -75,3 +75,14 @@ def projection_probe(*, dictionaries=False):
     require_isolated()
     with postgres.connect(row_factory=dict_row if dictionaries else None) as connection:
         yield _ProjectionProbe(connection)
+
+
+def compiled_query_observation(spec, *, exclude_sales=False, scope=None):
+    """返回编译文本供独立断言；不接受原始 SQL 或会话。"""
+    return compiler.compile_query(spec, exclude_sales=exclude_sales, scope=scope)
+
+
+def empty_team_predicate_observation(*, scope=None):
+    options = {"scope": scope} if scope is not None else {}
+    return compiler.compile_account_predicates(
+        "0", "", "", "", "", {}, team_scope="team", exclude_sales=True, **options)

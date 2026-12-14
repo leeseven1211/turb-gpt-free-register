@@ -66,7 +66,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
         ]:
             with self.subTest(filters=filters):
                 spec = query.from_legacy(filters=filters)
-                sql, params = query_compiler.compile_query(spec)
+                sql, params = account_filter_probe.compiled_query_observation(spec)
                 self.assertNotIn("jsonb_to_record", sql)
                 self.assertNotIn("a.data", sql)
                 selected = account_filter_probe.matching_account_ids(spec)
@@ -92,7 +92,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
 
     def test_bulk_compiler_does_not_call_the_admin_aggregate_repository(self):
         with patch.object(repo, "_compile_account_predicates", side_effect=AssertionError("查询依赖后台聚合")):
-            sql, params = query_compiler.compile_query({"filters": {"password": ["has"]}})
+            sql, params = account_filter_probe.compiled_query_observation({"filters": {"password": ["has"]}})
         self.assertIn("account_has_password", sql)
         self.assertEqual(params, [])
 
@@ -136,16 +136,15 @@ class AccountFilterProjectionTests(PostgresTestCase):
     def test_predicate_compiler_never_reads_scope_capabilities(self):
         from core.storage.accounts import query as compiler
         with patch.object(postgres, "connect", side_effect=AssertionError("SQL 编译不应连接数据库")):
-            compiler.compile_account_predicates("0", "", "", "", "", {}, team_scope="team", exclude_sales=True)
+            account_filter_probe.empty_team_predicate_observation()
             for team in (False, True):
                 for sales in (False, True):
                     scope = compiler.AccountQueryScope(team_available=team, sales_available=sales)
-                    where, _ = compiler.compile_account_predicates(
-                        "0", "", "", "", "", {}, team_scope="team", exclude_sales=True, scope=scope)
+                    where, _ = account_filter_probe.empty_team_predicate_observation(scope=scope)
                     text = " AND ".join(where)
                     self.assertEqual("team_members" in text, team)
                     self.assertEqual("sales_items" in text, sales)
-                    query_compiler.compile_query({"team_scope": "team"}, exclude_sales=True, scope=scope)
+                    account_filter_probe.compiled_query_observation({"team_scope": "team"}, exclude_sales=True, scope=scope)
 
     def test_historical_mail_detection_has_the_same_boolean_in_list_and_polling(self):
         for index, detected in enumerate(("yes", "true", "1", True, "false", False, None)):
@@ -165,7 +164,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
             with account_filter_probe.projection_probe(dictionaries=dictionaries) as probe:
                 with patch.object(postgres, "connect", side_effect=AssertionError("重复创建能力探测连接")):
                     scope = probe.resolve_scope(spec)
-                    sql, _ = query_compiler.compile_query(spec, exclude_sales=True, scope=scope)
+                    sql, _ = account_filter_probe.compiled_query_observation(spec, exclude_sales=True, scope=scope)
                 self.assertEqual("team_members" in sql, scope.team_available)
                 self.assertEqual("sales_items" in sql, scope.sales_available)
                 # 即使两个可选领域尚未建表，也能在现有账号表上执行查询。
