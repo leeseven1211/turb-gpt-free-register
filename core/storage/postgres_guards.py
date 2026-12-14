@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import sys
-import core.storage.postgres as owner
 
 
 def _database_name(url: str) -> str:
@@ -42,3 +41,6 @@ def _guard_production_schema() -> None:
             "或运行测试时设置 TURB_DB_SCHEMA=test_xxx。"
         )
 
+
+# 定义先完成，再绑定唯一门面，支持辅助模块首次导入。
+import core.storage.postgres as owner

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import core.storage.db_legacy as owner
 
 
 def _row_signature(row: dict) -> str:
@@ -59,3 +58,6 @@ def _sync_table(spec, rows: list[dict], *, conn=None) -> None:
     with owner.record_store.transaction() as own:
         _apply(own)
 
+
+# 定义先完成，再绑定唯一门面，支持辅助模块首次导入。
+import core.storage.db_legacy as owner

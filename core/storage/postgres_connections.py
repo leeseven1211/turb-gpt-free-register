@@ -6,7 +6,6 @@ import os
 import time
 from contextlib import contextmanager
 from core.runtime.request_timing import current_request_timing
-import core.storage.postgres as owner
 
 
 def _pool_for(target: str, kwargs: dict):
@@ -160,3 +159,6 @@ def close_pools() -> None:
                 pass
         owner._POOLS.clear()
 
+
+# 定义先完成，再绑定唯一门面，支持辅助模块首次导入。
+import core.storage.postgres as owner

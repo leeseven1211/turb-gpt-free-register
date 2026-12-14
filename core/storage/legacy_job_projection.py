@@ -1,7 +1,6 @@
 """旧注册任务的 Attempt、Run 和任务投影兼容桥。"""
 from __future__ import annotations
 
-import core.storage.db_legacy as owner
 
 
 def _ensure_compat_schema(name: str, initializer) -> None:
@@ -71,3 +70,6 @@ def _ensure_registration_attempt_job(row: dict) -> None:
         data=job_data,
     )
 
+
+# 定义先完成，再绑定唯一门面，支持辅助模块首次导入。
+import core.storage.db_legacy as owner
