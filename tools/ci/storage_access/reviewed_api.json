@@ -1372,7 +1372,11 @@
       "save_repair"
     ],
     "core.storage.sub2api_association_reads": [
-      "association_policy"
+      "association_policy",
+      "list_association_targets"
+    ],
+    "core.storage.sub2api_associations": [
+      "disconnect_target"
     ],
     "core.storage.sub2api_import": [
       "AccountImportWork",
