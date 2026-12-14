@@ -7,6 +7,7 @@ from typing import Any
 
 from core.accounts.query import normalize_query, query_schema
 from core.storage.operations.bulk_common import BulkError
+from core.storage.operations.bulk_execution_work import BulkExecutionWork
 
 def _catalog():
     from core.bulk_operations import catalog
@@ -154,7 +155,7 @@ def prepare_selection(item: dict, *, get_store) -> dict:
         from core.bulk_operations import adapters
         settings = item.get("config_snapshot") or {}
 
-        def preflight(targets, conn):
+        def preflight(targets, conn: BulkExecutionWork):
             return adapters.preflight_many(targets, operation_key=operation_key, settings=settings, conn=conn)
 
         preflight_options = {"preflight": preflight, "preflight_identity_only": True}

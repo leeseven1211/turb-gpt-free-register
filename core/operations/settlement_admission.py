@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+from core.storage.operations.admission_work import AdmissionWork
+
 from collections.abc import Mapping
 from contextlib import contextmanager
 
@@ -189,7 +191,7 @@ def _claim_healthy(owner):
     )
 
 
-def claim_allowed(owner, execution_key, scopes, *, conn, claimed=None):
+def claim_allowed(owner, execution_key, scopes, *, conn: AdmissionWork | None, claimed=None):
     """在认领事务内复核责任和物理资源；查询期间允许原任务继续收尾。"""
     with owner._LOCK:
         if not owner._claim_healthy():

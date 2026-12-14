@@ -1,6 +1,8 @@
 """结算协调器入口，持有执行责任、扫描状态及其唯一运行锁。"""
 from __future__ import annotations
 
+from core.storage.operations.admission_work import AdmissionWork
+
 from collections.abc import Mapping as Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -268,6 +270,6 @@ def claim_scope_may_match(execution_key, scopes, *, claimed=None):
     return settlement_admission.claim_scope_may_match(_OWNER, execution_key, scopes, claimed=claimed)
 
 
-def claim_allowed(execution_key, scopes, *, conn, claimed=None):
+def claim_allowed(execution_key, scopes, *, conn: AdmissionWork | None, claimed=None):
     """在认领事务内复核责任和物理资源；查询期间允许原任务继续收尾。"""
     return settlement_admission.claim_allowed(_OWNER, execution_key, scopes, conn=conn, claimed=claimed)

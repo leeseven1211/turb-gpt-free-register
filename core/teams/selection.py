@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from core.storage.teams.work_unit import unit
+from core.storage.teams.work_unit import TeamReadUnit, unit
 from core.storage.teams import selection as storage
 from core.teams.errors import TeamError
 
@@ -16,7 +16,7 @@ def _positive_id(value, field):
     return int(text)
 
 
-def preflight_team_targets(targets, conn):
+def preflight_team_targets(targets, conn: TeamReadUnit):
     """名单准备仅核对本地账号存在性，业务资格由目标 Team 预览核对。"""
     ids = [int(row["target_id"]) for row in targets]
     accounts = unit(conn).preflight_accounts(ids)
