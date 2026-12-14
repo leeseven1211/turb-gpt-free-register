@@ -13,9 +13,25 @@ from core.auth.protocol.sentinel_assets import SentinelAssetManager
 from tests.auth import sentinel_maintenance_support as maintenance_support
 from tests.auth.sentinel_maintenance_support import (
     SDK, VERSION, URL, LOADER, Opener, Response, WorkerConsumer, service,
-    isolated_maintenance_database, _wait_until_check_finishes,
+    isolated_maintenance_database,
 )
 from tests.storage_support import sentinel_maintenance_facts as sentinel_facts
+
+
+def _record_refresh_durations(maintenance, monkeypatch):
+    """只测原子进程方法；数据库准入与原许可释放独立验证。"""
+    refresh = maintenance._refresh_subprocess
+    durations = []
+
+    def timed_refresh():
+        before = time.monotonic()
+        try:
+            return refresh()
+        finally:
+            durations.append(time.monotonic() - before)
+
+    monkeypatch.setattr(maintenance, "_refresh_subprocess", timed_refresh)
+    return durations
 
 
 def test_acceptance_does_not_wait_for_asset_download_lock_or_start_a_worker(tmp_path):
@@ -65,10 +81,20 @@ def test_default_download_process_timeout_reaps_hung_child_preserves_candidate_a
     )
     repo = Path(__file__).resolve().parents[2]
     success_script = (
-        "import sys,json\n"
+        "import io,json,sys\n"
         f"sys.path.insert(0, {str(repo)!r})\n"
-        "from tests.auth.test_sentinel_maintenance import SentinelAssetManager,Opener,LOADER,SDK\n"
-        f"result=SentinelAssetManager({str(cache)!r}, opener=Opener([LOADER,SDK])).check(refresh=True)\n"
+        "from core.auth.protocol.sentinel_assets import SentinelAssetManager\n"
+        "class Response(io.BytesIO):\n"
+        "    status = 200\n"
+        "    headers = {'Content-Type': 'application/javascript'}\n"
+        "    def geturl(self):\n"
+        "        return None\n"
+        "class Opener:\n"
+        "    def __init__(self, replies):\n"
+        "        self.replies = list(replies)\n"
+        "    def open(self, request, timeout):\n"
+        "        return Response(self.replies.pop(0))\n"
+        f"result=SentinelAssetManager({str(cache)!r}, opener=Opener({[LOADER, SDK]!r})).check(refresh=True)\n"
         "print(json.dumps(result.to_dict()))\n"
     )
 
@@ -85,13 +111,15 @@ def test_default_download_process_timeout_reaps_hung_child_preserves_candidate_a
     monkeypatch.setattr(sentinel, "SentinelAssetManager", lambda cache: SentinelAssetManager(cache, opener=HungResolver(), timeout_seconds=0.1))
     monkeypatch.setattr(subprocess, "Popen", offline_popen)
     maintenance = sentinel.SentinelMaintenanceService(builtin_path=path, builtin_version=VERSION)
+    durations = _record_refresh_durations(maintenance, monkeypatch)
     try:
         before = time.monotonic()
         assert maintenance.start_check()["started"] is True
         assert time.monotonic() - before < 0.25
         assert not children
-        WorkerConsumer(maintenance).start()
-        result = _wait_until_check_finishes(maintenance, timeout=1.5)
+        WorkerConsumer(maintenance).finish()
+        assert len(durations) == 1 and 0.5 <= durations[0] < 1.5
+        result = maintenance.status()
         assert result["running"] is False
         assert result["last_status"] == "failed"
         assert result["error_code"] == "download_timeout"
@@ -103,12 +131,13 @@ def test_default_download_process_timeout_reaps_hung_child_preserves_candidate_a
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         restored = sentinel.SentinelMaintenanceService(builtin_path=path, builtin_version=VERSION).status()
         assert restored["error_code"] == "download_timeout"
-        # 首轮短期限只验证挂死进程会被杀死并回收。正常重试会重新启动 Python
-        # 和测试依赖，不要求其在同一 0.5 秒内完成；保持独立的有界等待。
+        # 子进程的 0.5s/5s 时限与数据库结算分别观察；finish 仍等待
+        # 原执行许可真实释放，不能用业务状态代替回收完成。
         monkeypatch.setattr(sentinel, "_PROCESS_TIMEOUT_SECONDS", 5)
         assert maintenance.start_check()["started"] is True
-        WorkerConsumer(maintenance).start()
-        retried = _wait_until_check_finishes(maintenance, timeout=7)
+        WorkerConsumer(maintenance).finish()
+        assert len(durations) == 2 and durations[1] < 5
+        retried = maintenance.status()
         assert retried["last_status"] == "refreshed"
         assert retried["error_code"] is None
         assert retried["candidate"]["sha256"] == previous.sha256
@@ -145,10 +174,12 @@ def test_default_process_does_not_trust_child_artifact_metadata_or_raw_error(tmp
     builtin = tmp_path / "builtin.js"
     builtin.write_bytes(SDK)
     maintenance = sentinel.SentinelMaintenanceService(builtin_path=builtin, builtin_version=VERSION)
+    durations = _record_refresh_durations(maintenance, monkeypatch)
     maintenance.start_check()
     assert not children
-    WorkerConsumer(maintenance).start()
-    result = _wait_until_check_finishes(maintenance)
+    WorkerConsumer(maintenance).finish()
+    assert len(durations) == 1 and durations[0] < 2
+    result = maintenance.status()
     assert result["last_status"] == "failed"
     assert result["error_code"] == expected
     assert result["candidate"] is None
@@ -186,17 +217,7 @@ def test_default_process_is_killed_and_reaped_when_reading_its_output_fails(tmp_
     builtin.write_bytes(SDK)
     maintenance = sentinel.SentinelMaintenanceService(builtin_path=builtin, builtin_version=VERSION)
     worker = WorkerConsumer(maintenance)
-    refresh = maintenance._refresh_subprocess
-    refresh_durations = []
-
-    def timed_refresh():
-        before = time.monotonic()
-        try:
-            return refresh()
-        finally:
-            refresh_durations.append(time.monotonic() - before)
-
-    monkeypatch.setattr(maintenance, "_refresh_subprocess", timed_refresh)
+    refresh_durations = _record_refresh_durations(maintenance, monkeypatch)
     maintenance.start_check()
     assert not children
     worker.finish(wait_for_release=False)
