@@ -28,7 +28,7 @@ class OfflineContextCases:
         cur.fetchone.return_value={'id':4,'email':'unit@example.test','data':{}}
         with common.settlement_scope(self.domain), \
              patch.object(records,'init',side_effect=AssertionError('unexpected records DDL')):
-            account=common._settlement_account(cur,4,for_update=True)
+            account=offline_orm.initialized_account_lock(cur,4,for_update=True)
         self.assertEqual(4,account['id'])
         self.assertIn('FOR UPDATE',cur.execute.call_args.args[0])
 

@@ -1,5 +1,6 @@
 """原生回执与迟到动作对后续 Run 代次和资源的围栏用例。"""
 from __future__ import annotations
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 from unittest.mock import patch
 from core.operations.settlement_contracts import OperationSettlementConflict
@@ -129,7 +130,7 @@ class NativeGenerationCases:
         with isolated_facts.transaction_4():
             observed_database_9 = isolated_facts.read_or_mutate_9(receipt)
             job=dict(observed_database_9)
-        outcome=settlements._execute_cleanup(job,domain=self.domain)
+        outcome=offline_orm.execute_cleanup(job,domain=self.domain)
         self.assertEqual('superseded',outcome['state'])
         with isolated_facts.transaction_5():
             observed_database_11 = isolated_facts.read_or_mutate_11(child)

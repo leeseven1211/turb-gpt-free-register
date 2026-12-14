@@ -106,3 +106,80 @@ def unfinished_cleanup_features(query, params):
     for match in re.finditer(r"\.state\s*(?:!=|<>)\s*%\(([^)]+)\)s", query):
         features.add("excludes_" + str(params[match[1]]))
     return features
+
+
+def execute_cleanup(job, *, domain):
+    """固定清理命令，原模块动态替换点和原连接保持不变。"""
+    from core.storage.operations import settlements
+    return settlements._execute_cleanup(job, domain=domain)
+
+
+def cleanup_obligations(intent):
+    from core.storage.operations import settlements
+    return settlements._obligations(intent)
+
+
+def write_disposition(cursor, *, ticket, result):
+    from core.storage.operations import settlements
+    return settlements.write_disposition(cursor, ticket=ticket, result=result)
+
+
+def reset_cleanup_scan(domain_id):
+    from core.storage.operations import settlements
+    settlements._CLEANUP_SCAN_CURSORS.pop(domain_id, None)
+
+
+def claim_cleanup(*, domain):
+    from core.storage.operations import settlements
+    return settlements._claim_cleanup(domain=domain)
+
+
+def initialized_account_lock(cursor, account_id, *, for_update):
+    return common._settlement_account(cursor, account_id, for_update=for_update)
+
+
+def read_receipt(cursor, intent, origin):
+    from core.storage.operations import settlements
+    return settlements._read_cur(cursor, intent, origin)
+
+
+def complete_log_cleanup(job, *, domain, disposition, error_code, detail):
+    from core.storage.operations import settlement_cleanup_queue
+    return settlement_cleanup_queue._complete_cleanup(job, domain=domain, disposition=disposition,
+                                                      error_code=error_code, detail=detail)
+
+
+def execute_log_cleanup(job, *, domain):
+    from core.storage.operations import settlement_resource_cleanup
+    return settlement_resource_cleanup._execute_cleanup(job, domain=domain)
+
+
+def queries_lock_original_run(statements):
+    for query, _ in statements:
+        text = str(query).replace('"', '').lower()
+        if 'task_type' in text and 'for update of' in text and 'operation_runs' in text:
+            return True
+    return False
+
+
+def saved_cleanup_detail(parameters):
+    if isinstance(parameters, dict):
+        value = parameters['disposition']
+        return json.loads(value) if isinstance(value, str) else value
+    return json.loads(parameters[4])
+
+
+def cleanup_insert_observations(statements):
+    fields = ('receipt_id', 'domain_id', 'run_id', 'run_uuid', 'execution_id', 'permit_id',
+              'action_kind', 'resource_identity', 'payload', 'blocks_permit', 'disposition')
+    result = []
+    for query, parameters in statements:
+        if 'INSERT INTO' not in str(query) or 'operation_settlement_cleanup' not in str(query):
+            continue
+        if isinstance(parameters, dict):
+            if parameters['action_kind'] == 'run_log':
+                result.append(tuple(json.dumps(parameters[field], ensure_ascii=False)
+                    if field in {'payload', 'disposition'} else parameters[field] for field in fields))
+        elif parameters[6] == 'run_log':
+            result.append(parameters)
+    return result

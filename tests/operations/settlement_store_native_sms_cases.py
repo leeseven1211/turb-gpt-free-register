@@ -1,5 +1,6 @@
 """原生 PostgreSQL 短信资源清理、原凭据与防重放用例。"""
 from __future__ import annotations
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 from unittest.mock import patch
 from core.operations.settlement_contracts import OperationSettlementConflict
@@ -171,7 +172,7 @@ class NativeSmsCases:
                                    'resource_uuid': resource['resource_uuid'],
                                    'external_id': resource['external_id']}}
                 with self.assertRaisesRegex(ValueError, 'physical_resource_release_unproved'):
-                    settlements._execute_cleanup(job, domain=self.domain)
+                    offline_orm.execute_cleanup(job, domain=self.domain)
                 self.assertTrue(settlements.cleanup_blocks_permit(
                     origin['permit_id'], origin['execution_id'], domain=self.domain))
 
@@ -195,4 +196,4 @@ class NativeSmsCases:
                 job = {'action_kind': 'resource_release', 'run_id': run['id'],
                        'payload': payload}
                 with self.assertRaises((ValueError, OperationSettlementConflict)):
-                    settlements._execute_cleanup(job, domain=self.domain)
+                    offline_orm.execute_cleanup(job, domain=self.domain)

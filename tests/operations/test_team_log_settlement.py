@@ -1,5 +1,6 @@
 """用结算存储替身验证检查点只随内置 Team 维护日志持久化。"""
 from __future__ import annotations
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 from contextlib import ExitStack
 import json
@@ -21,6 +22,7 @@ from core.storage.operations import settlement_run_log as logs
 
 class TeamLogSettlementTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(offline_orm.compiled_boundary())
         root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(run_log, '_LOG_ROOT', root))
         self.path = root / 'run.jsonl'
@@ -37,6 +39,7 @@ class TeamLogSettlementTests(unittest.TestCase):
         }
         connection = MagicMock()
         self.cur = connection.__enter__.return_value.cursor.return_value.__enter__.return_value
+        offline_orm.bind_cursor(self.cur)
         self.enterContext(patch.object(common, '_connect', return_value=connection))
         self.enterContext(patch.object(receipts, '_identity', return_value=self.origin))
         self.enterContext(patch.object(receipts, '_verify_domain_cur'))
@@ -72,9 +75,8 @@ class TeamLogSettlementTests(unittest.TestCase):
             stack.enter_context(patch.object(receipts, '_read_cur', side_effect=[None, None, self.receipt]))
             receipts.submit_intent(request, domain=self.domain)
         statements = [call.args for call in self.cur.execute.call_args_list]
-        self.assertTrue(any('t.task_type' in sql and 'FOR UPDATE OF r' in sql for sql, _ in statements))
-        return [args for sql, args in statements
-                if 'INSERT INTO' in sql and 'operation_settlement_cleanup' in sql and args[6] == 'run_log']
+        self.assertTrue(offline_orm.queries_lock_original_run(statements))
+        return offline_orm.cleanup_insert_observations(statements)
 
     def test_only_builtin_defer_receives_a_cursor_even_with_matching_custom_identity(self):
         custom, builtin = self.submit('team_outbox_drain')
@@ -93,7 +95,7 @@ class TeamLogSettlementTests(unittest.TestCase):
                     patch.object(run_log, 'append') as append:
                 _, builtin = self.submit(task_type, kind=kind)
                 self.assertEqual({}, json.loads(builtin[10]))
-                cleanup._execute_cleanup({
+                offline_orm.execute_log_cleanup({
                     'action_kind': 'run_log', 'payload': builtin[8], 'disposition': builtin[10],
                     'resource_identity': self.event, 'blocks_permit': False, 'receipt_id': 10,
                 }, domain=self.domain)
@@ -109,14 +111,14 @@ class TeamLogSettlementTests(unittest.TestCase):
         self.cur.fetchone.return_value = {'id': 12}
         for blocked in (False, True):
             state = 'reconciliation_required' if blocked else 'pending'
-            queue._complete_cleanup(job, domain=self.domain, disposition=state, error_code='failure',
+            offline_orm.complete_log_cleanup(job, domain=self.domain, disposition=state, error_code='failure',
                                     detail={'retry_blocked': blocked})
-            saved = json.loads(self.cur.execute.call_args.args[1][4])
+            saved = offline_orm.saved_cleanup_detail(self.cur.execute.call_args.args[1])
             self.assertEqual({**detail, 'retry_blocked': blocked}, saved)
             job.update(disposition=saved, state=state, claim_token=None, last_error_code='failure')
         self.cur.fetchone.side_effect = [job, {'id': 12}]
         with patch.object(queue, '_verify_domain_identity'):
             queue.retry_cleanup(domain=self.domain, identity=queue._cleanup_identity(job))
-        rearmed = json.loads(self.cur.execute.call_args.args[1][0])
+        rearmed = offline_orm.saved_cleanup_detail(self.cur.execute.call_args.args[1])
         self.assertEqual({**detail, 'retry_blocked': False, 'explicit_retry': True,
                           'previous_error_code': 'failure'}, rearmed)

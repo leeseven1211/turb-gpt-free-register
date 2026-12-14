@@ -70,12 +70,12 @@ class OfflineReceiptCases:
         cursor = MagicMock()
         offline_orm.bind_cursor(cursor)
         cursor.fetchall.return_value = [row]
-        result = settlements._read_cur(cursor, intent, dict(intent.origin))
+        result = offline_orm.read_receipt(cursor, intent, dict(intent.origin))
         self.assertEqual(result['status'],'attention_required')
         self.assertNotEqual(intent.request_digest, result['actual_digest'])
         row['actual_result']['status']='success'
         with self.assertRaises(OperationSettlementConflict):
-            settlements._read_cur(cursor, intent, dict(intent.origin))
+            offline_orm.read_receipt(cursor, intent, dict(intent.origin))
 
     def test_changed_bulk_ready_key_does_not_drop_original_managed_lock_or_fact(self):
         from core.storage.operations import bulk, bulk_schema, runtime
@@ -123,4 +123,4 @@ class OfflineReceiptCases:
         offline_orm.bind_cursor(cur)
         cur.fetchall.return_value=[row]
         with self.assertRaises(OperationSettlementConflict):
-            settlements._read_cur(cur,intent,dict(intent.origin))
+            offline_orm.read_receipt(cur,intent,dict(intent.origin))

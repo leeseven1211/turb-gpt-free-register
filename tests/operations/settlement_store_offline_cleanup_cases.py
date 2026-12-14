@@ -17,7 +17,7 @@ class OfflineCleanupCases:
             {'action_kind':'run_log','resource_identity':'one','payload':{'password':'private'}},
         ):
             with self.assertRaises(ValueError):
-                settlements._obligations(seal_intent(kind='terminal',origin=base.origin,payload=base.payload,obligations=(obligation,)))
+                offline_orm.cleanup_obligations(seal_intent(kind='terminal',origin=base.origin,payload=base.payload,obligations=(obligation,)))
 
     def test_cleanup_claim_cannot_adopt_live_callback_or_unknown_process(self):
         from core.storage.operations import permits
@@ -44,8 +44,8 @@ class OfflineCleanupCases:
             path = Path(directory) / 'run.jsonl'
             job = {'action_kind':'run_log','payload':{'log_file':str(path),'level':'INFO',
                    'message':'original','event_uuid':'one-event','task_id':1,'run_id':1}}
-            settlements._execute_cleanup(job, domain=self.domain)
-            settlements._execute_cleanup(job, domain=self.domain)
+            offline_orm.execute_cleanup(job, domain=self.domain)
+            offline_orm.execute_cleanup(job, domain=self.domain)
             self.assertEqual(1, len(path.read_text().splitlines()))
 
     def test_live_superseded_requires_irreversible_local_handoff_before_database(self):
@@ -68,7 +68,7 @@ class OfflineCleanupCases:
         result={'status':'interrupted','event_uuid':'authority-event','original_intent_committed':False,
                 'resource_disposition':'no_blocking_resources','recovery_reason':'worker_exit_confirmed'}
         with self.assertRaises(OperationSettlementFenced):
-            settlements.write_disposition(cur,ticket=ticket,result=result)
+            offline_orm.write_disposition(cur,ticket=ticket,result=result)
         features = offline_orm.unfinished_resource_features(cur)
         self.assertIn("released_resources_excluded", features)
 
@@ -81,11 +81,11 @@ class OfflineCleanupCases:
         eligible={'id':33,'origin':{},'handoff_receipt_id':1,'settlement_actual_result':{}}
         cur.fetchall.side_effect=[initial,[eligible]]
         cur.fetchone.return_value={'id':33}
-        settlements._CLEANUP_SCAN_CURSORS.pop(self.domain.domain_id,None)
+        offline_orm.reset_cleanup_scan(self.domain.domain_id)
         with patch.object(common,'_connect',return_value=conn), \
              patch.object(settlement_cleanup_queue,'_cleanup_handoff_ready',return_value=False):
-            self.assertIsNone(settlements._claim_cleanup(domain=self.domain))
-            claimed=settlements._claim_cleanup(domain=self.domain)
+            self.assertIsNone(offline_orm.claim_cleanup(domain=self.domain))
+            claimed=offline_orm.claim_cleanup(domain=self.domain)
         self.assertEqual(33,claimed['id'])
         selects=[call for call in cur.execute.call_args_list if 'JOIN' in str(call.args[0])]
         self.assertEqual(32,offline_orm.cleanup_scan_cursor(selects[1]))
