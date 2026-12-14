@@ -163,20 +163,12 @@ def build_isolated_environment(
 
 def _probe_database(environment: dict[str, str]) -> None:
     """Run one SELECT 1 against the explicitly selected non-production DB."""
-    try:
-        import psycopg
-    except ImportError as exc:
-        raise TestEnvironmentError("数据库集成测试缺少 psycopg，不能以 skip 代替失败") from exc
+    validate_test_database_url(environment["DATABASE_URL"])
+    _validate_schema(environment["TURB_DB_SCHEMA"])
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tests.storage_support.isolated_probe import probe_database
 
-    try:
-        with psycopg.connect(environment["DATABASE_URL"], connect_timeout=5, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT 1")
-                if cursor.fetchone() != (1,):
-                    raise RuntimeError("SELECT 1 返回异常")
-    except Exception as exc:
-        label = environment.get("TURB_TEST_DATABASE_LABEL", "<redacted>")
-        raise TestEnvironmentError(f"PostgreSQL 集成测试连接失败: {label} ({type(exc).__name__})") from exc
+    probe_database(environment, error_type=TestEnvironmentError)
 
 
 def _pytest_command(arguments: list[str]) -> list[str]:
