@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 
 from core.storage import records
 from core.storage.orm.record_entities import entity_row, record_model
-from core.storage.orm.record_statements import ROW_VERSION, row_session, trusted_clause
+from core.storage.orm.record_statements import ROW_VERSION, promoted_values, row_session, trusted_clause
 from core.storage.record_tables.spec import TableSpec
 from core.storage.task_query_context import readonly_task_query
 
@@ -112,6 +112,8 @@ def get_row_by(
     model = record_model(spec)
     field = getattr(model, column)
     bound = bindparam("record_lookup", value, type_=field.type)
+    if spec.promoted[column].startswith("JSONB") and isinstance(value, str):
+        bound = promoted_values(spec, {column: value})[column]
     clause = func.lower(field) == func.lower(bound) if lower else field == bound
     statement = select(model).where(clause).limit(1)
     if include_version:

@@ -6,7 +6,10 @@ from typing import Iterable
 from core.storage import records
 from core.storage.orm.record_commands import conflict_insert, insert_entity, patch_entity
 from core.storage.orm.record_statements import promoted_values
-from core.storage.record_rows.bulk import patch_rows_where, patch_rows_where_returning
+from core.storage.record_rows.bulk import (
+    patch_rows_where as patch_rows_where,
+    patch_rows_where_returning as patch_rows_where_returning,
+)
 from core.storage.record_tables.spec import TableSpec
 
 

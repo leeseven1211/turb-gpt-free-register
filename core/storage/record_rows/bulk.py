@@ -1,10 +1,21 @@
-"""可信任 SQL 条件的集合写入；保留逐条不可替代的 RETURNING/计数语义。"""
+"""映射实体的集合写入：一次更新/删除、一次 RETURNING，不逐行回查。"""
 from __future__ import annotations
 
 from typing import Any, Iterable
 
+from sqlalchemy import delete, update
+
 from core.storage import records
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import patch_values, row_session, trusted_clause
 from core.storage.record_tables.spec import TableSpec
+
+
+def _update(spec, changes, where, params):
+    model = record_model(spec)
+    return update(model).where(trusted_clause(where, params)).values(
+        **patch_values(spec, model, changes),
+    ).execution_options(synchronize_session=False)
 
 
 def patch_rows_where(
@@ -15,22 +26,12 @@ def patch_rows_where(
     params: Iterable[Any] = (),
     conn=None,
 ) -> int:
-    """Update rows matching a trusted SQL predicate and return affected count."""
+    """按既有可信谓词更新集合，返回准确命中数。"""
     spec = records._resolve(table)
     records.init()
-    sets, args = records._build_set_clause(spec, changes, partial=True)
-    args.extend(params)
-    sql = f"UPDATE {records._qualified(spec)} SET {', '.join(sets)} WHERE {where}"
+    with row_session(conn) as session:
+        return int(session.execute(_update(spec, changes, where, params)).rowcount)
 
-    def _run(cur):
-        cur.execute(sql, args)
-        return int(cur.rowcount)
-
-    if conn is not None:
-        with conn.cursor() as cur:
-            return _run(cur)
-    with records._connect() as own, own.cursor() as cur:
-        return _run(cur)
 
 def patch_rows_where_returning(
     table: str | TableSpec,
@@ -41,20 +42,30 @@ def patch_rows_where_returning(
     conn=None,
     id_only: bool = False,
 ) -> list[dict]:
-    """批量部分更新并返回真正命中的业务行；id_only 仅返回 ID 字典。"""
+    """返回真正命中的业务行；ID 投影不加载 JSONB 或合并业务字段。"""
     spec = records._resolve(table)
     records.init()
-    sets, args = records._build_set_clause(spec, changes, partial=True)
-    args.extend(params)
-    projection = "id" if id_only else "*"
-    sql = f"UPDATE {records._qualified(spec)} SET {', '.join(sets)} WHERE {where} RETURNING {projection}"
+    model = record_model(spec)
+    statement = _update(spec, changes, where, params)
+    with row_session(conn) as session:
+        if id_only:
+            return [dict(row) for row in session.execute(statement.returning(model.id)).mappings()]
+        return [records._merge(spec, entity_row(spec, entity))
+                for entity in session.scalars(statement.returning(model))]
 
-    def _run(cur):
-        cur.execute(sql, args)
-        return [dict(row) if id_only else records._merge(spec, row) for row in cur.fetchall()]
 
-    if conn is not None:
-        with conn.cursor() as cur:
-            return _run(cur)
-    with records._connect() as own, own.cursor() as cur:
-        return _run(cur)
+def delete_rows_where_returning(
+    table: str | TableSpec,
+    *,
+    where: str,
+    params: Iterable[Any] = (),
+    conn=None,
+) -> list[dict]:
+    """删除命中行并在同一条 SQL 中返回删除前内容。"""
+    spec = records._resolve(table)
+    records.init()
+    model = record_model(spec)
+    statement = delete(model).where(trusted_clause(where, params)).returning(model)
+    statement = statement.execution_options(synchronize_session=False)
+    with row_session(conn) as session:
+        return [records._merge(spec, entity_row(spec, entity)) for entity in session.scalars(statement)]

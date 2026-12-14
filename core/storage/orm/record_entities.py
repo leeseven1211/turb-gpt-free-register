@@ -1,4 +1,6 @@
 """由行表的唯一结构契约建立映射；不反射数据库、不执行 DDL。"""
+from threading import RLock
+
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, Float, Identity, Integer, Text
 from sqlalchemy import FetchedValue
 from sqlalchemy.dialects.postgresql import JSONB
@@ -8,10 +10,16 @@ from core.storage.orm.base import Base
 from core.storage.record_tables import ALL_TABLES
 
 
+class _DatabaseBoolean(Boolean):
+    """保留 PostgreSQL 对历史布尔输入的转换与原生错误类型。"""
+    def bind_processor(self, dialect):
+        return None
+
+
 def _type(declaration):
     name = declaration.split()[0]
     types = {
-        "TEXT": Text, "BIGINT": BigInteger, "INTEGER": Integer, "BOOLEAN": Boolean,
+        "TEXT": Text, "BIGINT": BigInteger, "INTEGER": Integer, "BOOLEAN": _DatabaseBoolean,
         "DOUBLE": Float, "DATE": Date,
         "TIMESTAMPTZ": lambda: DateTime(timezone=True),
         "JSONB": lambda: JSONB(none_as_null=True),
@@ -49,10 +57,15 @@ def _model(spec):
 
 MODELS = {spec.name: _model(spec) for spec in ALL_TABLES}
 AccountIdentity = MODELS["registered_accounts"]
+_MODEL_LOCK = RLock()
 
 
 def record_model(spec):
-    return MODELS[spec.name]
+    with _MODEL_LOCK:
+        if spec.name not in MODELS:
+            # 兼容历史显式 TableSpec；只声明映射，表仍须由原拥有者先建立。
+            MODELS[spec.name] = _model(spec)
+        return MODELS[spec.name]
 
 
 def entity_row(spec, entity):
