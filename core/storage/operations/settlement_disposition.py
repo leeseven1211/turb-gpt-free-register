@@ -1,5 +1,12 @@
 """执行归属和资源的结算处置回执。"""
 from __future__ import annotations
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.execution_entities import ExecutionPermit as Permit
+from core.storage.orm.operation_entities import OperationRun as Run
+from core.storage.orm.operation_runtime_entities import OperationResource as Resource
+from core.storage.orm.settlement_entities import SettlementDisposition as Disposition, SettlementResourceConfirmation as Confirmation
 
 from core.storage.database_identity import resolve_database
 
@@ -15,10 +22,10 @@ from core.storage.operations.settlement_resource_cleanup import _same_process_ow
 
 
 def _disposition_cur(cur, ticket):
-    cur.execute(f'''SELECT * FROM {_common._table('operation_settlement_dispositions')}
-        WHERE domain_id=%s AND run_uuid=%s AND execution_id=%s AND permit_id=%s AND ticket_id=%s''',
-        tuple(str(ticket[key]) for key in ('domain_id','run_uuid','execution_id','permit_id','ticket_id')))
-    row = cur.fetchone()
+    entity_row = entities.first(cur.connection, select(*entities.columns(Disposition)).where(*(
+        getattr(Disposition, key) == str(ticket[key]) for key in
+        ('domain_id', 'run_uuid', 'execution_id', 'permit_id', 'ticket_id'))))
+    row = entity_row
     if row is None:
         return None
     result = _common._decode(row['result'])
@@ -28,11 +35,11 @@ def _disposition_cur(cur, ticket):
 
 
 def _resource_snapshot(cur, run_id):
-    cur.execute(f'''SELECT id,resource_uuid,resource_type,external_id,state,detail
-        FROM {_common._table('operation_resources')} WHERE run_id=%s AND state <> 'released'
-        ORDER BY id FOR UPDATE''',(int(run_id),))
+    entity_rows = entities.rows(cur.connection, select(Resource.id, Resource.resource_uuid, Resource.resource_type,
+        Resource.external_id, Resource.state, Resource.detail).where(Resource.run_id == int(run_id),
+        Resource.state != 'released').order_by(Resource.id).with_for_update())
     resources=[]
-    for row in cur.fetchall():
+    for row in entity_rows:
         detail=_common._decode(row.get('detail')) or {}
         resource={'resource_id':int(row['id']),'resource_uuid':str(row['resource_uuid']),
             'resource_type':str(row.get('resource_type') or ''),'external_id':str(row.get('external_id') or ''),
@@ -67,14 +74,12 @@ def write_disposition(cur, *, ticket, result, kind='orphan_recovery'):
         if existing['result_digest'] != _digest(safe_result):
             raise _protocol().OperationSettlementConflict('independent recovery disposition conflict')
         return existing
-    cur.execute(f'''INSERT INTO {_common._table('operation_settlement_dispositions')}
-        (domain_id,run_id,run_uuid,execution_id,permit_id,ticket_id,disposition_kind,
-         result,result_digest,original_intent_committed)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,FALSE) RETURNING *''',
-        (str(ticket['domain_id']), int(ticket['run_id']), str(ticket['run_uuid']),
-         str(ticket['execution_id']), str(ticket['permit_id']), str(ticket['ticket_id']),
-         kind, _json(safe_result), _digest(safe_result)))
-    return _common._row(dict(cur.fetchone()))
+    entity_row = entities.first(cur.connection, insert(Disposition).values(
+        domain_id=str(ticket['domain_id']), run_id=int(ticket['run_id']), run_uuid=str(ticket['run_uuid']),
+        execution_id=str(ticket['execution_id']), permit_id=str(ticket['permit_id']), ticket_id=str(ticket['ticket_id']),
+        disposition_kind=kind, result=json.loads(_json(safe_result)), result_digest=_digest(safe_result),
+        original_intent_committed=False).returning(*entities.columns(Disposition)))
+    return _common._row(dict(entity_row))
 
 
 def read_disposition(ticket, *, domain, conn=None, deadline=None):
@@ -94,11 +99,11 @@ def read_disposition(ticket, *, domain, conn=None, deadline=None):
 
 
 def _resource_confirmation_cur(cur, disposition):
-    cur.execute(f'''SELECT * FROM {_common._table('operation_settlement_resource_confirmations')}
-        WHERE disposition_id=%s AND domain_id=%s AND run_uuid=%s AND execution_id=%s AND permit_id=%s AND ticket_id=%s''',
-        (int(disposition['id']),str(disposition['domain_id']),str(disposition['run_uuid']),
-         str(disposition['execution_id']),str(disposition['permit_id']),str(disposition['ticket_id'])))
-    row=cur.fetchone()
+    entity_row = entities.first(cur.connection, select(*entities.columns(Confirmation)).where(
+        Confirmation.disposition_id == int(disposition['id']), *(
+        getattr(Confirmation, key) == str(disposition[key]) for key in
+        ('domain_id', 'run_uuid', 'execution_id', 'permit_id', 'ticket_id'))))
+    row=entity_row
     if not row:
         return None
     resources=_common._decode(row['resources'])
@@ -131,9 +136,9 @@ def confirm_disposition_resources(ticket, *, domain, conn=None, deadline=None):
                 _permit_fence(cur,ticket,domain)
                 managed=_lock_original_managed_target(cur,ticket)
                 _lock_origin(current,cur,ticket,managed=managed)
-            cur.execute(f"SELECT run_uuid,execution_id,status,task_id FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-                        (int(ticket['run_id']),))
-            run=cur.fetchone()
+            entity_row = entities.first(current, select(Run.run_uuid, Run.execution_id, Run.status, Run.task_id).where(
+                Run.id == int(ticket['run_id'])).with_for_update())
+            run=entity_row
             if (not run or str(run['run_uuid'])!=str(ticket['run_uuid'])
                     or str(run.get('execution_id') or '')!=str(ticket['execution_id'])):
                 raise _protocol().OperationSettlementFenced('resource confirmation original generation changed')
@@ -142,10 +147,10 @@ def confirm_disposition_resources(ticket, *, domain, conn=None, deadline=None):
             if result.get('resource_disposition')!='cleanup_pending' or not isinstance(refs,list) or not refs:
                 return None
             for resource in refs:
-                cur.execute(f'''SELECT id,run_id,resource_uuid,resource_type,provider,external_id,state,detail
-                    FROM {_common._table('operation_resources')} WHERE id=%s AND run_id=%s FOR UPDATE''',
-                    (int(resource['resource_id']),int(ticket['run_id'])))
-                actual=cur.fetchone()
+                entity_row = entities.first(current, select(Resource.id, Resource.run_id, Resource.resource_uuid,
+                    Resource.resource_type, Resource.provider, Resource.external_id, Resource.state, Resource.detail).where(
+                    Resource.id == int(resource['resource_id']), Resource.run_id == int(ticket['run_id'])).with_for_update())
+                actual=entity_row
                 detail=_common._decode(actual.get('detail')) if actual else {}
                 if (not actual or str(actual.get('resource_uuid'))!=str(resource['resource_uuid'])
                         or str(actual.get('external_id') or '')!=str(resource.get('external_id') or '')
@@ -160,10 +165,10 @@ def confirm_disposition_resources(ticket, *, domain, conn=None, deadline=None):
                     if disposition.get('disposition_kind')!='orphan_recovery':
                         return None
                     from core.storage.operations.proxy_resources import reconcile_proxy_resource
-                    cur.execute(f'''SELECT owner,metadata FROM {_common._quote(domain.permit_schema)}."operation_execution_permits"
-                        WHERE permit_id=%s AND execution_id=%s AND released_at IS NULL''',
-                        (str(ticket['permit_id']),str(ticket['execution_id'])))
-                    permit=cur.fetchone()
+                    entity_row = entities.first(current, select(Permit.owner, Permit.metadata_payload.label('metadata')).where(
+                        Permit.permit_id == str(ticket['permit_id']), Permit.execution_id == str(ticket['execution_id']),
+                        Permit.released_at.is_(None)), permit_schema=domain.permit_schema)
+                    permit=entity_row
                     metadata=_common._decode(permit.get('metadata')) if permit else {}
                     persisted_ticket=(metadata or {}).get('settlement_ticket') or {}
                     for key in ('domain_id','run_id','run_uuid','task_id','execution_id','permit_id','ticket_id'):
@@ -180,12 +185,9 @@ def confirm_disposition_resources(ticket, *, domain, conn=None, deadline=None):
                         return None
             if _resource_snapshot(cur,int(ticket['run_id'])):
                 return None
-            cur.execute(f'''INSERT INTO {_common._table('operation_settlement_resource_confirmations')}
-                (disposition_id,domain_id,run_uuid,execution_id,permit_id,ticket_id,confirmation_uuid,
-                 resources,resources_digest)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
-                ON CONFLICT(disposition_id) DO NOTHING''',
-                (int(disposition['id']),str(ticket['domain_id']),str(ticket['run_uuid']),
-                 str(ticket['execution_id']),str(ticket['permit_id']),str(ticket['ticket_id']),
-                 uuid.uuid4().hex,_json(refs),_digest(refs)))
+            entities.change(current, insert(Confirmation).values(disposition_id=int(disposition['id']),
+                domain_id=str(ticket['domain_id']), run_uuid=str(ticket['run_uuid']), execution_id=str(ticket['execution_id']),
+                permit_id=str(ticket['permit_id']), ticket_id=str(ticket['ticket_id']), confirmation_uuid=uuid.uuid4().hex,
+                resources=json.loads(_json(refs)), resources_digest=_digest(refs),
+            ).on_conflict_do_nothing(index_elements=[Confirmation.disposition_id]))
             return _resource_confirmation_cur(cur,disposition)

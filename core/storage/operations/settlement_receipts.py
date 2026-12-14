@@ -1,5 +1,11 @@
 """首次结算写入和原样回执读取。"""
 from __future__ import annotations
+import json
+from sqlalchemy import and_, delete, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease, OperationResource as Resource
+from core.storage.orm.settlement_entities import SettlementReceipt as Receipt, SettlementCleanup as Cleanup
 
 import hashlib
 import uuid
@@ -12,12 +18,12 @@ from core.storage.operations.settlement_run_log import capture_team_log
 
 
 def _read_cur(cur, intent, origin) -> dict | None:
-    cur.execute(f'''SELECT * FROM {_common._table('operation_settlement_receipts')}
-        WHERE domain_id=%s AND (transition_id=%s OR (run_uuid=%s AND execution_id=%s)
-            OR (run_uuid=%s AND transition_kind='terminal')) ORDER BY id''',
-        (str(origin['domain_id']), str(intent.transition_id), str(origin['run_uuid']),
-         str(origin['execution_id']), str(origin['run_uuid'])))
-    rows = list(cur.fetchall())
+    entity_rows = entities.rows(cur.connection, select(*entities.columns(Receipt)).where(
+        Receipt.domain_id == str(origin['domain_id']), or_(Receipt.transition_id == str(intent.transition_id),
+            and_(Receipt.run_uuid == str(origin['run_uuid']), Receipt.execution_id == str(origin['execution_id'])),
+            and_(Receipt.run_uuid == str(origin['run_uuid']), Receipt.transition_kind == 'terminal')),
+    ).order_by(Receipt.id))
+    rows = list(entity_rows)
     if not rows:
         return None
     exact = next((dict(row) for row in rows if str(row['transition_id']) == str(intent.transition_id)), None)
@@ -87,14 +93,12 @@ def _insert_cleanup(cur, receipt, obligations, *, builtin_task_type=None):
                 and receipt.get('transition_event_uuid') == identity == payload.get('event_uuid')):
             # 本事务的新事件尚未对清理进程可见，现有完整行均早于首次投递。
             disposition = capture_team_log(receipt, payload['log_file'])
-        cur.execute(f'''INSERT INTO {_common._table('operation_settlement_cleanup')}
-            (receipt_id,domain_id,run_id,run_uuid,execution_id,permit_id,
-             action_kind,resource_identity,payload,blocks_permit,disposition)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb)
-            ON CONFLICT(receipt_id,action_kind,resource_identity) DO NOTHING''',
-            (int(receipt['id']), receipt['domain_id'], int(receipt['run_id']), receipt['run_uuid'],
-             receipt['execution_id'], receipt['permit_id'], kind, identity, _json(payload), blocking,
-             _json(disposition)))
+        entities.change(cur.connection, insert(Cleanup).values(receipt_id=int(receipt['id']),
+            domain_id=receipt['domain_id'], run_id=int(receipt['run_id']), run_uuid=receipt['run_uuid'],
+            execution_id=receipt['execution_id'], permit_id=receipt['permit_id'], action_kind=kind,
+            resource_identity=identity, payload=json.loads(_json(payload)), blocks_permit=blocking,
+            disposition=json.loads(_json(disposition))).on_conflict_do_nothing(
+            index_elements=[Cleanup.receipt_id, Cleanup.action_kind, Cleanup.resource_identity]))
 
 
 def submit_intent(intent, *, domain, deadline=None):
@@ -136,8 +140,7 @@ def submit_intent(intent, *, domain, deadline=None):
                 if not result:
                     raise _protocol().OperationSettlementFenced('original defer was not applied')
                 token = str(origin.get('lease_token') or '')
-                cur.execute(f'''DELETE FROM {_common._table('account_operation_leases')}
-                    WHERE run_id=%s AND lease_token=%s''', (int(origin['run_id']), token))
+                entities.change(conn, delete(Lease).where(Lease.run_id == int(origin['run_id']), Lease.lease_token == token))
                 disposition = ('old_step_token_absent' if origin.get('lease_requirement') == 'step_release_unconfirmed'
                                else 'deleted_exact_token' if token else 'not_acquired')
                 actual = _common._scrub({
@@ -170,20 +173,17 @@ def submit_intent(intent, *, domain, deadline=None):
                     'lease_requirement','runtime_instance','runtime_generation') if key in origin}
                 safe_origin['owner'] = _common._decode(original_permit.get('metadata'))['settlement_ticket']['owner']
                 _verify_domain_cur(cur,domain)
-                cur.execute(f'''INSERT INTO {_common._table('operation_settlement_receipts')}
-                    (receipt_uuid,domain_id,run_id,run_uuid,task_id,execution_id,permit_id,ticket_id,
-                     transition_id,transition_kind,transition_subtype,request_digest,request_version,
-                     actual_result,actual_digest,actual_version,transition_event_id,transition_event_uuid,
-                     origin,lease_fingerprint,lease_disposition,task_projection_applied)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s::jsonb,%s,%s,%s)
-                    RETURNING *''',
-                    (uuid.uuid4().hex, domain.domain_id, int(origin['run_id']), str(origin['run_uuid']),
-                     int(run['task_id']), str(origin['execution_id']), str(origin['permit_id']), str(origin['ticket_id']),
-                     str(intent.transition_id), intent.kind, str(payload.get('subtype') or ''), intent.request_digest,
-                     int(intent.version), _json(actual), _digest(actual), 1, event_id, str(event_uuid),
-                     _json(safe_origin), hashlib.sha256(token.encode()).hexdigest() if token else '', disposition,
-                     int(run.get('last_run_id') or 0) == int(origin['run_id'])))
-                receipt = dict(cur.fetchone())
+                entity_row = entities.first(conn, insert(Receipt).values(receipt_uuid=uuid.uuid4().hex,
+                    domain_id=domain.domain_id, run_id=int(origin['run_id']), run_uuid=str(origin['run_uuid']),
+                    task_id=int(run['task_id']), execution_id=str(origin['execution_id']), permit_id=str(origin['permit_id']),
+                    ticket_id=str(origin['ticket_id']), transition_id=str(intent.transition_id), transition_kind=intent.kind,
+                    transition_subtype=str(payload.get('subtype') or ''), request_digest=intent.request_digest,
+                    request_version=int(intent.version), actual_result=json.loads(_json(actual)), actual_digest=_digest(actual),
+                    actual_version=1, transition_event_id=event_id, transition_event_uuid=str(event_uuid),
+                    origin=json.loads(_json(safe_origin)), lease_fingerprint=hashlib.sha256(token.encode()).hexdigest() if token else '',
+                    lease_disposition=disposition, task_projection_applied=int(run.get('last_run_id') or 0) == int(origin['run_id']),
+                ).returning(*entities.columns(Receipt)))
+                receipt = dict(entity_row)
                 builtins = []
                 log_file = result.get('log_file')
                 if log_file:
@@ -204,9 +204,11 @@ def submit_intent(intent, *, domain, deadline=None):
                         'child_source_id': str(run['task_id']), 'child_status': str(result['status']),
                         'child_result': actual.get('result_summary') or {},
                     }, True))
-                cur.execute(f'''SELECT id,resource_uuid,external_id,detail FROM {_common._table('operation_resources')}
-                    WHERE run_id=%s AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL}''',(int(origin['run_id']),))
-                for resource in cur.fetchall():
+                confirmed = or_(Resource.state == 'released', and_(Resource.resource_type == 'sms_activation',
+                    Resource.provider == 'grizzly', Resource.state == 'completed', Resource.released_at.is_not(None)))
+                entity_rows = entities.rows(conn, select(Resource.id, Resource.resource_uuid, Resource.external_id,
+                    Resource.detail).where(Resource.run_id == int(origin['run_id']), ~confirmed))
+                for resource in entity_rows:
                     detail=_common._decode(resource.get('detail')) or {}
                     resource_payload={'resource_id':int(resource['id']),'resource_uuid':str(resource['resource_uuid']),
                                       'external_id':str(resource.get('external_id') or '')}

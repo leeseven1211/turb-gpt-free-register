@@ -1,5 +1,10 @@
 """结算写入的许可、来源及托管目标围栏。"""
 from __future__ import annotations
+from sqlalchemy import func, select
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.execution_entities import ExecutionPermit as Permit
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease
 
 from collections.abc import Mapping
 from core.storage.operations import common as _common
@@ -10,9 +15,10 @@ def _permit_fence(cur, origin, domain):
     table = f'{_common._quote(domain.permit_schema)}."operation_execution_permits"'
     # No admission advisory lock and no release: acquire original permit before
     # target/account/Task/Run locks, matching admission's permit -> business order.
-    cur.execute(f'''SELECT * FROM {table} WHERE permit_id=%s AND execution_id=%s FOR SHARE''',
-                (str(origin['permit_id']), str(origin['execution_id'])))
-    permit = cur.fetchone()
+    entity_row = entities.first(cur.connection, select(*entities.columns(Permit)).where(
+        Permit.permit_id == str(origin['permit_id']), Permit.execution_id == str(origin['execution_id']),
+    ).with_for_update(read=True), permit_schema=domain.permit_schema)
+    permit = entity_row
     if not permit or permit.get('released_at') is not None or int(permit.get('run_id') or 0) != int(origin['run_id']):
         raise _protocol().OperationSettlementFenced('original permit is not active')
     metadata = _common._decode(permit.get('metadata')) or {}
@@ -26,10 +32,9 @@ def _permit_fence(cur, origin, domain):
 
 
 def _first_write_fence(cur, intent, origin):
-    cur.execute(f'''SELECT r.*,t.last_run_id,t.task_type FROM {_common._table('operation_runs')} r
-        JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s FOR UPDATE OF r''',
-                (int(origin['run_id']),))
-    run = cur.fetchone()
+    entity_row = entities.first(cur.connection, select(*entities.columns(Run), Task.last_run_id, Task.task_type).join(
+        Task, Task.id == Run.task_id).where(Run.id == int(origin['run_id'])).with_for_update(of=Run))
+    run = entity_row
     if not run or str(run.get('run_uuid')) != str(origin['run_uuid']):
         raise _protocol().OperationSettlementFenced('original Run mismatch')
     if str(run.get('execution_id') or '') != str(origin['execution_id']):
@@ -38,9 +43,9 @@ def _first_write_fence(cur, intent, origin):
         raise _protocol().OperationSettlementFenced('Run has no proved active settlement')
     if origin.get('task_id') and int(origin['task_id']) != int(run['task_id']):
         raise _protocol().OperationSettlementFenced('original Task mismatch')
-    cur.execute(f'''SELECT lease_token,expires_at > now() AS valid
-        FROM {_common._table('account_operation_leases')} WHERE run_id=%s''', (int(origin['run_id']),))
-    lease = cur.fetchone()
+    entity_row = entities.first(cur.connection, select(Lease.lease_token, (Lease.expires_at > func.now()).label('valid')).where(
+        Lease.run_id == int(origin['run_id'])))
+    lease = entity_row
     token = str(origin.get('lease_token') or '')
     requirement = str(origin.get('lease_requirement') or ('final' if token else 'not_acquired'))
     if requirement == 'step_release_unconfirmed':
@@ -84,29 +89,21 @@ def _lock_origin(conn, cur, origin, *, managed=None):
     if managed is None:
         # Existing ordinary finish/cancel/claim lock Run before Task/account.
         # Taking Task first here would deadlock a concurrent cancellation.
-        cur.execute(f"SELECT id FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-                    (int(origin['run_id']),))
-        cur.fetchone()
-    cur.execute(f"SELECT account_id,task_id FROM {_common._table('operation_runs')} WHERE id=%s",
-                (int(origin['run_id']),))
-    identity = cur.fetchone()
+        entities.first(conn, select(Run.id).where(Run.id == int(origin['run_id'])).with_for_update())
+    entity_row = entities.first(conn, select(Run.account_id, Run.task_id).where(Run.id == int(origin['run_id'])))
+    identity = entity_row
     if not identity:
         raise _protocol().OperationSettlementFenced('original Run is missing')
     if identity.get('account_id'):
         _common._settlement_account(cur, int(identity['account_id']), for_update=True)
-    cur.execute(f"SELECT id FROM {_common._table('operation_tasks')} WHERE id=%s FOR UPDATE",
-                (int(identity['task_id']),))
-    cur.fetchone()
-    cur.execute(f"SELECT id FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-                (int(origin['run_id']),))
-    cur.fetchone()
+    entities.first(conn, select(Task.id).where(Task.id == int(identity['task_id'])).with_for_update())
+    entities.first(conn, select(Run.id).where(Run.id == int(origin['run_id'])).with_for_update())
 
 
 def _lock_original_managed_target(cur, origin):
     """Use persisted ownership, independent of another domain's ready cache."""
-    cur.execute(f"SELECT run_uuid,data FROM {_common._table('operation_runs')} WHERE id=%s",
-                (int(origin['run_id']),))
-    run = cur.fetchone()
+    entity_row = entities.first(cur.connection, select(Run.run_uuid, Run.data).where(Run.id == int(origin['run_id'])))
+    run = entity_row
     if not run or str(run.get('run_uuid')) != str(origin['run_uuid']):
         raise _protocol().OperationSettlementFenced('original managed Run mismatch')
     data = _common._decode(run.get('data')) or {}

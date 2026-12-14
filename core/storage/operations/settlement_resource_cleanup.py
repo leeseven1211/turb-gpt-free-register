@@ -1,5 +1,10 @@
 """结算后的精确资源核验和释放。"""
 from __future__ import annotations
+from sqlalchemy import func, select
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_runtime_entities import OperationResource as Resource
+from core.storage.orm.settlement_entities import SettlementReceipt as Receipt, SettlementCleanup as Cleanup
 
 from collections.abc import Mapping
 from core.storage.operations import common as _common
@@ -53,12 +58,10 @@ def _reconcile_resource_release(job, payload, *, domain, deadline=None):
     with _common.settlement_scope(domain, deadline=deadline):
         # Read immutable ownership without locks before the local process probe.
         with _common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'''SELECT * FROM {_common._table('operation_settlement_receipts')}
-                WHERE id=%s AND domain_id=%s AND run_id=%s AND run_uuid=%s
-                  AND execution_id=%s AND permit_id=%s''',
-                (int(job['receipt_id']),str(domain.domain_id),int(job['run_id']),
-                 str(job['run_uuid']),str(job['execution_id']),str(job['permit_id'])))
-            receipt=cur.fetchone()
+            entity_row = entities.first(conn, select(*entities.columns(Receipt)).where(Receipt.id == int(job['receipt_id']),
+                Receipt.domain_id == str(domain.domain_id), Receipt.run_id == int(job['run_id']), Receipt.run_uuid == str(job['run_uuid']),
+                Receipt.execution_id == str(job['execution_id']), Receipt.permit_id == str(job['permit_id'])))
+            receipt=entity_row
         if not receipt or receipt.get('transition_kind')!='terminal':
             raise _protocol().OperationSettlementFenced('proxy reconciliation requires original terminal receipt')
         origin=_common._decode(receipt.get('origin')) or {}
@@ -80,27 +83,22 @@ def _reconcile_resource_release(job, payload, *, domain, deadline=None):
                 raise _protocol().OperationSettlementFenced('proxy reconciliation original owner changed')
             managed=_lock_original_managed_target(cur,origin)
             _lock_origin(conn,cur,origin,managed=managed)
-            cur.execute(f'''SELECT * FROM {_common._table('operation_runs')}
-                WHERE id=%s AND run_uuid=%s AND execution_id=%s AND task_id=%s''',
-                (int(origin['run_id']),str(origin['run_uuid']),str(origin['execution_id']),int(origin['task_id'])))
-            run=cur.fetchone()
+            entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == int(origin['run_id']),
+                Run.run_uuid == str(origin['run_uuid']), Run.execution_id == str(origin['execution_id']), Run.task_id == int(origin['task_id'])))
+            run=entity_row
             if not run or str(run.get('status') or '') not in _common._TERMINAL_STATUSES:
                 raise _protocol().OperationSettlementFenced('proxy reconciliation original terminal generation changed')
-            cur.execute(f'''SELECT * FROM {_common._table('operation_settlement_cleanup')}
-                WHERE id=%s AND domain_id=%s AND receipt_id=%s AND run_id=%s
-                  AND run_uuid=%s AND execution_id=%s AND permit_id=%s
-                  AND action_kind='resource_release' AND state='claimed'
-                  AND claim_token=%s AND claim_until > now() FOR UPDATE''',
-                (int(job['id']),str(domain.domain_id),int(receipt['id']),int(origin['run_id']),
-                 str(origin['run_uuid']),str(origin['execution_id']),str(origin['permit_id']),
-                 str(job['claim_token'])))
-            claimed=cur.fetchone()
+            entity_row = entities.first(conn, select(*entities.columns(Cleanup)).where(Cleanup.id == int(job['id']),
+                Cleanup.domain_id == str(domain.domain_id), Cleanup.receipt_id == int(receipt['id']), Cleanup.run_id == int(origin['run_id']),
+                Cleanup.run_uuid == str(origin['run_uuid']), Cleanup.execution_id == str(origin['execution_id']),
+                Cleanup.permit_id == str(origin['permit_id']), Cleanup.action_kind == 'resource_release', Cleanup.state == 'claimed',
+                Cleanup.claim_token == str(job['claim_token']), Cleanup.claim_until > func.now()).with_for_update())
+            claimed=entity_row
             if not claimed or _common._decode(claimed.get('payload'))!=payload:
                 raise _protocol().OperationSettlementFenced('proxy reconciliation cleanup claim changed')
-            cur.execute(f'''SELECT * FROM {_common._table('operation_resources')}
-                WHERE id=%s AND run_id=%s AND resource_uuid=%s FOR UPDATE''',
-                (int(payload['resource_id']),int(origin['run_id']),str(payload['resource_uuid'])))
-            resource=cur.fetchone()
+            entity_row = entities.first(conn, select(*entities.columns(Resource)).where(Resource.id == int(payload['resource_id']),
+                Resource.run_id == int(origin['run_id']), Resource.resource_uuid == str(payload['resource_uuid'])).with_for_update())
+            resource=entity_row
             _resource_release_identity(resource,payload)
             if ('external_id' not in payload
                     or str(resource.get('external_id') or '')!=str(payload['external_id'])):
@@ -124,15 +122,14 @@ def _execute_cleanup(job, *, domain, deadline=None):
         with _common.settlement_scope(domain, deadline=deadline):
             with _common._connect() as conn, conn.cursor() as cur:
                 task_id=int(payload['origin_task_id'])
-                cur.execute(f"SELECT last_run_id FROM {_common._table('operation_tasks')} WHERE id=%s FOR UPDATE",(task_id,))
-                task=cur.fetchone()
+                entity_row = entities.first(conn, select(Task.last_run_id).where(Task.id == task_id).with_for_update())
+                task=entity_row
                 if not task or int(task.get('last_run_id') or 0)!=int(payload['origin_run_id']):
                     return {'state':'superseded','reason':'origin_task_now_has_newer_run'}
-                cur.execute(f'''SELECT 1 FROM {_common._table('operation_settlement_receipts')}
-                    WHERE id=%s AND run_id=%s AND run_uuid=%s AND execution_id=%s AND task_id=%s''',
-                    (int(job['receipt_id']),int(payload['origin_run_id']),str(payload['origin_run_uuid']),
-                     str(payload['origin_execution_id']),task_id))
-                if not cur.fetchone():
+                entity_row = entities.first(conn, select(Receipt.id).where(Receipt.id == int(job['receipt_id']),
+                    Receipt.run_id == int(payload['origin_run_id']), Receipt.run_uuid == str(payload['origin_run_uuid']),
+                    Receipt.execution_id == str(payload['origin_execution_id']), Receipt.task_id == task_id))
+                if not entity_row:
                     raise _protocol().OperationSettlementConflict('dependency receipt identity mismatch')
                 args={key:payload[key] for key in ('child_source_system','child_source_id','child_status','child_result')}
                 dependencies=runtime.mark_task_dependency_ready(**args,conn=conn)
@@ -141,10 +138,9 @@ def _execute_cleanup(job, *, domain, deadline=None):
     elif kind == 'resource_release':
         with _common.settlement_scope(domain, deadline=deadline):
             with _common._connect() as conn, conn.cursor() as cur:
-                cur.execute(f'''SELECT * FROM {_common._table('operation_resources')}
-                    WHERE id=%s AND run_id=%s AND resource_uuid=%s''',
-                    (int(payload['resource_id']), int(job['run_id']), str(payload['resource_uuid'])))
-                resource = cur.fetchone()
+                entity_row = entities.first(conn, select(*entities.columns(Resource)).where(Resource.id == int(payload['resource_id']),
+                    Resource.run_id == int(job['run_id']), Resource.resource_uuid == str(payload['resource_uuid'])))
+                resource = entity_row
                 _resource_release_identity(resource,payload)
         if not _resource_release_confirmed(resource):
             if not isinstance(payload.get('proxy_pool_child'),Mapping):

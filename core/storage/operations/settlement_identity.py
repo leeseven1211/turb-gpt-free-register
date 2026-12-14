@@ -1,5 +1,9 @@
 """结算记录的身份、序列化及启动检查。"""
 from __future__ import annotations
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.settlement_entities import SettlementDomain as Domain
 
 from core.storage.database_identity import resolve_database
 
@@ -149,16 +153,16 @@ def initialize_schema(cur) -> None:
     domain_id=hashlib.sha256(json.dumps(
         [postgres.database_url(),_common._schema_name(),postgres.schema_name()],
         ensure_ascii=True,separators=(',',':')).encode()).hexdigest()
-    cur.execute(f'''INSERT INTO {_common._table('operation_settlement_domains')}
-        (domain_id,operation_schema,permit_schema,schema_version,capabilities)
-        VALUES (%s,%s,%s,%s,%s::jsonb) ON CONFLICT(domain_id) DO NOTHING''',
-        (domain_id,_common._schema_name(),postgres.schema_name(),_RECEIPT_VERSION,_json(list(_CAPABILITIES))))
+    entities.change(cur.connection, insert(Domain).values(domain_id=domain_id,
+        operation_schema=_common._schema_name(), permit_schema=postgres.schema_name(),
+        schema_version=_RECEIPT_VERSION, capabilities=list(_CAPABILITIES),
+    ).on_conflict_do_nothing(index_elements=[Domain.domain_id]))
 
 
 def _verify_domain_cur(cur, domain):
-    cur.execute(f'''SELECT * FROM {_common._table('operation_settlement_domains')}
-        WHERE domain_id=%s''',(str(domain.domain_id),))
-    marker=cur.fetchone()
+    entity_row = entities.first(cur.connection, select(*entities.columns(Domain)).where(
+        Domain.domain_id == str(domain.domain_id)))
+    marker=entity_row
     if (not marker or marker.get('schema_version') != _RECEIPT_VERSION
             or marker.get('operation_schema') != domain.operation_schema
             or marker.get('permit_schema') != domain.permit_schema

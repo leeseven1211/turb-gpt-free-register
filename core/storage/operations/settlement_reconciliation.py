@@ -1,5 +1,13 @@
 """接管已有处置以及许可释放前的尾部核验。"""
 from __future__ import annotations
+import json
+from sqlalchemy import and_, delete, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.execution_entities import ExecutionPermit as Permit
+from core.storage.orm.operation_entities import OperationRun as Run, OperationEvent as Event
+from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease, OperationResource as Resource
+from core.storage.orm.settlement_entities import SettlementReceipt as Receipt, SettlementDisposition as Disposition, SettlementCleanup as Cleanup
 
 import hashlib
 import time
@@ -60,30 +68,26 @@ def reconcile_superseded(intent, *, domain, deadline=None):
             existing = _disposition_cur(cur, origin)
             if existing:
                 return _superseded_proof(existing, intent, origin)
-            cur.execute(f"SELECT * FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-                        (int(origin['run_id']),))
-            run = cur.fetchone()
+            entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == int(origin['run_id'])).with_for_update())
+            run = entity_row
             if (not run or str(run.get('run_uuid')) != str(origin['run_uuid'])
                     or str(run.get('execution_id') or '') != str(origin['execution_id'])
                     or str(run.get('status')) not in _common._TERMINAL_STATUSES
                     or int(run.get('task_id') or 0) != int(origin.get('task_id') or 0)):
                 raise _protocol().OperationSettlementFenced('no exact authoritative terminal supersession')
-            cur.execute(f'''SELECT id,event_uuid,event_type,task_id,run_id FROM {_common._table('operation_events')}
-                WHERE run_id=%s AND task_id=%s AND event_type=%s AND event_uuid <> ''
-                ORDER BY id DESC LIMIT 1''',
-                (int(origin['run_id']),int(run['task_id']),f"run.{run['status']}"))
-            event = cur.fetchone()
+            entity_row = entities.first(conn, select(Event.id, Event.event_uuid, Event.event_type, Event.task_id, Event.run_id).where(
+                Event.run_id == int(origin['run_id']), Event.task_id == int(run['task_id']), Event.event_type == f"run.{run['status']}",
+                Event.event_uuid != '').order_by(Event.id.desc()).limit(1))
+            event = entity_row
             if not event:
                 raise _protocol().OperationSettlementFenced('terminal supersession lacks authoritative event')
-            cur.execute(f"SELECT lease_token FROM {_common._table('account_operation_leases')} WHERE run_id=%s",
-                        (int(origin['run_id']),))
-            lease = cur.fetchone()
+            entity_row = entities.first(conn, select(Lease.lease_token).where(Lease.run_id == int(origin['run_id'])))
+            lease = entity_row
             token = str(origin.get('lease_token') or '')
             if lease and (not token or str(lease.get('lease_token')) != token):
                 raise _protocol().OperationSettlementFenced('successor lease prevents original supersession')
             if token:
-                cur.execute(f"DELETE FROM {_common._table('account_operation_leases')} WHERE run_id=%s AND lease_token=%s",
-                            (int(origin['run_id']), token))
+                entities.change(conn, delete(Lease).where(Lease.run_id == int(origin['run_id']), Lease.lease_token == token))
             resources=_resource_snapshot(cur,int(origin['run_id']))
             resource_state = 'cleanup_pending' if resources else 'no_blocking_resources'
             result = {
@@ -100,14 +104,12 @@ def reconcile_superseded(intent, *, domain, deadline=None):
             }
             # This branch owns proof production. The generic recovery writer
             # intentionally cannot create a live superseded disposition.
-            cur.execute(f'''INSERT INTO {_common._table('operation_settlement_dispositions')}
-                (domain_id,run_id,run_uuid,execution_id,permit_id,ticket_id,disposition_kind,
-                 result,result_digest,original_intent_committed)
-                VALUES (%s,%s,%s,%s,%s,%s,'live_superseded',%s::jsonb,%s,FALSE) RETURNING *''',
-                (str(origin['domain_id']),int(origin['run_id']),str(origin['run_uuid']),
-                 str(origin['execution_id']),str(origin['permit_id']),str(origin['ticket_id']),
-                 _json(result),_digest(result)))
-            return _superseded_proof(_common._row(dict(cur.fetchone())),intent,origin)
+            entity_row = entities.first(conn, insert(Disposition).values(domain_id=str(origin['domain_id']),
+                run_id=int(origin['run_id']), run_uuid=str(origin['run_uuid']), execution_id=str(origin['execution_id']),
+                permit_id=str(origin['permit_id']), ticket_id=str(origin['ticket_id']), disposition_kind='live_superseded',
+                result=json.loads(_json(result)), result_digest=_digest(result), original_intent_committed=False,
+            ).returning(*entities.columns(Disposition)))
+            return _superseded_proof(_common._row(dict(entity_row)),intent,origin)
 
 
 @contextmanager
@@ -211,24 +213,24 @@ def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadlin
     with _common.settlement_scope(domain, deadline=deadline):
         with (_common._connect() if conn is None else nullcontext(conn)) as current, current.cursor(row_factory=dict_row) as cur:
             permit_table = f'{_common._quote(domain.permit_schema)}."operation_execution_permits"'
-            cur.execute(f"SELECT metadata FROM {permit_table} WHERE permit_id=%s AND execution_id=%s",
-                        (str(permit_id), str(execution_id)))
-            permit = cur.fetchone()
+            entity_row = entities.first(current, select(Permit.metadata_payload.label('metadata')).where(
+                Permit.permit_id == str(permit_id), Permit.execution_id == str(execution_id)), permit_schema=domain.permit_schema)
+            permit = entity_row
             metadata = _common._decode(permit.get('metadata')) if permit else {}
             ticket = (metadata or {}).get('settlement_ticket') or {}
             if (ticket.get('version') != 1 or str(ticket.get('domain_id')) != str(domain.domain_id)
                     or str(ticket.get('permit_id')) != str(permit_id)
                     or str(ticket.get('execution_id')) != str(execution_id)):
                 return True
-            cur.execute(f'''SELECT id,run_id FROM {_common._table('operation_settlement_receipts')}
-                WHERE domain_id=%s AND permit_id=%s AND execution_id=%s AND run_uuid=%s AND ticket_id=%s''',
-                (domain.domain_id, str(permit_id), str(execution_id), str(ticket['run_uuid']), str(ticket['ticket_id'])))
-            receipt = cur.fetchone()
+            entity_row = entities.first(current, select(Receipt.id, Receipt.run_id).where(Receipt.domain_id == domain.domain_id,
+                Receipt.permit_id == str(permit_id), Receipt.execution_id == str(execution_id), Receipt.run_uuid == str(ticket['run_uuid']),
+                Receipt.ticket_id == str(ticket['ticket_id'])))
+            receipt = entity_row
             if not receipt:
-                cur.execute(f'''SELECT * FROM {_common._table('operation_settlement_dispositions')}
-                    WHERE domain_id=%s AND permit_id=%s AND execution_id=%s AND run_uuid=%s AND ticket_id=%s''',
-                    (domain.domain_id, str(permit_id), str(execution_id), str(ticket['run_uuid']), str(ticket['ticket_id'])))
-                disposition = cur.fetchone()
+                entity_row = entities.first(current, select(*entities.columns(Disposition)).where(Disposition.domain_id == domain.domain_id,
+                    Disposition.permit_id == str(permit_id), Disposition.execution_id == str(execution_id),
+                    Disposition.run_uuid == str(ticket['run_uuid']), Disposition.ticket_id == str(ticket['ticket_id'])))
+                disposition = entity_row
                 if not disposition:
                     return True
                 result = _common._decode(disposition['result'])
@@ -240,16 +242,17 @@ def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadlin
                 )
                 if not valid:
                     return True
-                cur.execute(f'''SELECT 1 FROM {_common._table('operation_resources')}
-                    WHERE run_id=%s AND state <> 'released' LIMIT 1''',(int(disposition['run_id']),))
-                if cur.fetchone() is not None:
+                entity_row = entities.first(current, select(Resource.id).where(Resource.run_id == int(disposition['run_id']),
+                    Resource.state != 'released').limit(1))
+                if entity_row is not None:
                     return True
                 return (result.get('resource_disposition')!='no_blocking_resources'
                         and _resource_confirmation_cur(cur,disposition) is None)
-            cur.execute(f'''SELECT 1 FROM {_common._table('operation_settlement_cleanup')}
-                WHERE receipt_id=%s AND blocks_permit AND state NOT IN ('done','superseded') LIMIT 1''', (int(receipt['id']),))
-            if cur.fetchone() is not None:
+            entity_row = entities.first(current, select(Cleanup.id).where(Cleanup.receipt_id == int(receipt['id']),
+                Cleanup.blocks_permit, Cleanup.state.not_in(['done', 'superseded'])).limit(1))
+            if entity_row is not None:
                 return True
-            cur.execute(f'''SELECT 1 FROM {_common._table('operation_resources')}
-                WHERE run_id=%s AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL} LIMIT 1''',(int(receipt['run_id']),))
-            return cur.fetchone() is not None
+            confirmed = or_(Resource.state == 'released', and_(Resource.resource_type == 'sms_activation',
+                Resource.provider == 'grizzly', Resource.state == 'completed', Resource.released_at.is_not(None)))
+            entity_row = entities.first(current, select(Resource.id).where(Resource.run_id == int(receipt['run_id']), ~confirmed).limit(1))
+            return entity_row is not None
