@@ -2,67 +2,25 @@
   "version": 1,
   "modules": {
     "core.storage.accounts": [
-      "RegistrationProxyBackfillPage",
       "account_is_deactivated",
-      "account_line",
-      "account_password",
-      "archive_account",
-      "archive_accounts",
-      "backfill_account_registration_proxy_context",
-      "backfill_account_registration_proxy_context_page",
       "claim_account_email_change",
-      "claim_account_live_check",
       "claim_account_plan_check",
-      "claim_account_stage",
-      "clear_account_totp_pending",
-      "count_accounts",
-      "decorate_account",
-      "delete_account",
-      "delete_accounts",
       "finish_account_email_change",
       "get_account",
       "get_account_by_email",
       "get_account_chatgpt_session",
-      "insert_account",
-      "list_account_plan_check_statuses",
       "list_accounts",
-      "list_accounts_page",
       "mark_account_deactivated",
       "mark_account_email_change_running",
-      "mark_account_live_check_running",
-      "mark_account_plan_check_running",
-      "mark_account_plan_check_skipped",
-      "mark_account_stage_running",
-      "mark_account_totp_disabled_for_rotation",
-      "mark_codex_account_deactivated",
-      "recover_interrupted_live_checks",
       "recover_interrupted_plan_checks",
       "restore_account_after_deactivation",
-      "set_accounts_email_invalid",
-      "stage_account_totp_secret",
-      "stage_claim_guard",
-      "sync_account_token_metadata",
       "update_account_codex_operation_state",
-      "update_account_codex_status",
       "update_account_deactivation_mail",
-      "update_account_email_verification_checkpoint",
-      "update_account_liveness",
-      "update_account_login_password",
-      "update_account_note",
-      "update_account_password_capability",
-      "update_account_plan_check",
-      "update_account_registration_proxy",
-      "update_account_roxy_profile",
-      "update_account_roxy_profile_window_name",
-      "update_account_token_metadata",
-      "update_account_totp_secret",
-      "update_account_twofa_status",
-      "update_accounts_note"
+      "update_account_login_password"
     ],
     "core.storage.accounts.auth": [
       "AccountAuthStorageError",
       "AuthContextRecorder",
-      "BrowserIdentity",
       "audit_auth_run_context_access",
       "cleanup_expired_auth_contexts",
       "create_auth_run_context",
@@ -71,38 +29,7 @@
       "get_active_account_protocol_identity",
       "get_auth_run_context",
       "get_auth_run_context_audited",
-      "init",
-      "init_context",
       "latest_roxy_profile_id",
-      "operation_run_id_for_account_action_task",
-      "reset_ready"
-    ],
-    "core.storage.accounts.auth_audit": [
-      "AccountAuthStorageError",
-      "audit_auth_run_context_access",
-      "cleanup_expired_auth_contexts",
-      "init_context"
-    ],
-    "core.storage.accounts.auth_context": [
-      "AccountAuthStorageError",
-      "create_auth_run_context",
-      "finish_auth_run_context",
-      "get_auth_run_context",
-      "init_context",
-      "latest_roxy_profile_id",
-      "operation_run_id_for_account_action_task"
-    ],
-    "core.storage.accounts.auth_identity": [
-      "AccountAuthStorageError",
-      "BrowserIdentity",
-      "ensure_account_protocol_identity",
-      "get_active_account_protocol_identity",
-      "init"
-    ],
-    "core.storage.accounts.auth_schema": [
-      "AccountAuthStorageError",
-      "init",
-      "init_context",
       "reset_ready"
     ],
     "core.storage.accounts.bulk_mutations": [
@@ -113,85 +40,41 @@
       "update_note_many"
     ],
     "core.storage.accounts.bulk_reads": [
-      "database_ids",
       "local_codex_filenames",
       "public_id",
       "read_accounts"
     ],
+    "core.storage.accounts.bulk_submission": [
+      "SubmissionBatch",
+      "submission_scope"
+    ],
     "core.storage.accounts.cleanup": [
-      "delete_deactivated",
-      "validate_scope"
-    ],
-    "core.storage.accounts.codex_writes": [
-      "update_account_codex_operation_state",
-      "update_account_codex_status"
-    ],
-    "core.storage.accounts.credential_writes": [
-      "clear_account_totp_pending",
-      "mark_account_totp_disabled_for_rotation",
-      "stage_account_totp_secret",
-      "update_account_email_verification_checkpoint",
-      "update_account_login_password",
-      "update_account_password_capability",
-      "update_account_roxy_profile",
-      "update_account_roxy_profile_window_name",
-      "update_account_totp_secret",
-      "update_account_twofa_status"
-    ],
-    "core.storage.accounts.deactivation": [
-      "account_is_deactivated",
-      "deactivation_mail_precedes_restoration",
-      "mark_account_deactivated",
-      "mark_codex_account_deactivated",
-      "restore_account_after_deactivation",
-      "update_account_deactivation_mail"
+      "delete_deactivated"
     ],
     "core.storage.accounts.deactivation_mail": [
       "update_many"
     ],
+    "core.storage.accounts.deactivation_work": [
+      "recovery_scope",
+      "submission_scope"
+    ],
     "core.storage.accounts.device_profiles": [
-      "decrypt_private_text",
-      "encrypt_private_text",
-      "forget",
-      "init",
       "load_profile",
       "remember_session",
       "save_profile"
     ],
     "core.storage.accounts.device_snapshots": [
       "DeviceSnapshotConflict",
-      "DeviceSnapshotError",
-      "encrypt_private_text",
-      "init",
       "list_snapshot_metadata",
-      "load_latest_operation_snapshot",
       "load_registration_snapshot",
+      "save_captured_snapshot",
       "save_snapshot"
     ],
-    "core.storage.accounts.email_change": [
-      "claim_account_email_change",
-      "finish_account_email_change",
-      "mark_account_email_change_running"
+    "core.storage.accounts.email_change_submission": [
+      "is_local_source",
+      "submission_scope"
     ],
     "core.storage.accounts.lifecycle": [
-      "account_is_deactivated",
-      "claim_account_email_change",
-      "deactivation_mail_precedes_restoration",
-      "finish_account_email_change",
-      "mark_account_deactivated",
-      "mark_account_email_change_running",
-      "mark_codex_account_deactivated",
-      "restore_account_after_deactivation",
-      "update_account_deactivation_mail",
-      "update_account_liveness"
-    ],
-    "core.storage.accounts.listing": [
-      "clear_account_facet_cache",
-      "decorate_account",
-      "list_accounts"
-    ],
-    "core.storage.accounts.liveness": [
-      "mark_codex_account_deactivated",
       "update_account_liveness"
     ],
     "core.storage.accounts.liveness_submission": [
@@ -199,47 +82,13 @@
     ],
     "core.storage.accounts.manual_import": [
       "ImportCredentialsError",
-      "RuntimeConfigStoreError",
-      "decrypt_private_text",
       "encrypt_private_text",
       "import_accounts",
       "init",
+      "is_database_error",
       "read_import_materials",
       "reset_ready",
       "restore_account_credentials"
-    ],
-    "core.storage.accounts.password_recoveries.checkpoints": [
-      "PasswordRecoveryError",
-      "PrivateCheckpoint",
-      "get_password_recovery",
-      "init",
-      "prepare_password_recovery",
-      "resume_password_recovery"
-    ],
-    "core.storage.accounts.password_recoveries.manual": [
-      "PasswordRecoveryError",
-      "PrivateCheckpoint",
-      "has_manual_password_change_checkpoint",
-      "init",
-      "resume_manual_password_change"
-    ],
-    "core.storage.accounts.password_recoveries.ownership": [
-      "PasswordRecoveryError"
-    ],
-    "core.storage.accounts.password_recoveries.provenance": [
-      "PasswordRecoveryError",
-      "validate_device_replay_provenance"
-    ],
-    "core.storage.accounts.password_recoveries.sessions": [
-      "PasswordRecoveryError",
-      "PrivateCheckpoint",
-      "complete_manual_password_change",
-      "init"
-    ],
-    "core.storage.accounts.password_recoveries.storage": [
-      "PasswordRecoveryError",
-      "PrivateCheckpoint",
-      "init"
     ],
     "core.storage.accounts.password_recovery": [
       "PasswordRecoveryError",
@@ -247,7 +96,6 @@
       "complete_manual_password_change",
       "get_password_recovery",
       "has_manual_password_change_checkpoint",
-      "init",
       "prepare_password_recovery",
       "resume_manual_password_change",
       "resume_password_recovery",
@@ -255,9 +103,6 @@
       "save_password_recovery_session",
       "transition_password_recovery",
       "validate_device_replay_provenance"
-    ],
-    "core.storage.accounts.plan_claims": [
-      "queued_changes"
     ],
     "core.storage.accounts.plan_countries": [
       "begin_country_checks",
@@ -274,25 +119,14 @@
       "finish",
       "save_liveness"
     ],
-    "core.storage.accounts.plan_writes": [
-      "update_account_plan_check"
-    ],
-    "core.storage.accounts.projection": [
-      "account_line",
-      "account_password",
-      "decorate_account"
-    ],
-    "core.storage.accounts.promotion_offer_values": [
-      "offer_key",
-      "offer_label"
+    "core.storage.accounts.plan_submission": [
+      "queued_changes"
     ],
     "core.storage.accounts.promotion_offers": [
       "offer_key",
       "offer_label"
     ],
     "core.storage.accounts.protocol_sessions": [
-      "decrypt_private_text",
-      "encrypt_private_text",
       "init",
       "invalidate_session",
       "load_session",
@@ -302,101 +136,13 @@
       "AccountQueryScope"
     ],
     "core.storage.accounts.query_scope": [
-      "AccountQueryScope",
       "resolve_query_scope"
-    ],
-    "core.storage.accounts.query_summary": [
-      "account_query_count",
-      "account_query_facets"
-    ],
-    "core.storage.accounts.record_mutations": [
-      "archive_account",
-      "archive_accounts",
-      "delete_account",
-      "delete_accounts",
-      "set_accounts_email_invalid",
-      "update_account_note",
-      "update_accounts_note"
-    ],
-    "core.storage.accounts.record_reads": [
-      "count_accounts",
-      "get_account",
-      "get_account_by_email",
-      "list_account_plan_check_statuses",
-      "list_accounts",
-      "list_accounts_page"
     ],
     "core.storage.accounts.registration_provenance": [
       "fill_pending_registration_driver"
     ],
-    "core.storage.accounts.registration_proxy_backfill": [
-      "RegistrationProxyBackfillPage",
-      "backfill_account_registration_proxy_context",
-      "backfill_account_registration_proxy_context_page"
-    ],
-    "core.storage.accounts.registration_writes": [
-      "insert_account",
-      "update_account_registration_proxy"
-    ],
-    "core.storage.accounts.repository": [
-      "RegistrationProxyBackfillPage",
-      "account_line",
-      "account_password",
-      "archive_account",
-      "archive_accounts",
-      "backfill_account_registration_proxy_context",
-      "backfill_account_registration_proxy_context_page",
-      "clear_account_totp_pending",
-      "count_accounts",
-      "decorate_account",
-      "delete_account",
-      "delete_accounts",
-      "get_account",
-      "get_account_by_email",
-      "insert_account",
-      "list_account_plan_check_statuses",
-      "list_accounts",
-      "list_accounts_page",
-      "mark_account_totp_disabled_for_rotation",
-      "set_accounts_email_invalid",
-      "stage_account_totp_secret",
-      "sync_account_token_metadata",
-      "update_account_codex_operation_state",
-      "update_account_codex_status",
-      "update_account_email_verification_checkpoint",
-      "update_account_login_password",
-      "update_account_note",
-      "update_account_password_capability",
-      "update_account_plan_check",
-      "update_account_registration_proxy",
-      "update_account_roxy_profile",
-      "update_account_roxy_profile_window_name",
-      "update_account_token_metadata",
-      "update_account_totp_secret",
-      "update_account_twofa_status",
-      "update_accounts_note"
-    ],
-    "core.storage.accounts.stage_claims": [
-      "claim_account_live_check",
-      "claim_account_plan_check",
-      "claim_account_stage",
-      "mark_account_live_check_running",
-      "mark_account_plan_check_running",
-      "mark_account_plan_check_skipped",
-      "mark_account_stage_running",
-      "recover_interrupted_live_checks",
-      "recover_interrupted_plan_checks",
-      "stage_claim_guard"
-    ],
-    "core.storage.accounts.status_listing": [
-      "decorate_account",
-      "list_account_statuses"
-    ],
-    "core.storage.accounts.token_writes": [
-      "sync_account_token_metadata",
-      "update_account_token_metadata"
-    ],
     "core.storage.admin_repository": [
+      "account_query_cache_identity",
       "account_query_count",
       "account_query_facets",
       "clear_account_facet_cache",
@@ -419,6 +165,7 @@
     "core.storage.benchmarks.isolation": [
       "cleanup_schema",
       "metadata",
+      "require_isolated",
       "schema_exists"
     ],
     "core.storage.benchmarks.operation_reads": [
@@ -464,69 +211,46 @@
     "core.storage.codex": [
       "account_is_deactivated",
       "archive_codex",
-      "codex_accounts_summary",
-      "codex_public_row",
-      "delete_codex_credential",
+      "credential_workspace_kind",
       "get_account_by_email",
       "get_codex_account",
       "get_codex_account_by_email",
       "get_codex_accounts_by_filenames",
       "list_codex_accounts",
       "mark_codex_account_deactivated",
-      "mark_codex_exported",
       "mark_codex_oauth_refresh",
       "mark_codex_sub2_sync_error",
       "mark_codex_sub2_uploaded",
       "read_codex_callback_receipt",
       "read_codex_credential",
-      "reset_codex_exported",
+      "read_credential_target",
       "save_codex_callback_receipt",
       "save_codex_credential_record",
       "update_account_codex_operation_state",
-      "validate_codex_filename",
       "write_codex_credential"
     ],
     "core.storage.codex.bulk_mutations": [
       "archive_many",
       "delete_many",
       "mark_exported_many",
-      "register_handlers",
       "reset_exported_many"
     ],
     "core.storage.codex.bulk_reads": [
       "read_credential",
       "read_many"
     ],
-    "core.storage.codex.credential_reads": [
-      "codex_accounts_summary",
-      "codex_public_row",
-      "list_codex_accounts",
-      "read_codex_credential",
-      "validate_codex_filename"
+    "core.storage.codex.bulk_submission": [
+      "cancellation_scope",
+      "submission_scope"
     ],
-    "core.storage.codex.credential_writes": [
-      "delete_codex_credential",
-      "save_codex_credential_record",
-      "write_codex_credential"
-    ],
-    "core.storage.codex.listing": [
-      "list_codex"
+    "core.storage.codex.refresh_markers": [
+      "MarkerGenerationChanged",
+      "apply_settlement_marker",
+      "capture_settlement_marker"
     ],
     "core.storage.codex.repository": [
-      "archive_codex",
-      "codex_accounts_summary",
       "codex_public_row",
-      "delete_codex_credential",
-      "list_codex_accounts",
-      "mark_codex_exported",
-      "mark_codex_oauth_refresh",
-      "mark_codex_sub2_sync_error",
-      "mark_codex_sub2_uploaded",
-      "read_codex_credential",
-      "reset_codex_exported",
-      "save_codex_credential_record",
-      "validate_codex_filename",
-      "write_codex_credential"
+      "validate_codex_filename"
     ],
     "core.storage.codex.workspace_metadata": [
       "refresh_codex_workspace_metadata"
@@ -545,8 +269,8 @@
       "cache_identity",
       "configured"
     ],
-    "core.storage.dashboard_queries": [
-      "dashboard_aggregates"
+    "core.storage.database_identity": [
+      "capture_database"
     ],
     "core.storage.email.address_allocations": [
       "EmailDerivationError",
@@ -555,7 +279,6 @@
       "acquire_otp_request",
       "address_is_taken",
       "allocate_address",
-      "allocation_filters",
       "allocation_summary",
       "claim_address",
       "configure_parent",
@@ -567,13 +290,10 @@
       "get_inbox_profile",
       "get_otp_request",
       "get_parent",
-      "inventory_eligibility",
       "list_allocations",
       "list_inbox_profiles",
       "list_otp_requests",
       "mark_allocation_state",
-      "normalize_address",
-      "parent_allocation_counts",
       "record_otp_candidate",
       "record_otp_submission",
       "renew_otp_lease",
@@ -581,46 +301,17 @@
       "update_inventory_status",
       "update_otp_send"
     ],
-    "core.storage.email.allocation_contracts": [
-      "EmailDerivationError",
-      "OtpLeaseBusy",
-      "StaleOtpFence"
-    ],
-    "core.storage.email.allocation_inventory": [
-      "EmailDerivationError",
-      "allocate_address",
-      "claim_address",
-      "inventory_eligibility",
-      "update_inventory_status"
-    ],
     "core.storage.email.allocation_reads": [
+      "parent_has_allocations",
       "read_allocation_page",
       "read_generation_capacity",
       "read_inbox_routes",
       "read_inventory_capacity",
       "read_parent_allocation_counts"
     ],
-    "core.storage.email.allocation_records": [
-      "address_is_taken",
-      "allocation_filters",
-      "allocation_summary",
-      "configure_parent",
-      "create_inbox_profile",
-      "find_allocation",
-      "get_allocation",
-      "get_inbox_profile",
-      "get_parent",
-      "list_allocations",
-      "list_inbox_profiles",
-      "mark_allocation_state",
-      "parent_allocation_counts",
-      "retire_inbox_profile"
-    ],
     "core.storage.email.bulk_mutations": [
       "delete_many",
       "normalize_items",
-      "register_handlers",
-      "update_derivation_status_many",
       "update_status_many"
     ],
     "core.storage.email.butler_bindings": [
@@ -645,6 +336,7 @@
       "local_claim"
     ],
     "core.storage.email.butler_import_work": [
+      "EmailImportWork",
       "batch_scope",
       "receipt_scope",
       "request_scope"
@@ -653,8 +345,7 @@
       "batch",
       "items",
       "patch_active_batch",
-      "pending_batches",
-      "request_execution"
+      "pending_batches"
     ],
     "core.storage.email.butler_service_queue": [
       "claim_next",
@@ -666,13 +357,7 @@
     "core.storage.email.butler_usage_queue": [
       "claim_next",
       "finish_event",
-      "has_success",
       "state_counts"
-    ],
-    "core.storage.email.deletion_snapshot": [
-      "DeletionSnapshot",
-      "account_registration_confirmed",
-      "normalize_address"
     ],
     "core.storage.email.generation_work": [
       "generation_scope"
@@ -682,20 +367,9 @@
       "plan_cutover",
       "rollback_cutover"
     ],
-    "core.storage.email.inventory_indexes": [
-      "IndexSpec",
-      "InventoryIndexError"
-    ],
     "core.storage.email.inventory_work": [
+      "InventoryWork",
       "inventory_scope"
-    ],
-    "core.storage.email.listing": [
-      "email_pool_existing_emails",
-      "list_email_pool"
-    ],
-    "core.storage.email.local_email_claims": [
-      "inventory_eligibility",
-      "table_for_source"
     ],
     "core.storage.email.local_imports": [
       "butler_email_secret",
@@ -711,159 +385,7 @@
       "find_local_email",
       "has_claim",
       "import_conflict",
-      "inventory_eligibility",
-      "summary",
-      "table_for_source"
-    ],
-    "core.storage.email.otp_requests": [
-      "OtpLeaseBusy",
-      "StaleOtpFence",
-      "acquire_otp_request",
-      "find_active_otp_request",
-      "finish_otp_request",
-      "get_otp_request",
-      "list_otp_requests",
-      "record_otp_candidate",
-      "record_otp_submission",
-      "renew_otp_lease",
-      "update_otp_send"
-    ],
-    "core.storage.email.ownership": [
-      "account_addresses",
-      "account_currently_matches_address",
-      "account_registration_confirmed",
-      "normalize_address",
-      "original_address"
-    ],
-    "core.storage.email.pool": [
-      "claim_next_domain_email",
-      "claim_next_generic_api_email",
-      "claim_next_icloud_hide_email",
-      "claim_next_outlook",
-      "delete_domain_email",
-      "delete_generic_api_email",
-      "delete_icloud_hide_email",
-      "delete_outlook",
-      "domain_email_pool_summary",
-      "email_pool_secret",
-      "generic_api_email_pool_summary",
-      "get_domain_email_by_email",
-      "get_generic_api_email_by_email",
-      "get_icloud_hide_email_by_email",
-      "get_outlook_by_email",
-      "icloud_hide_email_pool_summary",
-      "icloud_hide_email_pool_summary_by_account",
-      "import_generic_api_emails",
-      "import_outlook_accounts",
-      "import_registered_email_accounts",
-      "list_domain_email_pool",
-      "list_generic_api_email_pool",
-      "list_icloud_hide_email_pool",
-      "list_outlook_pool",
-      "outlook_pool_summary",
-      "release_domain_email",
-      "release_generic_api_email",
-      "release_icloud_hide_email",
-      "release_outlook",
-      "release_unconsumed_domain_email",
-      "release_unconsumed_generic_api_email",
-      "release_unconsumed_icloud_hide_email",
-      "release_unconsumed_outlook",
-      "sync_icloud_hide_aliases"
-    ],
-    "core.storage.email.pool_domain": [
-      "claim_next_domain_email",
-      "delete_domain_email",
-      "domain_email_pool_summary",
-      "get_domain_email_by_email",
-      "list_domain_email_pool",
-      "release_domain_email",
-      "release_unconsumed_domain_email"
-    ],
-    "core.storage.email.pool_icloud_claims": [
-      "claim_next_icloud_hide_email",
-      "release_icloud_hide_email",
-      "release_unconsumed_icloud_hide_email"
-    ],
-    "core.storage.email.pool_icloud_reads": [
-      "delete_icloud_hide_email",
-      "get_icloud_hide_email_by_email",
-      "icloud_hide_email_pool_summary",
-      "icloud_hide_email_pool_summary_by_account",
-      "list_icloud_hide_email_pool"
-    ],
-    "core.storage.email.pool_icloud_sync": [
-      "sync_icloud_hide_aliases"
-    ],
-    "core.storage.email.pool_lifecycle": [
-      "delete_pool_emails"
-    ],
-    "core.storage.email.pool_mailbox_sources": [
-      "claim_next_generic_api_email",
-      "claim_next_outlook",
-      "delete_generic_api_email",
-      "delete_outlook",
-      "generic_api_email_pool_summary",
-      "get_generic_api_email_by_email",
-      "get_outlook_by_email",
-      "import_generic_api_emails",
-      "import_outlook_accounts",
-      "list_generic_api_email_pool",
-      "list_outlook_pool",
-      "outlook_pool_summary",
-      "release_generic_api_email",
-      "release_outlook",
-      "release_unconsumed_generic_api_email",
-      "release_unconsumed_outlook"
-    ],
-    "core.storage.email.pool_material": [
-      "email_pool_secret",
-      "generic_api_email_line",
-      "outlook_line",
-      "registered_email_line"
-    ],
-    "core.storage.email.pool_registered_imports": [
-      "import_registered_email_accounts"
-    ],
-    "core.storage.email.pool_repository": [
-      "claim_next_domain_email",
-      "claim_next_generic_api_email",
-      "claim_next_icloud_hide_email",
-      "claim_next_outlook",
-      "delete_domain_email",
-      "delete_generic_api_email",
-      "delete_icloud_hide_email",
-      "delete_outlook",
-      "delete_pool_emails",
-      "domain_email_pool_summary",
-      "email_pool_secret",
-      "generic_api_email_line",
-      "generic_api_email_pool_summary",
-      "get_domain_email_by_email",
-      "get_generic_api_email_by_email",
-      "get_icloud_hide_email_by_email",
-      "get_outlook_by_email",
-      "icloud_hide_email_pool_summary",
-      "icloud_hide_email_pool_summary_by_account",
-      "import_generic_api_emails",
-      "import_outlook_accounts",
-      "import_registered_email_accounts",
-      "list_domain_email_pool",
-      "list_generic_api_email_pool",
-      "list_icloud_hide_email_pool",
-      "list_outlook_pool",
-      "outlook_line",
-      "outlook_pool_summary",
-      "registered_email_line",
-      "release_domain_email",
-      "release_generic_api_email",
-      "release_icloud_hide_email",
-      "release_outlook",
-      "release_unconsumed_domain_email",
-      "release_unconsumed_generic_api_email",
-      "release_unconsumed_icloud_hide_email",
-      "release_unconsumed_outlook",
-      "sync_icloud_hide_aliases"
+      "summary"
     ],
     "core.storage.email.provider_orders": [
       "find_source",
@@ -876,20 +398,15 @@
       "update"
     ],
     "core.storage.email.remail_orders": [
-      "claim_submitting",
-      "create_intent",
-      "get_by_owner",
       "get_intent",
-      "init",
       "list_reconciliation",
-      "mark_status",
-      "parameter_fingerprint",
       "public_summary"
     ],
     "core.storage.email.secrets": [
       "read_many"
     ],
     "core.storage.email.service_fact_work": [
+      "ServiceFactWork",
       "initialize",
       "service_fact_scope"
     ],
@@ -898,16 +415,14 @@
       "has_success",
       "initialize"
     ],
-    "core.storage.email.validity": [
-      "set_accounts_email_invalid"
-    ],
     "core.storage.instance_lock": [
       "InstanceLock",
       "InstanceLockError"
     ],
     "core.storage.lifecycle": [
       "close",
-      "domain_identity"
+      "domain_identity",
+      "require_ready"
     ],
     "core.storage.maintenance.butler_read_bindings": [
       "binding_snapshot"
@@ -969,12 +484,17 @@
     "core.storage.native_delivery": [
       "read_accounts"
     ],
+    "core.storage.operations.account_stage_work": [
+      "account_stage_work"
+    ],
     "core.storage.operations.admission_reads": [
       "read_queued_counts"
     ],
     "core.storage.operations.admission_work": [
+      "AdmissionWork",
       "account_tail_isolated",
       "admission_scope",
+      "admission_work",
       "dispatch_snapshot",
       "observe_waiting_many",
       "operation_batch_worker_limit",
@@ -989,7 +509,6 @@
       "create_selection",
       "expire_selections",
       "fail_round",
-      "fail_selection",
       "find_selection_request",
       "freeze_round",
       "get_batch",
@@ -1005,116 +524,29 @@
       "materialize_targets",
       "prepare_targets",
       "process_batch",
-      "project_batch",
       "project_pending",
-      "renew_work",
       "request_control",
       "reset_ready",
       "settle_control"
     ],
-    "core.storage.operations.bulk_batch_reads": [
-      "get_batch",
-      "get_round",
-      "list_rounds",
-      "list_targets",
-      "public_batch",
-      "public_round",
-      "public_target_result"
-    ],
-    "core.storage.operations.bulk_batch_round_writes": [
-      "BulkError",
-      "add_counts",
-      "counts",
-      "create_round",
-      "digest",
-      "dumps",
-      "fail_round",
-      "freeze_round",
-      "receipt",
-      "validate_key"
-    ],
-    "core.storage.operations.bulk_batch_writes": [
-      "BulkError",
-      "counts",
-      "create_batch",
-      "digest",
-      "dumps",
-      "materialize_targets",
-      "public_batch",
-      "receipt",
-      "validate_key"
-    ],
-    "core.storage.operations.bulk_batches": [
-      "BulkError",
-      "add_counts",
-      "batch_created_bounds",
-      "counts",
-      "create_batch",
-      "create_round",
-      "digest",
-      "dumps",
-      "fail_round",
-      "freeze_round",
-      "get_batch",
-      "get_round",
-      "list_active_batches",
-      "list_batches",
-      "list_rounds",
-      "list_targets",
-      "materialize_targets",
-      "public_batch",
-      "public_round",
-      "public_target_result",
-      "receipt",
-      "validate_key"
-    ],
     "core.storage.operations.bulk_common": [
       "BulkError",
-      "add_counts",
       "batch_created_bounds",
-      "counts",
-      "digest",
       "dumps",
-      "positive_ids",
-      "public_batch",
-      "public_counts",
-      "public_metrics",
-      "public_round",
-      "public_selection",
-      "public_target_result",
-      "receipt",
-      "validate_key"
-    ],
-    "core.storage.operations.bulk_control": [
-      "BulkError",
-      "add_counts",
-      "claim_work",
-      "digest",
-      "dumps",
-      "expire_selections",
-      "receipt",
-      "renew_work",
-      "request_control",
-      "settle_control",
-      "validate_key"
-    ],
-    "core.storage.operations.bulk_control_facts": [
-      "dumps"
+      "public_target_result"
     ],
     "core.storage.operations.bulk_execution": [
       "schema_initialized"
     ],
+    "core.storage.operations.bulk_execution_work": [
+      "BulkExecutionWork",
+      "execution_work"
+    ],
     "core.storage.operations.bulk_facts": [
-      "cancel_pending_jobs_many",
-      "delete_registration_jobs_many",
-      "delete_tasks_many",
       "request_cancel_runs_many"
     ],
-    "core.storage.operations.bulk_mutation_receipt_reads": [
-      "get_command_result",
-      "read_receipt_page"
-    ],
     "core.storage.operations.bulk_mutations": [
+      "create_inline_retry_command",
       "execute_chunk",
       "find_command_by_request_key_hash",
       "finish_inline_task_retry",
@@ -1129,71 +561,15 @@
       "save_inline_task_retry_item",
       "save_result"
     ],
-    "core.storage.operations.bulk_projection": [
-      "BulkError",
-      "dumps",
-      "project_batch",
-      "project_pending"
-    ],
-    "core.storage.operations.bulk_projection_summary": [
-      "BulkError",
-      "add_counts",
-      "dumps"
-    ],
     "core.storage.operations.bulk_report": [
-      "BulkError",
-      "aggregate_report",
-      "get_plan_report",
-      "get_task_report",
-      "public_metrics"
-    ],
-    "core.storage.operations.bulk_result_projection": [
-      "public_target_result"
-    ],
-    "core.storage.operations.bulk_runtime": [
-      "BulkError",
-      "dumps",
-      "materialize_targets",
-      "prepare_targets",
-      "process_batch"
+      "aggregate_report"
     ],
     "core.storage.operations.bulk_schema": [
-      "init",
-      "require_readable",
-      "reset_ready"
-    ],
-    "core.storage.operations.bulk_selection_freeze": [
-      "BulkError",
-      "dumps",
-      "public_selection"
-    ],
-    "core.storage.operations.bulk_selection_sources": [
-      "BulkError",
-      "positive_ids"
+      "init"
     ],
     "core.storage.operations.bulk_selections": [
-      "BulkError",
       "create_selection",
-      "digest",
-      "dumps",
-      "fail_selection",
-      "find_selection_request",
-      "get_selection",
-      "positive_ids",
-      "public_selection",
-      "receipt",
-      "result_predicate",
-      "validate_key"
-    ],
-    "core.storage.operations.bulk_target_submission": [
-      "prepare_targets",
-      "process_batch"
-    ],
-    "core.storage.operations.bulk_team_retry_receipts": [
-      "finish_inline_task_retry",
-      "inline_task_retry_items",
-      "inline_task_retry_owner",
-      "save_inline_task_retry_item"
+      "get_selection"
     ],
     "core.storage.operations.bulk_terminate": [
       "assert_owner",
@@ -1203,11 +579,11 @@
       "receipt_items",
       "targets"
     ],
-    "core.storage.operations.bulk_work_leases": [
-      "BulkError",
-      "claim_work",
-      "expire_selections",
-      "renew_work"
+    "core.storage.operations.bulk_work": [
+      "BulkChunk",
+      "execute_chunk",
+      "mutation_scope",
+      "mutation_work"
     ],
     "core.storage.operations.cancellation": [
       "cancel_selected_runs",
@@ -1226,43 +602,28 @@
     "core.storage.operations.diagnostic_items": [
       "read_item_page"
     ],
-    "core.storage.operations.diagnostic_manifests": [
-      "json_value",
-      "positive_id",
-      "proposal_digest"
-    ],
-    "core.storage.operations.diagnostic_reads": [
-      "apply_read_state",
-      "include_diagnostic_sources"
-    ],
     "core.storage.operations.diagnostic_revisions": [
-      "json_value",
       "positive_id",
       "proposal_digest",
       "terminal_run"
     ],
     "core.storage.operations.diagnostic_work": [
+      "DiagnosticWork",
       "diagnostic_work",
       "maintenance_scope",
       "manifest_summary"
     ],
+    "core.storage.operations.domain": [
+      "SettlementDomain"
+    ],
     "core.storage.operations.errors": [
       "classify_settlement_failure",
       "duplicate_active_account_error",
-      "has_sqlstate"
+      "has_sqlstate",
+      "retryable_mutation_error"
     ],
     "core.storage.operations.history": [
-      "Piece",
-      "ScanPosition",
-      "Section",
-      "SnapshotChanged",
-      "cleanup_terminal_history"
-    ],
-    "core.storage.operations.history_candidates": [
-      "ScanPosition"
-    ],
-    "core.storage.operations.history_sections": [
-      "Section"
+      "Piece"
     ],
     "core.storage.operations.identity": [
       "enabled",
@@ -1270,16 +631,8 @@
       "execution_schema",
       "retention_domain"
     ],
-    "core.storage.operations.legacy_task_reads": [
-      "get_task",
-      "list_tasks"
-    ],
-    "core.storage.operations.legacy_task_recovery": [
-      "recover_interrupted"
-    ],
     "core.storage.operations.legacy_task_store": [
       "append_event",
-      "create_batch",
       "create_task",
       "finish_task",
       "get_task",
@@ -1288,27 +641,9 @@
       "recover_interrupted",
       "start_task"
     ],
-    "core.storage.operations.legacy_task_writes": [
-      "append_event",
-      "create_batch",
-      "create_task",
-      "finish_task",
-      "start_task"
-    ],
     "core.storage.operations.observations": [
       "record_legacy_observation",
       "record_native_observation"
-    ],
-    "core.storage.operations.permit_reads": [
-      "active_execution_ids",
-      "active_execution_keys",
-      "status_rows",
-      "validate"
-    ],
-    "core.storage.operations.permit_release": [
-      "heartbeat",
-      "recover_execution_permits",
-      "release"
     ],
     "core.storage.operations.permits": [
       "ClaimUnavailable",
@@ -1327,191 +662,72 @@
       "status_rows",
       "validate"
     ],
-    "core.storage.operations.plan_preflight": [
-      "extra_account_columns"
+    "core.storage.operations.policy": [
+      "account_is_deactivated",
+      "capacity_reasons",
+      "normalize_sentinel_key",
+      "participates_settlement",
+      "redact_credential_patterns",
+      "scrub_operation_data",
+      "task_is_user_deleted"
     ],
     "core.storage.operations.projection": [
       "claim_projection",
-      "drain_projection_queue",
       "enqueue_batch_projection",
-      "mark_registration_jobs_deleted",
       "projection_worker_status",
       "reconcile_all",
-      "refresh_registration_diagnostic",
-      "repair_stale_compatibility_projections",
       "run_projection_once",
-      "start_projection_worker",
       "stop_projection_worker",
       "sync_account_task",
       "sync_registration_job",
       "verify"
     ],
-    "core.storage.operations.projection_account": [
-      "sync_account_task"
-    ],
-    "core.storage.operations.projection_audit": [
-      "reconcile_all",
-      "repair_stale_compatibility_projections",
-      "verify"
-    ],
     "core.storage.operations.projection_contract": [
-      "BatchProjector",
-      "ProjectionLag",
-      "ProjectionQueue",
-      "ProjectionRequest"
-    ],
-    "core.storage.operations.projection_queue": [
-      "claim_projection",
-      "enqueue_batch_projection"
-    ],
-    "core.storage.operations.projection_registration_diagnostics": [
-      "refresh_registration_diagnostic"
+      "ProjectionQueue"
     ],
     "core.storage.operations.recovery": [
-      "has_active_runtime_operations",
-      "list_active_runtime_recovery_exclusions",
-      "list_interrupted_runtime_runs",
-      "list_reconciliation_accounts",
-      "mark_runtime_run_projection_reconciled",
       "recover_interrupted_runtime_runs",
-      "recover_participating_executions",
-      "recover_stale_task_dependencies"
-    ],
-    "core.storage.operations.recovery_reads": [
-      "has_active_runtime_operations",
-      "list_active_runtime_recovery_exclusions",
-      "list_interrupted_runtime_runs",
-      "list_reconciliation_accounts",
-      "mark_runtime_run_projection_reconciled"
+      "recover_participating_executions"
     ],
     "core.storage.operations.registration_completion": [
       "enqueue"
     ],
-    "core.storage.operations.remote_checkpoint": [
-      "record_remote_intent",
-      "record_remote_receipt"
-    ],
     "core.storage.operations.retry_work": [
+      "RetryWork",
       "legacy_refresh_scope",
       "retry_scope",
       "retry_work"
-    ],
-    "core.storage.operations.run_history_reads": [
-      "export_task_run_log",
-      "list_task_events",
-      "read_task_run_log"
-    ],
-    "core.storage.operations.run_progress_reads": [
-      "apply_read_state",
-      "clear_progress_snapshot_cache",
-      "get_registration_progress",
-      "get_run_progress"
     ],
     "core.storage.operations.runtime": [
       "acquire_account_lease",
       "active_run_for_account",
       "append_runtime_event",
-      "apply_task_dependency_result",
-      "claim_next_queued_run",
       "claim_run",
-      "claim_task_dependency",
-      "complete_task_dependency",
-      "confirm_grizzly_sms_cancellation",
-      "create_runtime_batch",
+      "create_runtime_task",
       "finish_run",
       "get_run",
       "get_task",
-      "has_active_runtime_operations",
       "heartbeat_run",
       "is_run_cancel_requested",
-      "link_registration_setup_parent",
-      "list_active_runtime_recovery_exclusions",
-      "list_dispatchable_runs",
       "list_interrupted_runtime_runs",
       "list_queued_runs",
-      "list_ready_task_dependencies",
       "list_reconciliation_accounts",
       "mark_run_settling",
-      "mark_runtime_batch_empty",
       "mark_runtime_run_projection_reconciled",
-      "mark_task_dependency_ready",
-      "projection_worker_status",
-      "reconcile_parent_task",
       "record_remote_intent",
       "record_remote_receipt",
       "recover_interrupted_runtime_runs",
-      "recover_stale_task_dependencies",
-      "refresh_runtime_batches",
       "register_resource",
-      "register_task_dependency",
       "release_account_lease",
       "release_resource",
       "request_run_cancel",
-      "requeue_claimed_run",
       "retry_runtime_task",
-      "set_runtime_batch_skipped",
       "terminate_run"
-    ],
-    "core.storage.operations.runtime_batch_submission": [
-      "create_runtime_batch",
-      "mark_runtime_batch_empty",
-      "refresh_runtime_batches",
-      "set_runtime_batch_skipped"
-    ],
-    "core.storage.operations.runtime_cancellation": [
-      "is_run_cancel_requested",
-      "request_run_cancel",
-      "terminate_run"
-    ],
-    "core.storage.operations.runtime_claim": [
-      "claim_run",
-      "requeue_claimed_run"
-    ],
-    "core.storage.operations.runtime_dependencies": [
-      "claim_task_dependency",
-      "complete_task_dependency",
-      "list_ready_task_dependencies",
-      "mark_task_dependency_ready",
-      "register_task_dependency"
-    ],
-    "core.storage.operations.runtime_dependency_results": [
-      "apply_task_dependency_result"
-    ],
-    "core.storage.operations.runtime_dispatch": [
-      "active_run_for_account",
-      "claim_next_queued_run",
-      "get_run",
-      "list_dispatchable_runs",
-      "list_queued_runs"
-    ],
-    "core.storage.operations.runtime_leases": [
-      "acquire_account_lease",
-      "heartbeat_run",
-      "release_account_lease"
-    ],
-    "core.storage.operations.runtime_parents": [
-      "link_registration_setup_parent",
-      "reconcile_parent_task"
-    ],
-    "core.storage.operations.runtime_progress": [
-      "append_runtime_event",
-      "confirm_grizzly_sms_cancellation",
-      "mark_run_settling",
-      "register_resource",
-      "release_resource"
-    ],
-    "core.storage.operations.runtime_retry": [
-      "retry_runtime_task"
-    ],
-    "core.storage.operations.runtime_terminal": [
-      "finish_run",
-      "legacy_terminal_error_fields"
     ],
     "core.storage.operations.sales_queries": [
       "list_sales_job_rows"
     ],
     "core.storage.operations.schema": [
-      "init",
       "init_operation_schema",
       "reset_operation_ready",
       "reset_ready"
@@ -1520,38 +736,10 @@
       "active_check"
     ],
     "core.storage.operations.settlement_cleanup_queue": [
-      "cleanup_diagnostics",
-      "has_unfinished_blocking_cleanup",
-      "mark_cleanup_handoff",
-      "pending_cleanup",
       "retry_cleanup"
     ],
-    "core.storage.operations.settlement_cleanup_worker": [
-      "cleanup_diagnostics",
-      "run_cleanup_once"
-    ],
-    "core.storage.operations.settlement_disposition": [
-      "confirm_disposition_resources",
-      "read_disposition"
-    ],
-    "core.storage.operations.settlement_identity": [
-      "verify_domain"
-    ],
     "core.storage.operations.settlement_receipts": [
-      "capture_team_log",
-      "read_receipt",
       "submit_intent"
-    ],
-    "core.storage.operations.settlement_reconciliation": [
-      "account_tail_isolated",
-      "cleanup_blocks_permit",
-      "confirm_disposition_resources",
-      "read_disposition",
-      "read_receipt",
-      "reconcile_superseded"
-    ],
-    "core.storage.operations.settlement_resource_cleanup": [
-      "append_log_once"
     ],
     "core.storage.operations.settlement_run_log": [
       "append_log_once",
@@ -1574,77 +762,28 @@
       "verify_domain"
     ],
     "core.storage.operations.store": [
-      "cancel_pending_jobs_many",
-      "cleanup_blocks_permit",
       "cleanup_terminal_history",
-      "clear_facet_cache",
       "clear_progress_snapshot_cache",
-      "delete_registration_jobs_many",
       "delete_tasks",
-      "delete_tasks_many",
-      "export_task_run_log",
       "find_account_request_receipts",
       "find_task_by_source",
       "finish_run",
       "get_action_tasks_many",
-      "get_managed_retry_targets",
       "get_registration_progress",
       "get_run_progress",
-      "get_run_task_links",
       "get_task",
-      "get_task_types",
       "list_batches",
       "list_task_events",
       "list_tasks",
       "mark_task_dependency_ready",
       "operation_facet_cache_scope",
-      "pending_cleanup",
-      "read_receipt",
       "read_task_run_log",
       "requeue_claimed_run",
-      "run_cleanup_once",
-      "submit_intent",
       "sync_account_task"
     ],
-    "core.storage.operations.store_compatibility_writes": [
-      "cleanup_blocks_permit",
-      "finish_run",
-      "mark_task_dependency_ready",
-      "pending_cleanup",
-      "read_receipt",
-      "requeue_claimed_run",
-      "run_cleanup_once",
-      "submit_intent"
-    ],
     "core.storage.operations.submission": [
+      "SubmissionWork",
       "submission_work"
-    ],
-    "core.storage.operations.task_details": [
-      "apply_read_state",
-      "find_account_request_receipts",
-      "find_task_by_source",
-      "get_action_tasks_many",
-      "get_managed_retry_targets",
-      "get_run_task_links",
-      "get_task",
-      "get_task_types",
-      "list_batches"
-    ],
-    "core.storage.operations.task_listing": [
-      "list_tasks"
-    ],
-    "core.storage.operations.task_read_facets": [
-      "clear_facet_cache",
-      "operation_facet_cache_scope"
-    ],
-    "core.storage.operations.task_read_page": [
-      "apply_read_state"
-    ],
-    "core.storage.operations.team_progress": [
-      "attach_child_tasks"
-    ],
-    "core.storage.operations.team_progress_projection": [
-      "attach_child_tasks"
     ],
     "core.storage.operations.terminal_errors": [
       "legacy_terminal_error_fields"
@@ -1653,36 +792,6 @@
       "read_original",
       "retry_original_release"
     ],
-    "core.storage.proxy.lease_correlation": [
-      "bind_browser_relay",
-      "close_browser_relay",
-      "correlate",
-      "private_browser_relays"
-    ],
-    "core.storage.proxy.lease_facets": [
-      "clear_filter_values_cache",
-      "distinct_filter_values"
-    ],
-    "core.storage.proxy.lease_lifecycle": [
-      "DuplicateProxyLeaseError",
-      "ProxyReuseLimitError",
-      "abort",
-      "activate",
-      "active_rows",
-      "normalize_reuse_limit",
-      "release",
-      "reserve_pending"
-    ],
-    "core.storage.proxy.lease_listing": [
-      "count_leases",
-      "list_page",
-      "list_page_with_total"
-    ],
-    "core.storage.proxy.lease_reuse": [
-      "DuplicateProxyLeaseError",
-      "ProxyReuseLimitError",
-      "normalize_reuse_limit"
-    ],
     "core.storage.proxy.leases": [
       "DuplicateProxyLeaseError",
       "ProxyReuseLimitError",
@@ -1690,14 +799,12 @@
       "activate",
       "active_rows",
       "bind_browser_relay",
-      "clear_filter_values_cache",
       "close_browser_relay",
       "correlate",
       "count_leases",
       "distinct_filter_values",
       "list_page",
       "list_page_with_total",
-      "normalize_reuse_limit",
       "private_browser_relays",
       "release",
       "reserve_pending"
@@ -1714,14 +821,6 @@
       "release",
       "reserve_refill_slots",
       "reserve_slot"
-    ],
-    "core.storage.proxy.pool_leases": [
-      "claim",
-      "mark_delivered",
-      "release"
-    ],
-    "core.storage.proxy.pool_maintenance": [
-      "maintenance"
     ],
     "core.storage.proxy.settlement_reads": [
       "original_lease"
@@ -1784,27 +883,8 @@
     ],
     "core.storage.registration.analytics": [
       "RegistrationDailyAnalyticsError",
-      "fresh_promotion_offers_from_snapshot",
       "normalize_registration_date_range",
-      "promotion_presence_from_snapshot",
       "registration_daily_analytics"
-    ],
-    "core.storage.registration.attempt_reads": [
-      "get_attempt",
-      "get_attempt_by_job",
-      "get_attempts_by_ids",
-      "get_attempts_for_root_jobs",
-      "get_latest_attempt_by_account",
-      "get_latest_attempts_by_accounts",
-      "list_attempts"
-    ],
-    "core.storage.registration.attempt_writes": [
-      "create_attempt",
-      "ensure_attempt_for_job",
-      "persist_core_account"
-    ],
-    "core.storage.registration.batch_listing": [
-      "clear_progress_batches_cache"
     ],
     "core.storage.registration.batch_stop": [
       "request_stops",
@@ -1817,175 +897,44 @@
     "core.storage.registration.bulk_submission": [
       "create_jobs"
     ],
-    "core.storage.registration.checkpoints": [
-      "advance_checkpoint",
-      "events",
-      "mark_manual_reconcile",
-      "mark_request_unknown"
-    ],
     "core.storage.registration.completed_account_tasks": [
+      "candidate_read_scope",
       "reconcile_candidate"
-    ],
-    "core.storage.registration.diagnostic_corrections": [
-      "correct_run_failure_diagnostics"
     ],
     "core.storage.registration.dispatch_reads": [
       "auto_retry_candidates",
       "pending_jobs"
     ],
-    "core.storage.registration.fact_backfill": [
-      "backfill",
-      "verify"
-    ],
-    "core.storage.registration.job_batch_emails": [
-      "claim_registration_batch_email",
-      "count_registration_jobs_by_batch_email"
-    ],
-    "core.storage.registration.job_creation": [
-      "create_job",
-      "create_retry_job"
-    ],
-    "core.storage.registration.job_deletion": [
-      "delete_job",
-      "delete_jobs",
-      "delete_registration_jobs_many"
-    ],
-    "core.storage.registration.job_progress": [
-      "job_lock",
-      "update_job_progress"
-    ],
     "core.storage.registration.job_reads": [
-      "get_job",
-      "get_latest_registration_job_for_account",
-      "get_successful_retries_for_jobs",
-      "get_successful_retry_for_job",
-      "list_jobs",
       "list_jobs_for_stop"
     ],
-    "core.storage.registration.job_recovery": [
-      "recover_interrupted_registration_jobs"
-    ],
     "core.storage.registration.job_retry_accounts": [
-      "get_accounts_for_jobs",
-      "list_retry_root_jobs",
-      "read_retry_jobs",
-      "retry_account_projection"
-    ],
-    "core.storage.registration.job_route_progress": [
-      "begin_job_route_attempt",
-      "finish_job_progress",
-      "job_lock",
-      "record_job_otp_evidence"
-    ],
-    "core.storage.registration.job_status": [
-      "cancel_pending_jobs",
-      "cancel_pending_jobs_many",
-      "claim_job_for_execution",
-      "transition_job_status",
-      "update_job"
+      "read_retry_jobs"
     ],
     "core.storage.registration.jobs": [
-      "begin_job_route_attempt",
-      "cancel_pending_jobs",
       "claim_job_for_execution",
-      "claim_registration_batch_email",
-      "count_registration_jobs_by_batch_email",
       "create_job",
       "create_retry_job",
-      "delete_job",
-      "delete_jobs",
-      "finish_job_progress",
-      "get_accounts_for_jobs",
       "get_job",
-      "get_latest_registration_job_for_account",
-      "get_successful_retries_for_jobs",
-      "get_successful_retry_for_job",
-      "list_jobs",
-      "record_job_otp_evidence",
-      "recover_interrupted_registration_jobs",
-      "transition_job_status",
-      "update_job",
-      "update_job_progress"
+      "update_job"
     ],
     "core.storage.registration.jobs_repository": [
-      "begin_job_route_attempt",
-      "cancel_pending_jobs",
-      "claim_job_for_execution",
-      "claim_registration_batch_email",
-      "count_registration_jobs_by_batch_email",
-      "create_job",
-      "create_retry_job",
-      "delete_job",
-      "delete_jobs",
-      "finish_job_progress",
-      "get_accounts_for_jobs",
-      "get_job",
-      "get_latest_registration_job_for_account",
-      "get_successful_retries_for_jobs",
-      "get_successful_retry_for_job",
-      "list_jobs",
       "list_retry_root_jobs",
-      "record_job_otp_evidence",
-      "recover_interrupted_registration_jobs",
-      "retry_account_projection",
-      "transition_job_status",
-      "update_job",
-      "update_job_progress"
-    ],
-    "core.storage.registration.listing": [
-      "list_jobs",
-      "registration_log_bindings"
-    ],
-    "core.storage.registration.password_submission": [
-      "supersede_saved_password_login_submission"
-    ],
-    "core.storage.registration.progress_reads": [
-      "registration_log_bindings",
-      "registration_progress_history"
+      "retry_account_projection"
     ],
     "core.storage.registration.promotion_presence": [
       "fresh_promotion_offers_from_snapshot",
       "promotion_presence_from_snapshot"
     ],
-    "core.storage.registration.resume_context": [
-      "get_private_resume_context",
-      "has_unresolved_submission_facts",
-      "save_password_checkpoint",
-      "save_totp_checkpoint"
-    ],
     "core.storage.registration.retry_followups": [
-      "PreparedFollowups",
       "RetryFollowup",
       "admit"
-    ],
-    "core.storage.registration.route_authorization": [
-      "authorize_route_resume"
-    ],
-    "core.storage.registration.run_recovery": [
-      "close_jobs_for_interrupted_runs",
-      "close_stuck_running_jobs",
-      "recover_interrupted_runs",
-      "recover_stale_runs"
-    ],
-    "core.storage.registration.run_repository": [
-      "finish_run",
-      "get_run",
-      "list_runs",
-      "retry_run",
-      "start_run"
     ],
     "core.storage.registration.standalone": [
       "prepare_attempt"
     ],
-    "core.storage.registration.submission_facts": [
-      "record_submission_fact"
-    ],
-    "core.storage.retired_archives": [
-      "drain_archives"
-    ],
     "core.storage.retired_features": [
-      "drain_pending_files",
-      "drain_pending_logs"
+      "drain_pending_files"
     ],
     "core.storage.runtime_config": [
       "RuntimeConfigStoreError",
@@ -2017,7 +966,6 @@
       "reset_ready"
     ],
     "core.storage.sales.events": [
-      "init",
       "list_events"
     ],
     "core.storage.sales.inventory": [
@@ -2034,7 +982,6 @@
       "find_inventory_items",
       "get_item",
       "get_items",
-      "init",
       "list_archive_pending",
       "list_items",
       "list_listing_pending"
@@ -2048,7 +995,6 @@
     "core.storage.sales.shops": [
       "delete_shop",
       "get_shop",
-      "init",
       "list_shops",
       "patch_shop",
       "save_shop"
@@ -2056,7 +1002,6 @@
     "core.storage.sales.sources": [
       "get_source",
       "has_source_items",
-      "init",
       "list_sources",
       "save_source"
     ],
@@ -2083,71 +1028,15 @@
       "requeue_generation",
       "save_repair"
     ],
-    "core.storage.sub2api_association_reads": [
-      "association_policy",
-      "job_is_deleted",
-      "job_target",
-      "list_association_targets",
-      "table"
-    ],
-    "core.storage.sub2api_associations": [
-      "association_policy",
-      "credential_scope",
-      "disconnect_target",
-      "job_binding_matches",
-      "job_is_deleted",
-      "job_target",
-      "list_association_targets",
-      "table"
-    ],
-    "core.storage.sub2api_confirmation": [
-      "confirm_sync",
-      "credential_generation",
-      "init"
-    ],
-    "core.storage.sub2api_confirmation_jobs": [
-      "binding_scope"
-    ],
-    "core.storage.sub2api_job_execution": [
-      "begin",
-      "binding_scope",
-      "cancel",
-      "credential_generation",
-      "finish",
-      "init",
-      "job_binding_matches",
-      "rename_reference",
-      "requeue_generation"
-    ],
-    "core.storage.sub2api_job_model": [
-      "credential_generation"
-    ],
-    "core.storage.sub2api_job_queue": [
-      "credential_generation",
-      "has_dispatch_requests",
-      "init",
-      "job_binding_matches",
-      "job_counts",
-      "list_jobs",
-      "queue"
-    ],
     "core.storage.sub2api_monitor": [
       "accounts",
-      "apply_read_state",
       "enqueue_due_many",
       "initialize",
       "login_material",
       "repair_locks",
       "snapshot"
     ],
-    "core.storage.sub2api_monitor_admission": [
-      "enqueue_due_many",
-      "initialize",
-      "job_binding_matches"
-    ],
     "core.storage.sub2api_passive": [
-      "credential_scope",
-      "job_binding_matches",
       "reconcile_inactive_target"
     ],
     "core.storage.sub2api_repair_ownership": [
@@ -2160,30 +1049,10 @@
       "repair_owners",
       "source_credential"
     ],
-    "core.storage.sub2api_repairs": [
-      "get_repair",
-      "init",
-      "list_repairs",
-      "repair_lock",
-      "save_repair"
-    ],
-    "core.storage.sub2api_schema": [
-      "init",
-      "job_binding_matches"
-    ],
-    "core.storage.teams.account_relationships": [
-      "get_account_memberships",
-      "get_account_states"
-    ],
-    "core.storage.teams.auth_contexts": [
-      "find_auth_context",
-      "get_auth_context",
-      "put_auth_context"
-    ],
-    "core.storage.teams.binding_probes": [
-      "create_probe",
-      "get_probe",
-      "update_probe"
+    "core.storage.task_queries": [
+      "TaskSchemaUnavailable",
+      "readonly_task_query",
+      "task_query"
     ],
     "core.storage.teams.diagnostics": [
       "read_selected_runs"
@@ -2192,90 +1061,19 @@
       "execution_error_code",
       "is_active_account_conflict"
     ],
-    "core.storage.teams.join_invitations": [
-      "get_capacity",
-      "prepare_external_invitation",
-      "reserve_capacity",
-      "start_invitation_execution",
-      "update_invitation"
-    ],
-    "core.storage.teams.join_receipts": [
-      "apply_member_leave_receipt",
-      "save_execution_receipt",
-      "update_invitation"
-    ],
-    "core.storage.teams.join_requests": [
-      "create_join_request",
-      "create_retry_join_request",
-      "get_join_request",
-      "get_pending_join_items",
-      "list_join_items",
-      "mark_join_item",
-      "summarize_join_execution",
-      "update_join_request"
-    ],
-    "core.storage.teams.join_snapshots": [
-      "apply_sync_snapshot",
-      "update_invitation"
-    ],
-    "core.storage.teams.joins": [
-      "accept_join_item",
-      "accept_join_window",
-      "apply_member_leave_receipt",
-      "apply_sync_snapshot",
-      "create_join_request",
-      "create_retry_join_request",
-      "get_capacity",
-      "get_join_request",
-      "get_pending_join_items",
-      "list_join_items",
-      "mark_join_item",
-      "prepare_external_invitation",
-      "reserve_capacity",
-      "save_execution_receipt",
-      "start_invitation_execution",
-      "summarize_join_execution",
-      "update_invitation",
-      "update_join_request"
-    ],
-    "core.storage.teams.member_actions": [
-      "apply_member_role_receipt",
-      "find_member_leave_receipt"
-    ],
-    "core.storage.teams.member_removal": [
-      "apply_member_remove_receipt",
-      "find_member_remove_receipt"
-    ],
     "core.storage.teams.notifications": [
+      "TeamSubscription",
       "channel",
       "listen",
       "next_delay",
       "wait_for_change"
     ],
-    "core.storage.teams.outbox_queue": [
-      "claim_outbox",
-      "complete_outbox",
-      "enqueue_outbox",
-      "release_outbox"
-    ],
-    "core.storage.teams.preview": [
-      "snapshot",
-      "summary"
-    ],
     "core.storage.teams.reads": [
-      "find_member_leave_receipt",
-      "get_account_memberships",
       "get_account_states",
       "get_invitation",
-      "get_member",
-      "get_team",
-      "list_invitations",
-      "list_members",
-      "list_teams"
+      "list_invitations"
     ],
     "core.storage.teams.repository": [
-      "accept_join_item",
-      "accept_join_window",
       "apply_member_leave_receipt",
       "apply_member_remove_receipt",
       "apply_member_role_receipt",
@@ -2285,7 +1083,6 @@
       "complete_outbox",
       "create_join_request",
       "create_probe",
-      "create_retry_join_request",
       "delete_team",
       "enqueue_outbox",
       "find_auth_context",
@@ -2293,46 +1090,24 @@
       "find_member_remove_receipt",
       "get_account_memberships",
       "get_account_states",
-      "get_auth_context",
       "get_capacity",
       "get_invitation",
-      "get_join_request",
       "get_member",
-      "get_pending_join_items",
       "get_probe",
       "get_team",
       "init",
       "list_invitations",
       "list_join_items",
       "list_members",
-      "list_teams",
-      "mark_join_item",
       "patch_team",
-      "prepare_external_invitation",
       "put_auth_context",
       "release_outbox",
-      "request_receipt",
-      "reserve_capacity",
-      "reset_ready",
       "save_execution_receipt",
-      "save_request_receipt",
       "start_invitation_execution",
-      "summarize_join_execution",
-      "table",
       "update_invitation",
-      "update_join_request",
       "update_probe",
       "update_team_observation",
-      "update_team_runtime",
       "write_scope"
-    ],
-    "core.storage.teams.request_outbox": [
-      "claim_outbox",
-      "complete_outbox",
-      "enqueue_outbox",
-      "release_outbox",
-      "request_receipt",
-      "save_request_receipt"
     ],
     "core.storage.teams.schema": [
       "init",
@@ -2346,13 +1121,6 @@
     ],
     "core.storage.teams.work_unit": [
       "unit"
-    ],
-    "core.storage.teams.workspace_writes": [
-      "bind_team",
-      "delete_team",
-      "patch_team",
-      "update_team_observation",
-      "update_team_runtime"
     ]
   }
 }
