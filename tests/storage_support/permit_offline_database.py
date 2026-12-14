@@ -82,5 +82,3 @@ class _AdmissionDatabase(_Database):
             payload = self.named_parameters["metadata"] if self.named_parameters is not None else params[-1]
             self.ticket = (json.loads(payload) if isinstance(payload, str) else payload).get("settlement_ticket")
             self.claimed_before_insert = self.claimed
-
-

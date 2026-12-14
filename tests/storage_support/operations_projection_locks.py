@@ -113,7 +113,8 @@ class ProjectionLockRace:
                 self.observed_paths.append("投影请求 Run")
                 self.projection_requests_run.set()
             result = real_execute(cursor, query, params, **kwargs)
-            if self.scenario == "runtime" and role == "runtime" and "for update of r" in sql:
+            if (self.scenario == "runtime" and role == "runtime" and "for update of" in sql
+                    and common._table("operation_runs").replace('"', '').casefold() in sql):
                 self.observed_paths.append("运行时持有 Run")
                 self.runtime_locked_run.set()
                 self._await(self.projection_requests_run, "投影没有进入真实 Run 修复")
