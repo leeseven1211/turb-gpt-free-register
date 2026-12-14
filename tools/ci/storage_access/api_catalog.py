@@ -98,7 +98,8 @@ def check_symbol(root: Path, module: str, name: str, seen=None):
                     target, factory = canonical(root, origin)
                     if isinstance(factory, ast.ClassDef):
                         inspect_wrapper(root, target, factory, constructor_taint(factory, value, aliases))
-                    low_result = alias.split(".")[0] in DRIVERS or ".orm." in alias or ".models." in alias
+                    # ORM辅助函数可返回已加载dict/计数；仅模型构造、驱动工厂等原始能力失败。
+                    low_result = alias.split(".")[0] in DRIVERS or (isinstance(factory, ast.ClassDef) and any(part in {"orm", "models"} for part in target.split(".")))
                     if low_result or isinstance(called, ast.Attribute) and called.attr in {"connect", "_connect", "cursor", "transaction", "Session", "session_scope"}:
                         raise CatalogError(f"公开 API 返回原始句柄：{full}")
         if isinstance(declaration, ast.ClassDef) and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
