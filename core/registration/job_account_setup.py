@@ -128,7 +128,9 @@ def _submit_registration_account_setup(
             operation_task_store.link_registration_setup_parent(
                 task_id=int(queued["task_id"]), job_id=int(source["id"]), parent_task_id=int(parent["id"]),
             )
-        db._patch_job(int(source["id"]), {"registration_account_task_id": int(queued["task_id"])})
+        from core.storage.registration.job_commands import link_account_setup_task
+
+        link_account_setup_task(int(source["id"]), task_id=int(queued["task_id"]), repository=db)
     return {
         **queued, "ok": accepted or busy, "status": 200 if accepted or busy else 409,
         "created": accepted and not bool(queued.get("reused")),

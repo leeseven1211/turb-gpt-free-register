@@ -5,6 +5,7 @@ from typing import Any
 import contextvars
 
 from core.registration.debug_bindings import api
+from core.registration.debug_session import RegistrationDebugSession
 
 
 def activate_for_job(job: dict) -> contextvars.Token | None:
@@ -50,7 +51,7 @@ def deactivate_for_job(token: contextvars.Token | None, status: str = "") -> Non
             api._CURRENT_SESSION.set(None)
 
 
-def current_session() -> api.RegistrationDebugSession | None:
+def current_session() -> RegistrationDebugSession | None:
     return api._CURRENT_SESSION.get()
 
 

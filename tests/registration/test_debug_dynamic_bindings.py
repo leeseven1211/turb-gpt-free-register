@@ -35,3 +35,13 @@ def test_artifact_budget_updates_the_shared_state_owned_by_original_entry(tmp_pa
         assert debug._BUDGET_CACHE_BYTES == 19
         assert debug._cached_artifact_size() == 19
         size.assert_called_once_with(tmp_path)
+
+
+def test_exported_class_annotations_preserve_legacy_names_and_runtime_resolution():
+    import inspect
+    from typing import get_type_hints
+
+    assert inspect.signature(debug.current_session).return_annotation == "RegistrationDebugSession | None"
+    assert get_type_hints(debug.current_session)["return"] == debug.RegistrationDebugSession | None
+    assert get_type_hints(debug._RoxyTargetCollector.__init__)["owner"] is debug.RoxyCDPCollector
+    assert get_type_hints(debug.RoxyCDPCollector.__init__)["session"] is debug.RegistrationDebugSession

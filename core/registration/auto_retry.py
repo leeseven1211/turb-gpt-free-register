@@ -84,7 +84,7 @@ def run_once(*, now: datetime | None = None) -> dict:
         return {"enabled": False, "started": 0, "stopped": 0}
     now = now or datetime.now(timezone.utc)
     from core.registration import service
-    from core.storage.registration import jobs_repository as db
+    from core.storage.registration import job_commands, jobs_repository as db
 
     started = 0
     stopped = 0
@@ -98,24 +98,27 @@ def run_once(*, now: datetime | None = None) -> dict:
             result = service.retry_job(job_id)
         except Exception as exc:  # noqa: BLE001 - 单个任务失败不能中断扫描
             logger.warning("[自动重试] job=%s 触发失败：%s", job_id, f"{type(exc).__name__}: {exc}")
-            db._patch_job(job_id, {
-                "auto_retry_count": count,
-                "auto_retry_last_error": f"{type(exc).__name__}: {exc}"[:300],
-            })
+            job_commands.record_auto_retry_failure(
+                job_id, count=count, error=f"{type(exc).__name__}: {exc}"[:300], repository=db,
+            )
             continue
         ok = bool(isinstance(result, dict) and result.get("ok"))
-        patch = {"auto_retry_count": count, "auto_retry_at": now.isoformat(timespec="seconds")}
+        retried_at = now.isoformat(timespec="seconds")
+        disabled = False
         if ok:
             started += 1
-            patch["auto_retry_last_result"] = "started"
+            outcome = "started"
         else:
             reason = str((result or {}).get("error") or "")[:300]
-            patch["auto_retry_last_result"] = reason or "rejected"
+            outcome = reason or "rejected"
             if count >= max_attempts or result is None:
-                patch["auto_retry_disabled"] = True
+                disabled = True
                 stopped += 1
         try:
-            db._patch_job(job_id, patch)
+            job_commands.record_auto_retry_result(
+                job_id, count=count, retried_at=retried_at,
+                outcome=outcome, disabled=disabled, repository=db,
+            )
         except Exception:
             logger.warning("[自动重试] job=%s 统计写入失败", job_id)
     if started or stopped:

@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from core.registration.debug_bindings import api
+from core.registration.debug_session import RegistrationDebugSession
 
 
 class RoxyCDPCollector:
     """通过 Roxy debuggerAddress 旁路监听所有页面/worker Target。"""
 
-    def __init__(self, session: api.RegistrationDebugSession, debugger_address: str):
+    def __init__(self, session: RegistrationDebugSession, debugger_address: str):
         self.session = session
         self.data_saver = None
         self.public_asset_cache = None

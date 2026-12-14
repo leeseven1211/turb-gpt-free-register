@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import OrderedDict, defaultdict, deque
 
 from core.registration.debug_bindings import api
+from core.registration.debug_cdp import RoxyCDPCollector
 from core.registration.debug_cdp_responses import TargetResponseHandling
 from core.registration.debug_cdp_requests import TargetRequestHandling
 from core.registration.debug_cdp_events import TargetEventHandling

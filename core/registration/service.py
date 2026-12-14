@@ -244,10 +244,9 @@ def _execute_queued_job(job: dict) -> None:
 
 def _enqueue_job(job_id: int, *, account_task_id: int | None = None) -> None:
     """持久保存依赖关系后开放派发，避免其他进程读到尚未完成的入队。"""
-    if not db._patch_job(int(job_id), {
-        "registration_dispatch_ready": True,
-        "registration_account_task_id": account_task_id,
-    }):
+    from core.storage.registration.job_commands import mark_dispatch_ready
+
+    if not mark_dispatch_ready(job_id, account_task_id=account_task_id, repository=db):
         raise RuntimeError("注册任务入队记录不存在")
     start_dispatcher()
     notify_dispatch()
