@@ -5,13 +5,13 @@ from unittest import TestCase
 from unittest.mock import MagicMock, patch
 import uuid
 
-import psycopg
 
 from core.operations.settlement_contracts import SettlementDomain
 from core.storage import postgres, records
 from core.storage.operations import common, legacy_task_store, registration_completion, runtime, store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import operations_captured_reads as fixture
 
 
 def account_row():
@@ -160,50 +160,18 @@ class CapturedRecordReadPostgresTests(PostgresTestCase):
             trigger="test", source_system="webui_runtime", resource_family="registration_completion",
             data={"registration_completion": True, "steps": ["password"]},
         )
-        with store._connect() as conn, conn.cursor() as cur:
-            unique = uuid.uuid4().hex
-            cur.execute(f"""INSERT INTO {store._table('operation_tasks')}
-                (task_uuid,source_system,source_id,task_type,target_type,requested_action,status,account_id)
-                VALUES (%s,'registration_chains',%s,'registration_resume','account','registration_resume','waiting',%s)
-                RETURNING id""", (unique, unique, account_id))
-            parent_id = cur.fetchone()["id"]
-            cur.execute(f"""INSERT INTO {store._table('operation_runs')}
-                (run_uuid,task_id,run_no,source_system,source_id,status,data)
-                VALUES (%s,%s,1,'registration_jobs',%s,'waiting',%s::jsonb) RETURNING id""",
-                (unique, parent_id, str(job_id), common._json({"completion_handoff": {"task_id": child["id"]}})))
-            parent_run_id = cur.fetchone()["id"]
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET last_run_id=%s WHERE id=%s",
-                        (parent_run_id, parent_id))
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='running' WHERE id=%s",
-                        (child["run"]["id"],))
-        domain = SettlementDomain(postgres.database_url(), self.schema, self.schema, "test-captured")
-        queries = []
-        execute = psycopg.Cursor.execute
-
-        def traced(cursor, query, *args, **kwargs):
-            queries.append(str(query))
-            return execute(cursor, query, *args, **kwargs)
-
+        parent_id = fixture.create_waiting_registration_parent(account_id, job_id, child)
+        domain = fixture.captured_settlement_domain(self.schema)
         with patch.dict(os.environ, {"TURB_DB_SCHEMA": "test_unrelated_domain",
                                     "OPERATION_TASK_DB_SCHEMA": "test_unrelated_domain"}), \
              patch.object(records, "_READY_KEY", "another-domain"), \
              patch.object(records, "init", side_effect=AssertionError("captured read attempted record migration")), \
-             patch.object(psycopg.Cursor, "execute", traced), common.settlement_scope(domain):
+             fixture.trace_captured_queries() as queries, common.settlement_scope(domain):
             token = runtime.acquire_account_lease(account_id, child["run"]["id"])
             self.assertTrue(token)
-            with store._connect() as conn, conn.cursor() as cur:
-                # Match settlement's already-held business/account lock.
-                cur.execute(f"SELECT id FROM {postgres.qualified(records.ACCOUNTS.name)} WHERE id=%s FOR UPDATE",
-                            (account_id,))
-                cur.fetchone()
-                result = runtime.finish_run(
-                    child["run"]["id"], status="success", lease_token=token, _settlement_conn=conn,
-                )
-                self.assertEqual("success", result["status"])
-                cur.execute(f"SELECT status FROM {store._table('operation_tasks')} WHERE id=%s", (parent_id,))
-                self.assertEqual("success", cur.fetchone()["status"])
-                cur.execute(f"SELECT count(*) AS n FROM {store._table('account_operation_leases')} WHERE run_id=%s",
-                            (child["run"]["id"],))
-                self.assertEqual(0, cur.fetchone()["n"])
+            result, parent_status, leases = fixture.finish_captured_run(account_id, child, parent_id, token, domain)
+            self.assertEqual("success", result["status"])
+            self.assertEqual("success", parent_status)
+            self.assertEqual(0, leases)
         self.assertFalse(any(query.lstrip().upper().startswith(("CREATE", "ALTER")) for query in queries))
         self.assertTrue(all("test_unrelated_domain" not in query for query in queries))

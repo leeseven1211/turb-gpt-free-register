@@ -3,7 +3,8 @@ from core.teams import execution_common
 from core.storage.operations import common, store
 from tests.operations.test_task_center_queries import client
 from tests.support_pg import PostgresTestCase
-from tools.migrations.migrate_operation_diagnostic_indexes import INDEX_PATHS, migrate
+from tests.storage_support import operations_diagnostic_pages as fixture
+from tools.migrations.migrate_operation_diagnostic_indexes import migrate
 
 
 class DiagnosticFilterStoreTests(PostgresTestCase):
@@ -25,9 +26,7 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
         store.reset_ready()
         store.init()
         # 同类用例共享 schema，索引定义须逐用例隔离。
-        with common._connect() as conn:
-            for name in INDEX_PATHS:
-                conn.execute(f"DROP INDEX IF EXISTS {common._table(name)}")
+        fixture.reset_diagnostic_indexes()
 
     def create_failure(self, *, diagnostic=True):
         task = store.create_runtime_task(task_type='twofa_setup', account_id=None, email='diag-filter@example.test', trigger='test')
@@ -42,8 +41,7 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
         ready = self.create_failure()
         legacy = self.create_failure(diagnostic=False)
         source_changed = self.create_failure()
-        with common._connect() as conn:
-            conn.execute(f"UPDATE {common._table('operation_runs')} SET error_message='源已更改' WHERE id=%s", (source_changed['run']['id'],))
+        fixture.change_run_source_message(source_changed["run"]["id"])
         http = client()
         result = http.get('/api/operations?reason_code=twofa_prior_activation_unconfirmed&include_diagnostic_facets=1&include_batches=0').get_json()
         self.assertEqual({ready['id'], legacy['id'], source_changed['id']}, {row['id'] for row in result['items']})
@@ -73,25 +71,17 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
         self.assertTrue(migrate('verify')['ready'])
         self.assertTrue(migrate('apply')['ready'])
         self.create_failure()
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute('SET LOCAL enable_seqscan=off')
-            cur.execute(f"EXPLAIN (FORMAT JSON) SELECT task_id FROM {common._table('operation_runs')} "
-                        "WHERE diagnostic IS NOT NULL AND diagnostic #>> '{primary,reason_code}'=%s",
-                        ('twofa_prior_activation_unconfirmed',))
-            plan = str(cur.fetchone())
+        plan = fixture.diagnostic_reason_query_plan()
         self.assertIn('idx_operation_runs_diagnostic_reason', plan)
 
     def test_wrong_column_expression_is_rejected_in_real_catalog(self):
-        with common._connect() as conn:
-            conn.execute(f"CREATE INDEX idx_operation_runs_diagnostic_reason ON {common._table('operation_runs')} "
-                         "((result_summary #>> '{primary,reason_code}'),task_id,run_no DESC,id DESC) WHERE diagnostic IS NOT NULL")
+        fixture.create_mismatched_diagnostic_index()
         self.assertFalse(migrate('verify')['ready'])
         with self.assertRaisesRegex(RuntimeError, '诊断索引定义不匹配'):
             migrate('apply')
 
     def test_diagnostic_pages_are_bounded_and_keep_historical_big_ids(self):
         from unittest.mock import patch
-        from psycopg.types.json import Jsonb
 
         http = client()
         for number, kind in enumerate(('task_results', 'child_runs')):
@@ -103,18 +93,7 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
                 summary = ({'item_pages': {str(index // 100): items[index:index + 100]
                                           for index in range(0, len(items), 100)}}
                            if kind == 'task_results' else {'child_tasks': items})
-                with common._connect() as conn:
-                    conn.execute(f"INSERT INTO {common._table('operation_tasks')} "
-                        "(id,task_uuid,source_system,source_id,task_type,target_type,requested_action,status,last_run_id) "
-                        "VALUES (%s,%s,'native_operations',%s,'account_completion','account','test','failed',%s)",
-                        (task_id, f'page-task-{task_id}', str(task_id), run_id + 1))
-                    for offset, result in enumerate((summary, {'child_tasks': [{'ordinal': '新Run'}],
-                                                              'item_pages': {'0': [{'ordinal': '新Run'}]}})):
-                        conn.execute(f"INSERT INTO {common._table('operation_runs')} "
-                            "(id,run_uuid,task_id,run_no,source_system,source_id,status,result_summary) "
-                            "VALUES (%s,%s,%s,%s,'native_operations',%s,'failed',%s)",
-                            (run_id + offset, f'page-run-{run_id + offset}', task_id, offset + 1,
-                             str(run_id + offset), Jsonb(result)))
+                fixture.create_historical_page_runs(task_id, run_id, summary)
                 path = f'/api/operations/{task_id}/runs/{run_id}/diagnostic-items?kind={kind}'
                 with (patch.object(store, 'get_task', side_effect=AssertionError('不得读取全量详情')),
                       patch.object(store, 'get_run_progress', side_effect=AssertionError('不得读取进度事件'))):
@@ -136,15 +115,12 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
                     self.assertEqual(400, http.get(path + invalid).status_code)
 
     def test_named_child_references_keep_saved_run_and_merge_one_child_result(self):
-        from psycopg.types.json import Jsonb
 
         task = self.create_failure(diagnostic=False)
         summary = {'child_tasks': {'a': {'task_id': 21, 'run_id': 31, 'status': 'running'}},
                    'refresh_at': {'task_id': 22, 'run_id': 32}, 'codex': {'task_id': 22, 'run_id': 999},
                    'child_result': {'task_id': 21, 'run_id': 31, 'error_code': 'saved_failure'}, 'child_status': 'failed'}
-        with common._connect() as conn:
-            conn.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=%s WHERE id=%s",
-                         (Jsonb(summary), task['run']['id']))
+        fixture.replace_run_summary(task["run"]["id"], summary)
         page = client().get(f"/api/operations/{task['id']}/runs/{task['run']['id']}/diagnostic-items?kind=child_runs").get_json()
         self.assertEqual(2, page['total'])
         self.assertEqual([('21', '31'), ('22', '32')], [(item['task_id'], item['run_id']) for item in page['items']])
@@ -154,7 +130,6 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
     def test_team_producer_detail_refs_read_exact_fixed_child_slots(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from psycopg.types.json import Jsonb
         from core.teams import execution
 
         http = client()
@@ -190,23 +165,13 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
                             result = execution._join(ctx)
                 ref = result.as_dict()["diagnostic"]["aggregate"]["detail_ref"]
                 self.assertEqual({"kind": "child_runs", "task_id": str(parent_id), "run_id": str(parent_run)}, ref)
-                with common._connect() as conn:
-                    conn.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=%s,data=%s,status='failed' WHERE id=%s",
-                                 (Jsonb(result.summary), Jsonb(parent_data), parent_run))
-                    conn.execute(f"UPDATE {common._table('operation_runs')} SET status='failed',result_summary=%s WHERE id=%s",
-                                 (Jsonb(child_value["result_summary"]), child_run))
-                    # 新子 Run 不改变旧父绑定；分页不能读取该 Task 的最新 Run。
-                    conn.execute(f"INSERT INTO {common._table('operation_runs')} "
-                        "(run_uuid,task_id,run_no,source_system,source_id,status,data,result_summary) "
-                        f"SELECT run_uuid||'-new',task_id,run_no+1,source_system,source_id||'-new','success',data,'{{}}' "
-                        f"FROM {common._table('operation_runs')} WHERE id=%s", (child_run,))
+                fixture.save_bound_team_child_results(parent_run, child_run,
+                    summary=result.summary, parent_data=parent_data, child_summary=child_value["result_summary"])
                 path = f"/api/operations/{parent_id}/runs/{parent_run}/diagnostic-items?kind=child_runs"
                 page = http.get(path).get_json()
                 self.assertEqual(1, page["total"])
                 self.assertEqual((str(child_id), str(child_run), "failed"),
                     (page["items"][0]["task_id"], page["items"][0]["run_id"], page["items"][0]["status"]))
                 conflict_key = "coordinator_run_id" if slot == "identity" else "intent_fence"
-                with common._connect() as conn:
-                    conn.execute(f"UPDATE {common._table('operation_runs')} SET data=%s WHERE id=%s",
-                                 (Jsonb({**child_data, conflict_key: 99999}), child_run))
+                fixture.replace_child_identity_data(child_run, {**child_data, conflict_key: 99999})
                 self.assertEqual(0, http.get(path).get_json()["total"])

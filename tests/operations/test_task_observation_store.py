@@ -1,39 +1,17 @@
 """统一步骤、事件与日志的存储回归。"""
 import os
-from pathlib import Path
-import tempfile
 from unittest.mock import patch
 
 from core import db, operation_task_store
 from core.operations import run_log as task_run_log
 from core.storage.operations import legacy_task_store
-from tests.support_pg import PostgresTestCase
+from tests.operations.support_task_observation import TaskObservationFixture
+from tests.storage_support import operations_observation_facts as fixture
 from tests.support_settlement import install_native_settlement_fixture
 
 
-class TaskObservationStoreTests(PostgresTestCase):
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        self.patches = [
-            patch.object(task_run_log, "_LOG_ROOT", root),
-            patch.object(task_run_log, "_TASK_LOG_ROOT", root / "tasks"),
-            patch.object(legacy_task_store, "_SCHEMA", self.schema),
-        ]
-        for item in self.patches:
-            item.start()
-        legacy_task_store.init()
-        operation_task_store.reset_ready()
-        operation_task_store.init()
+class TaskObservationStoreTests(TaskObservationFixture):
 
-    def tearDown(self):
-        fixture = getattr(self, "settlement_fixture", None)
-        if fixture is not None:
-            fixture.close()
-        task_run_log.clear_current_context()
-        for item in reversed(self.patches):
-            item.stop()
-        self.directory.cleanup()
 
     def test_native_event_and_log_share_identity_and_failure_location(self):
         task = operation_task_store.create_runtime_task(task_type="token_refresh", account_id=4001, email="native@example.test", trigger="test")
@@ -151,15 +129,7 @@ class TaskObservationStoreTests(PostgresTestCase):
                         "primary": {"reason_code": "internal.storage"}},
         )
         self.assertEqual(corrected["diagnostic"], operation_task_store.get_run(run["id"])["diagnostic"])
-        from core.storage.operations.diagnostic_revisions import prepare_diagnostic_proposal_cur, apply_diagnostic_correction_cur
-        with operation_task_store._connect() as conn, conn.cursor() as cur:
-            manual = prepare_diagnostic_proposal_cur(
-                cur, run_id=run["id"], observation={"origin": "correction", "primary": {"reason_code": "internal.storage"}},
-                rule_id="verified_manual", reason="已核验人工诊断",
-            )
-            self.assertEqual("applied", apply_diagnostic_correction_cur(
-                cur, proposal=manual, change_key="legacy-observation-manual",
-            )["status"])
+        self.assertEqual("applied", fixture.apply_legacy_observation_correction(run["id"])["status"])
         saved_manual = operation_task_store.get_run(run["id"])
         record_legacy_observation(
             legacy_id, stage="twofa", message="相同正式观察重放",

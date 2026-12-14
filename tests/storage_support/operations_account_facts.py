@@ -43,3 +43,14 @@ def measure_account_preflight_reads():
 
     with patch.object(Cursor, "execute", count_reads):
         yield reads
+
+
+def initialize_records():
+    require_isolated()
+    records.init()
+
+
+def reset_records():
+    require_isolated()
+    records.reset_ready()
+    records.init()

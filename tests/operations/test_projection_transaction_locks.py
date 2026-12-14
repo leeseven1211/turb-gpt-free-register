@@ -3,17 +3,18 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from unittest.mock import patch
 
-from core.storage import records, registration
+from core.storage import registration
 from core.storage.operations import projection, runtime, store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import operations_account_facts as account_fixture
 from tests.storage_support import operations_projection_locks as fixture_support
 
 
 class ProjectionTransactionLockTests(PostgresTestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {"OPERATION_TASK_DB_SCHEMA": self.schema}))
-        records.init()
+        account_fixture.initialize_records()
         registration.reset_ready()
         registration.init()
         store.reset_ready()

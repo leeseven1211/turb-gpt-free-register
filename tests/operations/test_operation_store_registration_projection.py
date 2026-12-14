@@ -1,11 +1,12 @@
 """注册与历史任务的兼容投影。"""
 import json
 from core import account_task_store, db, operation_task_store
-from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import store as operation
 from core.storage import registration
 from tests.operations.support_operation_store import OperationStoreFixture
 from tests.storage_support import record_fixtures
+from tests.storage_support import operations_registration_facts as fixture
+from tests.storage_support import operations_retention_facts as retention_fixture
 
 
 class OperationTaskStoreTests(OperationStoreFixture):
@@ -44,9 +45,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
             self.assertIn(int(task["id"]), [row["id"] for row in filtered["items"]])
             batch_result = next(row for row in operation_task_store.list_batches() if row["id"] == batch["id"])
             self.assertEqual(1, batch_result["failed_count"])
-            with postgres_store.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {postgres_store.qualified('operation_tasks')} SET completed_at=now() - interval '8 days' WHERE id=%s", (int(task["id"]),))
-                cur.execute(f"UPDATE {postgres_store.qualified('operation_runs')} SET completed_at=now() - interval '8 days' WHERE id=%s", (run_id,))
+            retention_fixture.age_terminal_tasks([task["id"]], include_runs=True)
             operation_task_store.cleanup_terminal_history(retention_days=7, limit=100, archive=lambda snapshot: None)
             self.assertIsNotNone(operation_task_store.get_task(int(task["id"])))
             retried = operation_task_store.retry_runtime_task(int(task["id"]))
@@ -117,9 +116,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         )
         retry = operation_task_store.retry_runtime_task(int(task["id"]))
         operation_task_store.finish_run(int(retry["id"]), status="success")
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres_store.qualified('operation_tasks')} SET completed_at=now() - interval '8 days' WHERE id=%s", (int(task["id"]),))
-            cur.execute(f"UPDATE {postgres_store.qualified('operation_runs')} SET completed_at=now() - interval '8 days' WHERE task_id=%s", (int(task["id"]),))
+        retention_fixture.age_terminal_tasks([task["id"]], include_runs=True)
         archived = []
         operation_task_store.cleanup_terminal_history(retention_days=7, limit=100, archive=lambda snapshot: archived.append(snapshot))
         self.assertIsNotNone(operation_task_store.get_task(int(task["id"])))
@@ -177,13 +174,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         operation_task_store.sync_registration_job(job_id)
         operation_task_store.sync_registration_job(job_id)
 
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT id FROM {postgres_store.qualified('operation_tasks')} "
-                "WHERE source_system='registration_chains' AND source_id=%s",
-                (f"{job_id}:registration",),
-            )
-            task_id = int(cur.fetchone()[0])
+        task_id = fixture.registration_chain_task_id(job_id)
         detail = operation_task_store.get_task(task_id, include_events=False)
         self.assertEqual("confirmed", detail["attempt"]["remote_identity_state"])
         self.assertEqual("request_unknown", detail["attempt"]["remote_account_state"])
@@ -237,17 +228,8 @@ class OperationTaskStoreTests(OperationStoreFixture):
             page_size=10, q=str(account_id), task_type="registration",
         )["items"][0]
         expected_updated_at = "2026-08-26T10:00:00+00:00"
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_tasks')} SET updated_at=%s WHERE id=%s",
-                (expected_updated_at, int(registration["id"])),
-            )
+        fixture.set_task_updated_at(registration["id"], expected_updated_at)
 
         operation_task_store.sync_registration_job(job_id)
 
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT updated_at FROM {postgres_store.qualified('operation_tasks')} WHERE id=%s",
-                (int(registration["id"]),),
-            )
-            self.assertEqual(expected_updated_at, cur.fetchone()[0].isoformat())
+        self.assertEqual(expected_updated_at, fixture.task_updated_at(registration["id"]))

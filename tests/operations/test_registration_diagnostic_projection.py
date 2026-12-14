@@ -3,10 +3,11 @@ from unittest.mock import patch
 
 from core import account_task_store
 from core.operations.diagnostics.adapters.registration import registration_diagnostic_source, registration_observation
-from core.storage import records, registration
+from core.storage import registration
 from core.storage.operations import common, projection, store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import operations_registration_diagnostics as fixture
 
 
 class RegistrationDiagnosticProjectionTests(PostgresTestCase):
@@ -65,17 +66,11 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
                 old_job, diagnostic=old_diagnostic,
                 expected_registration_run={**old_source, "execution_id": new_source["execution_id"]},
             )["reason"])
-            with common._connect() as conn:
-                conn.execute(f"UPDATE {common._table('registration_runs')} "
-                             "SET result_summary=jsonb_set(result_summary,'{registration_diagnostics,http_status}','401') "
-                             "WHERE id=%s", (old_source["id"],))
+            fixture.change_source_http_status(old_source["id"], 401)
             self.assertEqual("source_changed", store.refresh_registration_diagnostic(
                 old_job, diagnostic=old_diagnostic, expected_registration_run=old_source,
             )["reason"])
-            with common._connect() as conn:
-                conn.execute(f"UPDATE {common._table('registration_runs')} "
-                             "SET result_summary=jsonb_set(result_summary,'{registration_diagnostics,http_status}','403') "
-                             "WHERE id=%s", (old_source["id"],))
+            fixture.change_source_http_status(old_source["id"], 403)
             for job, source, diagnostic in (
                 (new_job, new_source, new_diagnostic), (old_job, old_source, old_diagnostic),
             ):
@@ -112,17 +107,13 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         self.assertFalse(store.refresh_registration_diagnostic(
             old_job, diagnostic=old_diagnostic, expected_registration_run=old_source, expected_revision=1,
         )["updated"])
-        with common._connect() as conn:
-            conn.execute(f"UPDATE {common._table('registration_runs')} "
-                         "SET result_summary=jsonb_set(result_summary,'{registration_diagnostics,http_status}','429') "
-                         "WHERE id=%s", (old_source["id"],))
+        fixture.change_source_http_status(old_source["id"], 429)
         detail = current()
         self.assertEqual("ready", detail["diagnostic_state"])
         historical = next(run for run in detail["runs"] if run["id"] == old["id"])
         self.assertEqual("ready", historical["diagnostic_state"])
         self.assertEqual(old["diagnostic"], historical["diagnostic"])
         self.assertEqual(1, store.get_run(old["id"])["diagnostic_revision"])
-
 
 
     def test_ordinary_sync_refreshes_changed_result_and_replays_without_new_revision(self):
@@ -148,10 +139,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         self.assertEqual("success", updated["diagnostic"]["basis"]["terminal_status"])
         self.assertIsNone(updated["diagnostic"]["primary"])
         self.assertEqual(2, updated["diagnostic_revision"])
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT before_diagnostic,after_diagnostic FROM {common._table('operation_diagnostic_revisions')} "
-                        "WHERE run_id=%s", (run_id,))
-            audit, = cur.fetchall()
+        audit, = fixture.diagnostic_revision_audits(run_id)
         self.assertEqual(initial["diagnostic"], audit["before_diagnostic"])
         self.assertEqual(updated["diagnostic"], audit["after_diagnostic"])
         store.sync_registration_job(job)
@@ -177,15 +165,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         self.assertFalse(store.refresh_registration_diagnostic(
             job, diagnostic=observed, expected_registration_run=expected_source,
         )["updated"])
-        from core.storage.operations.diagnostic_revisions import prepare_diagnostic_proposal_cur, apply_diagnostic_correction_cur
-        with common._connect() as conn, conn.cursor() as cur:
-            manual = prepare_diagnostic_proposal_cur(
-                cur, run_id=run_id, observation={"origin": "correction", "issues": [{"reason_code": "account.deactivated"}]},
-                rule_id="verified_manual", reason="已核验人工补充",
-            )
-            self.assertEqual("applied", apply_diagnostic_correction_cur(
-                cur, proposal=manual, change_key="registration-manual-proof",
-            )["status"])
+        self.assertEqual("applied", fixture.apply_verified_manual_diagnostic(run_id)["status"])
         saved_manual = store.get_run(run_id)
         self.assertFalse(store.refresh_registration_diagnostic(
             job, diagnostic=observed, expected_registration_run=expected_source,
@@ -212,9 +192,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         progress = store.get_registration_progress([job])[job]
         task = store.get_task(progress["operation_task_id"], include_events=False)
         run_id = task["last_run_id"]
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {common._table('operation_runs')} SET status='running' WHERE id=%s", (run_id,))
-            cur.execute(f"UPDATE {common._table('operation_tasks')} SET status='running' WHERE id=%s", (task["id"],))
+        fixture.mark_projected_task_running(task["id"], run_id)
         projection._project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
@@ -225,10 +203,9 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         self.assertEqual("protocol_post_otp_transport_failed", repaired["diagnostic"]["primary"]["reason_code"])
         self.assertEqual(str(run_id), repaired["diagnostic"]["scope"]["run_id"])
         self.assertEqual("failed", registration.get_run(source["id"])["status"])
-        self.assertEqual("合成原错误正文", records.get_row(records.JOBS, job)["error_message"])
+        self.assertEqual("合成原错误正文", record_fixtures.snapshot_registration_job(job)["error_message"])
 
     def test_history_preview_rejects_foreign_nested_registration_run_evidence(self):
-        from psycopg.types.json import Jsonb
         from core.operations import diagnostic_maintenance
 
         job, source, _ = self.make_terminal("history-identity")
@@ -242,9 +219,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
             summary = {"registration_diagnostics": {**facts, "scope": {
                 "run_id": expected_run, "execution_id": source["execution_id"], "attempt_id": source["attempt_id"],
             }}}
-            with common._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {common._table('registration_runs')} SET result_summary=%s WHERE id=%s",
-                            (Jsonb(summary), source["id"]))
+            fixture.replace_source_summary(source["id"], summary)
             preview = diagnostic_maintenance.preview_diagnostics([str(run_id)], batch_key=f"history-scope-{expected_run}")
             proposal = preview["manifest"]["entries"][0]["proposal"]
             self.assertEqual(expected_reason, proposal["after_diagnostic"]["primary"]["reason_code"])
