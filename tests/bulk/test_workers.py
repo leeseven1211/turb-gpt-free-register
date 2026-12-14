@@ -3,10 +3,10 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from core.bulk_operations import adapters, service
-from core.storage import records
 from core.storage.operations import bulk
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class WorkerLifecycleTests(TestCase):
@@ -148,8 +148,8 @@ class SelectionWorkerTests(PostgresTestCase):
         self.assertEqual("ready", bulk.get_selection(selection_id)["state"])
 
     def test_token_refresh_keeps_identity_projection_and_persists_real_preflight(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         account_id = record_fixtures.seed_accounts([{"email": "worker-preflight@example.test"}])[0]
         selected = bulk.create_selection(
             request_key="worker-identity-preflight", source={"kind": "ids", "ids": [account_id]},
@@ -174,8 +174,8 @@ class SelectionWorkerTests(PostgresTestCase):
         self.assertEqual("access_token_missing", frozen["targets"][0]["match_evidence"]["preflight"]["reason_code"])
 
     def test_plan_check_database_policy_persists_preflight_without_python_callback(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         account_id = record_fixtures.seed_accounts([{"email": "worker-plan-policy@example.test"}])[0]
         selected = bulk.create_selection(
             request_key="worker-plan-policy", source={"kind": "ids", "ids": [account_id]},

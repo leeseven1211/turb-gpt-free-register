@@ -12,10 +12,11 @@ import time
 import uuid
 from unittest.mock import patch
 
-from core.storage import records
-from core.storage.operations import bulk, bulk_common as common, bulk_selections
+from tests.storage_support import plan_freeze_sessions as sessions
+from core.storage.operations import bulk_common as common, bulk_selections
 from tests.bulk import test_plan_check_preflight_policy as policy_tests
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class PlanCheckPreflightConcurrencyTests(PostgresTestCase):
@@ -27,115 +28,35 @@ class PlanCheckPreflightConcurrencyTests(PostgresTestCase):
     rows = policy_tests.PlanCheckPreflightPolicyTests.rows
 
     def setUp(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
 
-    @contextmanager
-    def bounded_connection(self):
-        with common.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SET LOCAL lock_timeout='20s'")
-                cur.execute("SET LOCAL statement_timeout='30s'")
-            yield conn
 
     @contextmanager
     def insert_gate(self, selection_id):
-        suffix = uuid.uuid4().hex[:12]
-        function_name = f"policy_insert_gate_{suffix}"
-        trigger_name = f"policy_insert_gate_{suffix}"
-        key = (uuid.uuid4().int % 2147483647, uuid.uuid4().int % 2147483647)
-        with self.bounded_connection() as conn, conn.cursor() as cur:
-            cur.execute(f"""CREATE FUNCTION {common.table(function_name)}()
-                RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-                IF NEW.selection_id={int(selection_id)} THEN
-                    PERFORM pg_advisory_xact_lock({key[0]},{key[1]});
-                END IF;
-                RETURN NEW; END $$""")
-            cur.execute(f"""CREATE TRIGGER {trigger_name} BEFORE INSERT
-                ON {common.table('operation_selection_targets')} FOR EACH ROW
-                EXECUTE FUNCTION {common.table(function_name)}()""")
-        try:
-            with self.bounded_connection() as controller:
-                with controller.cursor() as cur:
-                    cur.execute("SELECT pg_advisory_lock(%s,%s)", key)
-                held = True
-
-                def release():
-                    nonlocal held
-                    if held:
-                        with controller.cursor() as cur:
-                            cur.execute("SELECT pg_advisory_unlock(%s,%s) AS released", key)
-                            self.assertTrue(cur.fetchone()["released"])
-                        held = False
-
-                try:
-                    yield controller, key, release
-                finally:
-                    # A failed probe can abort the transaction; the session
-                    # lock still belongs to us and must be released explicitly.
-                    if held:
-                        controller.rollback()
-                        with controller.cursor() as cur:
-                            cur.execute("SET LOCAL statement_timeout='30s'")
-                        release()
-        finally:
-            with self.bounded_connection() as conn, conn.cursor() as cur:
-                cur.execute(f"DROP TRIGGER {trigger_name} ON {common.table('operation_selection_targets')}")
-                cur.execute(f"DROP FUNCTION {common.table(function_name)}()")
+        with sessions.insert_gate(selection_id) as gate:
+            def release():
+                if gate.held:
+                    self.assertTrue(gate.release())
+            try:
+                yield gate, gate.key, release
+            finally:
+                if gate.held:
+                    gate.prepare_release_after_failure()
+                    release()
 
     @contextmanager
     def freeze_workers(self, selected):
-        states = []
-        local = threading.local()
-        connection_lock = threading.Lock()
-
-        @contextmanager
-        def connection():
-            state = local.state
-            with self.bounded_connection() as conn:
-                with connection_lock:
-                    state["connection"] = conn
-                    state["pid"] = conn.info.backend_pid
-                state["started"].set()
-                try:
-                    yield conn
-                finally:
-                    with connection_lock:
-                        state["connection"] = None
-
-        def start():
-            state = {"started": threading.Event(), "done": threading.Event(),
-                     "connection": None, "pid": None, "result": None, "error": None}
-
-            def run():
-                local.state = state
-                try:
-                    state["result"] = self.freeze(selected)
-                except BaseException as exc:
-                    state["error"] = exc
-                finally:
-                    state["done"].set()
-
-            state["thread"] = threading.Thread(target=run, name=f"policy-freeze-{uuid.uuid4().hex[:8]}")
-            states.append(state)
-            state["thread"].start()
-            self.assertTrue(state["started"].wait(8), "freeze did not open its database session")
-            return state
-
-        with patch.object(bulk_selections, "connect", connection):
+        with sessions.freeze_workers(selected, self.freeze) as workers:
+            def start():
+                state = workers.start()
+                self.assertTrue(state["started"].wait(8), "freeze did not open its database session")
+                return state
             try:
                 yield start
             finally:
-                # Cancellation is only cleanup after a failed assertion or
-                # unexpected timeout. The normal path releases the gate and
-                # awaits both real database results before reaching here.
-                with connection_lock:
-                    for state in states:
-                        if not state["done"].is_set() and state["connection"] is not None:
-                            state["connection"].cancel()
-                for state in states:
-                    state["thread"].join(timeout=35)
-                self.assertFalse(any(state["thread"].is_alive() for state in states),
+                workers.close()
+                self.assertFalse(workers.any_alive(),
                                  "freeze worker survived statement timeout and cleanup")
 
     def wait_for_lock(self, controller, worker, *, key=None, blocker_pid=None):
@@ -145,15 +66,8 @@ class PlanCheckPreflightConcurrencyTests(PostgresTestCase):
                 if worker["error"] is not None:
                     raise worker["error"]
                 self.fail("freeze completed before the required concurrent lock was observed")
-            with controller.cursor() as cur:
-                if key is not None:
-                    cur.execute("""SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=%s
-                        AND locktype='advisory' AND NOT granted AND classid=%s::oid
-                        AND objid=%s::oid AND objsubid=2) AS waiting""", (worker["pid"], *key))
-                else:
-                    cur.execute("SELECT %s=ANY(pg_blocking_pids(%s)) AS waiting", (blocker_pid, worker["pid"]))
-                if cur.fetchone()["waiting"]:
-                    return
+            if controller.waiting(worker["pid"], key=key, blocker_pid=blocker_pid):
+                return
             worker["done"].wait(.02)
         self.fail("did not observe the required PostgreSQL lock before timeout")
 
@@ -173,27 +87,12 @@ class PlanCheckPreflightConcurrencyTests(PostgresTestCase):
                 self.wait_for_lock(controller, worker, key=key)
                 # The INSERT statement is executing and its MVCC snapshot is
                 # already fixed. Commit new business facts on another session.
-                with self.bounded_connection() as writer, writer.cursor() as cur:
-                    self.assertNotEqual(worker["pid"], writer.info.backend_pid)
-                    self.assertNotEqual(controller.info.backend_pid, writer.info.backend_pid)
-                    cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)}
-                        SET data=jsonb_set(data,'{{access_token}}','\"\"'::jsonb) WHERE id=%s""", (ids[0],))
-                    self.assertEqual(1, cur.rowcount)
-                    cur.execute(f"""INSERT INTO {common.table('operation_tasks')}
-                        (task_uuid,source_system,source_id,task_type,target_type,account_id,requested_action)
-                        VALUES (%s,'policy-test',%s,'plan_check','account',%s,'plan_check') RETURNING id""",
-                                (identity, identity, ids[1]))
-                    task_id = cur.fetchone()["id"]
-                    cur.execute(f"""INSERT INTO {common.table('operation_runs')}
-                        (run_uuid,task_id,run_no,source_system,source_id,status,account_id,next_attempt_at)
-                        VALUES (%s,%s,1,'policy-test',%s,'waiting',%s,'2099-01-01T00:00:00Z') RETURNING id""",
-                                (identity, task_id, identity, ids[1]))
-                    blocker = cur.fetchone()["id"]
-                    records.insert_row(records.JOBS, {
-                        "job_uuid": uuid.uuid4().hex, "account_id": ids[2], "email": "",
-                        "status": "pending", "job_type": "registration",
-                        "created_at": "2026-10-15T10:00:00", "updated_at": "2026-10-15T10:00:00",
-                    }, conn=writer)
+                with sessions.concurrent_writer() as writer:
+                    self.assertNotEqual(worker["pid"], writer.backend_pid)
+                    self.assertNotEqual(controller.backend_pid, writer.backend_pid)
+                    self.assertEqual(1, writer.remove_token(ids[0]))
+                    blocker = writer.add_waiting_run(ids[1], identity)
+                    writer.add_registration(ids[2])
                 self.assertFalse(worker["done"].is_set())
                 release()
                 self.assertEqual("ready", self.completed_result(worker)["state"])
@@ -212,7 +111,7 @@ class PlanCheckPreflightConcurrencyTests(PostgresTestCase):
         # A later selection must observe all three committed changes. The old
         # selection remains an immutable statement snapshot, including replay.
         latest = self.selection(ids)
-        with patch.object(bulk_selections, "connect", self.bounded_connection):
+        with sessions.bounded_freeze_sessions():
             self.freeze(latest)
             self.freeze(selected)
         latest_parent, latest_targets = self.rows(latest)
@@ -248,12 +147,10 @@ class PlanCheckPreflightConcurrencyTests(PostgresTestCase):
         self.assertEqual(3, len({target["id"] for target in targets}))
         self.assertEqual([target["id"] for target in targets],
                          [target["match_evidence"]["preflight"]["target_id"] for target in targets])
-        with self.bounded_connection() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS total FROM {common.table('operation_selection_targets')}")
-            self.assertEqual(3, cur.fetchone()["total"])
-            cur.execute(f"SELECT last_value FROM {common.table('operation_selection_targets_id_seq')}")
-            self.assertEqual(max(target["id"] for target in targets), cur.fetchone()["last_value"])
+        count, last_value = sessions.selection_allocations()
+        self.assertEqual(3, count)
+        self.assertEqual(max(target["id"] for target in targets), last_value)
         before = self.rows(selected)
-        with patch.object(bulk_selections, "connect", self.bounded_connection):
+        with sessions.bounded_freeze_sessions():
             self.freeze(selected)
         self.assertEqual(before, self.rows(selected))

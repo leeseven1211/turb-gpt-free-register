@@ -1,14 +1,15 @@
 """同一列筛选在账号列表和固定名单中的集合对照。"""
-from core.storage.accounts import query as query_compiler
+from tests.storage_support import bulk_account_query_facts
 from core.accounts import query
-from core.storage import admin_repository as admin, records, postgres
+from core.storage import admin_repository as admin
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class AccountQueryTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        lifecycle.initialize_account_records()
         for n, (created, archived, promo, status) in enumerate([
             ("2026-09-30T23:59:59", False, "none", "success"),
             ("2026-10-01T00:00:00", False, "none", "success"),
@@ -24,10 +25,7 @@ class AccountQueryTests(PostgresTestCase):
 
     def _compare(self, **legacy):
         spec = query.from_legacy(**legacy)
-        where, params = query_compiler.compile_query(spec)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT a.id FROM {postgres.qualified('registered_accounts')} a WHERE {where} ORDER BY a.id DESC", params)
-            ids = [row[0] for row in cur.fetchall()]
+        ids = bulk_account_query_facts.compiled_account_ids(spec)
         listed = admin.list_accounts(admin.PageRequest(page_size=100, filters=legacy.get("filters", {})),
             **{key: value for key, value in legacy.items() if key != "filters"})
         self.assertEqual(ids, [row["id"] for row in listed["items"]])

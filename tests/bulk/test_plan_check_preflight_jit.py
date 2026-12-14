@@ -8,12 +8,13 @@ from __future__ import annotations
 from contextlib import contextmanager
 from unittest.mock import patch
 
-import psycopg
-from psycopg.pq import TransactionStatus
+from tests.storage_support import plan_jit_session as sessions
+
 
 from core.storage.operations import bulk, bulk_common as common, bulk_selections
 from tests.bulk import test_plan_check_preflight_policy as policy_tests
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class FreezeAborted(RuntimeError):
@@ -26,79 +27,22 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
     rows = policy_tests.PlanCheckPreflightPolicyTests.rows
 
     def setUp(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
 
     @staticmethod
-    def state(conn):
-        with conn.cursor() as cur:
-            cur.execute("SELECT current_setting('jit') AS jit, pg_backend_pid() AS pid")
-            return dict(cur.fetchone())
+    def state(session):
+        return session.state()
 
     @contextmanager
     def session(self, initial, *, plan_mode="auto"):
-        # Keep this exact physical connection until after commit/rollback has
-        # been checked; a fresh pool checkout could hide leaked settings.
-        with common.connect() as conn:
-            original = self.state(conn)
-            with conn.cursor() as cur:
-                cur.execute("SELECT current_setting('plan_cache_mode') AS mode")
-                original_mode = cur.fetchone()["mode"]
-                cur.execute("SELECT set_config('jit', %s, false), "
-                            "set_config('plan_cache_mode', %s, false)", (initial, plan_mode))
-            conn.commit()
-            threshold = conn.prepare_threshold
-            conn.prepare_threshold = 0
+        def assert_idle(status):
+            self.assertEqual(sessions.IDLE, status)
+        with sessions.session(initial, plan_mode=plan_mode, assert_idle=assert_idle) as pair:
+            yield pair
 
-            @contextmanager
-            def transaction():
-                self.assertEqual(TransactionStatus.IDLE, conn.info.transaction_status)
-                with conn.transaction():
-                    yield conn
-
-            try:
-                with patch.object(bulk_selections, "connect", transaction):
-                    yield conn, original["pid"]
-            finally:
-                conn.rollback()
-                with conn.cursor() as cur:
-                    cur.execute("SELECT set_config('jit', %s, false), "
-                                "set_config('plan_cache_mode', %s, false)",
-                                (original["jit"], original_mode))
-                conn.commit()
-                conn.prepare_threshold = threshold
-
-    @contextmanager
-    def observe_target_writes(self, conn, *, abort_after_write=False):
-        original_execute = psycopg.Cursor.execute
-        observations = []
-        target_table = common.table("operation_selection_targets")
-
-        def execute(cur, query, *args, **kwargs):
-            # Only locate the real write under test; never fake its result or
-            # infer the setting from SQL text. The probe uses a separate cursor
-            # on the same connection so RETURNING remains available to callers.
-            target_write = (cur.connection is conn and isinstance(query, str)
-                            and "INSERT INTO " + target_table in query)
-            if target_write:
-                with conn.cursor() as probe:
-                    original_execute(probe, "SELECT current_setting('jit') AS jit, pg_backend_pid() AS pid")
-                    before = dict(probe.fetchone())
-            result = original_execute(cur, query, *args, **kwargs)
-            if target_write:
-                with conn.cursor() as probe:
-                    original_execute(probe, "SELECT current_setting('jit') AS jit, pg_backend_pid() AS pid")
-                    after = dict(probe.fetchone())
-                observations.append((before, after))
-                if abort_after_write:
-                    # Make PostgreSQL abort the real transaction, rather than
-                    # merely raising a Python exception around a healthy one.
-                    with conn.cursor() as probe:
-                        original_execute(probe, "SELECT 1 / 0")
-            return result
-
-        with patch.object(psycopg.Cursor, "execute", execute):
-            yield observations
+    def observe_target_writes(self, session, *, abort_after_write=False):
+        return session.observe_writes(abort_after_write=abort_after_write)
 
     def assert_writes(self, observations, *, jit, pid):
         self.assertTrue(observations, "no actual target-writing statement was observed")
@@ -118,14 +62,8 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
                 self.assertEqual(target["id"], target["match_evidence"]["preflight"]["target_id"])
 
     @staticmethod
-    def prepared_counts(conn):
-        with conn.cursor() as cur:
-            cur.execute("""SELECT COALESCE(sum(generic_plans),0)::bigint AS generic,
-                COALESCE(sum(custom_plans),0)::bigint AS custom
-                FROM pg_prepared_statements WHERE statement LIKE %s AND statement LIKE %s""",
-                        ("%policy_input AS MATERIALIZED%",
-                         "%INSERT INTO " + common.table("operation_selection_targets") + "%"))
-            return dict(cur.fetchone())
+    def prepared_counts(session):
+        return session.prepared_counts()
 
     def test_opt_in_freeze_disables_jit_and_commit_restores_same_session(self):
         for initial in ("on", "off"):
@@ -139,7 +77,7 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
                         with self.observe_target_writes(conn) as observed:
                             result = bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
                         self.assertEqual("ready", result["state"])
-                        self.assertEqual(TransactionStatus.IDLE, conn.info.transaction_status)
+                        self.assertEqual(sessions.IDLE, conn.transaction_status)
                         self.assert_writes(observed, jit="off", pid=pid)
                         self.assertEqual({"jit": initial, "pid": pid}, self.state(conn))
                         conn.commit()
@@ -159,9 +97,9 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
                 before = self.rows(selected)
                 with self.session(initial) as (conn, pid):
                     with self.observe_target_writes(conn, abort_after_write=True) as observed:
-                        with self.assertRaises(psycopg.errors.DivisionByZero):
+                        with self.assertRaises(sessions.DivisionByZero):
                             bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
-                    self.assertEqual(TransactionStatus.IDLE, conn.info.transaction_status)
+                    self.assertEqual(sessions.IDLE, conn.transaction_status)
                     self.assert_writes(observed, jit="off", pid=pid)
                     self.assertEqual({"jit": initial, "pid": pid}, self.state(conn))
                 self.assertEqual(before, self.rows(selected))
@@ -174,15 +112,10 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
                     selected = self.selection(ids, operation=operation)
                     callback_states = []
 
-                    def callback(targets, active_conn):
-                        callback_states.append(self.state(active_conn))
-                        return [{"target_id": target["id"], "status": "ready", "reason_code": None,
-                                 "blocker_run_id": None, "checked_at": "2026-11-14T00:00:00"}
-                                for target in targets]
 
                     with self.session(initial) as (conn, pid):
                         with self.observe_target_writes(conn) as observed:
-                            bulk.freeze_selection(selected["id"], **({"preflight": callback} if custom else {}))
+                            bulk.freeze_selection(selected["id"], **({"preflight": conn.callback_receipts(callback_states)} if custom else {}))
                         self.assert_writes(observed, jit=initial, pid=pid)
                         self.assertEqual({"jit": initial, "pid": pid}, self.state(conn))
                         self.assertEqual([{"jit": initial, "pid": pid}] if custom else [], callback_states)
@@ -214,52 +147,37 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
     def test_savepoint_restore_and_separate_backend_keep_settings_scoped(self):
         selected = self.selection([self.account("savepoint")])
         before = self.rows(selected)
-        with self.session("on") as (conn, pid), common.connect() as other:
-            with other.cursor() as cur:
-                cur.execute("SET LOCAL jit=on")
+        with self.session("on") as (conn, pid), sessions.separate_backend() as other:
             other_state = self.state(other)
             self.assertNotEqual(pid, other_state["pid"])
             self.assertEqual("on", other_state["jit"])
 
-            @contextmanager
-            def savepoint_connection():
-                # Only the test adapter nests the transaction. The public
-                # production entry point continues to own its connection.
-                with conn.transaction():
-                    yield conn
 
             with conn.transaction():
                 self.assertEqual({"jit": "on", "pid": pid}, self.state(conn))
                 with self.assertRaisesRegex(FreezeAborted, "before freeze"):
                     # This savepoint predates the production SET LOCAL.
                     with conn.transaction():
-                        with patch.object(bulk_selections, "connect", savepoint_connection):
+                        with conn.freeze_savepoint():
                             with self.observe_target_writes(conn) as observed:
                                 bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
                         self.assert_writes(observed, jit="off", pid=pid)
                         self.assertEqual({"jit": "off", "pid": pid}, self.state(conn))
                         self.assertEqual(other_state, self.state(other))
-                        with conn.cursor() as cur:
-                            cur.execute(f"SELECT count(*) AS total FROM {common.table('operation_selection_targets')} "
-                                        "WHERE selection_id=%s", (selected["id"],))
-                            self.assertEqual(1, cur.fetchone()["total"])
+                        self.assertEqual(1, conn.target_count(selected["id"]))
 
                         with self.assertRaisesRegex(FreezeAborted, "after freeze"):
                             # A newer savepoint must restore the established
                             # off setting, not the session's original on value.
                             with conn.transaction():
-                                with conn.cursor() as cur:
-                                    cur.execute("SET LOCAL jit=on")
+                                conn.enable_local_jit()
                                 self.assertEqual({"jit": "on", "pid": pid}, self.state(conn))
                                 raise FreezeAborted("after freeze")
                         self.assertEqual({"jit": "off", "pid": pid}, self.state(conn))
                         raise FreezeAborted("before freeze")
                 self.assertEqual({"jit": "on", "pid": pid}, self.state(conn))
                 self.assertEqual(other_state, self.state(other))
-                with conn.cursor() as cur:
-                    cur.execute(f"SELECT count(*) AS total FROM {common.table('operation_selection_targets')} "
-                                "WHERE selection_id=%s", (selected["id"],))
-                    self.assertEqual(0, cur.fetchone()["total"])
-            self.assertEqual(TransactionStatus.IDLE, conn.info.transaction_status)
+                self.assertEqual(0, conn.target_count(selected["id"]))
+            self.assertEqual(sessions.IDLE, conn.transaction_status)
             self.assertEqual({"jit": "on", "pid": pid}, self.state(conn))
         self.assertEqual(before, self.rows(selected))

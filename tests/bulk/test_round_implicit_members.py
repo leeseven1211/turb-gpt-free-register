@@ -2,16 +2,17 @@
 import uuid
 from unittest.mock import patch
 
-from core.storage import records
-from core.storage.operations import bulk, bulk_common as common
+from core.storage.operations import bulk
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import round_implicit_members_facts as facts
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class ImplicitRoundMembersTests(PostgresTestCase):
     def setUp(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         settings = patch("core.bulk_operations.catalog.capture_settings",
                          return_value={"config_revision": "implicit-test", "effective_settings": {}})
         settings.start()
@@ -62,9 +63,9 @@ class ImplicitRoundMembersTests(PostgresTestCase):
             source={"view": "round", "round_id": batch["round_id"]},
             selection={"kind": "result_filter", "states": ["cancelled"]})
         self.assertEqual(bulk.freeze_round(retry["id"])["target_count"], 5)
-        with common.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS count FROM {common.table('operation_runs')}")
-            self.assertEqual(cur.fetchone()["count"], 0)
+        with facts.scope_1():
+            observed_1 = facts.initial_round_cancelled_filter_includes_materialized_and_implicit_members_facts_1()
+            self.assertEqual(observed_1["count"], 0)
 
     def test_retry_round_cancelled_filter_stays_with_its_two_implicit_members(self):
         batch = self.batch()

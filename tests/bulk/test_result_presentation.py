@@ -1,11 +1,11 @@
 """历史批量结果与当前结果在展示、字段筛选中的一致性。"""
 from copy import deepcopy
 from unittest import TestCase
-from unittest.mock import patch
 
 from core.bulk_operations import results
-from core.storage.operations import bulk_common, bulk_selections, store
+from core.storage.operations import bulk_common
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import result_presentation_facts as facts
 
 
 class ResultPresentationTests(TestCase):
@@ -151,18 +151,7 @@ class ResultPresentationTests(TestCase):
 
 class ResultFilterSqlTests(PostgresTestCase):
     def matches(self, state, fields, key, wanted, summary=None, schema=None):
-        from psycopg.types.json import Jsonb
-
-        # 直接在隔离 schema 中执行生产筛选表达式；同次 Run 摘要由合成目标行提供。
-        with patch.object(bulk_common, "source_summary_sql", side_effect=lambda alias="tr": f"{alias}.source_summary"), \
-                patch.object(bulk_selections, "source_summary_sql", side_effect=lambda alias="tr": f"{alias}.source_summary"):
-            predicate, args = bulk_selections.result_predicate({"result_filters": {key: wanted}})
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""WITH tr AS (SELECT 1::bigint AS id,%s::text AS outcome,
-                %s::jsonb AS result,%s::jsonb AS source_summary)
-                SELECT ({predicate}) AS matches FROM tr""",
-                (state, Jsonb({"result": fields, "schema": schema}), Jsonb(summary or {}), *args))
-            return cur.fetchone()["matches"]
+        return facts.result_filter_matches(state, fields, key, wanted, summary, schema)
 
     def test_old_waiting_setup_confirmation_matches_pending_not_failed(self):
         for state in ("queued", "running", "waiting"):

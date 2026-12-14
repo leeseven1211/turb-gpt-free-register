@@ -2,12 +2,13 @@
 from core.storage.operations import store
 from tests.storage_support import bulk_batch_projection as fixture
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class RetryBatchProjectionTests(PostgresTestCase):
     def setUp(self):
-        store.reset_ready()
-        store.init()
+        lifecycle.reset_operation_readiness()
+        lifecycle.initialize_operation_store()
 
     def batches(self, count):
         output = []
@@ -68,8 +69,8 @@ class RetryBatchProjectionTests(PostgresTestCase):
 
     def test_managed_batch_counts_are_left_to_managed_outbox_projection(self):
         from core.storage.operations import bulk
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         batch_id, task_id = self.batches(1)[0]
         with fixture.batch_projection_scope():
             fixture.set_task_statuses([(task_id, "failed")])

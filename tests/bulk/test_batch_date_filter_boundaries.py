@@ -6,11 +6,12 @@ import uuid
 
 from flask import Flask
 
-from core.storage import records
-from core.storage.operations import bulk, bulk_batches, bulk_common, bulk_schema, legacy_task_store, store
+from core.storage.operations import bulk, bulk_batches, bulk_common, bulk_schema, legacy_task_store
 from tests.support_pg import PostgresTestCase
 from webui.routes.bulk import create_bulk_blueprint
 from tests.storage_support import record_fixtures
+from tests.storage_support import batch_date_filter_boundaries_scenario
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class BatchDateValidationTests(TestCase):
@@ -72,8 +73,8 @@ class BatchDatePostgresBoundaryTests(PostgresTestCase):
     def setUp(self):
         self.enterContext(patch.object(legacy_task_store, "_SCHEMA", self.schema))
         self.enterContext(patch.object(legacy_task_store, "_READY_KEY", ""))
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         self.enterContext(patch("core.bulk_operations.catalog.capture_settings", return_value={
             "config_revision": "test-v1", "effective_settings": {},
         }))
@@ -86,9 +87,7 @@ class BatchDatePostgresBoundaryTests(PostgresTestCase):
         bulk.freeze_selection(selection["id"])
         batch = bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selection["id"],
             selection_revision=1, operation_key="plan_check", parameters={}, config_revision="test-v1")
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_batch_controls')} SET created_at=%s WHERE batch_id=%s",
-                        (timestamp, batch["id"]))
+        batch_date_filter_boundaries_scenario.batch_at_database_5(batch, timestamp)
         return batch["id"]
 
     def test_local_day_exclusive_upper_bound_includes_last_microsecond(self):

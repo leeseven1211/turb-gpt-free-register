@@ -4,12 +4,15 @@ from unittest.mock import patch
 
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import retry_parent_reconcile_many_scenario
+from tests.storage_support import retry_parent_reconcile_many_facts as facts
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class RetryParentReconcileManyTests(PostgresTestCase):
     def setUp(self):
-        store.reset_ready()
-        store.init()
+        lifecycle.reset_operation_readiness()
+        lifecycle.initialize_operation_store()
 
     def make_pair(self, index=1, *, parent_type="account_completion", parent_status="partial_success",
                   child_status="queued", source="native_operations", parent_data=None):
@@ -20,17 +23,7 @@ class RetryParentReconcileManyTests(PostgresTestCase):
             email=f"child-{index}@example.test", parent_task_id=None,
             source_system="webui_runtime", source_id=f"child-{index}",
             data={"failure_stage": "old-stage", "failure_message": "isolated failure"})
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {store._table('operation_tasks')}
-                SET status=%s,completed_at=now(),error_code='parent_prior_code' WHERE id=%s""",
-                (parent_status, parent["id"]))
-            cur.execute(f"""UPDATE {store._table('operation_runs')}
-                SET status=%s,completed_at=now(),result_summary='{{"old_audit":"retained"}}'::jsonb WHERE id=%s""",
-                (parent_status, parent["run"]["id"]))
-            cur.execute(f"""UPDATE {store._table('operation_tasks')}
-                SET parent_task_id=%s,status=%s WHERE id=%s""", (parent["id"], child_status, child["id"]))
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status=%s WHERE id=%s",
-                        (child_status, child["run"]["id"]))
+        retry_parent_reconcile_many_scenario.make_pair_database_3(child, child_status, parent, parent_status)
         return parent, child
 
     def reconcile(self, cur, parent_ids, child_ids=()):
@@ -52,15 +45,9 @@ class RetryParentReconcileManyTests(PostgresTestCase):
                                     [child["id"] for _, child in pairs])
         self.assertEqual(result, {"batch_ids": set(), "registration_run_ids": set()})
         self.assertLessEqual(len(statements), 12, f"{len(statements)} SQL")
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""SELECT t.id,t.status,t.target_status,t.current_stage,t.error_code,t.completed_at,
-                    t.next_actions,r.id AS run_id,r.run_no,r.status AS run_status,r.result_summary,
-                    old.id AS old_run_id,old.status AS old_status,old.result_summary AS old_summary
-                FROM {store._table('operation_tasks')} t
-                JOIN {store._table('operation_runs')} r ON r.id=t.last_run_id
-                JOIN {store._table('operation_runs')} old ON old.task_id=t.id AND old.run_no=1
-                WHERE t.id=ANY(%s) ORDER BY t.id""", ([parent["id"] for parent, _ in pairs],))
-            rows = list(cur.fetchall())
+        with facts.scope_1():
+            observed_1 = facts.twenty_parent_reopens_are_collection_and_preserve_old_terminal_audit_facts_1(pairs)
+            rows = list(observed_1)
             self.assertEqual(len(rows), 20)
             for row, (parent, child) in zip(rows, pairs, strict=True):
                 self.assertEqual(row["status"], "waiting")
@@ -78,10 +65,8 @@ class RetryParentReconcileManyTests(PostgresTestCase):
                 self.assertEqual(child_summary["run_id"], child["run"]["id"])
                 self.assertEqual(child_summary["failure_stage"], "old-stage")
                 self.assertEqual(child_summary["error_message"], "isolated failure")
-            cur.execute(f"""SELECT event_type,count(*) AS n FROM {store._table('operation_events')}
-                WHERE task_id=ANY(%s) AND event_type IN ('run.waiting','task.waiting_for_child')
-                GROUP BY event_type ORDER BY event_type""", ([parent["id"] for parent, _ in pairs],))
-            self.assertEqual(list(cur.fetchall()), [
+            observed_2 = facts.twenty_parent_reopens_are_collection_and_preserve_old_terminal_audit_facts_2(pairs)
+            self.assertEqual(list(observed_2), [
                 {"event_type": "run.waiting", "n": 20}, {"event_type": "task.waiting_for_child", "n": 20}])
 
     def test_state_priorities_match_original_parent_reconcile(self):
@@ -178,19 +163,7 @@ class RetryParentReconcileManyTests(PostgresTestCase):
         execute = Cursor.execute
 
         def replace_generation():
-            with store._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT id FROM {store._table('operation_runs')} WHERE id=%s FOR UPDATE",
-                            (parent["run"]["id"],))
-                run_locked.set()
-                if not observed.wait(10):
-                    raise RuntimeError("reconciler did not observe parent")
-                replacement = runtime._insert_runtime_run(cur, task_id=parent["id"], run_no=2,
-                    source_system="native_operations", account_id=None, batch_id=None,
-                    resource_family="completion_coordinator", task_uuid=parent["task_uuid"],
-                    data={"new_generation": True}, initial_status="waiting")
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET last_run_id=%s WHERE id=%s",
-                            (replacement["id"], parent["id"]))
-                return replacement["id"]
+            return retry_parent_reconcile_many_scenario.replace_generation_database_1(observed, parent, run_locked, runtime)
 
         def measured(cursor, query, params=None, **kwargs):
             if "WHERE id=ANY(%s) ORDER BY id FOR UPDATE" in str(query) and "operation_runs" in str(query):
@@ -207,11 +180,11 @@ class RetryParentReconcileManyTests(PostgresTestCase):
                 observed.set()
             replacement_id = worker.result(timeout=10)
         self.assertEqual(result, {"batch_ids": set(), "registration_run_ids": set()})
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT last_run_id,status FROM {store._table('operation_tasks')} WHERE id=%s", (parent["id"],))
-            self.assertEqual(dict(cur.fetchone()), {"last_run_id": replacement_id, "status": "partial_success"})
-            cur.execute(f"SELECT count(*) AS n FROM {store._table('operation_runs')} WHERE task_id=%s", (parent["id"],))
-            self.assertEqual(cur.fetchone()["n"], 2)
+        with facts.scope_1():
+            observed_4 = facts.concurrent_parent_generation_change_is_not_overwritten_facts_4(parent)
+            self.assertEqual(dict(observed_4), {"last_run_id": replacement_id, "status": "partial_success"})
+            observed_5 = facts.concurrent_parent_generation_change_is_not_overwritten_facts_5(parent)
+            self.assertEqual(observed_5["n"], 2)
 
     def test_parent_write_failure_rolls_back_new_run_and_task_projection(self):
         from psycopg import Cursor
@@ -226,11 +199,11 @@ class RetryParentReconcileManyTests(PostgresTestCase):
         with self.assertRaisesRegex(RuntimeError, "isolated parent task failure"):
             with store._connect() as conn, conn.cursor() as cur, patch.object(Cursor, "execute", measured):
                 self.reconcile(cur, [parent["id"]])
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT last_run_id,status FROM {store._table('operation_tasks')} WHERE id=%s", (parent["id"],))
-            self.assertEqual(dict(cur.fetchone()), {"last_run_id": parent["run"]["id"], "status": "partial_success"})
-            cur.execute(f"SELECT count(*) AS n FROM {store._table('operation_runs')} WHERE task_id=%s", (parent["id"],))
-            self.assertEqual(cur.fetchone()["n"], 1)
+        with facts.scope_1():
+            observed_7 = facts.parent_write_failure_rolls_back_new_run_and_task_projection_facts_7(parent)
+            self.assertEqual(dict(observed_7), {"last_run_id": parent["run"]["id"], "status": "partial_success"})
+            observed_8 = facts.parent_write_failure_rolls_back_new_run_and_task_projection_facts_8(parent)
+            self.assertEqual(observed_8["n"], 1)
 
     def test_five_hundred_and_one_parent_reopens_split_sql_payloads(self):
         from psycopg import Cursor

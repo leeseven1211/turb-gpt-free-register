@@ -7,15 +7,17 @@ from core.accounts.liveness import service as live_service
 from core.accounts.plans import service as plan_service
 from core.bulk_operations.adapters import submit_chunk
 from core.storage import records
-from core.storage.operations import bulk, bulk_common as common, store
+from core.storage.operations import bulk_common as common, store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import domain_submission_work_facts as work_facts
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class DomainSubmissionTests(PostgresTestCase):
     def setUp(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
 
     def accounts(self, prefix, count=1, **extra):
         return record_fixtures.seed_accounts([
@@ -41,12 +43,8 @@ class DomainSubmissionTests(PostgresTestCase):
             account_config.ACCOUNT_AT_REFRESH_DRIVER = "browser_roxy"
             return None
 
-        with (
-            patch.object(account_config, "ACCOUNT_AT_REFRESH_DRIVER", "rust"),
-            patch.object(live_service, "deployment_unavailable", side_effect=deployment_check),
-            common.connect() as conn,
-        ):
-            submitted, = submit_chunk(conn, self.targets([account_id]), context)
+        with patch.object(account_config, "ACCOUNT_AT_REFRESH_DRIVER", "rust"), patch.object(live_service, "deployment_unavailable", side_effect=deployment_check), work_facts.transaction_1():
+            submitted, = work_facts.token_refresh_freezes_preflight_driver_and_preserves_single_email_rule_work_1(self.targets([account_id]), context)
         self.assertEqual("created", submitted["disposition"])
         row = record_fixtures.snapshot_account(account_id)
         data = store.get_run(submitted["run_id"])["data"]
@@ -79,8 +77,8 @@ class DomainSubmissionTests(PostgresTestCase):
         snapshot = {"countries": ["JP", "VN"], "auto_refresh_at_enabled": False}
         context = {"operation_key": "plan_check", "parameters": {"timezone_offset_min": 0},
                    "config_snapshot": snapshot, "batch_id": 1}
-        with common.connect() as conn:
-            submitted, = submit_chunk(conn, self.targets([account_id]), context)
+        with work_facts.transaction_1():
+            submitted, = work_facts.plan_payload_preserves_batch_offset_and_registration_followup_shape_work_3(self.targets([account_id]), context)
         data = store.get_run(submitted["run_id"])["data"]
         expected = {"countries": ["JP", "VN"], "timezone_offset_min": "0", "proxy_source": "pool"}
         self.assertEqual(expected, {key: data[key] for key in expected})

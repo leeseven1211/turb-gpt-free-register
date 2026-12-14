@@ -7,10 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.bulk_operations import catalog, service
-from core.storage import records
 from core.storage.operations import bulk, bulk_common
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import team_selection_scenario
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 class TeamSelectionParameterTests(unittest.TestCase):
@@ -60,8 +61,8 @@ class TeamSelectionParameterTests(unittest.TestCase):
 
 class TeamSelectionStorageTests(PostgresTestCase):
     def setUp(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         self.ids = record_fixtures.seed_accounts([
             {"email": "team-one@example.test", "password": "synthetic"},
             {"email": "team-two@example.test", "access_token": "synthetic"},
@@ -98,9 +99,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
             with self.subTest(code=code), self.assertRaises(TeamError) as error:
                 read_team_selection(str(selected_id), revision, team_id)
             self.assertEqual(code, error.exception.code)
-        with bulk_common.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {bulk_common.table('operation_selections')} SET expires_at=now()-interval '1 second' WHERE id=%s",
-                        (selected["id"],))
+        team_selection_scenario.operation_team_revision_and_expiration_have_distinct_errors_database_6(selected)
         with self.assertRaises(TeamError) as expired:
             read_team_selection(str(selected["id"]), 1, "7")
         self.assertEqual("selection_expired", expired.exception.code)
@@ -129,11 +128,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
                    "source": {"kind": "query", "query": {"archived": "all"}}}
         request_key = uuid.uuid4().hex
         selected = service.create_selection(payload, request_key)
-        with bulk_common.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""UPDATE {bulk_common.table('operation_selections')}
-                    SET query_spec=query_spec #- '{{source,query,team_scope}}' #- '{{source,query,plus_scope}}'
-                    WHERE id=%s""", (selected["id"],))
+        team_selection_scenario.old_query_selection_replay_accepts_missing_default_account_scopes_database_4(selected)
         replay = service.create_selection(payload, request_key)
         self.assertEqual(selected["id"], replay["id"])
 

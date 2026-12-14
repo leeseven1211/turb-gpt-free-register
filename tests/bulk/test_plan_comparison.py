@@ -10,6 +10,7 @@ from core.storage.operations import bulk, store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import operations_result_facts as fixture
+from tests.storage_support import bulk_lifecycle_facts as lifecycle
 
 
 def history(kind="none"):
@@ -74,8 +75,8 @@ class PlanComparisonTests(TestCase):
 
 class PlanComparisonStorageTests(PostgresTestCase):
     def setUp(self):
-        bulk.reset_ready()
-        bulk.init()
+        lifecycle.reset_bulk_readiness()
+        lifecycle.initialize_bulk_store()
         self.settings = patch("core.bulk_operations.catalog.capture_settings",
                               return_value={"config_revision": "comparison-test", "effective_settings": {}})
         self.settings.start()
@@ -106,7 +107,7 @@ class PlanComparisonStorageTests(PostgresTestCase):
         store.finish_run(old_run_id, status="success", result_summary=summary())
         bulk.project_pending()
         self.assertEqual(bulk.get_batch(batch["id"])["metrics"]["account.comparison.new_offer"], 1)
-        records.patch_row(records.ACCOUNTS, ids[0], changes={"plan_check_status": "failed", "plan_check_ok": False,
+        record_fixtures.update_account(ids[0], changes={"plan_check_status": "failed", "plan_check_ok": False,
             "plus_promo_kind": "discount", "plan_check_countries": ["GB"]})
         retry = bulk.create_round(batch["id"], request_key=uuid.uuid4().hex, source={"view": "current"},
             selection={"kind": "targets", "target_ids": [target["id"]]})
