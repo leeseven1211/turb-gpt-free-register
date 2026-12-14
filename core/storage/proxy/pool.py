@@ -6,9 +6,14 @@ import logging
 import threading
 import time
 import uuid
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import aliased
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.proxy import leases as proxy_lease_store
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 from core.storage.proxy.pool_leases import (
     _children, _close_anchor, _lease_object, _mark_reuse_exhausted, claim, mark_delivered, release,
 )
@@ -106,27 +111,23 @@ def _available_rows(conn, profile_key: str, *, min_ttl: float,
                     profile_keys: list[str] | None = None,
                     source_urls: list[str] | None = None, required_region: str | None = None) -> list[dict]:
     """与独占领取相同的准入条件；入库检查一次后只按剩余寿命判断。"""
-    from psycopg.rows import dict_row
-
-    resources = postgres_store.qualified(RESOURCES.name)
-    leases = postgres_store.qualified(LEASES.name)
+    resource = aliased(record_model(RESOURCES), name='r')
+    anchor = aliased(record_model(LEASES), name='anchor')
+    child = aliased(record_model(LEASES), name='child')
     scope, scope_params = _inventory_scope(profile_key, profile_keys=profile_keys,
                                            source_urls=source_urls, required_region=required_region)
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT r.id, r.state, r.checked_at, r.anchor_lease_id, r.expires_at, "
-            f"anchor.expires_at AS anchor_expires_at FROM {resources} r LEFT JOIN {leases} anchor "
-            "ON anchor.lease_id = r.anchor_lease_id WHERE ("
-            "(r.profile_key = %s AND r.state = 'fetching' AND r.expires_at > %s) OR "
-            f"(({scope}) AND r.state = 'ready' AND r.expires_at > %s "
-            "AND anchor.state = 'leased' AND anchor.endpoint_owner = TRUE AND anchor.expires_at > %s "
-            "AND COALESCE(r.data->>'reuse_exhausted', 'false') <> 'true' "
-            "AND NOT EXISTS ("
-            f"SELECT 1 FROM {leases} child WHERE child.data->>'pool_anchor_id' = r.anchor_lease_id "
-            "AND child.state IN ('pool_leased', 'shared_leased') AND child.expires_at > %s)))",
-            (profile_key, _stamp(), *scope_params, _stamp(min_ttl), _stamp(min_ttl), _stamp()),
-        )
-        return cur.fetchall()
+    fetching_at, resource_until, anchor_until, child_until = _stamp(), _stamp(min_ttl), _stamp(min_ttl), _stamp()
+    occupied = select(child.id).where(child.data['pool_anchor_id'].astext == resource.anchor_lease_id,
+        child.state.in_(('pool_leased', 'shared_leased')), child.expires_at > child_until).exists()
+    statement = select(resource.id, resource.state, resource.checked_at, resource.anchor_lease_id,
+        resource.expires_at, anchor.expires_at.label('anchor_expires_at')).outerjoin(
+            anchor, anchor.lease_id == resource.anchor_lease_id).where(or_(
+                and_(resource.profile_key == profile_key, resource.state == 'fetching', resource.expires_at > fetching_at),
+                and_(trusted_clause(scope, scope_params), resource.state == 'ready', resource.expires_at > resource_until,
+                    anchor.state == 'leased', anchor.endpoint_owner.is_(True), anchor.expires_at > anchor_until,
+                    func.coalesce(resource.data['reuse_exhausted'].astext, 'false') != 'true', ~occupied)))
+    with orm_session(conn) as session:
+        return [dict(row) for row in session.execute(statement).mappings()]
 
 
 def availability(profile_key: str, *, min_ttl: float, conn=None,
@@ -196,11 +197,12 @@ def fail_slot(slot: dict, code: str) -> None:
 
 def counts(profile_key: str | None = None) -> dict[str, int]:
     record_store.init()
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        where = " WHERE profile_key = %s" if profile_key else ""
-        cur.execute(f"SELECT state, count(*) FROM {postgres_store.qualified(RESOURCES.name)}{where} GROUP BY state",
-                    (profile_key,) if profile_key else ())
-        return {state: int(count) for state, count in cur.fetchall()}
+    model = record_model(RESOURCES)
+    statement = select(model.state, func.count()).group_by(model.state)
+    if profile_key:
+        statement = statement.where(model.profile_key == profile_key)
+    with postgres_store.connect() as conn, orm_session(conn) as session:
+        return {state: int(count) for state, count in session.execute(statement)}
 
 
 def public_items(limit: int = 200) -> list[dict]:

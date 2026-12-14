@@ -5,9 +5,15 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from psycopg.rows import dict_row
+from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
 
 from core.storage import postgres as postgres_store
 from core.storage import records as record_store
+from core.storage.orm.operation_entities import OperationRun, OperationTask
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 PROXY_LEASES = record_store.PROXY_LEASES
 LEASE_WINDOWS = frozenset({"all", "1h", "24h", "7d"})
@@ -113,33 +119,28 @@ def _page_query(
     state: str = "all",
     purpose: str = "",
     search: str = "",
-) -> tuple[str, list[Any], str]:
+) -> tuple[Any, list[Any], str]:
     """Build a secret-free page projection from PostgreSQL facts.
 
     The optional joins are discovered from the current test/runtime schema so
     a partially migrated process can still inspect persisted proxy leases.
     No ``proxy_url`` or JSONB payload is selected here.
     """
-    columns = list(_PAGE_COLUMNS)
-    joins: list[str] = []
+    lease = aliased(record_model(PROXY_LEASES), name='p')
+    columns = [getattr(lease, key.removeprefix('p.')) for key in _PAGE_COLUMNS]
+    joins = []
     if _relation_exists(cur, "operation_tasks"):
-        operation_tasks = postgres_store.qualified("operation_tasks")
-        joins.append(
-            f"LEFT JOIN {operation_tasks} ot ON ot.id = p.operation_task_id"
-        )
-        columns.extend(("ot.task_type AS operation_task_type", "ot.status AS operation_task_status"))
+        task = aliased(OperationTask, name='ot')
+        joins.append((task, task.id == lease.operation_task_id))
+        columns.extend((task.task_type.label('operation_task_type'), task.status.label('operation_task_status')))
     if _relation_exists(cur, "operation_runs"):
-        operation_runs = postgres_store.qualified("operation_runs")
-        joins.append(
-            f"LEFT JOIN {operation_runs} op_run ON op_run.id = p.operation_run_id"
-        )
-        columns.extend(("op_run.run_no AS operation_run_no", "op_run.status AS operation_run_status"))
+        run = aliased(OperationRun, name='op_run')
+        joins.append((run, run.id == lease.operation_run_id))
+        columns.extend((run.run_no.label('operation_run_no'), run.status.label('operation_run_status')))
     if _relation_exists(cur, "registration_jobs"):
-        registration_jobs = postgres_store.qualified("registration_jobs")
-        joins.append(
-            f"LEFT JOIN {registration_jobs} reg_job ON reg_job.id = p.registration_job_id"
-        )
-        columns.extend(("reg_job.job_uuid AS registration_job_uuid", "reg_job.status AS registration_job_status"))
+        job = aliased(record_model(record_store.JOBS), name='reg_job')
+        joins.append((job, job.id == lease.registration_job_id))
+        columns.extend((job.job_uuid.label('registration_job_uuid'), job.status.label('registration_job_status')))
     where, params = _lease_where(
         view=view,
         window=window,
@@ -147,11 +148,10 @@ def _page_query(
         purpose=purpose,
         search=search,
     )
-    sql = (
-        f"SELECT {', '.join(columns)} FROM {postgres_store.qualified(PROXY_LEASES.name)} p "
-        f"{' '.join(joins)} WHERE {where} ORDER BY p.id DESC LIMIT %s OFFSET %s"
-    )
-    return sql, params, where
+    statement = select(*columns).select_from(lease)
+    for model, condition in joins:
+        statement = statement.outerjoin(model, condition)
+    return statement.where(trusted_clause(where, params)).order_by(lease.id.desc()), params, where
 
 
 def _safe_page_row(row: dict) -> dict[str, Any]:
@@ -205,7 +205,7 @@ def list_page_with_total(
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         # 列表和总数必须读取同一数据库快照，避免租约变化造成页数与总数不一致。
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        sql, params, where = _page_query(
+        statement, params, where = _page_query(
             cur,
             view=view,
             window=window,
@@ -213,13 +213,12 @@ def list_page_with_total(
             purpose=purpose,
             search=search,
         )
-        cur.execute(sql, (*params, page_limit, page_offset))
-        items = [_safe_page_row(row) for row in cur.fetchall()]
-        cur.execute(
-            f"SELECT count(*) AS n FROM {postgres_store.qualified(PROXY_LEASES.name)} p WHERE {where}",
-            params,
-        )
-        total = int(cur.fetchone()["n"])
+        lease = aliased(record_model(PROXY_LEASES), name='p')
+        count = select(func.count()).select_from(lease).where(trusted_clause(where, params))
+        with orm_session(conn) as session:
+            items = [_safe_page_row(dict(row)) for row in session.execute(
+                statement.limit(page_limit).offset(page_offset)).mappings()]
+            total = int(session.scalar(count))
         return items, total
 
 
@@ -255,9 +254,7 @@ def count_leases(
             purpose=purpose,
             search=search,
         )
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT count(*) AS n FROM {postgres_store.qualified(PROXY_LEASES.name)} p WHERE {where}",
-            params,
-        )
-        return int(cur.fetchone()["n"])
+    lease = aliased(record_model(PROXY_LEASES), name='p')
+    statement = select(func.count()).select_from(lease).where(trusted_clause(where, params))
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        return int(session.scalar(statement))

@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import Text, bindparam, cast, func, update
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from core.storage import postgres as postgres_store
 from core.storage import records as record_store
 from core.storage.proxy.lease_facets import _invalidate_summary_caches
 from core.storage.proxy.lease_reuse import _now
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 
 PROXY_LEASES = record_store.PROXY_LEASES
 
@@ -46,23 +50,13 @@ def correlate(
     if not values:
         return False
     record_store.init()
-    assignments = [
-        f'{postgres_store.quote_identifier(column)} = COALESCE('
-        f'{postgres_store.quote_identifier(column)}, %s)'
-        for column in values
-    ]
-    assignments.append(
-        f'{postgres_store.quote_identifier("updated_at")} = %s'
-    )
-    args = list(values.values()) + [_now(), str(lease_id)]
-    sql = (
-        f'UPDATE {postgres_store.qualified(PROXY_LEASES.name)} '
-        f'SET {", ".join(assignments)} '
-        f'WHERE {postgres_store.quote_identifier("lease_id")} = %s'
-    )
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        cur.execute(sql, args)
-        updated = cur.rowcount > 0
+    model = record_model(PROXY_LEASES)
+    updates = {column: func.coalesce(getattr(model, column), value) for column, value in values.items()}
+    updates['updated_at'] = _now()
+    statement = update(model).where(model.lease_id == str(lease_id)).values(**updates).execution_options(
+        synchronize_session=False)
+    with postgres_store.connect() as conn, orm_session(conn) as session:
+        updated = session.execute(statement).rowcount > 0
     if updated:
         _invalidate_summary_caches()
     return updated
@@ -91,13 +85,11 @@ def bind_browser_relay(*, proxy_url: str, profile_id: str, listen_port: int,
             return None
         row = rows[0]
         # 同一 Profile 只有最后一次绑定可恢复；旧租约保留历史、退出恢复清单。
-        with conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified(PROXY_LEASES.name)} "
-                "SET data=jsonb_set(data, '{browser_relay,open}', 'false'::jsonb) "
-                "WHERE data->'browser_relay'->>'profile_id'=%s AND id<>%s",
-                (str(profile_id), row["id"]),
-            )
+        model = record_model(PROXY_LEASES)
+        statement = update(model).where(model.data['browser_relay']['profile_id'].astext == str(profile_id),
+            model.id != row['id']).values(data=_closed_relay(model)).execution_options(synchronize_session=False)
+        with orm_session(conn) as session:
+            session.execute(statement)
         record_store.patch_row(PROXY_LEASES, row["id"], {"browser_relay": {
             "profile_id": str(profile_id), "listen_port": int(listen_port),
             "blocked_hosts": list(blocked_hosts), "open": True,
@@ -108,14 +100,18 @@ def bind_browser_relay(*, proxy_url: str, profile_id: str, listen_port: int,
 def close_browser_relay(*, lease_id: str, profile_id: str, listen_port: int) -> None:
     """确认窗口关闭后撤销对应端口恢复资格，不覆盖后续 Profile 新绑定。"""
     record_store.init()
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE {postgres_store.qualified(PROXY_LEASES.name)} "
-            "SET data=jsonb_set(data, '{browser_relay,open}', 'false'::jsonb) "
-            "WHERE lease_id=%s AND data->'browser_relay'->>'profile_id'=%s "
-            "AND data->'browser_relay'->>'listen_port'=%s",
-            (str(lease_id), str(profile_id), str(listen_port)),
-        )
+    model = record_model(PROXY_LEASES)
+    relay = model.data['browser_relay']
+    statement = update(model).where(model.lease_id == str(lease_id), relay['profile_id'].astext == str(profile_id),
+        relay['listen_port'].astext == str(listen_port)).values(data=_closed_relay(model)).execution_options(
+            synchronize_session=False)
+    with postgres_store.connect() as conn, orm_session(conn) as session:
+        session.execute(statement)
+
+
+def _closed_relay(model):
+    return func.jsonb_set(model.data, cast(['browser_relay', 'open'], ARRAY(Text)),
+                          bindparam('closed_relay', False, type_=JSONB))
 
 
 def private_browser_relays(profile_id: str | None = None) -> list[dict[str, Any]]:
