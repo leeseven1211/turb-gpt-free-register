@@ -19,12 +19,12 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-try:
-    from tools.isolated_env_keys import TestEnvironmentError, _SAFE_IDENTIFIER, collect_application_env_keys
-    from tools.test_profiles import PROFILES, apply_profile
-except ModuleNotFoundError:  # Direct ``python tools/test_isolated.py`` entrypoint.
-    from isolated_env_keys import TestEnvironmentError, _SAFE_IDENTIFIER, collect_application_env_keys
-    from test_profiles import PROFILES, apply_profile
+if __name__ == "__main__":
+    # 直接执行脚本时，校验测试连接之前就需要加载项目存储层。
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools.isolated_env_keys import TestEnvironmentError, _SAFE_IDENTIFIER, collect_application_env_keys
+from tools.test_profiles import PROFILES, apply_profile
 
 
 _PRODUCTION_DATABASES = {"turb_console"}
@@ -156,7 +156,6 @@ def _probe_database(environment: dict[str, str]) -> None:
     """Run one SELECT 1 against the explicitly selected non-production DB."""
     validate_test_database_url(environment["DATABASE_URL"])
     _validate_schema(environment["TURB_DB_SCHEMA"])
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from tests.storage_support.isolated_probe import probe_database
 
     probe_database(environment, error_type=TestEnvironmentError)

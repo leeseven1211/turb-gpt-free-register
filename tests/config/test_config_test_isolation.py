@@ -169,6 +169,7 @@ def test_isolated_runner_script_entrypoint_imports_profile_module():
         "DATABASE_URL": "postgresql://test:test@127.0.0.1:55432/turb_opt_20260914",
         "PYTHON_DOTENV_DISABLED": "1",
     }
+    environment.pop("PYTHONPATH", None)
     completed = subprocess.run(
         [sys.executable, "tools/test_isolated.py", "--dry-run"],
         cwd=project_root,
