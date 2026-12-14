@@ -159,7 +159,7 @@ def persistence_transaction():
         if database_enabled():
             try:
                 from core.storage.runtime_config import submission_scope
-                with submission_scope(repository=_repository()) as batch:
+                with submission_scope() as batch:
                     token = _IN_TRANSACTION.set(True)
                     try:
                         yield batch
@@ -207,6 +207,6 @@ def restore_state(state) -> None:
 
 
 def persistence_revision(batch) -> int:
-    """回读当前保存事务的版本，兼容旧仓储替身的事务注入。"""
+    """通过受限回执能力读取当前保存事务的版本。"""
     from core.storage.runtime_config import revision_receipt
-    return revision_receipt(batch, repository=_repository())
+    return revision_receipt(batch)

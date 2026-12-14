@@ -5,6 +5,7 @@ from unittest.mock import Mock, call, patch, sentinel
 import pytest
 
 from core.accounts.liveness import service
+from core.storage import db_legacy
 
 ACCOUNT = {"id": 7, "email": "fixture@example.test", "access_token": "fixture-at"}
 RECEIPT = {"task_id": 9007199254740993, "run_id": 9007199254740995, "accepted": True}
@@ -31,7 +32,8 @@ def requests():
     events.gateway.submit_durable_operation.return_value = RECEIPT
     events.availability.return_value = None
     events.proxy_source.return_value = "fixture-pool"
-    with patch.multiple(service, **replacement):
+    with patch.multiple(service, **replacement), \
+            patch.object(db_legacy, "claim_account_live_check", events.accounts.claim_account_live_check):
         yield events
 
 

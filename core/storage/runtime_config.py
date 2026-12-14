@@ -213,15 +213,14 @@ def write_values(updates, *, conn=None, activate=False, source="webui") -> list[
 
 class ConfigurationBatch:
     """当前配置事务的版本回执能力；不暴露连接或通用执行入口。"""
-    def __init__(self, connection, reader=None):
+    def __init__(self, connection):
         self.__connection = connection
-        self.__reader = reader or current_revision
         self.__active = True
 
     def current_revision(self) -> int:
         if not self.__active:
             raise RuntimeConfigStoreError('transaction_closed')
-        return self.__reader(conn=self.__connection)
+        return current_revision(conn=self.__connection)
 
     def _finish(self):
         self.__active = False
@@ -229,21 +228,16 @@ class ConfigurationBatch:
 
 
 @contextmanager
-def submission_scope(*, repository=None):
-    """旧仓储注入也在数据层适配成受限能力。"""
-    scope = repository.transaction if repository is not None else transaction
-    reader = repository.current_revision if repository is not None else None
-    with scope() as connection:
-        batch = ConfigurationBatch(connection, reader)
+def submission_scope():
+    """配置事务只提供固定的版本回执能力。"""
+    with transaction() as connection:
+        batch = ConfigurationBatch(connection)
         try:
             yield batch
         finally:
             batch._finish()
 
 
-def revision_receipt(batch, *, repository=None) -> int:
-    """兼容旧事务替身的回执也在存储边界内读取。"""
-    reader = getattr(batch, 'current_revision', None)
-    if callable(reader):
-        return reader()
-    return repository.current_revision(conn=batch)
+def revision_receipt(batch) -> int:
+    """只读取受限事务能力，不接收或转发原始连接。"""
+    return batch.current_revision()

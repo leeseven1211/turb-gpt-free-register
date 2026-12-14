@@ -55,7 +55,7 @@ def _submit_native_live(
         **({
             "account_request_key": account_request_key,
             "claim_before_create": lambda conn: account_stage_work(conn).claim_live_check(
-                acc_id=account_id, trigger=trigger, repository=entry.db,
+                acc_id=account_id, trigger=trigger,
             ),
         } if account_request_key else {}),
         batch_id=entry._numeric_batch_id(batch_id),

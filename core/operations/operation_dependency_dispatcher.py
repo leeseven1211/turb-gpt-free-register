@@ -90,7 +90,7 @@ def _dependency_tick() -> int:
             admission = concurrency.try_admit_and_claim(
                 execution_key=f"operation_dependency:{dependency_id}", task_type="account_setup_retry",
                 claim=lambda conn, execution_id, dependency_id=dependency_id: conn.claim_dependency(
-                    dependency_id, initialize=False, repository=gateway._operation(),
+                    dependency_id, initialize=False,
                 ),
                 metadata={key: candidate.get(key) for key in ("parent_source_system", "parent_source_id")},
                 extra_scopes=[{"kind": "account", "key": f"{int(account_id)}:openai_interactive", "limit": 1}]

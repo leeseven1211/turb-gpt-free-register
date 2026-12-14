@@ -67,7 +67,7 @@ def submit_durable_operation(
     from core.storage.operations.submission import submission_work
     work = submission_work(conn)
     try:
-        created = work.create_runtime_task(repository=task_gateway._operation(),
+        created = work.create_runtime_task(
             task_type=name,
             account_id=account_id,
             email=str(email or "").strip(),
@@ -97,7 +97,6 @@ def submit_durable_operation(
         if duplicate_active_account_error(exc):
             active = work.active_run_for_account(
                 int(account_id), str(resource_family or "openai_interactive"),
-                repository=task_gateway._operation(),
             ) if account_id else None
             return {
                 "accepted": False,

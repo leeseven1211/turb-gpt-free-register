@@ -121,7 +121,7 @@ def _submit_native_plan(
         **({
             "account_request_key": account_request_key,
             "claim_before_create": lambda conn: account_stage_work(conn).claim_plan_check(
-                acc_id=account_id, trigger=trigger, repository=owner.db,
+                acc_id=account_id, trigger=trigger,
             ),
         } if account_request_key else {}),
         batch_id=owner._numeric_batch_id(batch_id),

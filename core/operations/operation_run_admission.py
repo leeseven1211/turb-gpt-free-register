@@ -54,14 +54,12 @@ def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None
 
 def admit_operation_run(run: Mapping[str, Any], capacity_handler=None):
     """同事务取得多维许可并认领 Run；worker 只接收已认领上下文。"""
-    from core.operations import task_gateway
-
     from core.operations import concurrency
 
     return concurrency.try_admit_and_claim(
         **_operation_admission_arguments(run,capacity_handler),
         claim=lambda conn,execution_id: conn.claim_operation(
-            int(run["id"]),execution_id=execution_id,worker_pid=os.getpid(),repository=task_gateway._operation()),
+            int(run["id"]),execution_id=execution_id,worker_pid=os.getpid()),
     )
 
 

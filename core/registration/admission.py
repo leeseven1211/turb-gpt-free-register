@@ -137,7 +137,7 @@ def try_admit_job(job: Mapping):
     job_id = int(job["id"])
 
     def claim(conn, execution_id):
-        return conn.claim_registration(job_id, execution_id=execution_id, repository=db)
+        return conn.claim_registration(job_id, execution_id=execution_id)
 
     batch = str(job.get("batch_id") or job_id)
     result = concurrency.try_admit_and_claim(

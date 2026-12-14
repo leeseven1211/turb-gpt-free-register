@@ -1,7 +1,7 @@
 """持久任务受理的存储边界，保存点与冲突查询共用原连接。"""
 from contextlib import contextmanager, nullcontext
 
-from core.storage.operations import common
+from core.storage.operations import common, store
 
 
 class SubmissionWork:
@@ -19,13 +19,13 @@ class SubmissionWork:
         self.__closed = True
         self.__handle = None
 
-    def create_runtime_task(self, *, repository, **kwargs):
+    def create_runtime_task(self, **kwargs):
         with self.__connection.transaction() if self.__connection is not None else nullcontext():
-            return repository.create_runtime_task(**kwargs,
+            return store.create_runtime_task(**kwargs,
                 **({'conn': self.__connection} if self.__connection is not None else {}))
 
-    def active_run_for_account(self, account_id, resource_family, *, repository):
-        return repository.active_run_for_account(account_id, resource_family,
+    def active_run_for_account(self, account_id, resource_family):
+        return store.active_run_for_account(account_id, resource_family,
             **({'conn': self.__connection} if self.__connection is not None else {}))
 
     def retry_runtime_task(self, task_id, **kwargs):

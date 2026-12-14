@@ -33,7 +33,7 @@ def test_sentinel_acceptance_callback_receives_limited_expiring_work():
         lock.assert_called_once_with(connection, "sentinel-maintenance:" + "a" * 64)
         submit.assert_called_once_with(task_type="sentinel_maintenance_check")
     with pytest.raises(RuntimeError, match="已退出"):
-        seen[0].active_run_for_account(1, "test", repository=Mock())
+        seen[0].active_run_for_account(1, "test")
 
 
 def test_sentinel_failed_callback_rolls_back_and_invalidates_work():
@@ -61,7 +61,7 @@ def test_sentinel_failed_callback_rolls_back_and_invalidates_work():
             sentinel_checks.request_check("a" * 64, create=create)
     assert events == ["rollback"]
     with pytest.raises(RuntimeError, match="已退出"):
-        seen[0].active_run_for_account(1, "test", repository=Mock())
+        seen[0].active_run_for_account(1, "test")
 
 
 def test_retry_accepts_submission_work_without_opening_another_connection():

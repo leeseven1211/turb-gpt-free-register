@@ -17,7 +17,7 @@ def test_callback_capability_expires_before_connection_can_be_reused():
 
 
 @pytest.mark.parametrize('work,invoke', [
-    (SubmissionWork(MagicMock()), lambda work: work.create_runtime_task(repository=MagicMock())),
+    (SubmissionWork(MagicMock()), lambda work: work.create_runtime_task(task_type="test")),
     (RetryWork(MagicMock()), lambda work: work.read_accounts([])),
     (DiagnosticWork(MagicMock()), lambda work: work.read_run(1)),
 ])

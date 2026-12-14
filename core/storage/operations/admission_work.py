@@ -1,5 +1,5 @@
 """执行许可回调只获得明确领域能力，原始连接仅在此层持有。"""
-from core.storage.operations import permits, admission_reads, runtime
+from core.storage.operations import permits, admission_reads, store
 from core.storage import runtime_config
 
 
@@ -41,18 +41,16 @@ class AdmissionWork:
     def managed_batch_limits(self, run_ids):
         return admission_reads.read_managed_batch_limits(self.__connection, run_ids)
 
-    def claim_operation(self, run_id, *, execution_id, worker_pid, repository=runtime):
-        return repository.claim_run(run_id, execution_id=execution_id, worker_pid=worker_pid,
+    def claim_operation(self, run_id, *, execution_id, worker_pid):
+        return store.claim_run(run_id, execution_id=execution_id, worker_pid=worker_pid,
                                     conn=self.__connection)
 
-    def claim_dependency(self, dependency_id, *, initialize=False, repository=runtime):
-        return repository.claim_task_dependency(dependency_id, initialize=initialize, conn=self.__connection)
+    def claim_dependency(self, dependency_id, *, initialize=False):
+        return store.claim_task_dependency(dependency_id, initialize=initialize, conn=self.__connection)
 
-    def claim_registration(self, job_id, *, execution_id, repository=None):
-        from core.storage import records
-        from core.storage.registration import job_status
-        claim = repository.claim_job_for_execution if repository is not None else job_status.claim_job_for_execution
-        if not claim(job_id, execution_id=execution_id, conn=self.__connection):
+    def claim_registration(self, job_id, *, execution_id):
+        from core.storage import db_legacy, records
+        if not db_legacy.claim_job_for_execution(job_id, execution_id=execution_id, conn=self.__connection):
             return None
         records.patch_row(records.JOBS, job_id, {'concurrency_blocked_by': []}, conn=self.__connection)
         return records.get_row(records.JOBS, job_id, conn=self.__connection)
