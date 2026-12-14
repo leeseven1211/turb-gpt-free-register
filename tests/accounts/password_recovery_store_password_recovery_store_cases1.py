@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.storage_support import internal_projection_commands as projection_commands
 import json
 from unittest.mock import patch
 from core.auth.browser.browser_submission import BrowserSubmissionReceipt, record_browser_submission_fact, unresolved_submission_ids
@@ -167,14 +168,14 @@ class Password_Recovery_StoreCases1:
         operation_run = operations.get_run(self.owner["operation_run_id"])
         task = operations.find_task_by_source("registration_chains", f"{self.root_job_id}:registration_resume")
         self.assertEqual("running", operation_run["status"])
-        operations._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
         self.assertIsNone(self.store.resume_password_recovery(**self.owner))
         self.assertEqual("running", operations.get_run(self.owner["operation_run_id"])["status"])
         self.assertEqual("running", registration.get_run(self.owner["registration_run_id"])["status"])
         cp = self._transition(self._prepare(), "started")
-        operations._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
         self.assertEqual("confirmed", self._transition(cp, "confirmed", confirmation="candidate_login").state)
@@ -187,7 +188,7 @@ class Password_Recovery_StoreCases1:
         self.owner = self._registration_owner()
         task = operations.find_task_by_source("registration_chains", f"{self.root_job_id}:registration_resume")
         password_recovery_store_password_recovery_store_cases1_scenario.batch_projection_repairs_finished_job_without_closing_new_retry_database_7(old_owner)
-        operations._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
         self.assertEqual("failed", operations.get_run(old_owner["operation_run_id"])["status"])
@@ -197,7 +198,7 @@ class Password_Recovery_StoreCases1:
     def test_batch_projection_does_not_assign_unlinked_historical_fact(self):
         task = operations.find_task_by_source("registration_chains", f"{self.root_job_id}:registration_resume")
         password_recovery_store_password_recovery_store_cases1_scenario.batch_projection_does_not_assign_unlinked_historical_fact_database_2(self.attempt_id)
-        operations._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
         self.assertEqual("running", operations.get_run(self.owner["operation_run_id"])["status"])
@@ -206,7 +207,7 @@ class Password_Recovery_StoreCases1:
     def test_batch_projection_does_not_close_native_run_from_registration_history(self):
         task = operations.find_task_by_source("registration_chains", f"{self.root_job_id}:registration_resume")
         password_recovery_store_password_recovery_store_cases1_scenario.batch_projection_does_not_close_native_run_from_registration_history_database_2(self.owner)
-        operations._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
         self.assertEqual("running", operations.get_run(self.owner["operation_run_id"])["status"])
@@ -214,7 +215,7 @@ class Password_Recovery_StoreCases1:
     def test_batch_projection_keeps_matching_unknown_result_attention_required(self):
         task = operations.find_task_by_source("registration_chains", f"{self.root_job_id}:registration_resume")
         registration.finish_run(self.owner["registration_run_id"], status="request_unknown")
-        operations._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
         self.assertEqual("attention_required", operations.get_run(self.owner["operation_run_id"])["status"])
@@ -232,7 +233,7 @@ class Password_Recovery_StoreCases1:
         self.assertTrue(created)
         current = self._start_job_run(job)
         task = operations.find_task_by_source("registration_chains", f"{self.root_job_id}:twofa_retry")
-        operations._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
         self.assertEqual(self.attempt_id, registration.get_run(current["run_id"])["attempt_id"])

@@ -1,4 +1,5 @@
 """验证套餐查询共享线路的独立租约和严格线路隔离。"""
+from tests.storage_support import internal_projection_commands as projection_commands
 from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -100,7 +101,7 @@ class PlanProxyReuseTests(PostgresTestCase):
         record_fixtures.update_proxy_lease(row["id"], {
             "expires_at": (datetime.now() - timedelta(seconds=1)).isoformat(timespec="seconds"),
         })
-        proxy_lease_store._cleanup_expired()
+        projection_commands.cleanup_expired_proxy_leases()
         self.assertEqual([], proxy_lease_store.list_page(view="current"))
         self.assertEqual("released", proxy_lease_store.list_page(view="history")[0]["state"])
 

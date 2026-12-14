@@ -1,4 +1,5 @@
 """验证注册事实版本和 Operation Run 首次诊断的真实关联。"""
+from tests.storage_support import internal_projection_commands as projection_commands
 from unittest.mock import patch
 
 from core import account_task_store
@@ -193,7 +194,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         task = store.get_task(progress["operation_task_id"], include_events=False)
         run_id = task["last_run_id"]
         fixture.mark_projected_task_running(task["id"], run_id)
-        projection._project_claimed_batch({
+        projection_commands.project_claimed_batch({
             "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
         })
 

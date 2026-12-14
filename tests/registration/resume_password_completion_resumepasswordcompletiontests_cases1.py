@@ -1,4 +1,5 @@
 """按场景拆分的回归用例；由原测试类组合并收集。"""
+from tests.storage_support.internal_projection_commands import drain_projection_queue
 
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -226,8 +227,8 @@ class ResumePasswordCompletionTestsCases1:
         completed_at = self.parent()["completed_at"]
         store.sync_registration_job(self.job["id"])
         self.assertEqual(completed_at, self.parent()["completed_at"])
-        store.drain_projection_queue(limit=20)
-        self.assertEqual([], store.drain_projection_queue(limit=20))
+        drain_projection_queue(limit=20)
+        self.assertEqual([], drain_projection_queue(limit=20))
         batch_id = self.parent()["batch_id"]
         batch = next(row for row in store.list_batches() if row["id"] == batch_id)
         self.assertEqual(1, batch["success_count"])

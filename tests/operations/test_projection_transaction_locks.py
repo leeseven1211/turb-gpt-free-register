@@ -1,4 +1,5 @@
 """真实 PostgreSQL 验证批次投影与同步写入之间的事务锁边界。"""
+from tests.storage_support import internal_projection_commands as projection_commands
 from concurrent.futures import ThreadPoolExecutor
 import os
 from unittest.mock import patch
@@ -40,7 +41,7 @@ class ProjectionTransactionLockTests(PostgresTestCase):
         fixture = self._terminal_registration()
         race = fixture_support.ProjectionLockRace(fixture, "batch")
         with race.observing(), ThreadPoolExecutor(max_workers=2, thread_name_prefix="projection-lock") as pool:
-            projected = pool.submit(race.run_participant, "projection", lambda: projection._project_claimed_batch({
+            projected = pool.submit(race.run_participant, "projection", lambda: projection_commands.project_claimed_batch({
                 "batch_id": fixture["batch_id"], "batch_source_system": "registration_batches",
             }))
             synced = pool.submit(race.run_participant, "sync", lambda: projection.sync_registration_job(fixture["job_id"]))
@@ -59,7 +60,7 @@ class ProjectionTransactionLockTests(PostgresTestCase):
             finished = pool.submit(race.run_participant, "runtime", lambda: runtime.finish_run(
                 fixture["run_id"], status="failed", error="合成运行时失败事实",
             ))
-            projected = pool.submit(race.run_participant, "projection", lambda: projection._project_claimed_batch({
+            projected = pool.submit(race.run_participant, "projection", lambda: projection_commands.project_claimed_batch({
                 "batch_id": fixture["batch_id"], "batch_source_system": "registration_batches",
             }))
             result = finished.result(timeout=12)
@@ -74,7 +75,7 @@ class ProjectionTransactionLockTests(PostgresTestCase):
         fixture_support.set_projection_task_running(fixture)
         race = fixture_support.ProjectionLockRace(fixture, "task")
         with race.observing(), ThreadPoolExecutor(max_workers=2, thread_name_prefix="projection-task-lock") as pool:
-            projected = pool.submit(race.run_participant, "projection", lambda: projection._project_claimed_batch({
+            projected = pool.submit(race.run_participant, "projection", lambda: projection_commands.project_claimed_batch({
                 "batch_id": fixture["batch_id"], "batch_source_system": "registration_batches",
             }))
             synced = pool.submit(race.run_participant, "sync", lambda: projection.sync_registration_job(fixture["job_id"]))

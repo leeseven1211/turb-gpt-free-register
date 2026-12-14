@@ -1,5 +1,6 @@
 """Registration event projection scope, historical ownership and replay consistency."""
 from __future__ import annotations
+from tests.storage_support import internal_projection_commands as projection_commands
 
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -161,7 +162,7 @@ class RegistrationProjectionBatchingTests(PostgresTestCase):
         first = {row['source_id']: row for row in self.events()}
         self.assertIsNone(first[related]['run_id'])
         self.assertIsNone(first[unknown]['run_id'])
-        completed = projection._complete_projection(fixture['batch'], claimed['id'])
+        completed = projection_commands.complete_projection(fixture['batch'], claimed['id'])
         self.assertEqual('queued', completed['status'])
         projection.run_projection_once(worker_id='projection-test-replay')
         result = {row['source_id']: row for row in self.events()}

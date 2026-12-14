@@ -1,5 +1,6 @@
 """结算恢复测试的隔离数据库取证夹具。"""
 from __future__ import annotations
+from tests.storage_support import internal_projection_commands as projection_commands
 from core.storage.operations import permits, recovery
 from tests.support_pg import PostgresTestCase
 from core.storage.operations import store
@@ -11,7 +12,7 @@ class RecoveryPostgresFixture(PostgresTestCase):
         store.reset_ready()
         store.init()
         self.domain = permits._settlement_domain()
-        recovery._SETTLEMENT_RECOVERY_CURSOR.pop(self.domain.domain_id, None)
+        projection_commands.reset_recovery_cursor(self.domain.domain_id)
 
     def _claim_dead(self, *, age=901, resource=False, remote=False, task=None):
         return fixture.claim_dead(self.domain, age=age, resource=resource, remote=remote, task=task)
