@@ -86,3 +86,18 @@ def config_statement_session(connection):
                     return rows
             return Result()
     yield Session()
+
+
+def assert_worker_autocommit_cas(test):
+    from tests.storage_support.orm_rows import query_count
+    identity = {'host': 'test-host', 'pid': 123, 'process_start': 'synthetic-start',
+                'mode': 'worker', 'release': 'synthetic-sha'}
+    with postgres.connect(autocommit=True) as connection, query_count() as queries:
+        token = runtime_workers.begin_generation('auto-worker', 'nonce-a', identity, conn=connection)
+        test.assertTrue(runtime_workers.heartbeat(token, {'state': 'running', 'ready': True}, conn=connection))
+        newer = runtime_workers.begin_generation('auto-worker', 'nonce-b', identity, conn=connection)
+        test.assertEqual(newer.generation, token.generation + 1)
+        test.assertFalse(runtime_workers.heartbeat(token, {'state': 'running'}, conn=connection))
+        test.assertEqual(queries.count, 4)
+        test.assertEqual(connection.info.transaction_status.name, 'IDLE')
+        test.assertFalse(runtime_workers.read_worker('auto-worker', conn=connection)['ready'])

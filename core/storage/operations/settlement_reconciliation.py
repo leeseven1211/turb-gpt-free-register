@@ -212,7 +212,6 @@ def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadlin
     _verify_domain_identity(domain)
     with _common.settlement_scope(domain, deadline=deadline):
         with (_common._connect() if conn is None else nullcontext(conn)) as current, current.cursor(row_factory=dict_row) as cur:
-            permit_table = f'{_common._quote(domain.permit_schema)}."operation_execution_permits"'
             entity_row = entities.first(current, select(Permit.metadata_payload.label('metadata')).where(
                 Permit.permit_id == str(permit_id), Permit.execution_id == str(execution_id)), permit_schema=domain.permit_schema)
             permit = entity_row

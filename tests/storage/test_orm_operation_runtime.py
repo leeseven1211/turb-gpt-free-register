@@ -4,6 +4,7 @@ from core.storage.operations import permits
 from tests.operations.support_operation_store import OperationStoreFixture
 from tests.storage_support.orm_rows import mapped_operations, query_count
 from tests.storage_support import record_fixtures
+from tests.storage_support.orm_runtime_operations import batch_collection_submission
 
 
 class OperationRuntimeOrmTests(OperationStoreFixture):
@@ -79,14 +80,11 @@ class OperationRuntimeOrmTests(OperationStoreFixture):
             self.assertIn(table, observed['write'])
 
     def test_batch_collection_submission_keeps_fixed_sql_and_idempotency(self):
-        from core.storage import postgres
         specifications = [dict(task_type='synthetic', account_id=index + 100, email='bulk@invalid.example',
             source_id=f'synthetic-source-{index}', data={'bulk_target_round_id': index + 1}) for index in range(4)]
-        with mapped_operations() as observed, query_count() as queries, postgres.connect() as connection:
-            first = store.create_runtime_tasks_many(specifications, conn=connection)
-            self.assertEqual(queries.count, 5)
-            again = store.create_runtime_tasks_many(specifications, conn=connection)
-            self.assertEqual(queries.count, 6)
+        first, again, create_count, total_count, observed = batch_collection_submission(specifications)
+        self.assertEqual(create_count, 5)
+        self.assertEqual(total_count, 6)
         self.assertEqual([row['task_id'] for row in first], [row['task_id'] for row in again])
         self.assertTrue(all(row['reused'] for row in again))
         self.assertEqual(observed['write'].count('operation_tasks'), 2)

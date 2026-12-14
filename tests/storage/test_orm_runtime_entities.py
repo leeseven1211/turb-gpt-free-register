@@ -6,7 +6,7 @@ from cryptography.fernet import Fernet
 
 from core.storage import postgres, runtime_config, runtime_workers, scheduler_state
 from tests.storage_support.orm_rows import mapped_operations, query_count
-from tests.storage_support.orm_runtime import rollback_worker_generation, warm_runtime
+from tests.storage_support.orm_runtime import assert_worker_autocommit_cas, rollback_worker_generation, warm_runtime
 from tests.support_pg import PostgresTestCase
 
 
@@ -38,6 +38,9 @@ class RuntimeEntitiesOrmTests(PostgresTestCase):
 
     def test_worker_write_rolls_back_with_callers_transaction(self):
         rollback_worker_generation(self)
+
+    def test_worker_single_statement_autocommit_cas_keeps_generation_fence(self):
+        assert_worker_autocommit_cas(self)
 
     def test_configuration_bulk_and_snapshot_use_mapped_entities(self):
         with mapped_operations() as observed:

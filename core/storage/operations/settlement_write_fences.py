@@ -12,7 +12,6 @@ from core.storage.operations.settlement_identity import _protocol, _thaw
 
 
 def _permit_fence(cur, origin, domain):
-    table = f'{_common._quote(domain.permit_schema)}."operation_execution_permits"'
     # No admission advisory lock and no release: acquire original permit before
     # target/account/Task/Run locks, matching admission's permit -> business order.
     entity_row = entities.first(cur.connection, select(*entities.columns(Permit)).where(

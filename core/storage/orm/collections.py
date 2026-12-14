@@ -5,11 +5,11 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from core.storage.orm.runtime_entities import AppCollection
-from core.storage.orm.session import orm_session
+from core.storage.orm.session import orm_read_session, orm_session
 
 
 def load(connection, name):
-    with orm_session(connection) as session:
+    with orm_read_session(connection) as session:
         row = session.execute(select(AppCollection.payload).where(AppCollection.name == name)).first()
         return (False, None) if row is None else (True, row[0])
 

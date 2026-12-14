@@ -62,10 +62,10 @@ _ENGINE = create_engine(
 
 
 @contextmanager
-def _session(connection, *, read_only=False):
+def _session(connection, *, allow_autocommit=False):
     """在当前事务内加载和 flush；结果须在退出前转换为独立值。"""
     postgres._guard_production_schema()
-    if connection.autocommit and not read_only:
+    if connection.autocommit and not allow_autocommit:
         raise ValueError('ORM 不支持 autocommit 连接，事务须由调用方持有')
     token = _BORROWED.set(connection)
     try:
@@ -123,5 +123,5 @@ class _ReadSession:
 @contextmanager
 def orm_read_session(connection):
     """兼容原 autocommit 读取，不更改物理事务、连接选项或 SQL 次数。"""
-    with _session(connection, read_only=True) as session:
+    with _session(connection, allow_autocommit=True) as session:
         yield _ReadSession(session)

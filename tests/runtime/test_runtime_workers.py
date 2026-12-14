@@ -48,9 +48,12 @@ class WorkerStoreTests(unittest.TestCase):
         self.no_db = patch.object(store.postgres_store, 'connect', side_effect=AssertionError('real DB forbidden'))
         self.no_db.start()
         self.addCleanup(self.no_db.stop)
-        self.orm = patch.object(store.worker_entities, 'orm_session', statement_session)
+        self.orm = patch.object(store.worker_entities, '_worker_write', statement_session)
         self.orm.start()
         self.addCleanup(self.orm.stop)
+        self.orm_read = patch.object(store.worker_entities, 'orm_read_session', statement_session)
+        self.orm_read.start()
+        self.addCleanup(self.orm_read.stop)
 
     def test_status_projects_only_nonsecret_component_and_count_fields(self):
         raw = {'state': 'running', 'ready': True, 'password': 'secret', 'config': {'TOKEN': 'secret'},
