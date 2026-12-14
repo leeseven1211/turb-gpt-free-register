@@ -70,6 +70,10 @@ def otp_failure_diagnostics(error: BaseException, *, operation: str = "email_otp
         "failure_kind": "otp_error",
         "exception_type": name if name in _EXCEPTION_TYPES else "Exception",
     }
+    mode = getattr(error, "otp_mode", None)
+    if isinstance(mode, str) and 0 < len(mode) <= 40 and all(ch.isalnum() or ch == "_" for ch in mode):
+        # 只导出固定枚举形状的验证页模式，页面内容和邮箱不进入诊断。
+        result["otp_mode"] = mode
     status = getattr(error, "status_code", None)
     if status is None:
         status = getattr(getattr(error, "response", None), "status_code", None)
