@@ -125,6 +125,11 @@ class BulkOrmTests(PostgresTestCase):
 
     def test_renewal_updates_only_the_current_owner_and_fence(self):
         selected = self.selection()
+        self.assertFalse(bulk.renew_work("selection", selected["id"], None, 0))
+        unclaimed = orm_bulk_support.raw_selection(selected["id"])
+        self.assertIsNone(unclaimed["owner_id"])
+        self.assertIsNone(unclaimed["lease_until"])
+        self.assertEqual(unclaimed["fence"], 0)
         lease = bulk.claim_work("selection", "current-owner")[0]
         self.assertEqual(lease["id"], selected["id"])
         with mapped_operations() as mapped, query_count() as queries:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import update, delete, func
 from core.storage.orm.array_predicates import array_member
+from core.storage.orm.domain_commands import equal
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationSelection as Selection,
@@ -57,7 +58,7 @@ def renew_work(kind: str, resource_id: int, owner_id: str, fence: int, *, lease_
             cur,
             update(model)
             .values(lease_until=func.now() + func.make_interval(0, 0, 0, 0, 0, 0, lease_seconds))
-            .where(model.id == resource_id, model.owner_id == owner_id, model.fence == fence)
+            .where(model.id == resource_id, equal(model.owner_id, owner_id), model.fence == fence)
         )
         return bool(orm_result.rowcount)
 
