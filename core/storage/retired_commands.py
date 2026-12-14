@@ -1,14 +1,15 @@
 """退役迁移的协调命令依赖裁剪与回执修整。"""
 from __future__ import annotations
 
+from core.storage import retired_mapped as mapped
+
 
 class _CleanupCommands:
     def command_rows(self):
         table = "operation_bulk_mutation_commands"
         if not self.has(table, "targets") or not self.has(table, "operation"):
             return []
-        return self.run(f"SELECT * FROM {self.table(table)} WHERE operation IN "
-                        "('operation_terminate','task_center_team_retry','task_diagnostic_correct')")
+        return mapped.command_rows(self)
 
     def target_ids(self, operation):
         if operation == "task_diagnostic_correct":
@@ -66,10 +67,10 @@ class _CleanupCommands:
             kept = [value for value in targets if str(value) not in removed]
             if not kept:
                 for table in ("operation_bulk_mutation_receipts", "operation_bulk_terminate_targets"):
-                    self.delete(table, "command_id=%s" % command_id)
+                    mapped.delete_command_records(self, table, command_id)
                 if self.has("operation_diagnostic_manifests", "command_id"):
-                    self.run(f"UPDATE {self.table('operation_diagnostic_manifests')} SET command_id=NULL WHERE command_id=%s", (command_id,))
-                self.delete("operation_bulk_mutation_commands", "id=%s" % command_id)
+                    mapped.detach_manifest_command(self, command_id)
+                mapped.delete_command_records(self, "operation_bulk_mutation_commands", command_id)
                 continue
             inputs = [value for value in row.get("input_targets", targets) if str(value) not in removed]
             result = row.get("result")
@@ -90,11 +91,8 @@ class _CleanupCommands:
                         result[f"{key}_count"] = len(result[key])
                 result = scrub(result)
             updates = {"targets": kept, "input_targets": inputs, "result": result}
-            assignments, args = [], []
-            for column, value in updates.items():
-                if self.has("operation_bulk_mutation_commands", column):
-                    assignments.append(f"{column}=%s::jsonb")
-                    args.append(owner._json(value) if value is not None else None)
+            changes = {column: value for column, value in updates.items()
+                       if self.has("operation_bulk_mutation_commands", column)}
             if self.has("operation_bulk_mutation_commands", "payload_hash"):
                 parameters = row.get("parameters") or {}
                 if row["operation"] == "task_center_team_retry":
@@ -106,12 +104,10 @@ class _CleanupCommands:
                     # 通用 worker 按 JSON 文本对去重目标排序，保持其原始契约。
                     canonical = sorted({owner._digest(value):value for value in inputs}.values(), key=owner._json)
                     payload = {"operation": row["operation"], "targets": canonical, "parameters": parameters}
-                assignments.append("payload_hash=%s")
-                args.append(owner._digest(payload))
+                changes["payload_hash"] = owner._digest(payload)
             if self.has("operation_bulk_mutation_commands", "duplicate_count"):
-                assignments.append("duplicate_count=%s")
-                args.append(len(inputs)-len(kept))
-            self.run(f"UPDATE {self.table('operation_bulk_mutation_commands')} SET {','.join(assignments)} WHERE id=%s", (*args,command_id))
+                changes["duplicate_count"] = len(inputs)-len(kept)
+            mapped.update_command(self, command_id, changes)
             if self.has("operation_bulk_mutation_receipts", "items"):
                 # chunk_index 可有空洞，回执页按原序展示，不移动其它块的幂等身份。
                 rows = self.run(f"SELECT ctid::text AS locator,items FROM {self.table('operation_bulk_mutation_receipts')} WHERE command_id=%s", (command_id,))

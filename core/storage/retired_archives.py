@@ -23,7 +23,8 @@ from psycopg import Error as PostgresError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from core.runtime.paths import legacy_log_roots, task_log_root
-from core.storage import postgres
+from core.storage import postgres, retired_persistence as persistence
+from core.storage.orm.retired_entities import ArchiveCleanup
 
 _QUEUE = "retired_feature_archive_cleanup"
 _IDENTITIES = "retired_feature_archive_identities"
@@ -80,9 +81,8 @@ def schedule_archives(conn) -> int:
                     f"ON {postgres.qualified(_IDENTITIES)} (kind,source_system,source_id)")
         cur.execute(f"CREATE INDEX IF NOT EXISTS retired_archive_batch_lookup "
                     f"ON {postgres.qualified(_IDENTITIES)} (batch_id)")
-        if paths:
-            cur.executemany(f"INSERT INTO {postgres.qualified(_QUEUE)} (path) VALUES (%s) ON CONFLICT DO NOTHING",
-                            ((path,) for path in sorted(set(paths))))
+    if paths:
+        persistence.schedule(conn, ArchiveCleanup, sorted(set(paths)))
     return len(set(paths))
 
 
@@ -237,9 +237,7 @@ def drain_archives() -> None:
             with conn.cursor() as cur:
                 cur.execute("SELECT pg_advisory_lock(hashtext(%s))", (queue,))
             conn.commit()
-            with conn.cursor() as cur:
-                cur.execute(f"SELECT path FROM {queue} ORDER BY path")
-                paths = [row["path"] for row in cur.fetchall()]
+            paths = persistence.paths(conn, ArchiveCleanup)
             conn.commit()
             raw_path = None
             try:
@@ -247,27 +245,22 @@ def drain_archives() -> None:
                     _index(conn, _allowed_path(raw_path))
                 _mark_relations(conn)
                 for raw_path in paths:
-                    with conn.cursor() as cur:
-                        cur.execute(f"SELECT source_version FROM {queue} WHERE path=%s", (raw_path,))
-                        item = cur.fetchone()
+                    item = persistence.source_version(conn, raw_path)
                     conn.commit()
                     if item is None:
                         continue
                     _rewrite(conn, _allowed_path(raw_path), item["source_version"])
-                    with conn.cursor() as cur:
-                        cur.execute(f"DELETE FROM {queue} WHERE path=%s", (raw_path,))
+                    persistence.remove(conn, ArchiveCleanup, raw_path)
                     conn.commit()
-                with conn.cursor() as cur:
-                    cur.execute(f"DELETE FROM {postgres.qualified(_IDENTITIES)} WHERE NOT EXISTS (SELECT 1 FROM {queue})")
+                persistence.clear_identities(conn)
                 conn.commit()
             except (OSError, ValueError, TypeError, RecursionError, EOFError, PostgresError) as exc:
                 conn.rollback()
                 if raw_path is not None:
-                    with conn.cursor() as cur:
-                        code = str(exc).split(":", 1)[0]
-                        if not code.startswith("retired_features_archive_") or not re.fullmatch(r"[a-z_]+", code):
-                            code = type(exc).__name__
-                        cur.execute(f"UPDATE {queue} SET attempts=attempts+1,last_error_code=%s WHERE path=%s", (code, raw_path))
+                    code = str(exc).split(":", 1)[0]
+                    if not code.startswith("retired_features_archive_") or not re.fullmatch(r"[a-z_]+", code):
+                        code = type(exc).__name__
+                    persistence.failed(conn, ArchiveCleanup, raw_path, code)
                     conn.commit()
                 raise RuntimeError("retired_features_archive_cleanup_failed: 离线归档清理失败，原档及待处理标记可重试") from exc
         finally:

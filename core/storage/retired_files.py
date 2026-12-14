@@ -1,6 +1,9 @@
 """退役功能的持久文件清理清单；只消费已提交事务。"""
 from __future__ import annotations
 
+from core.storage import retired_persistence as persistence
+from core.storage.orm.retired_entities import BootstrapCleanup, LogCleanup
+
 
 def _allowed_log_path(raw: str) -> Path:
     path = owner.Path(raw)
@@ -24,19 +27,17 @@ def drain_pending_logs() -> None:
         cur.execute("SELECT to_regclass(%s) AS name", (table,))
         if not cur.fetchone()["name"]:
             return
-        cur.execute(f"SELECT path FROM {table} ORDER BY path")
-        paths = [row["path"] for row in cur.fetchall()]
+        paths = persistence.paths(conn, LogCleanup)
     for raw in paths:
         try:
             path = owner._allowed_log_path(raw)
             path.unlink(missing_ok=True)
         except (OSError, ValueError) as exc:
             with owner.postgres.connect(row_factory=owner.dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {table} SET attempts=attempts+1,last_error_code=%s WHERE path=%s",
-                            (type(exc).__name__, raw))
+                persistence.failed(conn, LogCleanup, raw, type(exc).__name__)
             raise RuntimeError("retired_features_log_unlink_failed: 清理失败，待删清单已保留，可重试") from exc
         with owner.postgres.connect(row_factory=owner.dict_row) as conn, conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {table} WHERE path=%s", (raw,))
+            persistence.remove(conn, LogCleanup, raw)
 
 
 def _schedule_bootstrap_cleanup(conn):
@@ -50,8 +51,7 @@ def _schedule_bootstrap_cleanup(conn):
     with conn.cursor() as cur:
         cur.execute(f"CREATE TABLE IF NOT EXISTS {owner.postgres.qualified(owner._BOOTSTRAP_CLEANUP)} ("
                     "path TEXT PRIMARY KEY,attempts INTEGER NOT NULL DEFAULT 0,last_error_code TEXT)")
-        cur.execute(f"INSERT INTO {owner.postgres.qualified(owner._BOOTSTRAP_CLEANUP)} (path) VALUES (%s) ON CONFLICT DO NOTHING",
-                    (str(path.resolve()),))
+    persistence.schedule(conn, BootstrapCleanup, [str(path.resolve())])
 
 
 def _clean_bootstrap(path):
@@ -102,8 +102,7 @@ def drain_pending_files() -> None:
     with owner.postgres.connect(row_factory=owner.dict_row) as conn, conn.cursor() as cur:
         cur.execute("SELECT to_regclass(%s) AS name", (table,))
         if cur.fetchone()["name"]:
-            cur.execute(f"SELECT path FROM {table} ORDER BY path")
-            paths = [owner.Path(row["path"]) for row in cur.fetchall()]
+            paths = [owner.Path(raw) for raw in persistence.paths(conn, BootstrapCleanup)]
         else:
             paths = []
     for path in paths:
@@ -111,11 +110,10 @@ def drain_pending_files() -> None:
             owner._clean_bootstrap(path)
         except (OSError, ValueError) as exc:
             with owner.postgres.connect(row_factory=owner.dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {table} SET attempts=attempts+1,last_error_code=%s WHERE path=%s",
-                            (type(exc).__name__, str(path)))
+                persistence.failed(conn, BootstrapCleanup, str(path), type(exc).__name__)
             raise RuntimeError("retired_features_bootstrap_cleanup_failed: 启动配置清理失败，可重试") from exc
         with owner.postgres.connect(row_factory=owner.dict_row) as conn, conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {table} WHERE path=%s", (str(path),))
+            persistence.remove(conn, BootstrapCleanup, str(path))
 
     from core.storage.retired_archives import drain_archives
     drain_archives()

@@ -1,6 +1,8 @@
 """退役迁移的批次、许可、关联清单和最终实体裁剪。"""
 from __future__ import annotations
 
+from core.storage import retired_mapped as mapped
+
 
 class _CleanupRelations:
     def bulk(self):
@@ -83,7 +85,7 @@ class _CleanupRelations:
         run_ids = {str(row["id"]) for row in self.run("SELECT id FROM pg_temp.retired_runs")}
         run_uuids = {row["run_uuid"] for row in self.run("SELECT run_uuid FROM pg_temp.retired_runs")}
         task_uuids = {row["task_uuid"] for row in self.run("SELECT task_uuid FROM pg_temp.retired_tasks")}
-        for row in self.run(f"SELECT id,manifest FROM {self.table(table)} WHERE jsonb_typeof(manifest->'entries')='array'"):
+        for row in mapped.manifests(self):
             value = row["manifest"]
             entries = value["entries"]
             def retired(entry):
@@ -94,16 +96,14 @@ class _CleanupRelations:
             if len(kept) == len(entries):
                 continue
             if not kept:
-                self.delete(table, "id=%s" % int(row["id"]))
+                mapped.delete_manifest(self, int(row["id"]))
                 continue
             value = {**value, "entries": kept}
             value["digest"] = owner._digest({key: item for key, item in value.items() if key != "digest"})
-            assignments = "manifest=%s::jsonb"
-            parameters = [owner._json(value)]
+            changes = {"manifest": value}
             if self.has(table, "manifest_hash"):
-                assignments += ",manifest_hash=%s"
-                parameters.append(owner._digest(value))
-            self.run(f"UPDATE {self.table(table)} SET {assignments} WHERE id=%s", (*parameters, row["id"]))
+                changes["manifest_hash"] = owner._digest(value)
+            mapped.update_manifest(self, row["id"], changes)
 
     def associated(self):
         identity = [("task_id", "retired_tasks", "id"), ("run_id", "retired_runs", "id"),
@@ -168,7 +168,7 @@ class _CleanupRelations:
         self.delete("operation_execution_permits", owner._in("permit_id", "retired_permits", "permit_id"), schema)
         cursor = "operation_execution_dispatch_cursor"
         if self.has(cursor, "task_type", schema):
-            self.run(f"UPDATE {self.table(cursor, schema)} SET task_type='' WHERE {owner._retired('task_type')}")
+            mapped.trim_dispatch_task_type(self, owner.RETIRED_TASK_TYPES)
         for column in ("batches",):
             if self.has(cursor, column, schema):
                 self.run(f"UPDATE {self.table(cursor, schema)} c SET {column}=COALESCE((SELECT jsonb_object_agg(key,value) "
@@ -223,8 +223,7 @@ class _CleanupRelations:
                      "WHERE jsonb_typeof(data)='object' AND EXISTS "
                      "(SELECT 1 FROM jsonb_object_keys(a.data) key WHERE starts_with(key,'extract_link_'))")
         if self.has("runtime_workers", "status", self.record_schema):
-            self.run(f"UPDATE {self.table('runtime_workers', self.record_schema)} SET "
-                     "status=status #- '{components,extract_executor}' WHERE jsonb_typeof(status)='object'")
+            mapped.trim_worker_component(self)
         if self.has("app_collections", "payload", self.record_schema):
             # 旧行级迁移工具确认的账号集合名；注册任务及其它集合完全保留。
             self.run(f"""UPDATE {self.table('app_collections', self.record_schema)} c SET payload=COALESCE((
@@ -238,9 +237,7 @@ class _CleanupRelations:
                 WHERE name='注册成功的邮箱.json' AND jsonb_typeof(payload)='array'""")
         for table in ("runtime_config_values", "runtime_config_history"):
             if self.exists(table, self.record_schema):
-                self.run(f"DELETE FROM {self.table(table, self.record_schema)} WHERE "
-                         "starts_with(key,'EXTRACT_LINK_') OR starts_with(key,'ACCOUNT_INSPECTION_') "
-                         "OR starts_with(key,'BROWSER_USE_') OR starts_with(key,'SKYVERN_') OR starts_with(key,'CLOAK_')")
+                mapped.delete_config_prefixes(self, table, owner.CONFIG_PREFIXES)
 
 
 # 定义先完成，再绑定唯一门面，支持辅助模块首次导入。

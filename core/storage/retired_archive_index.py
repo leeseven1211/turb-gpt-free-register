@@ -1,6 +1,8 @@
 """退役归档的小型身份关系索引和跨文件引用范围。"""
 from __future__ import annotations
 
+from core.storage import retired_persistence as persistence
+
 
 def _string(value):
     return None if value is None else str(value)
@@ -41,26 +43,17 @@ def _index(conn, path):
     except owner._ArchiveMissing:
         # 上次逐文件动作可能成功、但其队列删除尚未提交，保留已保存身份供其它分片使用。
         return
-    with conn.cursor() as cur:
-        # 发布混合档后、删除队列提交前可能退出。原始身份必须保留到整批完成，
-        # 不能用重试时已净化的文件覆盖它；外部改写若复用身份则拒绝猜测归属。
-        cur.execute(f"SELECT kind,identity,uuid,task_id,task_uuid,run_id,batch_id,source_system,source_id,retired "
-                    f"FROM {owner.postgres.qualified(owner._IDENTITIES)} WHERE path=%s", (str(path),))
-        previous = {tuple(row.values())[:2]: tuple(row.values()) for row in cur.fetchall()}
-        pending = []
-        for key, item in identities.items():
-            if key not in previous:
-                pending.append(item)
-                continue
-            old = previous[key]
-            if old[:-1] != item[:-1] or item[0] in {"task", "batch"} and old[-1] != item[-1]:
-                raise ValueError("retired_features_archive_conflicting_identity")
-        if pending:
-            cur.executemany(f"INSERT INTO {owner.postgres.qualified(owner._IDENTITIES)} "
-                            "(path,kind,identity,uuid,task_id,task_uuid,run_id,batch_id,source_system,source_id,retired) "
-                            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                            ((str(path), *item) for item in pending))
-        cur.execute(f"UPDATE {owner.postgres.qualified(owner._QUEUE)} SET source_version=%s WHERE path=%s", (owner.Jsonb(version), str(path)))
+    # 原始身份保留到整批完成，重试不使用已净化的文件覆盖它。
+    previous = persistence.previous_identities(conn, path)
+    pending = []
+    for key, item in identities.items():
+        if key not in previous:
+            pending.append(item)
+            continue
+        old = previous[key]
+        if old[:-1] != item[:-1] or item[0] in {"task", "batch"} and old[-1] != item[-1]:
+            raise ValueError("retired_features_archive_conflicting_identity")
+    persistence.index_identities(conn, path, pending, version)
     conn.commit()
 
 
@@ -135,9 +128,7 @@ def _scope(conn, values, sources):
     table = owner.postgres.qualified(owner._IDENTITIES)
     result = {key: set() for key in ("task", "task_uuid", "run", "run_uuid", "batch", "source", "kept_task", "kept_task_uuid", "kept_run", "kept_run_uuid")}
     with conn.cursor() as cur:
-        cur.execute(f"SELECT kind,identity,uuid,retired FROM {table} WHERE kind IN ('task','run') "
-                    "AND (identity=ANY(%s) OR uuid=ANY(%s))", (list(values), list(values)))
-        for row in cur.fetchall():
+        for row in persistence.scoped_identities(conn, list(values)):
             if row["retired"]:
                 result[row["kind"]].add(row["identity"])
                 if row["uuid"]:
@@ -153,10 +144,8 @@ def _scope(conn, values, sources):
                 AND NOT kept.retired AND kept.batch_id=candidate.id)""", (list(values), list(values)))
         result["batch"].update(row["id"] for row in cur.fetchall())
         for system, identifier in sources:
-            cur.execute(f"SELECT retired FROM {table} WHERE kind='task' AND source_system=%s "
-                        "AND (source_id=%s OR identity=%s)", (system, identifier, identifier))
-            rows = cur.fetchall()
-            if rows and all(row["retired"] for row in rows):
+            rows = persistence.source_retirements(conn, system, identifier)
+            if rows and all(rows):
                 result["source"].add((system, identifier))
     conn.commit()
     return result
