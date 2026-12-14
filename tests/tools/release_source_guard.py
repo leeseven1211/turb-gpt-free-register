@@ -106,7 +106,7 @@ def _method_calls(node: ast.AST):
         yield from _method_calls(child)
 
 
-def _mask_collection_updates(text: str) -> str:
+def _mask_collection_updates(text: str, *, class_name="_Cleanup") -> str:
     try:
         module = ast.parse(text)
     except SyntaxError:
@@ -115,7 +115,7 @@ def _mask_collection_updates(text: str) -> str:
     lines = source.splitlines(keepends=True)
     spans = []
     for definition in module.body:
-        if not isinstance(definition, ast.ClassDef) or definition.name != "_Cleanup":
+        if not isinstance(definition, ast.ClassDef) or definition.name != class_name:
             continue
         for method in definition.body:
             if not isinstance(method, ast.FunctionDef) or method.name != "final":
@@ -149,8 +149,12 @@ def _retired_source_references(path: Path, text: str, project_root: Path) -> lis
                     # 该显式导入经存储 API 写回展示信息，不作为日常账号事实来源。
                     lines[node.lineno - 1:node.end_lineno] = ["\n"] * (node.end_lineno - node.lineno + 1)
             checked = "".join(lines)
-        if path == project_root / "core/storage/retired_features.py" and filename == _HISTORICAL_COLLECTION:
-            checked = _mask_collection_updates(text)
+        historical_cleanup_sources = {
+            project_root / "core/storage/retired_features.py": "_Cleanup",
+            project_root / "core/storage/retired_relations.py": "_CleanupRelations",
+        }
+        if path in historical_cleanup_sources and filename == _HISTORICAL_COLLECTION:
+            checked = _mask_collection_updates(text, class_name=historical_cleanup_sources[path])
         if filename in checked:
             references.append(f"{path}:{filename}")
     return references

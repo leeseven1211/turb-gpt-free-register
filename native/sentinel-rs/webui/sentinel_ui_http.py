@@ -228,5 +228,3 @@ def main(argv: list[str] | None = None) -> int:
             pass
         httpd.server_close()
     return 0
-
-

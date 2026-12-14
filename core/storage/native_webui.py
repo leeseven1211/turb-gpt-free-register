@@ -58,5 +58,3 @@ def token_for(db_path: Path, email: str) -> str:
     finally:
         conn.close()
     return (row[0] or "").strip() if row else ""
-
-

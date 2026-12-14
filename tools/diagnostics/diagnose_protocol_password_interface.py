@@ -25,13 +25,16 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
 from config import roxybrowser as roxy_cfg  # noqa: E402
-from core import db  # noqa: E402
+from core.storage.accounts.record_reads import get_account  # noqa: E402
 from core.accounts.liveness.protocol.legacy import _warm_protocol_login_context  # noqa: E402
 from core.proxy.account_routes import acquire_account_proxy  # noqa: E402
 from core.auth.protocol.chatgpt_auth import get_csrf_token, signin_openai  # noqa: E402
 from core.codex.roxy.oauth import _account_login_credentials  # noqa: E402
 from core.auth.protocol.openai_auth import build_sentinel_header, follow_authorize, request_sentinel_token
 from core.auth.protocol.session import BrowserSession  # noqa: E402
+
+sys.modules["tools.diagnostics.diagnose_protocol_password_interface"] = sys.modules[__name__]
+from tools.diagnostics.protocol_password_payload import _digest, _response_record, _safe_path, _safe_response_summary, _safe_scalar
 
 logging.disable(logging.CRITICAL)
 
@@ -48,70 +51,6 @@ _INTERESTING_KEYS = {
     "external_url",
     "url",
 }
-
-
-def _digest(value: Any) -> str:
-    return hashlib.sha256(repr(value).encode("utf-8", "replace")).hexdigest()
-
-
-def _safe_path(value: Any) -> str:
-    try:
-        path = urlparse(str(value or "")).path or "/"
-        if "/mfa-challenge/" in path:
-            prefix, _factor = path.split("/mfa-challenge/", 1)
-            return f"{prefix}/mfa-challenge/<opaque>"
-        return path
-    except Exception:
-        return ""
-
-
-def _safe_scalar(value: Any) -> Any:
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        text = str(value or "")
-        if isinstance(value, str) and ("token" in text.lower() or len(text) > 180):
-            return f"<redacted len={len(text)} sha256={_digest(text)[:12]}>"
-        return value
-    return f"<redacted type={type(value).__name__}>"
-
-
-def _safe_response_summary(payload: Any) -> dict[str, Any]:
-    """保留响应形状和错误分类，绝不打印完整 JSON。"""
-    if not isinstance(payload, dict):
-        return {"json_type": type(payload).__name__}
-    out: dict[str, Any] = {"top_level_keys": sorted(str(key) for key in payload)[:40]}
-    for key in _INTERESTING_KEYS:
-        if key not in payload:
-            continue
-        value = payload.get(key)
-        if key in {"continue_url", "external_url", "url"}:
-            out[key] = _safe_path(value)
-        elif key == "page" and isinstance(value, dict):
-            out["page"] = {
-                "keys": sorted(str(item) for item in value)[:30],
-                "type": _safe_scalar(value.get("type")),
-            }
-        else:
-            out[key] = _safe_scalar(value)
-    error = payload.get("error")
-    if isinstance(error, dict):
-        out["error"] = {
-            "keys": sorted(str(item) for item in error)[:30],
-            "code": _safe_scalar(error.get("code")),
-            "type": _safe_scalar(error.get("type")),
-        }
-    return out
-
-
-def _response_record(response: Any) -> dict[str, Any]:
-    try:
-        payload = response.json()
-    except Exception:
-        payload = None
-    return {
-        "http_status": int(response.status_code),
-        "content_type": str(response.headers.get("content-type") or "").split(";", 1)[0],
-        "response": _safe_response_summary(payload),
-    }
 
 
 def _credentials(account: dict[str, Any]) -> tuple[str, str]:
@@ -137,7 +76,7 @@ class ProtocolPasswordRun:
         }
 
     def setup(self) -> None:
-        self.account = db.get_account(int(self.args.account_id)) or {}
+        self.account = get_account(int(self.args.account_id)) or {}
         if not self.account:
             raise RuntimeError("account_not_found")
         self.email, self.password = _credentials(self.account)
@@ -290,7 +229,7 @@ class ProtocolPasswordRun:
             except Exception:
                 pass
         try:
-            after = db.get_account(int(self.args.account_id)) or {}
+            after = get_account(int(self.args.account_id)) or {}
             _email, password = _credentials(after)
             after_assets = {
                 "access_token": _digest(after.get("access_token")),

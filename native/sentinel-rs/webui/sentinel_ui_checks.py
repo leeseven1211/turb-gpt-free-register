@@ -93,5 +93,3 @@ def _curl_check_one(curl: str, socks: str, timeout: int, email: str, db_path: Pa
     detail = proc.stderr.decode("utf-8", "replace").strip().splitlines()
     hint = detail[-1][:80] if detail else ""
     return f"错误(rc={proc.returncode}{(' ' + hint) if hint else ''})"
-
-

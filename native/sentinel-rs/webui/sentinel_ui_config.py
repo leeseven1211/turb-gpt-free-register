@@ -136,5 +136,3 @@ def save_config(cfg: dict) -> dict:
         tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, api.CONFIG_PATH)
     return cfg
-
-

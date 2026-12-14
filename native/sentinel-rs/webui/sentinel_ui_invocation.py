@@ -156,5 +156,3 @@ def validate_for_start(cfg: dict) -> str:
         return f"数据库目录不存在: {db_parent}"
 
     return ""
-
-

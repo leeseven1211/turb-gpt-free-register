@@ -63,3 +63,22 @@ def test_cleanup_exception_does_not_hide_runtime_references(source):
 def test_cleanup_exception_requires_the_exact_source_path():
     path = ROOT / "core/storage/other_cleanup.py"
     assert _retired_source_references(path, _cleanup_source(SQL), ROOT) == [f"{path}:{FILENAME}"]
+
+
+@pytest.mark.parametrize("sql", [SQL, '"UPDATE app_collections SET payload=\'[]\' WHERE name=\'注册成功的邮箱.json\'"'])
+def test_split_cleanup_retains_the_exact_collection_update_exception(sql):
+    path = ROOT / "core/storage/retired_relations.py"
+    source = _cleanup_source(sql).replace("class _Cleanup:", "class _CleanupRelations:")
+    assert _retired_source_references(path, source, ROOT) == []
+
+
+@pytest.mark.parametrize("extra", [
+    '        open("注册成功的邮箱.json")\n',
+    '        path = "注册成功的邮箱.json"\n',
+])
+def test_split_cleanup_does_not_allow_runtime_files_or_another_cleanup_class(extra):
+    path = ROOT / "core/storage/retired_relations.py"
+    source = _cleanup_source(SQL, extra=extra).replace("class _Cleanup:", "class _CleanupRelations:")
+    assert _retired_source_references(path, source, ROOT) == [f"{path}:{FILENAME}"]
+    source = _cleanup_source(SQL)
+    assert _retired_source_references(path, source, ROOT) == [f"{path}:{FILENAME}"]
