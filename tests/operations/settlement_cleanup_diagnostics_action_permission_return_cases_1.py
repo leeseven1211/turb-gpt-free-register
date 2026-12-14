@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import json
 from unittest.mock import patch
 from psycopg import errors
+from tests.storage_support.settlement_faults import unknown_sqlstate_error
 from core.operations.settlement_contracts import OperationSettlementConflict, OperationSettlementFenced
 from core.storage import postgres
 from core.storage.operations import settlements, settlement_cleanup_worker
@@ -52,7 +53,7 @@ class CleanupDiagnosticTestsPart1:
     def test_action_auth_unknown_and_protocol_errors_are_permanent(self):
         cases = [
             (errors.InvalidPassword("private"), "settlement_storage_authentication_failed"),
-            (errors.lookup("XX000")("private"), "settlement_storage_sqlstate_unknown"),
+            (unknown_sqlstate_error(), "settlement_storage_sqlstate_unknown"),
             (OperationSettlementFenced("private"), "operation_settlement_fenced"),
             (OperationSettlementConflict("private"), "operation_settlement_conflict"),
         ]

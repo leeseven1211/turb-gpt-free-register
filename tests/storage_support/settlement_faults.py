@@ -57,3 +57,9 @@ def permit_connection_fault(fault):
     require_isolated()
     with patch.object(postgres, "connect", side_effect=fault.connect):
         yield
+
+
+def unknown_sqlstate_error():
+    """固定未知 SQLSTATE 合成异常，不向调用者暴露驱动动态查找能力。"""
+    from psycopg import errors
+    return errors.lookup("XX000")("private")
