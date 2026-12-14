@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from unittest.mock import patch
 from psycopg import Cursor
-from core.storage.operations import bulk, bulk_control, bulk_runtime, store
+from core.storage.operations import bulk, bulk_control, bulk_control_requests, bulk_runtime, store
 from tests.storage_support.isolation import require_isolated
 
 
@@ -24,7 +24,7 @@ def settlement_statement_markers(command):
 def claim_control_race(claimed_target, release_claim, control_waiting):
     require_isolated()
     claim_original = bulk.ensure_managed_claim
-    require_original = bulk_control.require_row
+    require_original = bulk_control_requests.require_row
 
     def hold_claim(conn, selected_run_id):
         target = claim_original(conn, selected_run_id)
@@ -41,7 +41,7 @@ def claim_control_race(claimed_target, release_claim, control_waiting):
         return require_original(cur, statement)
 
     with patch.object(bulk, "ensure_managed_claim", side_effect=hold_claim), \
-            patch.object(bulk_control, "require_row", side_effect=observe_control):
+            patch.object(bulk_control_requests, "require_row", side_effect=observe_control):
         yield
 
 
