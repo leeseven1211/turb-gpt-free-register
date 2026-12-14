@@ -32,10 +32,9 @@ def _retry_jobs_by_ids(job_ids: list[int]) -> dict[int, dict]:
         from core.storage.registration import jobs_repository
 
         return jobs_repository.list_retry_root_jobs(job_ids)
-    from core.storage import records as record_store
+    from core.storage.registration.job_retry_accounts import read_retry_jobs
 
-    rows = record_store.list_rows(record_store.JOBS, where='id = ANY(%s)', params=(job_ids,))
-    return {int(row["id"]): row for row in rows}
+    return read_retry_jobs(job_ids)
 
 
 def _retry_roots_for_jobs(jobs: list[dict]) -> dict[int, dict]:

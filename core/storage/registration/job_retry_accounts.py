@@ -25,6 +25,14 @@ def retry_account_projection(*, roots_by_id: Mapping[int, dict] | None = None):
         _RETRY_ACCOUNT_PROJECTION.reset(token)
 
 
+def read_retry_jobs(job_ids: list[int]) -> dict[int, dict]:
+    """重跑受理所需完整作业；空集合不访问数据库。"""
+    if not job_ids:
+        return {}
+    rows = record_store.list_rows(record_store.JOBS, where="id = ANY(%s)", params=(job_ids,))
+    return {int(row["id"]): row for row in rows}
+
+
 def list_retry_root_jobs(job_ids: list[int]) -> dict[int, dict]:
     """按 ID 窄投影读取重试资格/归属身份核验所需字段，避免解压 registration_jobs.data。"""
     ids = sorted({int(value) for value in (job_ids or []) if value is not None})

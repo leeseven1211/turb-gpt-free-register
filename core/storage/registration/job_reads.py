@@ -75,3 +75,8 @@ def get_successful_retries_for_jobs(jobs: list[dict]) -> dict[int, dict]:
         if match is not None:
             out[job_id] = match
     return out
+
+
+def list_jobs_for_stop(batch_id: str) -> list[dict]:
+    """停止整批前读取完整作业，保留默认 ID 顺序。"""
+    return record_store.list_rows(record_store.JOBS, where="batch_id = %s", params=(batch_id,))
