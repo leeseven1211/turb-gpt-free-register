@@ -1,6 +1,7 @@
 """Sub2API 固定集合操作的载荷观测与第二块失败；原断言由测试负责。"""
 
 import json
+from collections.abc import Mapping
 from unittest.mock import patch
 from psycopg import Cursor
 from core.storage import records, sub2api, sub2api_monitor
@@ -10,9 +11,14 @@ from tests.storage_support.isolation import require_isolated
 def json_rows(query, params):
     if "jsonb_to_recordset" not in str(query):
         return None
-    for value in params or ():
-        if isinstance(value, str) and value.startswith("["):
-            return json.loads(value)
+    values = params.values() if isinstance(params, Mapping) else params or ()
+    for value in values:
+        # ORM 通过 Psycopg Jsonb 绑定，旧原生语句仍可能传 JSON 文本。
+        payload = getattr(value, "obj", value)
+        if isinstance(payload, list):
+            return payload
+        if isinstance(payload, str) and payload.startswith("["):
+            return json.loads(payload)
     return None
 
 
