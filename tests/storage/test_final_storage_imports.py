@@ -1,13 +1,10 @@
 """仓储搬迁后的固定导入与同事务许可读取，不进行基准建数。"""
-from types import SimpleNamespace
-from unittest.mock import Mock, patch, sentinel
+from unittest.mock import patch, sentinel
 
-from core.operations import concurrency
 from core.storage.accounts import query
 from core.storage.benchmarks import bulk
-from core.storage.operations import permits
 from core.storage.operations import bulk as bulk_store
-from core.storage.registration import standalone
+from tests.storage_support.final_storage_probes import cli_recovery_facts
 
 
 def test_benchmark_query_freeze_resolves_compiler_from_storage():
@@ -23,29 +20,12 @@ def test_benchmark_query_freeze_resolves_compiler_from_storage():
 
 
 def test_cli_recovery_reads_active_permits_directly_on_original_connection():
-    cursor = Mock()
-    run = {'id': 2, 'execution_id': 'old', 'data': {'execution_key': 'synthetic-key'}}
-    with patch.object(standalone.orm, 'rows', return_value=[run]) as read, \
-            patch.object(concurrency, 'current_execution', return_value=None), \
-            patch.object(concurrency, 'has_active_execution', side_effect=AssertionError('裸连接不得进入业务层')), \
-            patch.object(permits, 'active_execution_keys', return_value={'synthetic-key'}) as keys, \
-            patch.object(standalone, '_local_pid_exited') as probe, \
-            patch.object(standalone.orm, 'change') as change:
-        standalone._recover_exited_cli_run(cursor, {'id': 1})
-    keys.assert_called_once_with(conn=cursor.connection)
-    assert read.call_args.kwargs['lock'] is True
-    probe.assert_not_called()
-    change.assert_not_called()
+    facts = cli_recovery_facts()
+    assert facts['permit_reads'] == 1
+    assert facts['original_connection'] and facts['locked']
+    assert facts['pid_probes'] == facts['changes'] == 0
 
 
 def test_cli_recovered_execution_owner_preserves_permit_read_short_circuit():
-    cursor = Mock()
-    run = {'id': 2, 'execution_id': 'old', 'data': {'execution_key': 'synthetic-key'}}
-    current = SimpleNamespace(execution_key='synthetic-key', execution_id='new')
-    with patch.object(standalone.orm, 'rows', return_value=[run]), \
-            patch.object(concurrency, 'current_execution', return_value=current), \
-            patch.object(permits, 'active_execution_keys') as keys, \
-            patch.object(standalone.orm, 'change') as change:
-        standalone._recover_exited_cli_run(cursor, {'id': 1})
-    keys.assert_not_called()
-    change.assert_not_called()
+    facts = cli_recovery_facts(replaces_owner=True)
+    assert facts['permit_reads'] == facts['changes'] == 0
