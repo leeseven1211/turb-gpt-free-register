@@ -2,7 +2,7 @@
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from core.storage import records as record_store
-from core.email.inventory import TABLES
+from core.storage.email.local_inventory import TABLES
 
 
 def conflicts(addresses, *, conn, exclude_item_id=None):
@@ -60,3 +60,8 @@ def pending_batches(*, limit=20):
         where="status NOT IN ('completed','cancelled') AND data->>'dispatch_requested' = 'true'",
         order_by='id ASC', limit=max(1, min(100, int(limit))),
     )
+
+
+def running_batches():
+    return record_store.list_rows(record_store.EMAIL_BUTLER_IMPORT_BATCHES,
+        where='status = %s', params=('running',))

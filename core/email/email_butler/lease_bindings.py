@@ -7,6 +7,7 @@ import hashlib
 
 from core.email.email_butler import v2
 from core.storage import records
+from core.storage.email import butler_identity_reads as identity_reads
 
 
 def _address(value):
@@ -40,10 +41,7 @@ def save(lease, *, api_base, credential_ref, client_id, acquisition_id='', conn=
         if acquisition_id:
             intent_key = hashlib.sha256(f'{base}:{client_id}:{acquisition_id}'.encode()).hexdigest()
             records.advisory_xact_lock(conn, 'butler-v2-binding-intent:' + intent_key)
-            conflicts = records.list_rows(records.EMAIL_BUTLER_LEASE_BINDINGS,
-                where="api_base = %s AND client_id = %s AND service = %s AND lease_id <> %s "
-                      "AND (acquisition_id = %s OR COALESCE(data->'acquisition_refs', '[]'::jsonb) ? %s)",
-                params=(base, client_id, 'openai', lease['id'], acquisition_id, acquisition_id), conn=conn)
+            conflicts = identity_reads.conflicting_bindings(base, client_id, lease['id'], acquisition_id, conn=conn)
             if conflicts:
                 raise v2.ButlerV2Error('lease_mapping_ambiguous', '原操作已经对应其他租约，不能重新绑定')
         records.advisory_xact_lock(conn, 'butler-v2-binding:' + key)
@@ -101,9 +99,7 @@ def resolve(email, *, api_base, api_key, credential_ref='', acquisition_id='', l
     owner = who['client_id']
     if client_id and owner != client_id:
         raise v2.ButlerV2Error('lease_client_mismatch', '原收件客户端已经变化，保留原地址与归属')
-    saved = records.list_rows(records.EMAIL_BUTLER_LEASE_BINDINGS,
-        where='api_base = %s AND address_norm = %s AND service = %s',
-        params=(base, address, 'openai'), order_by='id DESC', conn=conn)
+    saved = identity_reads.address_bindings(base, address, conn=conn)
     rows = [row for row in saved if row['client_id'] == owner]
     foreign = [row for row in saved if row['client_id'] != owner]
     if foreign and (not rows or any(

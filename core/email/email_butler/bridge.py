@@ -63,10 +63,8 @@ def restore_context(email: str, *, purpose: str = "historical-hme", profile: dic
         if profile_id and profile is None:
             profile = email_derivation.store.get_inbox_profile(int(profile_id))
         if profile is None:
-            from core.storage import records as record_store
-            rows = record_store.list_rows(record_store.EMAIL_ADDRESS_ALLOCATIONS,
-                where="source = %s AND LOWER(parent_address) = %s", params=("icloud_hide", address),
-                order_by="id DESC", limit=1)
+            from core.storage.email import butler_identity_reads as identity_reads
+            rows = identity_reads.latest_hme_parent_allocation(address)
             if rows:
                 profile = email_derivation.store.get_inbox_profile(int(rows[0]["inbox_profile_id"]))
     if profile and profile.get("connector") == "forward_butler":
@@ -121,7 +119,7 @@ def fetch_otp(email: str, *, after_ts: float | None = None, profile: dict | None
 def inbox_profiles_for_addresses(addresses: list[str]) -> dict[str, dict]:
     """批量恢复母子固定收件路由，母地址无需已生成子地址也能固定到 Butler。"""
     from core.email import derivation as email_derivation
-    from core.storage import records as record_store
+    from core.storage.email import butler_identity_reads as identity_reads
 
     targets = sorted({str(value or "").strip().lower() for value in addresses if str(value or "").strip()})
     profiles = {}
@@ -147,9 +145,7 @@ def inbox_profiles_for_addresses(addresses: list[str]) -> dict[str, dict]:
                 loaded[key] = failure
             return dict(failure)
 
-    rows = record_store.list_rows(record_store.EMAIL_ADDRESS_ALLOCATIONS,
-        where="source = %s AND (address_norm = ANY(%s) OR LOWER(parent_address) = ANY(%s))",
-        params=("icloud_hide", targets, targets), order_by="id DESC")
+    rows = identity_reads.hme_routes(targets)
     for row in rows:
         route = credentials(row["inbox_profile_id"])
         child, parent = str(row["address_norm"]), str(row["parent_address"]).lower()
@@ -157,14 +153,12 @@ def inbox_profiles_for_addresses(addresses: list[str]) -> dict[str, dict]:
             profiles[child] = dict(route)
         if parent in targets and parent not in profiles:
             profiles[parent] = {**route, "strict_family": True}
-    parents = record_store.list_rows(record_store.ICLOUD_HIDE_POOL,
-        where="LOWER(email) = ANY(%s)", params=(targets,))
+    parents = identity_reads.hme_parent_inventory(targets)
     for parent in parents:
         profile_id = parent.get('local_inbox_profile_id') or (parent.get("derivation_policy") or {}).get("inbox_profile_id")
         if profile_id:
             profiles[str(parent["email"]).strip().lower()] = {**credentials(profile_id), "strict_family": True}
-    imported = record_store.list_rows(record_store.EMAIL_BUTLER_POOL,
-        where="LOWER(email) = ANY(%s)", params=(targets,))
+    imported = identity_reads.butler_inventory(targets)
     for row in imported:
         profile_id = row.get('local_inbox_profile_id') or row.get('inbox_profile_id')
         if profile_id:
