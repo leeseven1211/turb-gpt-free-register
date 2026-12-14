@@ -4,12 +4,12 @@ from __future__ import annotations
 import uuid
 
 from core.accounts.password_evidence import password_is_confirmed
-from core.operations import task_gateway
 from core.storage import records
 from core.storage import registration
 from core.storage.orm.registration_entities import RegistrationRun as FactRun
 from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
 from core.storage.operations import projection_orm as orm
+from core.storage.operations import submission
 from core.storage.registration import orm_facts
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
@@ -66,7 +66,7 @@ def enqueue(*, registration_run_id: int, account: dict, settings: dict, remainin
                       "run_id": int(active["run_id"]), "reused": True}
         else:
             source_id = f"registration-resume-completion:{registration_run_id}"
-            queued = task_gateway.submit_durable_operation(
+            queued = submission.submit_operation(
                 task_type="password_setup", account_id=int(account["id"]), email=str(account["email"]),
                 trigger="registration_resume_completion", source_system="webui_runtime", source_id=source_id,
                 parent_task_id=int(parent["task_id"]) if parent else None,

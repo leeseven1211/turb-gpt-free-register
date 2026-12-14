@@ -1,6 +1,6 @@
 """生产兼容入口只借出有限能力，并保留原事务和动态替换点。"""
 from contextlib import contextmanager
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -118,3 +118,40 @@ def test_registration_projection_preserves_dynamic_legacy_replacement():
         with patch.object(db_legacy, "_sync_operation_job", return_value=marker) as sync:
             assert admission.sync_job_projection(17) == marker
             sync.assert_called_once_with(17)
+
+
+def test_registration_completion_gateway_receives_limited_work_on_original_transaction():
+    from core.operations import task_gateway
+    from core.storage.operations import registration_completion as completion
+
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    original_gateway = task_gateway.submit_durable_operation
+    source = {'id': 7, 'job_id': None, 'action_type': 'registration_resume', 'status': 'running', 'data': {}}
+    account = {'id': 3, 'email': 'synthetic@example.invalid', 'access_token': 'synthetic'}
+    observed = []
+
+    def gateway(**kwargs):
+        work = kwargs['conn']
+        assert isinstance(work, submission.SubmissionWork)
+        for name in ('execute', 'cursor', 'transaction', 'connection', 'call'):
+            assert not hasattr(work, name)
+        observed.append(work)
+        return original_gateway(**kwargs)
+
+    with patch.object(store, 'init'), patch.object(store, '_connect', return_value=connection), \
+            patch.object(completion.orm_facts, 'first', return_value=source), \
+            patch.object(completion.records, 'get_row', return_value=account), \
+            patch.object(completion, 'password_is_confirmed', return_value=False), \
+            patch.object(completion.orm, 'first', return_value=None), \
+            patch.object(completion.orm, 'execute_rows', return_value=[]), \
+            patch.object(completion.orm_facts, 'change'), \
+            patch.object(store, 'create_runtime_task', return_value={'id': 11, 'run': {'id': 12}}) as create:
+        for _ in range(2):
+            with patch.object(task_gateway, 'submit_durable_operation', side_effect=gateway) as submit:
+                result = completion.enqueue(registration_run_id=7, account=account, settings={}, remaining_error='')
+                assert result['accepted'] and result['task_id'] == 11 and result['run_id'] == 12
+                submit.assert_called_once()
+                assert create.call_args.kwargs['conn'] is connection
+    assert len(observed) == 2 and observed[0] is not observed[1]
+    assert connection.transaction.call_count == 2
