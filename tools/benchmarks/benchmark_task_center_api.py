@@ -30,6 +30,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from core.storage.benchmarks.task_center_api import _seed_legacy_history
+
 
 def _git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
@@ -91,35 +93,6 @@ def _measure(client, path: str, query: dict, *, expected_status: int = 200) -> t
             "response_sha256": hashlib.sha256(content).hexdigest()}, payload
 
 
-def _seed_legacy_history(*, rows: int, events: int, account_ids: list[int], postgres) -> int:
-    """只写独立 schema 的旧任务终态与事件，不经过提交、投影或 dispatcher。"""
-    with postgres.connect() as conn, conn.cursor() as cursor:
-        cursor.execute(f"""INSERT INTO {postgres.qualified('account_action_tasks')}
-            (task_uuid,task_type,account_id,email_snapshot,trigger,status,result_summary,error,
-             queued_at,started_at,finished_at,duration_ms,log_file)
-            SELECT 'legacy-api-task-'||n,
-                CASE WHEN mod(n,3)=0 THEN 'token_refresh' ELSE 'account_setup_retry' END,
-                (%s::bigint[])[mod(n,%s)::integer+1],
-                'legacy-history-'||n||'@example.test','performance_history',
-                (ARRAY['success','failed','interrupted','attention_required','partial_success','unsupported'])[mod(n,6)+1],
-                jsonb_build_object('synthetic',true,'ordinal',n,'failure_stage','network',
-                    'outcome',CASE WHEN mod(n,6)=3 THEN 'request_unknown' ELSE 'recorded' END),
-                CASE WHEN mod(n,6)=0 THEN NULL ELSE 'synthetic network timeout' END,
-                '2026-01-01T00:00:00','2026-01-01T00:00:01','2026-01-01T00:00:02',1000,''
-            FROM generate_series(1,%s) n""", (account_ids, len(account_ids), rows))
-        cursor.execute(f"SELECT MAX(id) FROM {postgres.qualified('account_action_tasks')} "
-                       "WHERE status='attention_required'")
-        task_id = int(cursor.fetchone()[0])
-        cursor.execute(f"""INSERT INTO {postgres.qualified('account_action_events')}
-            (task_id,created_at,level,stage,message,detail,event_type,visibility)
-            SELECT %s,'2026-01-01T00:00:01','INFO','network','合成旧任务事件 '||n,
-                jsonb_build_object('synthetic',true,'ordinal',n),'note.info','timeline'
-            FROM generate_series(1,%s) n""", (task_id, events))
-        for table in ("registered_accounts", "account_action_tasks", "account_action_events"):
-            cursor.execute("ANALYZE " + postgres.qualified(table))
-    return task_id
-
-
 def _run(args) -> dict:
     from tools.test_isolated import parse_conninfo, validate_test_database_url
 
@@ -153,14 +126,12 @@ def _run(args) -> dict:
     exec(compile(baseline_source, baseline.__file__, "exec"), baseline.__dict__)
     clients = {"before": _client(baseline, "task_api_before"),
                "after": _client(operations, "task_api_after")}
-    with postgres.connect() as conn, conn.cursor() as cursor:
-        cursor.execute("SELECT current_database(), current_setting('server_version')")
-        database, server_version = cursor.fetchone()
-        if database != "turb_test":
-            raise RuntimeError("实际连接数据库不是 turb_test")
-        cursor.execute("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname=%s)", (schema,))
-        if cursor.fetchone()[0]:
-            raise RuntimeError("随机 schema 已存在，拒绝复用或删除")
+    from core.storage.benchmarks.isolation import metadata, schema_exists
+    database, server_version = metadata()
+    if database != "turb_test":
+        raise RuntimeError("实际连接数据库不是 turb_test")
+    if schema_exists(schema):
+        raise RuntimeError("随机 schema 已存在，拒绝复用或删除")
     result = {
         "captured_at_utc": datetime.now(timezone.utc).isoformat(),
         "baseline_sha": baseline_sha,
@@ -219,17 +190,8 @@ def _run(args) -> dict:
             store.init()
             result["seeded_counts"] = _seed_terminal_operation_history(
                 rows=args.rows, operation=store, postgres_store=postgres, account_ids=account_ids)
-            with postgres.connect() as conn, conn.cursor() as cursor:
-                cursor.execute(f"SELECT id,last_run_id FROM {postgres.qualified('operation_tasks')} ORDER BY id DESC LIMIT 1")
-                task_id, run_id = cursor.fetchone()
-                cursor.execute(f"""INSERT INTO {postgres.qualified('operation_events')}
-                    (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)
-                    SELECT 'task-api-event-'||n,%s,%s,'performance_history','task-api-event-'||n,
-                        'INFO','complete','note.info','合成任务事件 '||n,
-                        jsonb_build_object('synthetic',true,'ordinal',n)
-                    FROM generate_series(1,%s) n""", (task_id, run_id, args.events))
-                for table in ("registered_accounts", "operation_tasks", "operation_runs", "operation_events"):
-                    cursor.execute("ANALYZE " + postgres.qualified(table))
+            from core.storage.benchmarks.task_center_api import seed_events
+            task_id = seed_events(args.events)
             cases = {
                 "list_compact": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 0, "include_batches": 0}),
                 "list_with_metadata": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 1, "include_batches": 1}),
@@ -290,9 +252,7 @@ def _run(args) -> dict:
         if clock_patch is not None:
             clock_patch.stop()
         drop_schema(schema)
-        with postgres.connect() as conn, conn.cursor() as cursor:
-            cursor.execute("SELECT NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname=%s)", (schema,))
-            result["schema_cleaned"] = bool(cursor.fetchone()[0])
+        result["schema_cleaned"] = not schema_exists(schema)
         postgres.close_pools()
         print(json.dumps({"schema_cleaned": result["schema_cleaned"]}), flush=True)
     return result

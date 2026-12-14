@@ -58,14 +58,8 @@ def main():
     try:
         records.init()
         bulk.init()
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {postgres.qualified('registered_accounts')}
-                (email,created_at,updated_at,archived,email_source,current_plan_type,plan_check_status,plan_check_ok,
-                 plus_promo_kind,data)
-                SELECT 'bulk-benchmark-'||n||'@example.test','2026-10-15T12:00:00','2026-10-15T12:00:00',false,
-                  'synthetic','free','success',true,'none','{{"access_token":"synthetic"}}'::jsonb
-                FROM generate_series(1,%s) n RETURNING id""", (args.accounts,))
-            ids = [row[0] for row in cur.fetchall()]
+        from core.storage.benchmarks import bulk as fixture
+        ids = fixture.seed_accounts(args.accounts)
         # 分段提交合成历史，限制WAL/锁/回滚体积，避免单次百万行事务拖住共享测试实例。
         seeded = 0
         while seeded < args.history:
@@ -74,9 +68,7 @@ def main():
             seeded += chunk
             if seeded % 100000 == 0 or seeded == args.history:
                 print(json.dumps({"seeded_history": seeded}), flush=True)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            for name in ("registered_accounts", "operation_tasks", "operation_runs"):
-                cur.execute("ANALYZE " + postgres.qualified(name))
+        fixture.analyze()
         settings = catalog.capture_settings("plan_check", {})
         batches = []
         for size in (500, 10000):
@@ -119,8 +111,7 @@ def main():
             finally:
                 _restore_query_counter(original)
             # 测量夹具只把合成队列转成终态以释放下一样本窗口；不运行 handler、不将此当业务验收。
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {postgres.qualified('operation_runs')} SET status='success' WHERE batch_id=%s", (batch["id"],))
+            fixture.finish_batch(batch["id"])
         for _ in range(args.samples):
             submit()
         times = [item["milliseconds"] for item in submitted]

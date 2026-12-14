@@ -54,12 +54,10 @@ def main() -> None:
         store.init()
         exec(compile(source, old.__file__, "exec"), old.__dict__)
         old.init()
-        with records.transaction() as conn:
-            ids = [records.insert_row(records.ACCOUNTS, {"email": f"read-benchmark-{n}@example.test"}, conn=conn) for n in range(1000)]
+        from core.storage.benchmarks import operation_reads as fixture
+        ids = fixture.seed_accounts()
         _seed_terminal_operation_history(rows=args.rows, operation=store, postgres_store=postgres, account_ids=ids)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute("ANALYZE " + store._table("operation_tasks"))
-            cur.execute("ANALYZE " + store._table("operation_runs"))
+        fixture.analyze()
         expected = {}
         for variant, method in (("before", old.list_tasks), ("after", store.list_tasks)):
             if args.variant != "both" and args.variant != variant:
@@ -88,8 +86,8 @@ def main() -> None:
                 print(json.dumps(row, ensure_ascii=False), flush=True)
                 results.append(row)
     finally:
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute("DROP SCHEMA " + postgres.quote_identifier(os.environ["TURB_DB_SCHEMA"]) + " CASCADE")
+        from core.storage.benchmarks.isolation import cleanup_schema
+        cleanup_schema(os.environ["TURB_DB_SCHEMA"])
     if args.output:
         args.output.write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n")
 
