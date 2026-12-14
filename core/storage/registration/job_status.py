@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres as postgres_store
 from core.storage import records as record_store
 from core.storage.orm.registration_entities import RegistrationRun as Run
@@ -60,7 +61,7 @@ def _cancel_queued_registration_runs(conn, job_ids: Iterable[int], *, completed_
     with conn.cursor() as cur:
         orm.change(cur, Run, {'status': 'cancelled', 'completed_at': completed_at,
                              'heartbeat_at': completed_at, 'error_message': error_message},
-                   Run.job_id.in_(ids), Run.status == 'queued')
+                   array_member(Run.job_id, ids), Run.status == 'queued')
 
 
 def transition_job_status(

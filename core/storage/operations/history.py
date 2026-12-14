@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from sqlalchemy import Text, cast, delete, or_, select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.operation_entities import DiagnosticManifest, DiagnosticRevision, OperationEvent, OperationTask
 from core.storage.orm.operation_runtime_entities import OperationDependency
 from core.storage.orm.operation_commands import operation_session
@@ -169,10 +170,10 @@ class Piece:
             if source not in self.sources:
                 continue
             wanted = [r['source_id'] for r in entity_rows(cur.connection, select(OperationTask.source_id).where(
-                OperationTask.id.in_(self.task_ids), OperationTask.source_system == source,
+                array_member(OperationTask.id, self.task_ids), OperationTask.source_system == source,
             ).distinct())]
             model = LegacyTask if source == 'account_action_tasks' else record_model(common.record_store.JOBS)
-            held = entity_rows(cur.connection, select(model.id).where(cast(model.id, Text).in_(wanted)).order_by(
+            held = entity_rows(cur.connection, select(model.id).where(array_member(cast(model.id, Text), wanted)).order_by(
                 model.id,
             ).with_for_update(read=True, nowait=True))
             if len(held) != len(wanted):
@@ -212,7 +213,7 @@ class Piece:
             checkpoint()
             log_archive.validate_receipt(receipt, checkpoint, content=False)
             if self.event_ids:
-                if _delete_rows(cur, OperationEvent, OperationEvent.id.in_(self.event_ids)) != len(self.event_ids):
+                if _delete_rows(cur, OperationEvent, array_member(OperationEvent.id, self.event_ids)) != len(self.event_ids):
                     raise SnapshotChanged
             deleted_tasks = deleted_batches = 0
             if not self.partial:
@@ -220,17 +221,17 @@ class Piece:
                 # Legacy cross-linked rows may also be reached through the independent Run foreign key.
                 run_ids = [k[0] for k in self.expected['runs']]
                 if entity_rows(cur.connection, select(OperationEvent.id).where(or_(
-                    OperationEvent.task_id.in_(self.task_ids), OperationEvent.run_id.in_(run_ids),
+                    array_member(OperationEvent.task_id, self.task_ids), array_member(OperationEvent.run_id, run_ids),
                 )).limit(1)):
                     raise SnapshotChanged
                 for name in ('diagnostic_revisions', 'diagnostic_manifests'):
                     ids = [key[0] for key in self.expected[name]]
                     model = DiagnosticRevision if name == 'diagnostic_revisions' else DiagnosticManifest
-                    if _delete_rows(cur, model, model.id.in_(ids)) != len(ids):
+                    if _delete_rows(cur, model, array_member(model.id, ids)) != len(ids):
                         raise SnapshotChanged
                 dependency_ids = [key[0] for key in self.expected['dependencies']]
-                _delete_rows(cur, OperationDependency, OperationDependency.id.in_(dependency_ids), OperationDependency.status == 'completed')
-                deleted_tasks = _delete_rows(cur, OperationTask, OperationTask.id.in_(self.task_ids))
+                _delete_rows(cur, OperationDependency, array_member(OperationDependency.id, dependency_ids), OperationDependency.status == 'completed')
+                deleted_tasks = _delete_rows(cur, OperationTask, array_member(OperationTask.id, self.task_ids))
                 cur.execute(f"""WITH eligible AS ({_eligible_batches()} AND b.id=ANY(%s))
                     DELETE FROM {table('operation_batches')} target USING eligible
                     WHERE target.id=eligible.id RETURNING target.id""", (self.cutoff, self.batch_ids))

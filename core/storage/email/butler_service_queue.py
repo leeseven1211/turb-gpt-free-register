@@ -4,6 +4,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import and_, distinct, func, or_, select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.session import orm_session
 
@@ -73,7 +74,7 @@ def summary():
 def pending_count(source, addresses, *, cur):
     model = record_model(_TABLE)
     statement = select(func.count(distinct(model.address_norm))).where(model.source == source, model.kind == 'import',
-        model.state.not_in(('delivered', 'local_only')), model.address_norm.in_(addresses))
+        model.state.not_in(('delivered', 'local_only')), array_member(model.address_norm, addresses))
     with orm_session(cur.connection) as session:
         return int(session.scalar(statement))
 

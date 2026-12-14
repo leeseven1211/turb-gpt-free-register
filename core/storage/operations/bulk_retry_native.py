@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_entities import OperationRun as Run
 
@@ -103,7 +104,7 @@ def _retry_chunk(
             .where(
                 Run.id.in_(
                     select(Run.id)
-                    .where(Run.task_id.in_(task_ids))
+                    .where(array_member(Run.task_id, task_ids))
                     .distinct(Run.task_id)
                     .order_by(Run.task_id, Run.run_no.desc(), Run.id.desc())
                 )

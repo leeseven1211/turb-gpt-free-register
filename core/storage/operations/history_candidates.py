@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from core.storage.orm.array_predicates import array_member
 from core.storage.operations import common
 from core.storage.operations.common import _table as table
 from sqlalchemy import select, tuple_
@@ -126,13 +127,11 @@ def _candidates(cutoff, limit, after):
         )
         proposed = _ids(candidates)
         if proposed:
-            runs = select(OperationRun.task_id, OperationRun.id).where(OperationRun.task_id.in_(proposed)).order_by(OperationRun.id)
+            runs = select(OperationRun.task_id, OperationRun.id).where(array_member(OperationRun.task_id, proposed)).order_by(OperationRun.id)
             seen = {(r['task_id'], r['id']) for r in rows(conn, runs)}
             held = {(r['task_id'], r['id']) for r in rows(conn, runs.with_for_update(skip_locked=True))}
             busy = {task for task, _ in seen ^ held}
-            held_tasks = set(_ids(rows(conn, select(OperationTask.id).where(OperationTask.id.in_(
-                [i for i in proposed if i not in busy],
-            )).order_by(OperationTask.id).with_for_update(skip_locked=True))))
+            held_tasks = set(_ids(rows(conn, select(OperationTask.id).where(array_member(OperationTask.id, [i for i in proposed if i not in busy])).order_by(OperationTask.id).with_for_update(skip_locked=True))))
             # A Run may have committed between probing Runs and locking their parents.
             busy.update(task for task, _ in held ^ {(r['task_id'], r['id']) for r in rows(conn, runs)})
             busy.update(set(proposed) - held_tasks)
@@ -142,7 +141,7 @@ def _candidates(cutoff, limit, after):
             cur, 'operation_batches', _eligible_batches(), 'b', cutoff, limit, after.batches if after else None,
         )
         proposed_batches = _ids(batches)
-        empty_batches = _ids(rows(conn, select(OperationBatch.id).where(OperationBatch.id.in_(proposed_batches)).order_by(
+        empty_batches = _ids(rows(conn, select(OperationBatch.id).where(array_member(OperationBatch.id, proposed_batches)).order_by(
             OperationBatch.id,
         ).with_for_update(skip_locked=True)))
     cursor = ScanPosition(task_key, batch_key) if task_key or batch_key else None

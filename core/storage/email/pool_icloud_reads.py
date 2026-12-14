@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 from sqlalchemy import func, select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.session import orm_session
 
@@ -63,7 +64,7 @@ def icloud_hide_email_pool_summary_by_account(account_ids: list[str] | None = No
         func.count().filter(model.data['email_invalid'].astext == 'true').label('invalid_count')).group_by(
             account, status).order_by(account, status)
     if normalized_ids is not None:
-        statement = statement.where(model.account_id.in_(normalized_ids))
+        statement = statement.where(array_member(model.account_id, normalized_ids))
     with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
         rows = session.execute(statement).mappings().all()
 

@@ -1,6 +1,7 @@
 """导入本地素材与 Butler 已确认租约，完整地址保持独立。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage.email.service_fact_work import publication_work
 from core.storage.email.butler_bindings import LeaseBindingWork
 
@@ -9,7 +10,7 @@ from contextlib import nullcontext
 import hashlib
 import logging
 import re
-from sqlalchemy import func, literal, select, union_all
+from sqlalchemy import Text, func, literal, select, union_all
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.session import orm_session
 
@@ -27,7 +28,7 @@ def _import_snapshot(conn, source, addresses, *, registered=False, exclude_item_
     if registered:
         spec = TABLES[source]
         model = record_model(spec)
-        statement = select(model).where(func.lower(model.email).in_(addresses)).order_by(model.id).with_for_update()
+        statement = select(model).where(array_member(func.lower(model.email), addresses, Text())).order_by(model.id).with_for_update()
         with orm_session(conn) as session:
             existing = {row.email.lower(): record_store.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)}
     else:
@@ -49,11 +50,11 @@ def _import_snapshot(conn, source, addresses, *, registered=False, exclude_item_
     occupied = {}
     history = union_all(*branches).subquery('all_history')
     with orm_session(conn) as session:
-        for row in session.execute(select(history.c.address, history.c.kind).distinct().where(history.c.address.in_(addresses))).mappings():
+        for row in session.execute(select(history.c.address, history.c.kind).distinct().where(array_member(history.c.address, addresses, Text()))).mappings():
             occupied.setdefault(row['address'], set()).add(row['kind'])
         model = record_model(record_store.EMAIL_BUTLER_IMPORT_ITEMS)
-        statement = select(model.address_norm, model.id).where(model.address_norm.in_(addresses), model.status != 'skipped',
-            model.id.not_in(list(exclude_item_ids)))
+        statement = select(model.address_norm, model.id).where(array_member(model.address_norm, addresses), model.status != 'skipped',
+            ~array_member(model.id, list(exclude_item_ids)))
         for row in session.execute(statement).mappings():
             occupied.setdefault(row['address_norm'], set()).add('manual')
     return existing, occupied

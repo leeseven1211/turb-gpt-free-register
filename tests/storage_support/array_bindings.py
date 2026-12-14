@@ -2,10 +2,15 @@
 from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 
+from sqlalchemy import Text, cast, func, select, union_all
 from sqlalchemy.dialects.postgresql import ARRAY, psycopg
 
 from core.storage.accounts import bulk_submission as accounts
 from core.storage.codex import bulk_submission as codex
+from core.storage.orm.array_predicates import array_member
+from core.storage.orm.operation_bulk_models import OperationSelectionTarget as Member
+from core.storage.orm.operation_entities import OperationTask as Task
+from core.storage.orm.record_entities import AccountIdentity as Account
 
 
 class _EmptyResult:
@@ -60,3 +65,29 @@ def submission_bindings(size):
             result[name] = {'bindings': count, 'array_lengths': lengths,
                             'expected_arrays': expected_arrays, 'any_count': sql.count('ANY (')}
         return result
+
+
+def expression_bindings(size):
+    """覆盖其它领域使用的映射列、函数、UNION派生列及排除集合。"""
+    ids = list(range(1, size + 1))
+    texts = [str(value) for value in ids]
+    history = union_all(select(func.lower(Account.email).label('address')),
+                        select(func.lower(Task.email_snapshot).label('address'))).subquery()
+    expressions = (
+        array_member(Account.id, ids),
+        array_member(Task.source_id, texts),
+        array_member(func.coalesce(Member.canonical_target_id, Member.id), ids),
+        array_member(cast(Account.id, Text), texts),
+        array_member(Task.data['cache_key'].astext, texts),
+        array_member(history.c.address, texts, Text()),
+        array_member(func.lower(Account.email), texts, Text()),
+        ~array_member(Account.id, ids),
+    )
+    results = []
+    for expression in expressions:
+        compiled = select(expression).compile(dialect=psycopg.dialect(), compile_kwargs={'render_postcompile': True})
+        arrays = [binding for name, binding in compiled.binds.items()
+                  if name in compiled.params and isinstance(binding.type, ARRAY)]
+        assert len(arrays) == 1
+        results.append((len(compiled.params), len(arrays[0].value), str(arrays[0].type.item_type)))
+    return results

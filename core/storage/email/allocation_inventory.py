@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Callable
 from sqlalchemy import BigInteger, cast, func, select
 from sqlalchemy.orm import aliased
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.record_statements import trusted_clause
 from core.storage.orm.session import orm_session
@@ -251,7 +252,7 @@ def update_inventory_status(ids: list[int], state: str, *, conn=None) -> dict:
     with legacy._connection(conn) as current:
         # 多个批量操作先按统一顺序取锁，避免选择顺序相反时互相等待。
         model = record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS)
-        statement = select(model.id).where(model.id.in_(list(dict.fromkeys(ids)))).order_by(model.id).with_for_update()
+        statement = select(model.id).where(array_member(model.id, list(dict.fromkeys(ids)))).order_by(model.id).with_for_update()
         with orm_session(current) as session:
             session.scalars(statement).all()
         for allocation_id in dict.fromkeys(ids):

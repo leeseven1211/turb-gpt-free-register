@@ -1,6 +1,7 @@
 """历史 Codex 刷新重试的资源占用与账号状态投影。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import records
 from sqlalchemy import BigInteger, Text, bindparam, case, column, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB
@@ -43,7 +44,7 @@ def active_runs(conn, account_ids: list[int], resource_family: str, active_statu
     active = {}
     if account_ids:
         selected = rows(conn, select(Run.id, Run.task_id, Run.account_id, Run.status).where(
-            Run.account_id.in_(account_ids), Run.resource_family == resource_family, Run.status.in_(active_statuses),
+            array_member(Run.account_id, account_ids), Run.resource_family == resource_family, Run.status.in_(active_statuses),
         ).order_by(Run.id.desc()))
         for row in selected:
             active.setdefault(int(row["account_id"]), row)

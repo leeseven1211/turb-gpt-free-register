@@ -3,6 +3,7 @@
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
 
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.operation_bulk_models import (
     OperationBatchControl as Control,
     OperationBatchRound as Round,
@@ -63,7 +64,7 @@ def blocked_targets(identities):
             old, and_(old.round_id == earlier.id, old.canonical_target_id == Target.canonical_target_id)
         )
         .where(
-            Target.id.in_(identities),
+            array_member(Target.id, identities),
             or_(
                 and_(old.id.is_(None), earlier.unmaterialized_bucket != "cancelled"),
                 and_(old.id.is_not(None), old.chain_state != "closed"),

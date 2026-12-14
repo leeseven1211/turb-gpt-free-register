@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import select, update, func, case, and_, or_, cast, Text, literal
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationTargetRound as Target,
@@ -154,7 +155,7 @@ def record_managed_changes_many(
                 Link.execution_generation,
             )
             .join(Run, Run.id == Link.run_id)
-            .where(Link.target_round_id.in_(ids), Link.relation.in_(runtime.OWNED)),
+            .where(array_member(Link.target_round_id, ids), Link.relation.in_(runtime.OWNED)),
         )
         owned = runtime.defaultdict(list)
         for row in orm_result.fetchall():
@@ -180,7 +181,7 @@ def record_managed_changes_many(
                     ),
                 ),
             )
-            .join(Link, and_(Link.task_id == Task.id, Link.target_round_id.in_(ids)))
+            .join(Link, and_(Link.task_id == Task.id, array_member(Link.target_round_id, ids)))
             .where(
                 or_(
                     Dependency.payload["parent_run_id"].astext.is_(None),

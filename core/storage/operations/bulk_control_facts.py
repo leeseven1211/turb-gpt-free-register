@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import OperationRunLink as Link
 from core.storage.orm.operation_entities import OperationRun as Run
@@ -25,7 +26,7 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
             cur,
             select(Link.target_round_id, Run.id, Run.account_id, Run.task_id)
             .join(Run, Run.id == Link.run_id)
-            .where(Link.target_round_id.in_(ids), Link.relation.in_(OWNED), Run.status.in_(ACTIVE_RUNS))
+            .where(array_member(Link.target_round_id, ids), Link.relation.in_(OWNED), Run.status.in_(ACTIVE_RUNS))
             .order_by(Run.task_id, Run.id),
         )
         linked = list(orm_result.fetchall())

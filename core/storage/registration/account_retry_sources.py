@@ -5,6 +5,7 @@ from collections import defaultdict
 
 from psycopg.rows import dict_row
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres, records, registration
 from core.storage.task_query_context import readonly_task_query
 from core.storage.orm.record_entities import AccountIdentity as Account
@@ -62,7 +63,7 @@ def read_account_retry_sources(
     attempts_table = postgres.qualified("registration_attempts")
     jobs_table = postgres.qualified(records.JOBS.name)
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        accounts = orm.rows(cur, Account, Account.id.in_(account_ids), fields=[Account.id, Account.email,
+        accounts = orm.rows(cur, Account, array_member(Account.id, account_ids), fields=[Account.id, Account.email,
             Account.deactivated, Account.codex_status, Account.data['account_status'].astext.label('account_status'),
             Account.data['codex_credential_state'].astext.label('codex_credential_state')])
         by_account = {int(row["id"]): row for row in accounts}

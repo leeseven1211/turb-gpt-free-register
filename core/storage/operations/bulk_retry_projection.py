@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import OperationBatchControl as Control
 
@@ -22,7 +23,7 @@ def refresh_batches_many(cur, batch_ids) -> None:
     for offset in range(0, len(ids), _CHUNK_SIZE):
         selected = ids[offset : offset + _CHUNK_SIZE]
         if managed_enabled:
-            orm_result = orm.execute(cur, select(Control.batch_id).where(Control.batch_id.in_(selected)))
+            orm_result = orm.execute(cur, select(Control.batch_id).where(array_member(Control.batch_id, selected)))
             managed = {int(row["batch_id"]) for row in orm_result.fetchall()}
             selected = [batch_id for batch_id in selected if batch_id not in managed]
         if not selected:

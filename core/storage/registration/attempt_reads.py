@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from core.storage.orm.array_predicates import array_member
 from core.storage.task_query_context import readonly_task_query
 
 from core.storage import registration
@@ -31,7 +32,7 @@ def get_attempts_by_ids(attempt_ids: list[int]) -> dict[int, dict]:
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
         return {row["id"]: registration._row(row)
-                for row in orm.rows(cur, Attempt, Attempt.id.in_(attempt_ids))}
+                for row in orm.rows(cur, Attempt, array_member(Attempt.id, attempt_ids))}
 
 
 
@@ -61,13 +62,13 @@ def get_attempts_for_root_jobs(root_job_ids: list[int], *, projection: str = "re
                 'checkpoint', 'remote_identity_state', 'remote_account_state', 'local_account_state', 'target_status')]
             fields.append(func.jsonb_build_object('has_password',
                 func.nullif(func.btrim(func.coalesce(Attempt.private_context['password'].astext, '')), '').is_not(None)).label('data'))
-            statement = union(select(*fields).where(Attempt.root_job_id.in_(roots)),
-                              select(*fields).where(Attempt.source_root_job_id.in_(roots))).order_by(Attempt.id.desc())
+            statement = union(select(*fields).where(array_member(Attempt.root_job_id, roots)),
+                              select(*fields).where(array_member(Attempt.source_root_job_id, roots))).order_by(Attempt.id.desc())
             attempts = [{**item, 'data': registration._decode(item.get('data'))}
                         for item in orm.execute_rows(cur, statement)]
         else:
             attempts = [registration._row(item) for item in orm.rows(
-                cur, Attempt, or_(Attempt.root_job_id.in_(roots), Attempt.source_root_job_id.in_(roots)),
+                cur, Attempt, or_(array_member(Attempt.root_job_id, roots), array_member(Attempt.source_root_job_id, roots)),
                 order=(Attempt.id.desc(),))]
     by_root: dict[int, dict] = {}
     for attempt in attempts:
@@ -98,7 +99,7 @@ def get_latest_attempts_by_accounts(account_ids: list[int]) -> dict[int, dict]:
         return {}
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        statement = select(*columns(Attempt)).distinct(Attempt.account_id).where(Attempt.account_id.in_(account_ids)).order_by(
+        statement = select(*columns(Attempt)).distinct(Attempt.account_id).where(array_member(Attempt.account_id, account_ids)).order_by(
             Attempt.account_id, Attempt.updated_at.desc(), Attempt.id.desc())
         return {row['account_id']: registration._row(row) for row in orm.execute_rows(cur, statement)}
 

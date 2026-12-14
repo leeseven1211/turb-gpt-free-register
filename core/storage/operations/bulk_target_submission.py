@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, update, func
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationBatchControl as Control,
@@ -35,7 +36,7 @@ def submit_targets(target_round_ids, submitter) -> list[dict]:
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             (f"bulk_submit_window:{runtime.store._schema_name()}",),
         )
-        orm_result = orm.execute(cur, select(Target.batch_id).distinct().where(Target.id.in_(ids)))
+        orm_result = orm.execute(cur, select(Target.batch_id).distinct().where(array_member(Target.id, ids)))
         batches = [x["batch_id"] for x in orm_result.fetchall()]
         if len(batches) != 1:
             raise runtime.BulkError("mixed_submission_batch", "一个提交事务只能处理一个批次", 422)

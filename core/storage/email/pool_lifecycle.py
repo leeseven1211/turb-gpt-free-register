@@ -1,6 +1,7 @@
 """各邮箱池共用的状态读取、退还和删除事务。"""
 from __future__ import annotations
-from sqlalchemy import func, select
+from sqlalchemy import Text, func, select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.session import orm_session
 
@@ -77,7 +78,7 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
     changed = False
     with record_store.transaction() as conn:
         model = record_model(spec)
-        statement = select(model).where(func.lower(model.email).in_([item.lower() for item in normalized])).order_by(
+        statement = select(model).where(array_member(func.lower(model.email), [item.lower() for item in normalized], Text())).order_by(
             func.lower(model.email), model.id).with_for_update()
         with orm_session(conn) as session:
             rows = [record_store.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)]

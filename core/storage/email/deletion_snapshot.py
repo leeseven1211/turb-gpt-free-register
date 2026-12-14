@@ -4,8 +4,9 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from sqlalchemy import false, func, or_, select, union_all
+from sqlalchemy import Text, false, func, or_, select, union_all
 from sqlalchemy.orm import aliased
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.registration_entities import RegistrationFact, RegistrationRun
 from core.storage.orm.session import orm_session
@@ -94,8 +95,8 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
         original = func.lower(func.btrim(func.split_part(func.split_part(func.coalesce(
             model.data['original_email_line'].astext, ''), '----', 1), '====', 1)))
         statement = select(model.id, func.lower(model.email).label('address'), original.label('original_address'),
-            model.data, model.account_has_access_token).where(or_(func.lower(func.btrim(func.coalesce(model.email, ''))).in_(addresses),
-                original.in_(addresses)))
+            model.data, model.account_has_access_token).where(or_(array_member(func.lower(func.btrim(func.coalesce(model.email, ''))), addresses, Text()),
+                array_member(original, addresses, Text())))
         with orm_session(conn) as session:
             rows = session.execute(statement).mappings().all()
         for row in rows:
@@ -137,7 +138,7 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
                 active = model.status.in_(('pending', 'queued', 'running', 'stopping', 'cancelling'))
             elif table == store.EMAIL_OTP_REQUESTS:
                 active = (model.state == 'active') & (model.lease_expires_at > active_params[0])
-            statements.append(select(address.label('address'), active.label('active')).where(address.in_(addresses)))
+            statements.append(select(address.label('address'), active.label('active')).where(array_member(address, addresses, Text())))
         with orm_session(conn) as session:
             rows = session.execute(union_all(*statements)).mappings().all()
         for row in rows:
@@ -156,7 +157,7 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
                 ) if optional['registration_runs'] in present else false()
             address, snapshot_address = func.lower(func.btrim(attempt.email)), func.lower(func.btrim(attempt.email_snapshot))
             statement = select(address.label('address'), snapshot_address.label('snapshot_address'), active.label('active')).where(
-                or_(address.in_(addresses), snapshot_address.in_(addresses)))
+                or_(array_member(address, addresses, Text()), array_member(snapshot_address, addresses, Text())))
             with orm_session(conn) as session:
                 rows = session.execute(statement).mappings().all()
             for row in rows:
@@ -172,7 +173,7 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
         for spec in TABLES.values():
             model = record_model(spec)
             statements.append(select(func.lower(model.email).label('address'), model.status, model.used_at,
-                model.registered_account_id).where(func.lower(model.email).in_(addresses)))
+                model.registered_account_id).where(array_member(func.lower(model.email), addresses, Text())))
         with orm_session(conn) as session:
             rows = session.execute(union_all(*statements)).mappings().all()
         for row in rows:

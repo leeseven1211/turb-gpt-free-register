@@ -6,6 +6,7 @@ import uuid
 
 from psycopg.pq import TransactionStatus
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import records
 from core.storage.operations import bulk_retry_projection, bulk_runtime, common
 from sqlalchemy import BigInteger, Boolean, Integer, Text, bindparam, case, cast, column, func, select, true, update
@@ -40,16 +41,16 @@ def cancel_runs_many(conn, requests: list[dict]) -> dict[int, dict | None]:
             managed = rows(conn, select(TargetRound.id.label("target_round_id"), Run.id.label("run_id"), Run.account_id, Run.task_id).select_from(
                 RunLink,
             ).join(TargetRound, TargetRound.id == RunLink.target_round_id).join(Run, Run.id == RunLink.run_id).where(
-                Run.id.in_(ids), RunLink.relation.in_(OWNED), Run.data["bulk_target_round_id"].astext.op("~")("^[0-9]*[1-9][0-9]*$"),
+                array_member(Run.id, ids), RunLink.relation.in_(OWNED), Run.data["bulk_target_round_id"].astext.op("~")("^[0-9]*[1-9][0-9]*$"),
             ).order_by(TargetRound.id, Run.id).with_for_update(of=TargetRound))
             managed_accounts = sorted({row["account_id"] for row in managed if row["account_id"]})
             if managed_accounts:
                 account = record_model(records.ACCOUNTS)
                 with row_session(conn) as session:
-                    session.execute(select(account.id).where(account.id.in_(managed_accounts)).order_by(account.id).with_for_update()).all()
+                    session.execute(select(account.id).where(array_member(account.id, managed_accounts)).order_by(account.id).with_for_update()).all()
             if managed:
-                rows(conn, select(Task.id).where(Task.id.in_(sorted({row["task_id"] for row in managed}))).order_by(Task.id).with_for_update())
-        current = {row["id"]: row for row in rows(conn, select(*columns(Run)).where(Run.id.in_(ids)).order_by(Run.id).with_for_update())}
+                rows(conn, select(Task.id).where(array_member(Task.id, sorted({row["task_id"] for row in managed}))).order_by(Task.id).with_for_update())
+        current = {row["id"]: row for row in rows(conn, select(*columns(Run)).where(array_member(Run.id, ids)).order_by(Run.id).with_for_update())}
         candidates = [
             {"run_id": run_id, "expected_status": str(expected_runs[run_id]["expected_status"]),
              "event_uuid": uuid.uuid4().hex,

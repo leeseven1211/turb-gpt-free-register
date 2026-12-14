@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, func, or_, BigInteger, literal
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationBatchControl as Control,
@@ -99,7 +100,7 @@ def _load_historical_promotions(cur, targets: list[dict]) -> None:
                 Event.detail["promotion_query_snapshot"],
             ).label("detail"),
         )
-        .where(Event.run_id.in_(list(candidates)), Event.event_type == "promotion.query.recorded")
+        .where(array_member(Event.run_id, list(candidates)), Event.event_type == "promotion.query.recorded")
         .distinct(Event.run_id, country)
         .order_by(
             Event.run_id,
@@ -143,7 +144,7 @@ def _read_report_targets(cur, *, selection_id, join_round, join_args, outcome, o
                 ),
             )
             .outerjoin(Run, Run.id == Link.run_id_snapshot)
-            .where(Link.target_round_id.in_(ids), Link.relation.in_(OWNED))
+            .where(array_member(Link.target_round_id, ids), Link.relation.in_(OWNED))
             .order_by(Link.target_round_id, Link.execution_generation, Link.run_id_snapshot),
         )
         for row in orm_result.fetchall():

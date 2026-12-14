@@ -1,6 +1,7 @@
 """无有效许可的过期 Run 锁定、终态与租约写入。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.bulk_operations import execution as bulk_execution
 from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
@@ -70,4 +71,4 @@ def interrupt_orphaned_runs_cur(cur, stale_seconds: int) -> list[dict]:
 def release_orphaned_leases_cur(cur, run_ids: list[int]) -> None:
     if run_ids:
         with operation_session(cur.connection) as session:
-            session.execute(delete(Lease).where(Lease.run_id.in_(run_ids)), execution_options={"synchronize_session": False})
+            session.execute(delete(Lease).where(array_member(Lease.run_id, run_ids)), execution_options={"synchronize_session": False})

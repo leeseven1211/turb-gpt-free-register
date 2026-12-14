@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, delete, func
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
 from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease
@@ -47,7 +48,7 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
         cur,
         select(*orm.columns(Task), Run.data.label("observed_run_data"))
         .outerjoin(Run, Run.id == Task.last_run_id)
-        .where(Task.id.in_(ids))
+        .where(array_member(Task.id, ids))
         .order_by(Task.id),
     )
     observed = {int(row["id"]): dict(row) for row in orm_result.fetchall()}
@@ -59,7 +60,7 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
         orm_result = orm.execute(
             cur,
             select(Task.id, Task.parent_task_id).where(
-                Task.parent_task_id.in_(sorted(registration_parents)),
+                array_member(Task.parent_task_id, sorted(registration_parents)),
                 Task.data["registration_completion"].astext == "true",
             ),
         )
@@ -108,7 +109,7 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
             Run.data,
         )
         .outerjoin(Run, Run.id == Task.last_run_id)
-        .where(Task.parent_task_id.in_(sorted(parents)))
+        .where(array_member(Task.parent_task_id, sorted(parents)))
         .order_by(Task.id),
     )
     grouped = defaultdict(list)
@@ -181,7 +182,7 @@ def _append_waiting_runs(cur, reopen: list[dict], changes: list[dict]) -> None:
     orm_result = orm.execute(
         cur,
         select(Run.task_id, (func.coalesce(func.max(Run.run_no), 0) + 1).label("run_no"))
-        .where(Run.task_id.in_([row["task_id"] for row in reopen]))
+        .where(array_member(Run.task_id, [row["task_id"] for row in reopen]))
         .group_by(Run.task_id),
     )
     numbers = {int(row["task_id"]): int(row["run_no"]) for row in orm_result.fetchall()}
@@ -253,7 +254,7 @@ def _write_changes(cur, changes: list[dict]) -> None:
     )
     waiting = [row["run_id"] for row in changes if row["write_run"] and row["status"] == "waiting"]
     if waiting:
-        orm.execute(cur, delete(Lease).where(Lease.run_id.in_(waiting)))
+        orm.execute(cur, delete(Lease).where(array_member(Lease.run_id, waiting)))
     cur.execute(
         f"""INSERT INTO {common._table("operation_events")}
         (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)

@@ -1,6 +1,7 @@
 """注册重试后处理的候选读取与按序预锁。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage.operations import projection_orm as orm
 from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
 from core.storage.orm.record_entities import AccountIdentity as Account
@@ -50,12 +51,12 @@ def _source_facts(cur, specs: list[RetryFollowup]):
 def _read(cur, specs: list[RetryFollowup], *, locked_parent_contexts: dict[int, int] | None = None):
     setup_sources = [f"registration-account-setup:{spec.source['id']}" for spec in specs if spec.action == "twofa"]
     existing = {row['source_id']: row for row in orm.rows(cur, Task,
-        Task.source_system == 'webui_runtime', Task.source_id.in_(setup_sources), order=(Task.id,))}
+        Task.source_system == 'webui_runtime', array_member(Task.source_id, setup_sources), order=(Task.id,))}
     parents = owner._parents(cur, [int(spec.source["id"]) for spec in specs if spec.action != "plan_check"])
     contexts = {parent["id"]: parent for parent in parents.values()}
     existing_parent_ids = sorted({task["parent_task_id"] for task in existing.values()
                                   if task.get("parent_task_id")} - contexts.keys())
-    contexts.update({row['id']: row for row in orm.rows(cur, Task, Task.id.in_(existing_parent_ids))})
+    contexts.update({row['id']: row for row in orm.rows(cur, Task, array_member(Task.id, existing_parent_ids))})
     if locked_parent_contexts is not None:
         for parent_id, parent in contexts.items():
             if (parent_id not in locked_parent_contexts
@@ -110,7 +111,7 @@ def _read(cur, specs: list[RetryFollowup], *, locked_parent_contexts: dict[int, 
             **owner.records.merge_row(owner.records.ACCOUNTS, row), "__plan_available": row["plan_available"],
         }
     # 区分不存在和正在被旧单项路径持有的账号；只读存在性不会反向等待业务锁。
-    busy_accounts = {row["id"] for row in owner.fact_orm.rows(cur, Account, Account.id.in_(sorted(busy_accounts)), fields=[Account.id])}
+    busy_accounts = {row["id"] for row in owner.fact_orm.rows(cur, Account, array_member(Account.id, sorted(busy_accounts)), fields=[Account.id])}
     cur.execute(f"""SELECT * FROM {owner.common._table('operation_tasks')}
         WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED""",
         (sorted(row["id"] for row in existing.values()),))
@@ -134,7 +135,7 @@ def _read(cur, specs: list[RetryFollowup], *, locked_parent_contexts: dict[int, 
         ) current_run ON TRUE""",
         (sorted(row["id"] for row in existing.values()), list(owner.common._ACTIVE_RUN_STATUSES)))
     latest = {row["task_id"]: dict(row) for row in cur.fetchall()}
-    active_rows = orm.rows(cur, Run, Run.account_id.in_(sorted(accounts)), Run.resource_family == 'openai_interactive',
+    active_rows = orm.rows(cur, Run, array_member(Run.account_id, sorted(accounts)), Run.resource_family == 'openai_interactive',
         Run.status.in_(owner._FAMILY_EXCLUSIVE), fields=[Run.id, Run.task_id, Run.account_id, Run.resource_family], order=(Run.id,))
     active = {}
     for row in active_rows:

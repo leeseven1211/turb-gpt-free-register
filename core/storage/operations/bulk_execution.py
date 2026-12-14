@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, update, cast, Text
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import OperationTargetRound as Target, OperationRunLink as Link
 from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
@@ -51,7 +52,7 @@ def managed_links(conn, run_ids: set[int], *, initialized: bool) -> dict[int, di
             select(Link.run_id, Target.batch_id, Target.round_id, Target.canonical_target_id)
             .join(Target, Target.id == Link.target_round_id)
             .where(
-                Link.run_id.in_(sorted(run_ids)),
+                array_member(Link.run_id, sorted(run_ids)),
                 Link.relation.in_(["owned_root", "owned_child", "owned_continuation"]),
             ),
         )

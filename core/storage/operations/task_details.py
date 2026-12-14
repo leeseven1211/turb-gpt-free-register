@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Iterable
+from core.storage.orm.array_predicates import array_member
 from core.operations import account_receipts
 from core.operations.stages import flow_for
 from core.storage.operations import common as _common, schema as _schema
@@ -67,7 +68,7 @@ def get_task_types(task_ids: Iterable[int]) -> dict[int, str]:
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
         selected = rows(conn, select(Task.id, Task.task_type).where(
-            Task.id.in_(sorted(normalized)), func.lower(func.coalesce(Task.data["deleted_by_user"].astext, "")) != "true",
+            array_member(Task.id, sorted(normalized)), func.lower(func.coalesce(Task.data["deleted_by_user"].astext, "")) != "true",
         ))
         return {
             int(row["id"]): str(row.get("task_type") or "")
@@ -91,7 +92,7 @@ def get_run_task_links(run_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
     with _common._connect() as conn, conn.cursor() as cur:
         selected = rows(conn, select(Run.id.label("run_id"), Task.id.label("task_id"), Task.task_type, Task.account_id).join(
             Task, Task.id == Run.task_id,
-        ).where(Run.id.in_(sorted(normalized)), func.lower(func.coalesce(Task.data["deleted_by_user"].astext, "")) != "true"))
+        ).where(array_member(Run.id, sorted(normalized)), func.lower(func.coalesce(Task.data["deleted_by_user"].astext, "")) != "true"))
         return {int(row["run_id"]): row for row in selected}
 
 

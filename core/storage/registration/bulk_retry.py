@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import uuid
 
 from core import db
+from core.storage.orm.array_predicates import array_member
 from core.operations.stages import normalize_stage
 from core.storage import postgres, records, registration
 from core.storage.operations import common, schema
@@ -94,7 +95,7 @@ def admit(plans: list[RetryAdmission]) -> dict[int, tuple[dict, bool] | dict]:
     with records.transaction() as conn, conn.cursor() as cur:
         _advisory_locks(cur, [f'registration-retry:{root}' for root in roots])
         batch_rows = orm.rows(cur, Batch, Batch.source_system == 'registration_batches',
-            Batch.source_id.in_(sorted({p.batch_id for p in plans if p.batch_id})), fields=[Batch.id, Batch.source_id])
+            array_member(Batch.source_id, sorted({p.batch_id for p in plans if p.batch_id})), fields=[Batch.id, Batch.source_id])
         batch_ids = {row['source_id']: row['id'] for row in batch_rows}
         # The projection writer also locks queue rows before changing any projected facts.
         cur.execute(f'SELECT batch_id FROM {queue} WHERE batch_id=ANY(%s) ORDER BY batch_id FOR UPDATE',

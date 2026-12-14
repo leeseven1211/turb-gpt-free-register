@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 from psycopg.pq import TransactionStatus
 from psycopg.errors import SerializationFailure
 
+from core.storage.orm.array_predicates import array_member
 from core.operations import run_log, task_gateway
 from core.storage import records, registration
 from core.storage.accounts import stage_claims
@@ -86,7 +87,7 @@ def resolve_followup_context_task_ids(conn, specs: list[RetryFollowup]) -> list[
     with conn.cursor(row_factory=dict_row) as cur:
         parents = _parents(cur, [int(spec.source["id"]) for spec in specs if spec.action != "plan_check"])
         setup_sources = [f"registration-account-setup:{spec.source['id']}" for spec in specs if spec.action == "twofa"]
-        references = orm.rows(cur, Task, Task.source_system == 'webui_runtime', Task.source_id.in_(setup_sources),
+        references = orm.rows(cur, Task, Task.source_system == 'webui_runtime', array_member(Task.source_id, setup_sources),
                               Task.parent_task_id.is_not(None), fields=[Task.parent_task_id])
         return sorted({int(parent['id']) for parent in parents.values()}
                       | {int(row['parent_task_id']) for row in references})

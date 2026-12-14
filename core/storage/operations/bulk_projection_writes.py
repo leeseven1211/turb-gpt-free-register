@@ -1,6 +1,7 @@
 """投影块的固定次数集合持久化；沿用原事务与原生记录集写入。"""
 
 from sqlalchemy import update, func
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationProjectionOutbox as Outbox,
@@ -43,7 +44,7 @@ def _write_projection_changes(cur, target_updates, root_updates, audit_events, t
         .values(processed_at=func.now())
         .where(
             Outbox.target_round_id == Target.id,
-            Target.id.in_(target_ids),
+            array_member(Target.id, target_ids),
             Outbox.consumer_kind == "bulk_target",
             Outbox.source_revision <= Target.source_revision,
             Outbox.processed_at.is_(None),

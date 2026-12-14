@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 import time
 from typing import Iterable
+from core.storage.orm.array_predicates import array_member
 from core.operations.diagnostics import CATALOG_VERSION
 from core.operations.progress import build_progress_snapshot
 from core.operations.presentation import public_result_status
@@ -112,7 +113,7 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
         return {}
     with _task_read_connection() as conn, conn.cursor() as cur:
         statement, rr, task = run_query(join_task=True, task_fields=("task_type",))
-        selected = rows(conn, statement.where(rr.source_system == "registration_jobs", rr.source_id.in_([str(value) for value in ids]),
+        selected = rows(conn, statement.where(rr.source_system == "registration_jobs", array_member(rr.source_id, [str(value) for value in ids]),
                         func.coalesce(task.data["deleted_by_user"].astext, "false") != "true"))
         runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {}))
                 for row in selected]
@@ -120,7 +121,7 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
             return {}
         run_ids = [int(run["id"]) for run in runs]
         selected = rows(conn, select(Event.run_id, func.max(Event.id).label("last_event_id")).where(
-            Event.run_id.in_(run_ids),
+            array_member(Event.run_id, run_ids),
         ).group_by(Event.run_id))
         last_event_ids = {
             int(row["run_id"]): int(row["last_event_id"] or 0)
@@ -148,7 +149,7 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
         by_run: dict[int, list[dict]] = {}
         pending_ids = [int(run["id"]) for run in pending]
         if pending_ids:
-            selected = rows(conn, select(*columns(Event)).where(Event.run_id.in_(pending_ids)).order_by(Event.created_at, Event.id))
+            selected = rows(conn, select(*columns(Event)).where(array_member(Event.run_id, pending_ids)).order_by(Event.created_at, Event.id))
             for raw in selected:
                 event = _common._normalize_compatibility_event(_common._read_event(dict(raw)))
                 by_run.setdefault(int(event["run_id"]), []).append(event)

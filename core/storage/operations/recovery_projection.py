@@ -4,6 +4,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import common as _common
 from core.storage.operations import runtime as _runtime
@@ -26,7 +27,7 @@ def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -
     }
     if task_ids:
         source_by_task = {int(row["id"]): str(row.get("source_system") or "native_operations")
-                          for row in rows(cur.connection, select(Task.id, Task.source_system).where(Task.id.in_(task_ids)))}
+                          for row in rows(cur.connection, select(Task.id, Task.source_system).where(array_member(Task.id, task_ids)))}
         for row in recovered:
             recovered_status = status_by_task[int(row["task_id"])]
             category, code, error_message = _common._error_fields(
@@ -54,7 +55,7 @@ def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -
         )
         change(cur.connection, Resource, {"state": "reconciliation_required",
             "detail": Resource.detail.op("||")({"reason": "worker_restart"}),
-        }, Resource.run_id.in_(run_ids), Resource.state == "acquired")
+        }, array_member(Resource.run_id, run_ids), Resource.state == "acquired")
         for row in recovered:
             recovered_status = status_by_task[int(row["task_id"])]
             event_uuid = uuid.uuid4().hex
@@ -71,7 +72,7 @@ def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -
                 ))
         if current_task_ids:
             parents = rows(cur.connection, select(Task.parent_task_id).where(
-                Task.id.in_(current_task_ids), Task.parent_task_id.is_not(None),
+                array_member(Task.id, current_task_ids), Task.parent_task_id.is_not(None),
             ).distinct())
             for parent in parents:
                 _runtime._reconcile_parent_task_cur(cur, int(parent["parent_task_id"]))
@@ -100,7 +101,7 @@ def project_orphaned_tasks_cur(cur, recovered: list[dict], run_ids: list[int]) -
                             "reconcile_required": recovered_status == "attention_required"})),
                         ready_at=func.now(), next_attempt_at=None, last_error=None, updated_at=func.now(),
                     ).where(Dependency.status == "waiting", Dependency.child_source_system == source_system,
-                            Dependency.child_source_id.in_(source_task_ids)).returning(*columns(Dependency))
+                            array_member(Dependency.child_source_id, source_task_ids)).returning(*columns(Dependency))
                     ready_dependencies.extend(_common._row(dependency) or {} for dependency in rows(cur.connection, statement))
     return task_ids, ready_dependencies
 

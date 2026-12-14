@@ -1,6 +1,7 @@
 """代理池租约领取、交付、释放及锚点状态收口。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage.proxy import leases as proxy_lease_store
 from sqlalchemy import select
 from sqlalchemy.orm import aliased
@@ -113,7 +114,7 @@ def claim(profile_key: str, *, min_ttl: float, correlation: dict,
             # 每次只锁一个候选，其他并发领取仍可取得其余库存。
             model = aliased(record_model(pool.RESOURCES), name='r')
             statement = select(model).where(trusted_clause(scope, scope_params), model.state.in_(states),
-                model.expires_at > pool._stamp(min_ttl), model.id.not_in(seen_ids)).order_by(model.expires_at, model.id).limit(
+                model.expires_at > pool._stamp(min_ttl), ~array_member(model.id, seen_ids)).order_by(model.expires_at, model.id).limit(
                     1).with_for_update(of=model, skip_locked=True)
             with orm_session(conn) as session:
                 entity = session.scalar(statement)

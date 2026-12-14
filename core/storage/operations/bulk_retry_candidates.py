@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
 
@@ -39,7 +40,7 @@ def _prepare_chunk(
     ids = sorted(int(spec["task_id"]) for spec in specs)
     output = {}
     with conn.cursor() as cur:
-        orm_result = orm.execute(cur, select(Task.id, Task.account_id).where(Task.id.in_(ids)))
+        orm_result = orm.execute(cur, select(Task.id, Task.account_id).where(array_member(Task.id, ids)))
         identities = {int(row["id"]): row for row in orm_result.fetchall()}
         account_ids = sorted({int(row["account_id"]) for row in identities.values() if row["account_id"]})
         accounts = {}
@@ -79,7 +80,7 @@ def _prepare_chunk(
             cur,
             orm.all_columns(Run)
             .distinct(Run.task_id)
-            .where(Run.task_id.in_(ids))
+            .where(array_member(Run.task_id, ids))
             .order_by(Run.task_id, Run.run_no.desc(), Run.id.desc()),
         )
         previous = {int(row["task_id"]): dict(row) for row in orm_result.fetchall()}

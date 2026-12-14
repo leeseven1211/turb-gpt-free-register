@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, func, or_, BigInteger, literal
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationSelection as Selection,
@@ -189,7 +190,7 @@ def list_targets(
                 )
                 .outerjoin(Run, Run.id == Link.run_id_snapshot)
                 .where(
-                    Link.target_round_id.in_(target_ids),
+                    array_member(Link.target_round_id, target_ids),
                     Link.relation.in_(["owned_root", "owned_continuation"]),
                 )
                 .distinct(Link.target_round_id)

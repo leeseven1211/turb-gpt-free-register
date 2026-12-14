@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from psycopg.rows import dict_row
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres, records
 from core.storage.operations import store
 from sqlalchemy import Text, cast, func, literal, or_, select
@@ -31,7 +32,7 @@ def read_managed_batch_limits(conn, managed_ids: list[int]) -> dict[int, dict]:
     selected = entity_rows(conn, select(RunLink.run_id, BatchControl.batch_id, BatchControl.desired_workers).join(
         TargetRound, TargetRound.id == RunLink.target_round_id,
     ).join(BatchControl, BatchControl.batch_id == TargetRound.batch_id).where(
-        RunLink.run_id.in_(managed_ids), RunLink.relation.in_(("owned_root", "owned_child", "owned_continuation")),
+        array_member(RunLink.run_id, managed_ids), RunLink.relation.in_(("owned_root", "owned_child", "owned_continuation")),
     ))
     return {int(row["run_id"]): row for row in selected}
 

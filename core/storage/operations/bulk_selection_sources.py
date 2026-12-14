@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, func
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationSelectionTarget as Member,
@@ -186,7 +187,7 @@ def validate_member_scope(cur, selection: dict, basis: dict) -> None:
             cur,
             select(func.count().label("total"))
             .select_from(Member)
-            .where(Member.selection_id == basis["selection_id"], Member.id.in_(ids)),
+            .where(Member.selection_id == basis["selection_id"], array_member(Member.id, ids)),
         )
         if int(orm_result.fetchone()["total"]) != len(ids):
             raise BulkError("target_outside_batch", "显式目标不属于来源批次", 422)
@@ -197,7 +198,7 @@ def validate_member_scope(cur, selection: dict, basis: dict) -> None:
                 .select_from(Member)
                 .where(
                     Member.selection_id == source_round["member_selection_id"],
-                    func.coalesce(Member.canonical_target_id, Member.id).in_(ids),
+                    array_member(func.coalesce(Member.canonical_target_id, Member.id), ids),
                 ),
             )
             if int(orm_result.fetchone()["total"]) != len(ids):

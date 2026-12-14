@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.operation_entities import OperationEvent as Event, OperationRun as Run, OperationTask as Task
 from core.storage.orm.operation_commands import columns, first, rows as entity_rows
 from core.operations import run_log as task_run_log
@@ -92,7 +93,7 @@ def read_task_run_log(
     if event_uuids:
         with _common._connect() as conn, conn.cursor() as cur:
             selected = entity_rows(conn, select(Event.id, Event.event_uuid).where(
-                Event.run_id == int(run_id), Event.event_uuid.in_(event_uuids),
+                Event.run_id == int(run_id), array_member(Event.event_uuid, event_uuids),
             ))
             correlations = {str(row["event_uuid"]): int(row["id"]) for row in selected}
     for item in items:

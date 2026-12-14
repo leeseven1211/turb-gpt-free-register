@@ -1,6 +1,7 @@
 """按任务身份、账号及重试链读取注册作业。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.task_query_context import readonly_task_query
 from core.storage.orm.record_entities import MODELS
@@ -59,7 +60,7 @@ def get_successful_retries_for_jobs(jobs: list[dict]) -> dict[int, dict]:
     roots = sorted({int(row.get("root_job_id") or row.get("id") or 0) for row in rows})
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         Job = MODELS['registration_jobs']
-        successes = orm.rows(cur, Job, Job.root_job_id.in_(roots), Job.status == 'success',
+        successes = orm.rows(cur, Job, array_member(Job.root_job_id, roots), Job.status == 'success',
             fields=[Job.id, Job.root_job_id, Job.status, Job.account_id, Job.email, Job.batch_id], order=(Job.id.desc(),))
     by_root: dict[int, list[dict]] = {}
     for success in successes:

@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 import re
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import records
 from core.storage.operations import common, schema
 from sqlalchemy import select
@@ -57,6 +58,6 @@ def active_checks_many(conn, cache_keys: list[str]) -> dict[str, dict]:
     cache = Run.data["cache_key"].astext
     selected = rows(conn, select(Run.task_id, Run.id.label("run_id"), Run.status, cache.label("cache_key")).join(
         Task, Task.id == Run.task_id,
-    ).where(Task.task_type == "sentinel_maintenance_check", cache.in_(cache_keys),
+    ).where(Task.task_type == "sentinel_maintenance_check", array_member(cache, cache_keys),
             Run.status.in_(common._ACTIVE_RUN_STATUSES)).distinct(cache).order_by(cache, Run.id.desc()))
     return {row["cache_key"]: row for row in selected}

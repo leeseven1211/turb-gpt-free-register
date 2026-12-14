@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from typing import Any
-from sqlalchemy import func, select, union_all
+from sqlalchemy import Text, func, select, union_all
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.session import orm_session
 from core.storage.email import listing_entities
@@ -55,7 +56,7 @@ def email_pool_existing_emails(source: str, emails: list[str] | set[str]) -> set
         model.status.not_in(('prepared', 'rejected'))))
     known = union_all(*parts).subquery('known')
     with _connect() as conn, orm_session(conn) as session:
-        return {str(email).lower() for email in session.scalars(select(known.c.email).distinct().where(known.c.email.in_(normalized)))}
+        return {str(email).lower() for email in session.scalars(select(known.c.email).distinct().where(array_member(known.c.email, normalized, Text())))}
 
 
 def _compute_email_usage_state(

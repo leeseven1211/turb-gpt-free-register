@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import uuid
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres, registration
 from core.storage.operations import common
 from core.storage.operations import projection_orm as orm
@@ -58,7 +59,7 @@ def prepare(cur, plans, *, attempts, projected, batch_ids, run_state) -> None:
                                 ELSE a.local_account_state END,
         target_status=CASE WHEN a.target_status IN ('unknown','') THEN 'pending' ELSE a.target_status END
         FROM {src} WHERE COALESCE(a.source_root_job_id,a.root_job_id)=f.root AND f.legacy_unlinked""", (payload,))
-    attempt_rows = orm_facts.rows(cur, Attempt, or_(Attempt.source_root_job_id.in_(selected), Attempt.root_job_id.in_(selected)))
+    attempt_rows = orm_facts.rows(cur, Attempt, or_(array_member(Attempt.source_root_job_id, selected), array_member(Attempt.root_job_id, selected)))
     attempts.update({int(row['source_root_job_id'] or row['root_job_id']): registration._row(row) for row in attempt_rows})
     op_attempts = common._table("registration_attempts")
     projection_root = ("COALESCE(a.source_root_job_id,a.root_job_id)" if common._schema_name() == postgres.schema_name()
@@ -83,7 +84,7 @@ def prepare(cur, plans, *, attempts, projected, batch_ids, run_state) -> None:
         FROM {src} WHERE batch_id IS NOT NULL
         ON CONFLICT (source_system,source_id) DO NOTHING""", (payload,))
     batch_rows = orm.rows(cur, Batch, Batch.source_system == 'registration_batches',
-        Batch.source_id.in_([plan.batch_id for plan in selected.values() if plan.batch_id]), fields=[Batch.id, Batch.source_id])
+        array_member(Batch.source_id, [plan.batch_id for plan in selected.values() if plan.batch_id]), fields=[Batch.id, Batch.source_id])
     batch_ids.update({row['source_id']: row['id'] for row in batch_rows})
     batch_ids[None] = None
     tasks = common._table("operation_tasks")

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Mapping
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.accounts.repository import _decorate_account
 from core.storage.task_query_context import readonly_task_query
@@ -47,7 +48,7 @@ def list_retry_root_jobs(job_ids: list[int]) -> dict[int, dict]:
     table = postgres_store.qualified(record_store.JOBS.name)
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         Job = MODELS['registration_jobs']
-        found = orm.rows(cur, Job, Job.id.in_(ids), fields=[Job.id, Job.root_job_id, Job.parent_job_id,
+        found = orm.rows(cur, Job, array_member(Job.id, ids), fields=[Job.id, Job.root_job_id, Job.parent_job_id,
             Job.attempt_id, Job.account_id, Job.email, Job.batch_id, Job.status, Job.job_type,
             Job.job_email_source.label('email_source')])
         return {int(row['id']): row for row in found}

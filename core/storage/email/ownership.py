@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres as pg, records as store
-from sqlalchemy import func, or_, select
+from sqlalchemy import Text, func, or_, select
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.session import orm_session
 
@@ -86,8 +87,8 @@ def fetch_accounts_for_addresses(addresses, *, conn) -> dict[str, list[dict]]:
     model = record_model(store.ACCOUNTS)
     original = func.lower(func.btrim(func.split_part(func.split_part(func.coalesce(
         model.data['original_email_line'].astext, ''), '----', 1), '====', 1)))
-    statement = select(model).where(or_(func.lower(func.btrim(func.coalesce(model.email, ''))).in_(normalized),
-        original.in_(normalized))).order_by(model.id)
+    statement = select(model).where(or_(array_member(func.lower(func.btrim(func.coalesce(model.email, ''))), normalized, Text()),
+        array_member(original, normalized, Text()))).order_by(model.id)
     with orm_session(conn) as session:
         for raw in session.scalars(statement):
             account = store.merge_row(store.ACCOUNTS, entity_row(store.ACCOUNTS, raw))

@@ -4,6 +4,7 @@ from __future__ import annotations
 from psycopg.rows import dict_row
 from sqlalchemy import BigInteger, cast, func, select
 from sqlalchemy.orm import aliased
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.record_statements import trusted_clause
 from core.storage.orm.session import orm_session
@@ -109,7 +110,7 @@ def read_parent_allocation_counts(source: str) -> tuple[list[dict], dict]:
                 model = record_model(spec)
                 statement = select(model.id, model.email, model.data['derivation_policy'].label('policy'),
                     (func.coalesce(model.data['email_invalid'].astext, 'false') == 'true').label('email_invalid')).where(
-                        model.id.in_(ids))
+                        array_member(model.id, ids))
                 with orm_session(conn) as session:
                     parent_rows.update({(parent_source, int(row['id'])): dict(row) for row in session.execute(statement).mappings()})
     return groups, parent_rows

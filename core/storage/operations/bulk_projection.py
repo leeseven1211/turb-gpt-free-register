@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, func
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationTargetRound as Target,
@@ -75,7 +76,7 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
         target_ids = sorted({x["target_round_id"] for x in events})
         orm_result = orm.execute(
             cur,
-            select(Target.round_id, Target.canonical_target_id).distinct().where(Target.id.in_(target_ids)),
+            select(Target.round_id, Target.canonical_target_id).distinct().where(array_member(Target.id, target_ids)),
         )
         pairs = list(orm_result.fetchall())
         round_ids = sorted({x["round_id"] for x in pairs})
@@ -125,7 +126,7 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
                 ).label("data"),
             )
             .join(Run, Run.id == Link.run_id)
-            .where(Link.target_round_id.in_(target_ids), Link.relation.in_(OWNED))
+            .where(array_member(Link.target_round_id, target_ids), Link.relation.in_(OWNED))
             .order_by(Link.target_round_id, Link.execution_generation),
         )
         owned = defaultdict(list)

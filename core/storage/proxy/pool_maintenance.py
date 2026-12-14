@@ -1,6 +1,7 @@
 """代理池活动库存维护与终态历史回收。"""
 from __future__ import annotations
 from sqlalchemy import select
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.session import orm_session
 
@@ -210,7 +211,7 @@ def _maintain_terminal_history() -> None:
         if not ids:
             return
         model = record_model(pool.RESOURCES)
-        statement = select(model).where(model.id.in_(ids), model.state.in_(('failed', 'retired', 'expired'))).order_by(
+        statement = select(model).where(array_member(model.id, ids), model.state.in_(('failed', 'retired', 'expired'))).order_by(
             model.id).with_for_update(skip_locked=True)
         with orm_session(conn) as session:
             rows = [pool.record_store.merge_row(pool.RESOURCES, entity_row(pool.RESOURCES, entity)) for entity in session.scalars(statement)]

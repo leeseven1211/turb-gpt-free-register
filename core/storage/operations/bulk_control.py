@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, update, func, case
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationBatchControl as Control,
@@ -169,7 +170,7 @@ def settle_control(
                     select(Link.target_round_id, Link.run_id)
                     .join(Run, Run.id == Link.run_id)
                     .where(
-                        Link.target_round_id.in_(target_ids),
+                        array_member(Link.target_round_id, target_ids),
                         Link.relation.in_(OWNED),
                         Run.status.in_(ACTIVE_RUNS),
                     )
@@ -188,7 +189,7 @@ def settle_control(
                     cur,
                     update(Target)
                     .values(admission_state="cancelled", reason_code="batch_cancelled")
-                    .where(Target.id.in_(without_runs)),
+                    .where(array_member(Target.id, without_runs)),
                 )
             record_managed_changes_many(conn, target_ids)
         if targets:

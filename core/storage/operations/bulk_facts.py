@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, update, func, cast
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import OperationTargetRound as Target
 from core.storage.orm.operation_entities import OperationTask as Task
@@ -83,7 +84,7 @@ def delete_tasks_many(task_ids: Iterable[int]) -> dict[str, Any]:
                         ),
                         updated_at=func.now(),
                     )
-                    .where(Task.id.in_(eligible)),
+                    .where(array_member(Task.id, eligible)),
                 )
                 deleted.extend(eligible)
     return {
@@ -230,7 +231,7 @@ def get_managed_retry_targets(target_round_ids: list[int], *, conn) -> dict[int,
         orm_result = orm.execute(
             cur,
             select(Target.id, Target.batch_id, Target.canonical_target_id).where(
-                Target.id.in_(target_round_ids)
+                array_member(Target.id, target_round_ids)
             ),
         )
         return {int(row["id"]): row for row in orm_result.fetchall()}

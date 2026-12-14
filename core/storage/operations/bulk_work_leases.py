@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import update, delete, func
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationSelection as Selection,
@@ -74,5 +75,5 @@ def expire_selections(*, limit: int = 100) -> int:
         )
         ids = [x["id"] for x in cur.fetchall()]
         if ids:
-            orm.execute(cur, delete(Member).where(Member.selection_id.in_(ids)))
+            orm.execute(cur, delete(Member).where(array_member(Member.selection_id, ids)))
         return len(ids)

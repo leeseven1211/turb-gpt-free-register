@@ -1,6 +1,7 @@
 """邮箱池集合写入；可加入 Worker 的分块事务，远端退租仍由原同步 Worker 执行。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage.email.service_fact_work import publication_work
 
 from collections import defaultdict
@@ -64,7 +65,7 @@ def _load_targets(conn, targets):
     for source in sorted(grouped):
         spec = _TABLES[source]
         model = record_model(spec)
-        statement = select(model).where(func.lower(model.email).in_(sorted(grouped[source]))).order_by(model.id).with_for_update()
+        statement = select(model).where(array_member(func.lower(model.email), sorted(grouped[source]), Text())).order_by(model.id).with_for_update()
         with orm_session(conn) as session:
             for raw in session.scalars(statement):
                 row = store.merge_row(spec, entity_row(spec, raw))
@@ -153,7 +154,7 @@ def delete_many(items, *, conn=None):
         parent_ids = defaultdict(set)
         model = record_model(store.EMAIL_ADDRESS_ALLOCATIONS)
         statement = select(model.source, model.parent_id).distinct().where(model.source.in_(list(_TABLES)),
-            model.parent_id.in_([row['id'] for parents in rows.values() for row in parents]))
+            array_member(model.parent_id, [row['id'] for parents in rows.values() for row in parents]))
         with orm_session(current) as session:
             for row in session.execute(statement).mappings():
                 parent_ids[row['source']].add(row['parent_id'])
@@ -226,7 +227,7 @@ def update_derivation_status_many(ids, state, *, conn=None):
     with _connection(conn) as current:
         spec = store.EMAIL_ADDRESS_ALLOCATIONS
         model = record_model(spec)
-        statement = select(model).where(model.id.in_(list(targets))).order_by(model.id).with_for_update()
+        statement = select(model).where(array_member(model.id, list(targets))).order_by(model.id).with_for_update()
         with orm_session(current) as session:
             rows = {raw.id: store.merge_row(spec, entity_row(spec, raw)) for raw in session.scalars(statement)}
         changes, results = {}, []
