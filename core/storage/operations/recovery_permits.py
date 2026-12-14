@@ -17,6 +17,7 @@ from core.storage.orm.record_entities import record_model
 from core.storage.orm.record_statements import row_session
 from core.storage.orm.execution_entities import ExecutionPermit
 from core.storage.orm.runtime_access import columns as permit_columns, first as permit_first
+from core.storage.orm.settlement_entities import SettlementReceipt
 
 
 def _original_process_exited(owner: Mapping) -> bool:
@@ -77,11 +78,10 @@ def _participating_ticket(row, domain):
 
 
 def _exact_receipt(cur, ticket):
-    cur.execute(f"""SELECT id FROM {_common._table('operation_settlement_receipts')}
-        WHERE domain_id=%s AND permit_id=%s AND execution_id=%s AND ticket_id=%s
-          AND run_id=%s AND run_uuid=%s""",
-        tuple(ticket[key] for key in ("domain_id", "permit_id", "execution_id", "ticket_id", "run_id", "run_uuid")))
-    return cur.fetchone()
+    return first(cur.connection, select(SettlementReceipt.id).where(*(
+        getattr(SettlementReceipt, key) == ticket[key]
+        for key in ("domain_id", "permit_id", "execution_id", "ticket_id", "run_id", "run_uuid")
+    )))
 
 
 def _recover_terminal_permit(cur, *, run, ticket, leases):
