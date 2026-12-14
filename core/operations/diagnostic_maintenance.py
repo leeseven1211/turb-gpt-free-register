@@ -10,22 +10,19 @@ from core.operations import bulk_mutation_worker as worker, task_gateway
 from core.operations.contracts import BulkItemResult
 from core.operations.diagnostics import validate_observation, normalize_diagnostic
 from core.operations.diagnostics.correction_rules import propose_historical_correction
-from core.storage.operations import common, diagnostic_manifests as manifests
 from core.storage.operations import diagnostic_revisions as revisions
-from core.storage.operations.diagnostic_correction_source import read_rule_events_cur
-from core.storage.operations.diagnostic_history_sources import read_domain_events_cur
-from core.storage.operations import diagnostic_maintenance as storage
+from core.storage.operations import diagnostic_work as storage
 
 OPERATION = "task_diagnostic_correct"
 MAX_MANIFEST_RUNS = 1000
 
 
-def _entry_cur(cur, run, *, batch_key):
-    rule_events = read_rule_events_cur(cur, run)
-    domain_events = read_domain_events_cur(cur, run)
+def _entry(work, run, *, batch_key):
+    rule_events = work.rule_events(run)
+    domain_events = work.domain_events(run)
     events = sorted({event["id"]: event for event in [*rule_events, *domain_events]}.values(), key=lambda event: event["id"])
     # 事件 token 来自数据库统一表达式；规则前提的集合变化也使清单失效。
-    fingerprint = storage.input_fingerprint_cur(cur, run)
+    fingerprint = work.input_fingerprint(run)
     state = run["diagnostic_check"]["state"]
     effective = {**run, "result_summary": run["effective_summary"] if run.get("effective_summary") is not None else run.get("result_summary"),
         "error_message": run.get("effective_message") if run.get("effective_message") is not None else run.get("error_message")}
@@ -44,7 +41,7 @@ def _entry_cur(cur, run, *, batch_key):
         classification = "certain"
     observed = normalize_diagnostic(context={**run, "run_id": run["id"]}, observation=observed,
         evidence=events, legacy=effective)
-    proposal = revisions.prepare_diagnostic_proposal_cur(cur, run_id=run["id"], observation=observed,
+    proposal = work.prepare_proposal(run_id=run["id"], observation=observed,
         rule_id=rule_id, reason=reason, rule_version=version, batch_key=batch_key)
     proposal["rule_input_fingerprint"] = fingerprint
     primary = proposal["after_diagnostic"].get("primary")
@@ -74,12 +71,12 @@ def validate_manifest(value):
         if not isinstance(entry, dict) or set(entry) != {"proposal", "classification", "input_fingerprint"}:
             raise ValueError("诊断清单条目无效")
         proposal = entry["proposal"]
-        if not isinstance(proposal, dict) or set(proposal) != revisions._PROPOSAL_FIELDS:
+        if not isinstance(proposal, dict) or set(proposal) != revisions.PROPOSAL_FIELDS:
             raise ValueError("诊断清单修订字段无效")
         ids.append(revisions.positive_id(proposal["run_id"]))
         if proposal["batch_key"] != value["batch_key"]:
             raise ValueError("诊断清单批次不一致")
-        revisions._metadata(**{key: proposal[key] for key in ("rule_id", "rule_version", "reason", "batch_key", "rule_context")})
+        revisions.validate_metadata(**{key: proposal[key] for key in ("rule_id", "rule_version", "reason", "batch_key", "rule_context")})
         if type(proposal["expected_revision"]) is not int or proposal["expected_revision"] < 0:
             raise ValueError("诊断清单版本无效")
         if proposal["mode"] not in ("normalize", "restore_original") or not isinstance(proposal["terminal_status"], str) or proposal["terminal_status"] not in revisions.DIAGNOSTIC_TERMINAL_STATUSES:
@@ -116,11 +113,10 @@ def preview_diagnostics(run_ids=None, *, after_run_id=None, limit=100, batch_key
     batch = batch_key or f"diagnostic-{uuid.uuid4().hex}"
     if not isinstance(batch, str) or not 1 <= len(batch) <= 160:
         raise ValueError("诊断批次编号无效")
-    with common._connect() as conn, conn.cursor() as cur:
-        storage.set_readonly_cur(cur)
+    with storage.maintenance_scope(readonly=True) as work:
         if run_ids is None:
             after = int(revisions.positive_id(after_run_id)) if after_run_id is not None else 0
-            found = storage.terminal_ids_cur(cur, after=after, limit=limit+1)
+            found = work.terminal_ids(after=after, limit=limit+1)
             has_more, ids = len(found) > limit, found[:limit]
         else:
             if not isinstance(run_ids, (list, tuple)) or len(run_ids) > limit:
@@ -129,12 +125,12 @@ def preview_diagnostics(run_ids=None, *, after_run_id=None, limit=100, batch_key
             has_more = False
         entries, states, classes = [], Counter(), Counter()
         for run_id in ids:
-            run = storage.read_run_cur(cur, run_id)
+            run = work.read_run(run_id)
             if run is None or not revisions.terminal_run(run):
                 states["unavailable"] += 1
                 continue
             states[run["diagnostic_check"]["state"]] += 1
-            entry = _entry_cur(cur, run, batch_key=batch)
+            entry = _entry(work, run, batch_key=batch)
             if entry:
                 entries.append(entry)
                 classes[entry["classification"]] += 1
@@ -151,14 +147,13 @@ def preview_undo(audit_ids, *, batch_key=None):
         raise ValueError("撤销预览目标数量无效")
     batch = batch_key or f"diagnostic-undo-{uuid.uuid4().hex}"
     entries, skipped = [], 0
-    with common._connect() as conn, conn.cursor() as cur:
-        storage.set_readonly_cur(cur)
+    with storage.maintenance_scope(readonly=True) as work:
         for value in dict.fromkeys(revisions.positive_id(value) for value in audit_ids):
-            row = storage.revision_run_cur(cur, int(value))
+            row = work.revision_run(int(value))
             if not row or not row["run_id"]:
                 skipped += 1
                 continue
-            proposal = revisions.prepare_diagnostic_restore_cur(cur, run_id=row["run_id"], target_audit_id=int(value), batch_key=batch)
+            proposal = work.prepare_restore(run_id=row["run_id"], target_audit_id=int(value), batch_key=batch)
             if proposal.get("status") == "skipped_conflict":
                 skipped += 1
             else:
@@ -167,17 +162,17 @@ def preview_undo(audit_ids, *, batch_key=None):
             "requested_count": len(audit_ids), "eligible_count": len(entries), "skipped_count": skipped}
 
 
-def _recompute_entry_cur(cur, entry, *, batch_key, lock=False):
+def _recompute_entry(work, entry, *, batch_key, lock=False):
     proposal = entry["proposal"]
-    run = storage.read_run_cur(cur, proposal["run_id"], lock=lock)
+    run = work.read_run(proposal["run_id"], lock=lock)
     if run is None or not revisions.terminal_run(run):
         return None
     if proposal["mode"] == "restore_original":
-        result = revisions.prepare_diagnostic_restore_cur(cur, run_id=run["id"],
+        result = work.prepare_restore(run_id=run["id"],
             target_audit_id=proposal["rule_context"]["target_audit_id"], reason=proposal["reason"],
             rule_version=proposal["rule_version"], batch_key=batch_key)
         return None if "status" in result else {"proposal": result, "classification": "restore_original", "input_fingerprint": None}
-    return _entry_cur(cur, run, batch_key=batch_key)
+    return _entry(work, run, batch_key=batch_key)
 
 
 def apply_manifest(manifest, *, idempotency_key, trigger="manual"):
@@ -185,25 +180,25 @@ def apply_manifest(manifest, *, idempotency_key, trigger="manual"):
     value = validate_manifest(manifest)
     register_handlers()
     worker.commands.init()
-    with common._connect() as conn, conn.cursor() as cur:
-        storage.lock_batch_cur(cur, value["batch_key"])
-        existing = manifests.find_cur(cur, value["batch_key"], lock=True)
+    with storage.maintenance_scope() as work:
+        work.lock_batch(value["batch_key"])
+        existing = work.find_manifest(value["batch_key"], lock=True)
         if not existing:
             for entry in value["entries"]:
                 expected = entry["proposal"]
-                current = _recompute_entry_cur(cur, entry, batch_key=value["batch_key"])
+                current = _recompute_entry(work, entry, batch_key=value["batch_key"])
                 # 来源或版本变化交给块回执明确跳过；同依据的新值变化说明清单被编辑。
                 if current and current["input_fingerprint"] == entry["input_fingerprint"] and all(
                         current["proposal"][key] == expected[key] for key in
                         ("expected_source_token", "expected_evidence_tokens", "expected_revision", "before_diagnostic", "run_uuid")) and current != entry:
                     raise ValueError("诊断清单与当前规则不一致，请重新预览")
-        saved, _ = manifests.save_cur(cur, value)
-        submitted = worker.submit_bulk_mutation(OPERATION,
+        saved, _ = work.save_manifest(value)
+        submitted = work.submit_mutation(OPERATION,
             [entry["proposal"]["run_id"] for entry in value["entries"]], {"manifest_id": str(saved["id"])},
-            idempotency_key=idempotency_key, trigger=trigger, conn=conn)
+            idempotency_key=idempotency_key, trigger=trigger)
         if saved["command_id"] is not None and saved["command_id"] != submitted["command_id"]:
             raise ValueError("诊断清单已提交，请使用原幂等键恢复")
-        manifests.attach_cur(cur, saved["id"], command_id=submitted["command_id"], task_id=submitted["task_id"])
+        work.attach_manifest(saved["id"], command_id=submitted["command_id"], task_id=submitted["task_id"])
     if not submitted.get("reused"):
         task_gateway.notify_dispatch()
     return {**submitted, "manifest_id": str(saved["id"]), "batch_key": value["batch_key"], "target_count": len(value["entries"])}
@@ -211,25 +206,25 @@ def apply_manifest(manifest, *, idempotency_key, trigger="manual"):
 
 def _apply_chunk(chunk, parameters, *, conn):
     results = []
-    with conn.cursor() as cur:
-        entries = manifests.entries_cur(cur, parameters["manifest_id"], chunk)
-        for run_id in chunk:
-            entry = entries.get(str(run_id))
-            if entry is None:
-                raise ValueError("诊断清单缺少命令目标")
-            key = f"manifest:{parameters['manifest_id']}:{run_id}"
-            prior = storage.previous_change_cur(cur, key)
-            if prior:
-                applied = revisions.apply_diagnostic_correction_cur(cur, proposal=entry["proposal"], change_key=key)
-            elif _recompute_entry_cur(cur, entry, batch_key=entry["proposal"]["batch_key"], lock=True) != entry:
-                applied = {"status": "skipped_conflict", "run_id": str(run_id)}
-            else:
-                applied = revisions.apply_diagnostic_correction_cur(cur, proposal=entry["proposal"], change_key=key)
-            skipped = applied["status"] == "skipped_conflict"
-            results.append(BulkItemResult(run_id, "skipped" if skipped else "updated",
-                reason_code="diagnostic_revision_conflict" if skipped else None,
-                reason="证据或版本已变化，保留当前诊断" if skipped else "诊断修订已保存",
-                data={name: applied[name] for name in ("status", "run_id", "revision", "audit_id") if name in applied}))
+    work = storage.diagnostic_work(conn)
+    entries = work.manifest_entries(parameters["manifest_id"], chunk)
+    for run_id in chunk:
+        entry = entries.get(str(run_id))
+        if entry is None:
+            raise ValueError("诊断清单缺少命令目标")
+        key = f"manifest:{parameters['manifest_id']}:{run_id}"
+        prior = work.previous_change(key)
+        if prior:
+            applied = work.apply_correction(proposal=entry["proposal"], change_key=key)
+        elif _recompute_entry(work, entry, batch_key=entry["proposal"]["batch_key"], lock=True) != entry:
+            applied = {"status": "skipped_conflict", "run_id": str(run_id)}
+        else:
+            applied = work.apply_correction(proposal=entry["proposal"], change_key=key)
+        skipped = applied["status"] == "skipped_conflict"
+        results.append(BulkItemResult(run_id, "skipped" if skipped else "updated",
+            reason_code="diagnostic_revision_conflict" if skipped else None,
+            reason="证据或版本已变化，保留当前诊断" if skipped else "诊断修订已保存",
+            data={name: applied[name] for name in ("status", "run_id", "revision", "audit_id") if name in applied}))
     return results
 
 
@@ -239,10 +234,7 @@ def register_handlers(register=None):
 
 
 def manifest_status(manifest_id):
-    with common._connect() as conn, conn.cursor() as cur:
-        row = manifests.get_cur(cur, manifest_id)
-        count = len(row["manifest"]["entries"])
-        applied = storage.count_applied_cur(cur, row["batch_key"])
+    row, count, applied = storage.manifest_summary(manifest_id)
     command = worker.commands.get_command(row["command_id"]) if row["command_id"] else None
     return {"manifest_id": str(row["id"]), "batch_key": row["batch_key"], "command_id": str(row["command_id"]) if row["command_id"] else None,
             "target_count": count, "applied_count": applied, "result": command.get("result") if command else None}

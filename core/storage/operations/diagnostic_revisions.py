@@ -234,3 +234,8 @@ def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str, 
          json_value(proposal["before_diagnostic"]), json_value(after), json_value(fingerprint), metadata["reason"],
          metadata["rule_id"], metadata["rule_version"], json_value(metadata["rule_context"]), digest))
     return _receipt(cur.fetchone(), "applied")
+
+
+# 纯数据契约供业务清单校验使用，不暴露数据库能力。
+PROPOSAL_FIELDS = frozenset(_PROPOSAL_FIELDS)
+validate_metadata = _metadata

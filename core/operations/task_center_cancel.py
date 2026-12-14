@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from core.codex import operation_service as codex
 from core.operations import run_log, task_gateway
-from core.storage.operations import cancellation, common
+from core.storage.operations import cancellation
 
 
 def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
@@ -39,8 +39,7 @@ def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
     if not selected:
         return output
     try:
-        with common._connect() as conn:
-            replies = cancellation.cancel_runs_many(conn, [
+        replies = cancellation.cancel_selected_runs([
                 {"id": int(run["id"]), "expected_status": "queued", "reason": reasons[handler]}
                 for _, run, handler in selected.values()])
     except Exception:
@@ -70,8 +69,7 @@ def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
                     task_id=task_id, run_id=int(run["id"]), stage="cancelling", event_type="run.cancel_requested")
     # 原 Codex 控制先提交 Run，再单独投影账号；这里保留边界，账号写入按集合执行。
     if codex_updates:
-        with common._connect() as conn:
-            cancellation.project_codex_cancellations(conn, codex_updates)
+        cancellation.project_selected_codex_cancellations(codex_updates)
     if any(payload.get("ok") and payload.get("state") != "empty" for payload, _ in output.values()):
         task_gateway.notify_dispatch()
     return output

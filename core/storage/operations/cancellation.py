@@ -184,3 +184,14 @@ def project_codex_cancellations(conn, codex_updates: list[dict]) -> None:
             updated_at=%s,data=account.data || jsonb_build_object('codex_error','用户手动停止 Codex 补跑')
             FROM resolved item WHERE account.id=item.id""",
             (json.dumps(codex_updates), records._now()))
+
+
+def cancel_selected_runs(requests):
+    """提交集合取消事实；账号投影仍由后续独立命令执行。"""
+    with common._connect() as connection:
+        return cancel_runs_many(connection, requests)
+
+
+def project_selected_codex_cancellations(updates):
+    with common._connect() as connection:
+        project_codex_cancellations(connection, updates)
