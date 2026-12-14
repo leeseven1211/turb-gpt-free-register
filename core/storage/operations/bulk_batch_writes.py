@@ -199,12 +199,19 @@ def materialize_targets(batch_id: int, *, limit: int = 100) -> list[dict]:
             .where(_mapped.Control.batch_id == batch_id)
             .with_for_update(),
         )
-        cur.execute(
-            f"""SELECT * FROM {table("operation_batch_rounds")} WHERE batch_id=%s AND state IN ('active','settling')
-          AND materialized_count<target_count ORDER BY round_no LIMIT 1 FOR UPDATE""",
-            (batch_id,),
+        rounds = orm.execute(
+            cur,
+            orm.all_columns(Round)
+            .where(
+                Round.batch_id == batch_id,
+                Round.state.in_(("active", "settling")),
+                Round.materialized_count < Round.target_count,
+            )
+            .order_by(Round.round_no)
+            .limit(1)
+            .with_for_update(),
         )
-        row = cur.fetchone()
+        row = rounds.fetchone()
         if not row:
             return []
         cancelled = row["unmaterialized_bucket"] == "cancelled"

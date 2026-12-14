@@ -7,7 +7,8 @@ from core.storage import postgres as postgres_store
 from core.storage.operations import common as _common
 from core.storage.operations import projection_orm as orm
 from core.storage.orm.operation_entities import OperationBatch as Batch
-from sqlalchemy import func
+from core.storage.orm.operation_bulk_models import OperationBatchControl as Control
+from sqlalchemy import func, select
 
 
 def _upsert_batch(
@@ -103,18 +104,17 @@ def _effective_batch_status_counts(cur, batch_id: int) -> dict[str, int]:
 def _refresh_batch(cur, batch_id: int) -> None:
     from core.storage.operations import bulk_schema
     if bulk_schema._READY_KEY == f"{postgres_store.database_url()}::{_common._schema_name()}":
-        cur.execute(f"SELECT 1 FROM {_common._table('operation_batch_controls')} WHERE batch_id=%s", (int(batch_id),))
-        if cur.fetchone():
+        if orm.first(cur, Control, Control.batch_id == int(batch_id), fields=[Control.batch_id]):
             return
     batch_id = int(batch_id)
     _lock_projection_batch(cur, batch_id)
-    cur.execute(
-        f"SELECT skipped_count FROM {_common._table('operation_batches')} WHERE id=%s FOR NO KEY UPDATE",
-        (batch_id,),
+    found = orm.execute_rows(
+        cur,
+        select(Batch.skipped_count).where(Batch.id == batch_id).with_for_update(key_share=True),
     )
-    raw = cur.fetchone()
-    if not raw:
+    if not found:
         return
+    raw = found[0]
     skipped = int(raw.get("skipped_count") or 0)
     counts = _effective_batch_status_counts(cur, batch_id)
     queued = counts.get("queued", 0)

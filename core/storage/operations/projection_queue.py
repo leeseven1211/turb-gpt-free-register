@@ -12,7 +12,7 @@ from core.storage.operations import projection_orm as orm
 from core.storage.orm.operation_entities import OperationBatch as Batch
 from core.storage.orm.projection_entities import OperationProjectionQueue as Queue
 from core.storage.orm.operation_commands import columns
-from sqlalchemy import case, func
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 _PROJECTION_RETRY_BASE_SECONDS = 5.0
@@ -27,13 +27,7 @@ def _lock_existing_projection_queue(cur, batch_id: int) -> dict | None:
     a new batch has no visible queue row and is safe to create in this
     transaction before enqueueing it.
     """
-    # 此处是投影锁序契约的窄操作，保留历史游标替身和同一 SQL。
-    cur.execute(
-        f"SELECT id FROM {_common._table('operation_projection_queue')} WHERE batch_id=%s FOR UPDATE",
-        (int(batch_id),),
-    )
-    row = cur.fetchone()
-    return dict(row) if row else None
+    return orm.first(cur, Queue, Queue.batch_id == int(batch_id), fields=[Queue.id], lock=True)
 
 
 def _projection_backoff(attempts: int) -> int:
@@ -98,40 +92,29 @@ def _claim_projection_cur(cur, *, worker_id: str) -> dict | None:
     # Fixed lock order: projection_queue row -> operation_batches row.
     # A process crash can leave a queue row in ``running`` forever.  Reclassify
     # only expired leases before claiming so a later worker can retry it.
-    cur.execute(
-        f"""
-        UPDATE {_common._table('operation_projection_queue')}
-        SET status='failed', available_at=now(), worker_id=NULL,
-            last_error=COALESCE(last_error, 'projection worker lease expired'), updated_at=now()
-        WHERE status='running'
-          AND started_at IS NOT NULL
-          AND started_at < now() - (%s * interval '1 second')
-        """,
-        (_PROJECTION_LEASE_TIMEOUT_SECONDS,),
+    orm.change(
+        cur, Queue,
+        {'status': 'failed', 'available_at': func.now(), 'worker_id': None,
+         'last_error': func.coalesce(Queue.last_error, 'projection worker lease expired'),
+         'updated_at': func.now()},
+        Queue.status == 'running', Queue.started_at.is_not(None),
+        Queue.started_at < func.now() - timedelta(seconds=_PROJECTION_LEASE_TIMEOUT_SECONDS),
     )
-    cur.execute(
-        f"""
-        SELECT q.*, b.batch_uuid, b.source_system AS batch_source_system,
-               b.source_id AS batch_source_id
-        FROM {_common._table('operation_projection_queue')} q
-        JOIN {_common._table('operation_batches')} b ON b.id=q.batch_id
-        WHERE q.status IN ('queued','failed')
-          AND q.available_at <= now()
-        ORDER BY q.batch_id, q.id
-        FOR UPDATE OF q SKIP LOCKED
-        LIMIT 1
-        """
+    found = orm.execute_rows(
+        cur,
+        select(*columns(Queue), Batch.batch_uuid,
+               Batch.source_system.label('batch_source_system'), Batch.source_id.label('batch_source_id'))
+        .join(Batch, Batch.id == Queue.batch_id)
+        .where(Queue.status.in_(('queued', 'failed')), Queue.available_at <= func.now())
+        .order_by(Queue.batch_id, Queue.id)
+        .with_for_update(of=Queue, skip_locked=True)
+        .limit(1),
     )
-    found = cur.fetchone()
     if not found:
         return None
-    row = dict(found)
+    row = found[0]
     batch_id = int(row["batch_id"])
-    cur.execute(
-        f"SELECT id FROM {_common._table('operation_batches')} WHERE id=%s FOR UPDATE",
-        (batch_id,),
-    )
-    if not cur.fetchone():
+    if not orm.first(cur, Batch, Batch.id == batch_id, fields=[Batch.id], lock=True):
         return None
     now = _common._now()
     attempts = int(row.get("attempts") or 0) + 1
@@ -156,18 +139,10 @@ def claim_projection(*, worker_id: str | None = None) -> dict | None:
 def _complete_projection(batch_id: int, queue_id: int) -> dict:
     with _common._connect() as conn, conn.cursor() as cur:
         # Completion uses the same queue -> batch lock order as claim/failure.
-        cur.execute(
-            f"SELECT * FROM {_common._table('operation_projection_queue')} WHERE id=%s FOR UPDATE",
-            (int(queue_id),),
-        )
-        queue_row = cur.fetchone()
+        queue_row = orm.first(cur, Queue, Queue.id == int(queue_id), lock=True)
         if not queue_row:
             raise LookupError(f"投影队列记录不存在: {queue_id}")
-        cur.execute(
-            f"SELECT id FROM {_common._table('operation_batches')} WHERE id=%s FOR UPDATE",
-            (int(batch_id),),
-        )
-        if not cur.fetchone():
+        if not orm.first(cur, Batch, Batch.id == int(batch_id), fields=[Batch.id], lock=True):
             raise LookupError(f"投影批次不存在: {batch_id}")
         now = _common._now()
         dirty = bool(queue_row.get('dirty'))
@@ -184,18 +159,10 @@ def _complete_projection(batch_id: int, queue_id: int) -> dict:
 
 def _fail_projection(batch_id: int, queue_id: int, error: BaseException) -> dict:
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {_common._table('operation_projection_queue')} WHERE id=%s FOR UPDATE",
-            (int(queue_id),),
-        )
-        queue_row = cur.fetchone()
+        queue_row = orm.first(cur, Queue, Queue.id == int(queue_id), lock=True)
         if not queue_row:
             raise LookupError(f"投影队列记录不存在: {queue_id}")
-        cur.execute(
-            f"SELECT id FROM {_common._table('operation_batches')} WHERE id=%s FOR UPDATE",
-            (int(batch_id),),
-        )
-        if not cur.fetchone():
+        if not orm.first(cur, Batch, Batch.id == int(batch_id), fields=[Batch.id], lock=True):
             raise LookupError(f"投影批次不存在: {batch_id}")
         attempts = int(queue_row.get("attempts") or 1)
         now = _common._now()

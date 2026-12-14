@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from core.storage.orm import closing_job_access as _mapped
 
-from sqlalchemy import select, update, func, case
+from sqlalchemy import select, update, func, case, or_
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -74,12 +74,18 @@ def settle_control(
             raise BulkError("lease_lost", "控制命令租约已失效")
         if command["state"] == "completed":
             return command
-        cur.execute(
-            f"""SELECT * FROM {table("operation_batch_rounds")} WHERE batch_id=%s AND round_no<=%s
-          AND (%s::bigint IS NULL OR id=%s) ORDER BY id FOR UPDATE""",
-            (batch_id, command["through_round_no"], command["scope_round_id"], command["scope_round_id"]),
+        result = orm.execute(
+            cur,
+            orm.all_columns(Round)
+            .where(
+                Round.batch_id == batch_id,
+                Round.round_no <= command["through_round_no"],
+                or_(command["scope_round_id"] is None, Round.id == command["scope_round_id"]),
+            )
+            .order_by(Round.id)
+            .with_for_update(),
         )
-        rounds = [dict(x) for x in cur.fetchall()]
+        rounds = result.fetchall()
         delta = {"pending_submit": 0, "cancelled": 0}
         for row in rounds:
             if row["state"] == "preparing":
@@ -156,14 +162,20 @@ def settle_control(
             raise BulkError("lease_lost", "控制命令租约已失效")
         if command["state"] == "completed":
             return command
-        cur.execute(
-            f"""SELECT t.* FROM {table("operation_batch_target_rounds")} t
-          WHERE t.round_id=ANY(%s) AND t.chain_state<>'closed'
-            AND (%s='request_stop' OR t.chain_started_at IS NULL)
-            AND t.id>%s ORDER BY t.id LIMIT %s FOR UPDATE""",
-            (round_ids, command["action"], command["settlement_cursor"], max(1, min(100, limit))),
+        result = orm.execute(
+            cur,
+            orm.all_columns(Target)
+            .where(
+                array_member(Target.round_id, round_ids),
+                Target.chain_state != "closed",
+                or_(command["action"] == "request_stop", Target.chain_started_at.is_(None)),
+                Target.id > command["settlement_cursor"],
+            )
+            .order_by(Target.id)
+            .limit(max(1, min(100, limit)))
+            .with_for_update(),
         )
-        targets = [dict(x) for x in cur.fetchall()]
+        targets = result.fetchall()
         target_ids = [target["id"] for target in targets]
         if targets:
             reason = "批量任务请求停止" if command["action"] == "request_stop" else "批量任务取消未开始"

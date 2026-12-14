@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from core.storage.orm import closing_job_access as _mapped
 
-import json
 from collections.abc import Mapping
 from contextlib import nullcontext
 
@@ -12,7 +11,8 @@ from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import common as _common
 from core.storage.operations import projection_orm as orm
 from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run, DiagnosticRevision
-from sqlalchemy import func
+from sqlalchemy import func, case, literal
+from sqlalchemy.dialects.postgresql import JSONB, array
 
 
 def _correct_registration_failure_projection(
@@ -38,16 +38,16 @@ def _correct_registration_failure_projection(
     )
     # 受控字段已由注册更正入口验证；不用 _json 重新过滤原恢复事实。
     patch = {key: diagnostic_summary[key] for key in ("cause_code", "registration_diagnostics")}
-    cur.execute(
-        f"UPDATE {_common._table('operation_runs')} SET "
-        "error_category=%s, error_code=%s, error_message=%s, "
-        "result_summary=COALESCE(result_summary,'{}'::jsonb) || %s::jsonb, "
-        "progress_steps=CASE WHEN progress_steps->'email_otp'->>'state'='failed' "
-        "THEN jsonb_set(progress_steps, '{email_otp,detail}', %s::jsonb) ELSE progress_steps END "
-        "WHERE id=%s",
-        (category, code, message, json.dumps(patch, ensure_ascii=False),
-         json.dumps(message, ensure_ascii=False), run["id"]),
-    )
+    orm.change(cur, Run, {
+        'error_category': category, 'error_code': code, 'error_message': message,
+        'result_summary': func.coalesce(Run.result_summary, literal({}, type_=JSONB))
+            .op('||')(literal(patch, type_=JSONB)),
+        'progress_steps': case(
+            (Run.progress_steps['email_otp']['state'].astext == 'failed',
+             func.jsonb_set(Run.progress_steps, array(['email_otp', 'detail']), literal(message, type_=JSONB))),
+            else_=Run.progress_steps,
+        ),
+    }, Run.id == run['id'])
     from core.operations.diagnostics.adapters.registration import registration_observation
     from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
 
