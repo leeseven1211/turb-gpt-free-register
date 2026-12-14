@@ -19,7 +19,7 @@ def make_pair_database_3(child, child_status, parent, parent_status):
                     (child_status, child["run"]["id"]))
 
 
-def replace_generation_database_1(observed, parent, run_locked, runtime):
+def replace_generation_database_1(observed, parent, run_locked):
     require_isolated()
     with store._connect() as conn, conn.cursor() as cur:
         cur.execute(f"SELECT id FROM {store._table('operation_runs')} WHERE id=%s FOR UPDATE",

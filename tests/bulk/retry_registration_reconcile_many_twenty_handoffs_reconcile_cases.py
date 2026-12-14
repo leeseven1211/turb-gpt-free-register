@@ -1,12 +1,10 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
-from unittest.mock import patch
-from core.storage import records
-from core.storage.operations import store
-from core.storage.operations.bulk_retry_registration import reconcile_registration_many as reconcile_many
 from tests.storage_support import bulk_record_facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
-from tests.storage_support import record_fixtures
+from tests.storage_support import registration_retry_seed as seed, registration_retry_transactions as tx
+from tests.storage_support import registration_retry_mutations as mutations, registration_retry_observation as observation
+from tests.storage_support import native_retry_observation as metrics_observation
 
 
 class RegistrationReconcileManyTestsPart1:
@@ -19,64 +17,20 @@ class RegistrationReconcileManyTestsPart1:
             for index in range(1, 31)
         ])
 
-    def fixture(self, count=1, *, job_status="partial_success", child_status="queued", batch=True):
-        batch_row = store.create_runtime_batch(batch_type="registration_resume", title="isolated",
-            requested_count=count) if batch else None
-        pairs = []
-        for index in range(1, count + 1):
-            job_id = bulk_record_facts.create_registration_job( {"email": f"handoff-{index}@example.test",
-                "account_id": index, "status": job_status, "job_type": "registration_resume"})
-            parent = store.create_runtime_task(task_type="registration_resume", account_id=index,
-                email=f"handoff-{index}@example.test", source_system="registration_chains",
-                source_id=str(job_id), resource_family="registration_chain",
-                batch_id=batch_row["id"] if batch_row else None)
-            child = store.create_runtime_task(task_type="password_setup", account_id=index,
-                email=f"handoff-{index}@example.test", source_system="webui_runtime",
-                resource_family="registration_completion",
-                data={"registration_completion": True, "steps": ["password"]})
-            with store._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"""UPDATE {store._table('operation_runs')}
-                    SET status='partial_success',source_id=%s,
-                        data=%s::jsonb,result_summary='{{"prior_fact":"preserved"}}'::jsonb,
-                        error_message='old error',completed_at=now()
-                    WHERE id=%s""", (str(job_id), store._json({"completion_handoff": {
-                        "task_id": child["id"], "run_id": child["run"]["id"], "remaining_error": ""}}),
-                        parent["run"]["id"]))
-                cur.execute(f"""UPDATE {store._table('operation_tasks')}
-                    SET status='partial_success',completed_at=now() WHERE id=%s""", (parent["id"],))
-                cur.execute(f"""UPDATE {store._table('operation_runs')}
-                    SET status=%s,completed_at=CASE WHEN %s='queued' THEN NULL ELSE now() END
-                    WHERE id=%s""", (child_status, child_status, child["run"]["id"]))
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET status=%s WHERE id=%s",
-                            (child_status, child["id"]))
-            pairs.append({"job_id": job_id, "parent": parent, "child": child})
-        return pairs, batch_row
+    fixture = staticmethod(seed.fixture)
 
-    def snapshot(self, conn, run_id):
-        with conn.cursor() as cur:
-            cur.execute(f"""SELECT r.status,r.progress_stage,r.error_code,r.error_message,
-                r.result_summary,r.completed_at,t.status AS task_status,t.current_stage,
-                t.target_status,t.next_actions,t.last_run_id
-                FROM {store._table('operation_runs')} r
-                JOIN {store._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s""", (run_id,))
-            return dict(cur.fetchone())
+    snapshot = staticmethod(tx.snapshot)
 
     def test_twenty_handoffs_reconcile_with_bounded_sql_and_one_projection_queue(self):
-        from psycopg import Cursor
         pairs, batch = self.fixture(20)
-        statements = []
-        execute = Cursor.execute
 
-        def measured(cursor, query, params=None, **kwargs):
-            statements.append(str(query))
-            return execute(cursor, query, params, **kwargs)
 
-        with store._connect() as conn, conn.cursor() as cur:
-            with patch.object(Cursor, "execute", measured):
-                reconcile_many(cur, child_task_ids=[pair["child"]["id"] for pair in pairs])
-            self.assertLessEqual(len(statements), 15, f"{len(statements)} SQL")
+        with tx.scope():
+            with metrics_observation.measure() as metrics:
+                tx.reconcile(child_task_ids=[pair["child"]["id"] for pair in pairs])
+            self.assertLessEqual(metrics.statement_count, 15, f"{metrics.statement_count} SQL")
             for pair in pairs:
-                row = self.snapshot(conn, pair["parent"]["run"]["id"])
+                row = self.snapshot(pair["parent"]["run"]["id"])
                 self.assertEqual(row["status"], "waiting")
                 self.assertEqual(row["task_status"], "waiting")
                 self.assertEqual(row["target_status"], "account_available")
@@ -85,29 +39,25 @@ class RegistrationReconcileManyTestsPart1:
                 self.assertEqual(row["result_summary"]["completion_handoff"]["run_id"],
                                  pair["child"]["run"]["id"])
                 self.assertIsNone(row["completed_at"])
-            cur.execute(f"SELECT batch_id,status,reason FROM {store._table('operation_projection_queue')}")
-            self.assertEqual(list(cur.fetchall()), [{"batch_id": batch["id"], "status": "queued",
+
+            self.assertEqual(tx.projection_queue_rows(), [{"batch_id": batch["id"], "status": "queued",
                                                      "reason": "registration_completion"}])
-            cur.execute(f"SELECT count(*) AS n FROM {store._table('operation_events')} WHERE event_type='task.completion_updated'")
-            self.assertEqual(cur.fetchone()["n"], 20)
+
+            self.assertEqual(tx.completion_event_count(), 20)
 
     def test_child_success_requires_confirmed_password_evidence(self):
         pairs, _ = self.fixture(3, child_status="success", batch=False)
-        with store._connect() as conn, conn.cursor() as cur:
-            records.patch_row(records.ACCOUNTS, 2, {'extra_json': {'account_password': 'candidate', 'account_password_state': 'candidate'}}, conn=conn)
-            cur.execute(f"""UPDATE {store._table('operation_runs')}
-                SET data=jsonb_set(data,'{{completion_handoff,remaining_error}}','"postprocessing still pending"'::jsonb)
-                WHERE id=%s""", (pairs[2]["parent"]["run"]["id"],))
-            reconcile_many(cur, child_task_ids=[pair["child"]["id"] for pair in pairs])
-            rows = [self.snapshot(conn, pair["parent"]["run"]["id"]) for pair in pairs]
+        with tx.scope():
+            mutations.incomplete_password(pairs)
+            tx.reconcile(child_task_ids=[pair["child"]["id"] for pair in pairs])
+            rows = [self.snapshot(pair["parent"]["run"]["id"]) for pair in pairs]
             self.assertEqual([row["status"] for row in rows], ["success", "partial_success", "partial_success"])
             self.assertIn("registration_completion_incomplete", rows[1]["error_message"])
             self.assertEqual(rows[2]["error_message"], "postprocessing still pending")
             self.assertEqual(rows[0]["next_actions"], [])
             self.assertEqual(rows[1]["next_actions"][0]["action"], "retry")
-            cur.execute(f"""SELECT id,diagnostic,diagnostic_revision FROM {store._table('operation_runs')}
-                        WHERE id=ANY(%s) ORDER BY id""", ([pair["parent"]["run"]["id"] for pair in pairs],))
-            choices = cur.fetchall()
+
+            choices = tx.run_diagnostics([pair['parent']['run']['id'] for pair in pairs])
             self.assertEqual([row["diagnostic_revision"] for row in choices], [1, 1, 1])
             self.assertIsNone(choices[0]["diagnostic"]["primary"])
             self.assertEqual("registration_completion_incomplete", choices[1]["diagnostic"]["primary"]["reason_code"])
@@ -115,14 +65,10 @@ class RegistrationReconcileManyTestsPart1:
 
     def test_original_job_and_task_type_gates_do_not_reopen_ineligible_parents(self):
         pairs, _ = self.fixture(7, batch=False)
-        with store._connect() as conn, conn.cursor() as cur:
-            for pair, status in zip(pairs, ["success", "partial_success", "failed", "cancelled",
-                                         "running", "pending", "success"], strict=True):
-                records.patch_row(records.JOBS, pair["job_id"], {"status": status}, conn=conn)
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET task_type='registration' WHERE id=%s",
-                        (pairs[-1]["parent"]["id"],))
-            reconcile_many(cur, child_task_ids=[pair["child"]["id"] for pair in pairs])
-            rows = [self.snapshot(conn, pair["parent"]["run"]["id"]) for pair in pairs]
+        with tx.scope():
+            mutations.historical_job_gates(pairs)
+            tx.reconcile(child_task_ids=[pair["child"]["id"] for pair in pairs])
+            rows = [self.snapshot(pair["parent"]["run"]["id"]) for pair in pairs]
             self.assertEqual([row["status"] for row in rows],
                              ["waiting", "waiting", "partial_success", "partial_success",
                               "partial_success", "partial_success", "partial_success"])
@@ -133,35 +79,27 @@ class RegistrationReconcileManyTestsPart1:
     def test_failed_child_error_and_idempotent_event_match_original(self):
         pairs, _ = self.fixture(1, child_status="failed", batch=False)
         pair = pairs[0]
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {store._table('operation_runs')} SET error_category='remote',
-                error_code='isolated_child_failure',error_message='child operation failed' WHERE id=%s""",
-                (pair["child"]["run"]["id"],))
-            reconcile_many(cur, parent_run_ids=[pair["parent"]["run"]["id"]])
-            first = self.snapshot(conn, pair["parent"]["run"]["id"])
+        with tx.scope():
+            mutations.failed_child(pair["child"]["run"]["id"])
+            tx.reconcile(parent_run_ids=[pair["parent"]["run"]["id"]])
+            first = self.snapshot(pair["parent"]["run"]["id"])
             self.assertEqual(first["status"], "partial_success")
             self.assertEqual(first["error_code"], "isolated_child_failure")
             self.assertEqual(first["error_message"], "child operation failed")
             self.assertEqual(first["result_summary"]["child_tasks"][0]["error_code"], "isolated_child_failure")
             self.assertIsNotNone(first["completed_at"])
-            reconcile_many(cur, child_task_ids=[pair["child"]["id"]], parent_run_ids=[pair["parent"]["run"]["id"]])
-            cur.execute(f"""SELECT count(*) AS n FROM {store._table('operation_events')}
-                WHERE run_id=%s AND event_type='task.completion_updated'""", (pair["parent"]["run"]["id"],))
-            self.assertEqual(cur.fetchone()["n"], 1)
+            tx.reconcile(child_task_ids=[pair["child"]["id"]], parent_run_ids=[pair["parent"]["run"]["id"]])
+
+            self.assertEqual(tx.completion_event_count(pair['parent']['run']['id']), 1)
 
     def test_running_projection_queue_keeps_current_writer_and_marks_dirty(self):
         pairs, batch = self.fixture(1)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {store._table('operation_projection_queue')}
-                (batch_id,status,available_at,completed_at,last_error,dirty)
-                VALUES (%s,'running','2020-01-01T00:00:00Z','2020-01-02T00:00:00Z','old writer failure',FALSE)""",
-                (batch["id"],))
-            cur.execute(f"""UPDATE {store._table('operation_batches')} SET projection_status='running',
-                projection_error='old batch error',projection_next_retry_at=now() WHERE id=%s""", (batch["id"],))
-            result = reconcile_many(cur, child_task_ids=[pairs[0]["child"]["id"]])
+        with tx.scope():
+            mutations.running_queue(batch["id"])
+            result = tx.reconcile(child_task_ids=[pairs[0]["child"]["id"]])
             self.assertEqual(result, {batch["id"]})
-            cur.execute(f"SELECT * FROM {store._table('operation_projection_queue')} WHERE batch_id=%s", (batch["id"],))
-            queue = dict(cur.fetchone())
+
+            queue = tx.queue_state(batch['id'])
             self.assertEqual(queue["status"], "running")
             self.assertTrue(queue["dirty"])
             self.assertEqual(queue["available_at"].year, 2020)
@@ -169,59 +107,36 @@ class RegistrationReconcileManyTestsPart1:
             self.assertEqual(queue["last_error"], "old writer failure")
             self.assertEqual(queue["source_system"], "registration_completion")
             self.assertEqual(queue["source_id"], str(pairs[0]["parent"]["run"]["id"]))
-            cur.execute(f"SELECT projection_status,projection_error,projection_next_retry_at FROM {store._table('operation_batches')} WHERE id=%s",
-                        (batch["id"],))
-            self.assertEqual(dict(cur.fetchone()), {"projection_status": "running",
+
+            self.assertEqual(tx.batch_projection(batch['id']), {"projection_status": "running",
                 "projection_error": "old batch error", "projection_next_retry_at": None})
 
     def test_last_run_is_rechecked_after_queue_and_before_parent_fact_write(self):
-        from psycopg import Cursor
-        from core.storage.operations import runtime
         pairs, batch = self.fixture(1)
         pair = pairs[0]
-        with store._connect() as conn, conn.cursor() as cur:
-            newer = runtime._insert_runtime_run(cur, task_id=pair["parent"]["id"], run_no=2,
-                source_system="registration_chains", account_id=1, batch_id=batch["id"],
-                resource_family="registration_chain", data={"later_fact": "untouched"})
-        execute = Cursor.execute
-        changed = False
+        with tx.scope():
+            newer = mutations.newer_parent_run(pair, batch["id"])
 
-        def supersede_before_parent_lock(cursor, query, params=None, **kwargs):
-            nonlocal changed
-            if (not changed and str(query).startswith(f"SELECT id FROM {store._table('operation_runs')}")
-                    and "FOR UPDATE" in str(query)):
-                changed = True
-                with store._connect() as other, other.cursor() as update:
-                    update.execute(f"UPDATE {store._table('operation_tasks')} SET last_run_id=%s WHERE id=%s",
-                                   (newer["id"], pair["parent"]["id"]))
-            return execute(cursor, query, params, **kwargs)
 
-        with store._connect() as conn, conn.cursor() as cur, patch.object(Cursor, "execute", supersede_before_parent_lock):
-            result = reconcile_many(cur, parent_run_ids=[pair["parent"]["run"]["id"]])
+        with tx.scope(), observation.supersede_parent_before_lock(pair, newer):
+            result = tx.reconcile(parent_run_ids=[pair["parent"]["run"]["id"]])
             self.assertEqual(result, {batch["id"]})
-            old = self.snapshot(conn, pair["parent"]["run"]["id"])
+            old = self.snapshot(pair["parent"]["run"]["id"])
             self.assertEqual(old["status"], "partial_success")
             self.assertEqual(old["result_summary"], {"prior_fact": "preserved"})
             self.assertEqual(old["last_run_id"], newer["id"])
-            cur.execute(f"SELECT data,status FROM {store._table('operation_runs')} WHERE id=%s", (newer["id"],))
-            self.assertEqual(dict(cur.fetchone()), {"data": {"later_fact": "untouched"}, "status": "queued"})
+
+            self.assertEqual(tx.newer_run_state(newer['id']), {"data": {"later_fact": "untouched"}, "status": "queued"})
 
     def test_event_failure_rolls_back_parent_and_projection_queue(self):
-        from psycopg import Cursor
         pairs, batch = self.fixture(2)
-        execute = Cursor.execute
 
-        def fail_event(cursor, query, params=None, **kwargs):
-            if str(query).startswith(f"INSERT INTO {store._table('operation_events')}"):
-                raise RuntimeError("isolated registration event failure")
-            return execute(cursor, query, params, **kwargs)
 
         with self.assertRaisesRegex(RuntimeError, "isolated registration event failure"):
-            with store._connect() as conn, conn.cursor() as cur, patch.object(Cursor, "execute", fail_event):
-                reconcile_many(cur, child_task_ids=[pair["child"]["id"] for pair in pairs])
-        with store._connect() as conn, conn.cursor() as cur:
-            self.assertEqual([self.snapshot(conn, pair["parent"]["run"]["id"])["status"] for pair in pairs],
+            with tx.scope(), observation.fail_completion_event():
+                tx.reconcile(child_task_ids=[pair["child"]["id"] for pair in pairs])
+        with tx.scope():
+            self.assertEqual([self.snapshot(pair["parent"]["run"]["id"])["status"] for pair in pairs],
                              ["partial_success", "partial_success"])
-            cur.execute(f"SELECT count(*) AS n FROM {store._table('operation_projection_queue')} WHERE batch_id=%s",
-                        (batch["id"],))
-            self.assertEqual(cur.fetchone()["n"], 0)
+
+            self.assertEqual(tx.queue_count(batch['id']), 0)
