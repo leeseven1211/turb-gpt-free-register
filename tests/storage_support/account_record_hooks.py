@@ -1,5 +1,6 @@
 """账号回归用例的固定存储动态替换接口，故障和线程逻辑由测试提供。"""
 from core.storage import records
+from tests.storage_support.isolation import require_isolated
 
 
 class _WriteInterception:
@@ -8,6 +9,7 @@ class _WriteInterception:
         self._before_write = before_write
 
     def __call__(self, spec, row_id, changes, **kwargs):
+        require_isolated()
         identities = (
             (records.ACCOUNTS, "account"), (records.OUTLOOK_POOL, "outlook"),
             (records.ICLOUD_HIDE_POOL, "icloud"), (records.CODEX_CREDENTIALS, "codex"),
@@ -27,6 +29,7 @@ class _ReadInterception:
         self._after_read = after_read
 
     def __call__(self, *args, **kwargs):
+        require_isolated()
         snapshot = self._original(*args, **kwargs)
         self._after_read(snapshot)
         return snapshot
@@ -48,8 +51,6 @@ def non_icloud_mailbox_cases():
 
 
 def seed_invalid_parent(source, payloads):
-    from tests.storage_support.isolation import require_isolated
-
     require_isolated()
     spec = {"outlook": records.OUTLOOK_POOL, "generic_api": records.GENERIC_API_POOL}[source]
     records.reset_ready()
@@ -58,8 +59,6 @@ def seed_invalid_parent(source, payloads):
 
 
 def linked_invalid_snapshots(account_id, pool_id, allocation_id):
-    from tests.storage_support.isolation import require_isolated
-
     require_isolated()
     return [records.get_row(spec, row_id) for spec, row_id in (
         (records.ACCOUNTS, account_id), (records.GENERIC_API_POOL, pool_id),
@@ -68,8 +67,6 @@ def linked_invalid_snapshots(account_id, pool_id, allocation_id):
 
 
 def account_snapshot_from_runtime_cursor(cursor, account_id):
-    from tests.storage_support.isolation import require_isolated
-
     require_isolated()
     return records.get_row(records.ACCOUNTS, account_id, conn=cursor.connection)
 
@@ -79,8 +76,6 @@ class RegistrationRowsObserver:
         self._original = records.list_rows
 
     def __call__(self, spec, *args, **kwargs):
-        from tests.storage_support.isolation import require_isolated
-
         require_isolated()
         if spec is not records.JOBS:
             raise ValueError("注册历史观测仅允许固定作业实体")
