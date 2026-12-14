@@ -47,8 +47,8 @@ class TeamSchemaTests(PostgresTestCase):
         self.storage_schema.init()
         self.storage_schema.reset_ready()
         self.storage_schema.init()
-        observed_2_0, observed_2_1, observed_2_2 = storage_schema_dbfacts1_more.facts_upgrade_preserves_managed_invites_and_marks_unlinked_invites_external_2(team_id)
-        self.assertEqual(observed_2_0, observed_2_1)
+        observed_2_0, observed_2_2 = storage_schema_dbfacts1_more.facts_upgrade_preserves_managed_invites_and_marks_unlinked_invites_external_2(team_id)
+        self.assertEqual(observed_2_0, [('account:manager', False), ('email:friend', True)])
         self.assertFalse(observed_2_2)
 
     def test_invitation_reads_preserve_external_mode_after_email_matches_local_account(self):
@@ -82,8 +82,8 @@ class TeamSchemaTests(PostgresTestCase):
 
     def test_remote_membership_history_can_preserve_cross_team_facts(self):
         first, second = self._team("first"), self._team("second")
-        observed_11_0, observed_11_1 = storage_schema_dbfacts1.facts_remote_membership_history_can_preserve_cross_team_facts_11(first, self.manager_id, second)
-        self.assertEqual(observed_11_0, observed_11_1)
+        observed_11_0 = storage_schema_dbfacts1.facts_remote_membership_history_can_preserve_cross_team_facts_11(first, self.manager_id, second)
+        self.assertEqual(observed_11_0, 2)
 
     def test_invitation_target_is_unique_within_team(self):
         from psycopg.errors import UniqueViolation
@@ -106,8 +106,8 @@ class TeamSchemaTests(PostgresTestCase):
     def test_old_manager_receipt_survives_but_workspace_mismatch_is_rejected(self):
         from psycopg.errors import ForeignKeyViolation
         team_id = self._team("workspace-correct")
-        observed_16_0, observed_16_1 = storage_schema_dbfacts1.facts_old_manager_receipt_survives_but_workspace_mismatch_is_rejected_16(self.manager_id, team_id)
-        self.assertEqual(observed_16_0, observed_16_1)
+        observed_16_0 = storage_schema_dbfacts1.facts_old_manager_receipt_survives_but_workspace_mismatch_is_rejected_16(self.manager_id, team_id)
+        self.assertEqual(observed_16_0, 1)
         with self.assertRaises(ForeignKeyViolation):
             storage_schema_dbfacts1.facts_old_manager_receipt_survives_but_workspace_mismatch_is_rejected_17(self.manager_id, team_id)
 
@@ -138,8 +138,8 @@ class TeamSchemaTests(PostgresTestCase):
 
     def test_member_keeps_narrow_latest_execution_status(self):
         team_id = self._team()
-        observed_23_0, observed_23_1 = storage_schema_dbfacts1.facts_member_keeps_narrow_latest_execution_status_23(team_id)
-        self.assertEqual(observed_23_0, observed_23_1)
+        observed_23_0 = storage_schema_dbfacts1.facts_member_keeps_narrow_latest_execution_status_23(team_id)
+        self.assertEqual(observed_23_0, 'partial_success')
 
     def test_complete_snapshot_absence_counters_start_at_zero_and_reject_negative(self):
         from psycopg.errors import CheckViolation
@@ -158,8 +158,8 @@ class TeamSchemaTests(PostgresTestCase):
     def test_ownership_absence_counter_starts_at_zero_and_rejects_negative(self):
         from psycopg.errors import CheckViolation
         team_id = self._team()
-        observed_26_0, observed_26_1 = storage_schema_dbfacts1.facts_ownership_absence_counter_starts_at_zero_and_rejects_negative_26(self.manager_id, team_id)
-        self.assertEqual(observed_26_0, observed_26_1)
+        observed_26_0 = storage_schema_dbfacts1.facts_ownership_absence_counter_starts_at_zero_and_rejects_negative_26(self.manager_id, team_id)
+        self.assertEqual(observed_26_0, 0)
         with self.assertRaises(CheckViolation):
             storage_schema_dbfacts1.facts_ownership_absence_counter_starts_at_zero_and_rejects_negative_27(self.manager_id)
 

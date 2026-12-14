@@ -1,11 +1,11 @@
 """成员角色回执及工作区核验信息使用隔离 PostgreSQL 保存。"""
 from datetime import datetime, timedelta, timezone
 
-from core.storage import postgres, records
 from core.storage.teams import repository
 from core.teams.errors import TeamError
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
+from tests.storage_support import role_observation_storage_dbfacts1
 
 
 class TeamRoleObservationStorageTests(PostgresTestCase):
@@ -15,19 +15,7 @@ class TeamRoleObservationStorageTests(PostgresTestCase):
             {"email": "manager@example.test"},
             {"email": "member@example.test"},
         ])
-        with repository.transaction() as conn:
-            self.team = repository._one(conn, f"""
-                INSERT INTO {repository.table('team_workspaces')}
-                    (workspace_id,manager_account_id,role,confirmed_member_count,
-                     last_sync_status,permissions)
-                VALUES ('test-workspace',%s,'owner',5,'success',
-                        '{{"can_manage":true}}'::jsonb) RETURNING *
-            """, (self.accounts[0],))
-            self.member = repository._one(conn, f"""
-                INSERT INTO {repository.table('team_members')}
-                    (team_id,identity_key,remote_user_id,account_id,role,membership_state)
-                VALUES (%s,'user:test','remote-test',%s,'member','joined') RETURNING *
-            """, (self.team["id"], self.accounts[1]))
+        self.member, self.team = role_observation_storage_dbfacts1.facts_setUp_1(self.accounts)
 
     def apply_role(self, **changes):
         values = {
@@ -107,8 +95,7 @@ class TeamRoleObservationStorageTests(PostgresTestCase):
                 "checked_at": (now - timedelta(hours=1)).isoformat(),
             }, manager_revision=1,
         )
-        with postgres.connect() as conn:
-            team = repository.get_team(self.team["id"], conn=conn)
+        team = role_observation_storage_dbfacts1.facts_older_observation_does_not_overwrite_newer_availability_2(self.team)
         self.assertEqual(team["permissions"]["availability"]["status"], "available")
 
     def test_unverifiable_sync_after_members_leave_keeps_last_confirmed_deactivation(self):

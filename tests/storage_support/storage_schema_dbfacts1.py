@@ -65,8 +65,8 @@ def facts_remote_membership_history_can_preserve_cross_team_facts_11(first, fixt
             cur.execute(f"INSERT INTO {postgres.qualified('team_members')} (team_id,identity_key,remote_user_id,account_id,membership_state) VALUES (%s,'remote:user','user',%s,'joined')", (team_id, fixture_manager_id))
         cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_members')} WHERE account_id=%s AND membership_state='joined'", (fixture_manager_id,))
         observed_11_0 = cur.fetchone()[0]
-        observed_11_1 = 2
-    return observed_11_0, observed_11_1
+
+    return observed_11_0
 
 
 def facts_invitation_target_is_unique_within_team_12(team_id):
@@ -99,8 +99,8 @@ def facts_old_manager_receipt_survives_but_workspace_mismatch_is_rejected_16(fix
         cur.execute(f"UPDATE {postgres.qualified('team_workspaces')} SET manager_revision=2 WHERE id=%s", (team_id,))
         cur.execute(f"INSERT INTO {postgres.qualified('team_execution_receipts')} (team_id,request_key,workspace_id,manager_account_id,manager_revision,execution_fence,kind) VALUES (%s,'old-manager','workspace-correct',%s,1,1,'invite') RETURNING manager_revision", (team_id, fixture_manager_id))
         observed_16_0 = cur.fetchone()[0]
-        observed_16_1 = 1
-    return observed_16_0, observed_16_1
+
+    return observed_16_0
 
 
 def facts_old_manager_receipt_survives_but_workspace_mismatch_is_rejected_17(fixture_manager_id, team_id):
@@ -135,8 +135,8 @@ def facts_member_keeps_narrow_latest_execution_status_23(team_id):
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute(f"INSERT INTO {postgres.qualified('team_members')} (team_id,identity_key,last_task_id,last_run_id,execution_status) VALUES (%s,'remote:member',20,30,'partial_success') RETURNING execution_status", (team_id,))
         observed_23_0 = cur.fetchone()[0]
-        observed_23_1 = 'partial_success'
-    return observed_23_0, observed_23_1
+
+    return observed_23_0
 
 
 def facts_ownership_absence_counter_starts_at_zero_and_rejects_negative_26(fixture_manager_id, team_id):
@@ -144,8 +144,8 @@ def facts_ownership_absence_counter_starts_at_zero_and_rejects_negative_26(fixtu
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute(f"INSERT INTO {postgres.qualified('team_account_ownership')} (account_id,team_id,kind) VALUES (%s,%s,'manager') RETURNING absent_complete_count", (fixture_manager_id, team_id))
         observed_26_0 = cur.fetchone()[0]
-        observed_26_1 = 0
-    return observed_26_0, observed_26_1
+
+    return observed_26_0
 
 
 def facts_ownership_absence_counter_starts_at_zero_and_rejects_negative_27(fixture_manager_id):

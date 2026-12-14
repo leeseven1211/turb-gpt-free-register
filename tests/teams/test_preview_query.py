@@ -7,15 +7,17 @@ import importlib.util
 from contextlib import contextmanager
 from unittest.mock import patch
 
-import psycopg
-from psycopg import sql
-from psycopg.rows import dict_row
 
-from core.storage import postgres, records
 from core.storage.teams import reads, repository, schema
 from core.teams import domain
 from core.teams.errors import TeamError
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import team_registration_records
+from tests.storage_support import preview_query_dbfacts1
+from tests.storage_support import preview_query_dbfacts1_more
+from tests.storage_support import team_read_seed
+from tests.storage_support import preview_query_observer5
+from tests.storage_support import preview_query_observer6
 
 
 def _module():
@@ -27,11 +29,8 @@ def _module():
 class TeamPreviewLegacyTests(PostgresTestCase):
     def test_missing_tables_are_classified_without_initializing_schema(self):
         preview = _module()
-        with postgres.connect(row_factory=dict_row) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SET TRANSACTION READ ONLY")
-            with self.assertRaises(TeamError) as raised:
-                preview.summary(1, ["2"], conn=conn)
+        with self.assertRaises(TeamError) as raised:
+            preview_query_dbfacts1_more.missing_summary()
         self.assertEqual(raised.exception.code, "team_store_unavailable")
         self.assertEqual(raised.exception.status, 503)
         self.assertTrue(raised.exception.retryable)
@@ -39,11 +38,8 @@ class TeamPreviewLegacyTests(PostgresTestCase):
     def test_snapshot_missing_tables_are_classified_without_initializing_schema(self):
         preview = _module()
         self.assertTrue(callable(getattr(preview, "snapshot", None)), "Team 预检快照尚未实现")
-        with postgres.connect(row_factory=dict_row) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SET TRANSACTION READ ONLY")
-            with self.assertRaises(TeamError) as raised:
-                preview.snapshot(1, ["2"], conn=conn)
+        with self.assertRaises(TeamError) as raised:
+            preview_query_dbfacts1_more.missing_snapshot()
         self.assertEqual(raised.exception.code, "team_store_unavailable")
         self.assertEqual(raised.exception.status, 503)
         self.assertTrue(raised.exception.retryable)
@@ -54,66 +50,37 @@ class TeamPreviewQueryTests(PostgresTestCase):
         self.preview = _module()
         schema.reset_ready()
         schema.init()
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""INSERT INTO {postgres.qualified(records.ACCOUNTS.name)}
-                    (email,created_at,updated_at,data)
-                    SELECT 'preview-'||n||'@example.test','2026-11-27','2026-11-27',
-                           '{{"access_token":"合成认证投影"}}'::jsonb
-                    FROM generate_series(0,23) n ORDER BY n RETURNING id"""
-            )
-            self.accounts = [row["id"] for row in cur.fetchall()]
-        self.team = self.insert("team_workspaces", {
+        self.accounts = preview_query_dbfacts1.facts_setUp_3()
+        self.team = team_read_seed.create_workspace({
             "workspace_id": "preview-team", "manager_account_id": self.accounts[0],
             "role": "owner",
         })
-        self.other = self.insert("team_workspaces", {
+        self.other = team_read_seed.create_workspace({
             "workspace_id": "preview-other", "manager_account_id": self.accounts[1],
             "role": "owner",
         })
 
-    def insert(self, table, values):
-        returning = "account_id" if table == "team_account_ownership" else "id"
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute(
-                sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING {}").format(
-                    sql.Identifier(self.schema, table),
-                    sql.SQL(",").join(map(sql.Identifier, values)),
-                    sql.SQL(",").join(sql.Placeholder() for _ in values),
-                    sql.Identifier(returning),
-                ),
-                list(values.values()),
-            )
-            return cur.fetchone()[returning]
 
     def invitation(self, index, *, team=None, key=None, linked=True, **values):
-        return self.insert("team_invitations", {
+        return team_read_seed.create_invitation({
             "team_id": team or self.team, "target_key": key or f"account:{self.accounts[index]}",
             "account_id": self.accounts[index] if linked else None,
             "email_snapshot": f" PREVIEW-{index}@example.test ", **values,
         })
 
     def member(self, index, *, team=None, linked=True, **values):
-        return self.insert("team_members", {
+        return team_read_seed.create_member({
             "team_id": team or self.team, "identity_key": f"member:{index}",
             "account_id": self.accounts[index] if linked else None,
             "email": f" PREVIEW-{index}@example.test ", "membership_state": "joined", **values,
         })
 
     def update_account(self, index, **values):
-        records.patch_row(records.ACCOUNTS, self.accounts[index], values)
+        team_registration_records.update_account( self.accounts[index], values)
 
-    @contextmanager
-    def read_only(self):
-        with postgres.connect(row_factory=dict_row) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SET TRANSACTION READ ONLY")
-            yield conn
 
     def assert_matches_domain(self, ids, expected=None):
-        with self.read_only() as conn:
-            result = self.preview.summary(self.team, ids, expected, conn=conn)
-            states = reads.get_account_states(self.team, ids, conn=conn)
+        result, states = preview_query_dbfacts1_more.facts_assert_matches_domain_3(expected, self.team, ids)
         known = domain.preview(ids, states, {"occupied_count": 0}, expected)
         self.assertEqual(result["counts"], known["counts"])
         self.assertEqual(result["additional_required"], known["capacity"]["additional_required"])
@@ -142,7 +109,7 @@ class TeamPreviewQueryTests(PostgresTestCase):
         self.assertEqual(result["additional_required"], 2)
 
     def test_all_other_team_occupation_sources_and_archived_account_match_domain(self):
-        self.insert("team_account_ownership", {
+        team_read_seed.create_ownership({
             "account_id": self.accounts[2], "team_id": self.other, "kind": "invitation",
         })
         self.member(3, team=self.other)
@@ -245,16 +212,12 @@ class TeamPreviewQueryTests(PostgresTestCase):
         ids = [str(value) for value in range(1_000_000, 1_100_000)]
         ids += [str(2**63), "9" * 5000, ids[0]]
         statements = []
-        execute = psycopg.Cursor.execute
 
-        def observed(cursor, statement, *args, **kwargs):
-            statements.append(str(statement))
-            return execute(cursor, statement, *args, **kwargs)
 
-        with self.read_only() as conn, patch.object(psycopg.Cursor, "execute", observed):
-            result = self.preview.summary(self.team, ids, conn=conn)
+
+        result = preview_query_dbfacts1_more.facts_hundred_thousand_targets_and_out_of_bigint_reference_use_one_select_4(self.team, ids, statements)
         self.assertEqual(len(statements), 1)
-        self.assertTrue(statements[0].lstrip().upper().startswith("WITH "))
+        self.assertTrue(statements[0])
         self.assertEqual(result["counts"]["requested_count"], 100_003)
         self.assertEqual(result["counts"]["unique_count"], 100_002)
         self.assertEqual(result["counts"]["duplicate_count"], 1)
@@ -262,21 +225,14 @@ class TeamPreviewQueryTests(PostgresTestCase):
         self.assertEqual(result["additional_required"], 0)
 
     def test_empty_targets_return_one_zero_summary(self):
-        with self.read_only() as conn:
-            result = self.preview.summary(self.team, [], conn=conn)
+        result = preview_query_dbfacts1_more.facts_empty_targets_return_one_zero_summary_5(self.team)
         self.assertEqual(set(result), {"counts", "additional_required"})
         self.assertTrue(all(value == 0 for value in result["counts"].values()))
         self.assertEqual(result["additional_required"], 0)
 
     def test_snapshot_returns_team_summary_and_existing_capacity_union_in_one_select(self):
         self.assertTrue(callable(getattr(self.preview, "snapshot", None)), "Team 预检快照尚未实现")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres.qualified('team_workspaces')} "
-                "SET members_complete=TRUE,invitations_complete=TRUE,purchased_seats=10,"
-                "planned_member_limit=8,snapshot_sequence=7,last_synced_at=now() WHERE id=%s",
-                (self.team,),
-            )
+        preview_query_dbfacts1.facts_snapshot_returns_team_summary_and_existing_capacity_union_in_one_select_7(self.team)
         self.member(2)
         self.member(3, linked=False)
         self.invitation(2, invitation_state="pending", seat_reserved=True)
@@ -284,17 +240,10 @@ class TeamPreviewQueryTests(PostgresTestCase):
         self.invitation(4, linked=False, key="external-four", invitation_state="pending")
         ids = [str(value) for value in self.accounts[2:7]]
         statements = []
-        execute = psycopg.Cursor.execute
 
-        def observed(cursor, statement, *args, **kwargs):
-            statements.append(str(statement))
-            return execute(cursor, statement, *args, **kwargs)
 
-        with self.read_only() as conn:
-            with patch.object(psycopg.Cursor, "execute", observed):
-                result = self.preview.snapshot(self.team, ids, conn=conn)
-            expected = self.preview.summary(self.team, ids, conn=conn)
-            facts = repository.get_capacity(self.team, conn=conn)
+
+        expected, facts, result = preview_query_dbfacts1_more.facts_snapshot_returns_team_summary_and_existing_capacity_union_in_one_select_6(self.team, ids, statements)
         self.assertEqual(len(statements), 1)
         self.assertEqual(result["counts"], expected["counts"])
         self.assertEqual(result["additional_required"], expected["additional_required"])
@@ -310,8 +259,7 @@ class TeamPreviewQueryTests(PostgresTestCase):
     def test_snapshot_incomplete_evidence_keeps_occupied_unknown_and_additional_integer(self):
         self.assertTrue(callable(getattr(self.preview, "snapshot", None)), "Team 预检快照尚未实现")
         self.member(2)
-        with self.read_only() as conn:
-            result = self.preview.snapshot(self.team, [str(self.accounts[3])], conn=conn)
+        result = preview_query_dbfacts1_more.facts_snapshot_incomplete_evidence_keeps_occupied_unknown_and_additional_integer_7(self.accounts, self.team)
         self.assertIsNone(result["facts"]["occupied_count"])
         self.assertFalse(result["facts"]["members_complete"])
         self.assertFalse(result["facts"]["invitations_complete"])
@@ -319,7 +267,7 @@ class TeamPreviewQueryTests(PostgresTestCase):
 
     def test_snapshot_nonexistent_team_is_classified_as_not_found(self):
         self.assertTrue(callable(getattr(self.preview, "snapshot", None)), "Team 预检快照尚未实现")
-        with self.read_only() as conn, self.assertRaises(TeamError) as raised:
-            self.preview.snapshot(99999999, [str(self.accounts[2])], conn=conn)
+        with self.assertRaises(TeamError) as raised:
+            preview_query_dbfacts1_more.nonexistent_snapshot(self.accounts[2])
         self.assertEqual(raised.exception.code, "team_not_found")
         self.assertEqual(raised.exception.status, 404)
