@@ -5,6 +5,7 @@ from tests.storage_support.isolation import require_isolated
 from tests.storage_support.orm_rows import (
     assert_row_lock_held,
     create_explicit_spec_table,
+    create_json_spec_table,
     query_count,
 )
 
@@ -92,3 +93,33 @@ class ExplicitRecordFixture:
     def remove(self, identities):
         require_isolated()
         return records.delete_rows(self._spec, identities)
+
+
+class JSONRecordFixture:
+    def __init__(self):
+        require_isolated()
+        self._spec = create_json_spec_table()
+
+    def create(self, document):
+        require_isolated()
+        return records.insert_row(self._spec, {'document': document})
+
+    def snapshot(self, identity):
+        require_isolated()
+        return records.get_row(self._spec, identity)
+
+    def lookup(self, document):
+        require_isolated()
+        return records.get_row_by(self._spec, 'document', document)
+
+    def update(self, identity, document):
+        require_isolated()
+        return records.patch_row(self._spec, identity, {'document': document})
+
+    def sql_null_count(self):
+        require_isolated()
+        return records.count_rows(self._spec, where='document IS NULL')
+
+    def json_null_count(self):
+        require_isolated()
+        return records.count_rows(self._spec, where="document = 'null'::jsonb")

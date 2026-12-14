@@ -38,7 +38,7 @@ class ORMRecordRowsTests(PostgresTestCase):
                 "note": "中文",
                 "large": "discard",
                 "access_token": "synthetic",
-                "chatgpt_session": {"synthetic": True},
+                "chatgpt_session": {"accessToken": "synthetic", "synthetic": True},
             }
         )
         with mapped_operations() as mapped, query_count() as count:
@@ -138,28 +138,20 @@ class ORMRecordRowsTests(PostgresTestCase):
         self.assertEqual(len(rows), 1)
 
     def test_json_text_in_promoted_column_keeps_database_json_semantics(self):
-        row_id = record_fixtures.create_account(
-            {
-                "email": "json@example.test",
-                "chatgpt_session": '{"synthetic": {"value": 1}}',
-            }
-        )
-        self.assertEqual(record_fixtures.snapshot_account(row_id)["chatgpt_session"], {"synthetic": {"value": 1}})
-        found = orm_record_rows_row_facts1.json_text_in_promoted_column_keeps_database_json_semantics_get_row_by_13()
+        # JSONB 编码与 SQL NULL/JSON null 的基础契约用独立行表验证；账号会话
+        # 另由凭据触发器要求匹配当前非空 AT，不能用 JSON null 绕过它。
+        fixture = probes.JSONRecordFixture()
+        row_id = fixture.create('{"synthetic": {"value": 1}}')
+        self.assertEqual(fixture.snapshot(row_id)['document'], {"synthetic": {"value": 1}})
+        found = fixture.lookup('{"synthetic": {"value": 1}}')
         self.assertIsNotNone(found)
         self.assertEqual(found["id"], row_id)
-        record_fixtures.update_account(row_id, {"chatgpt_session": None})
-        self.assertIsNone(record_fixtures.snapshot_account(row_id)["chatgpt_session"])
-        self.assertEqual(
-            orm_record_rows_row_facts1.json_text_in_promoted_column_keeps_database_json_semantics_count_rows_14(), 1
-        )
-        record_fixtures.update_account(row_id, {"chatgpt_session": "null"})
-        self.assertEqual(
-            orm_record_rows_row_facts1.json_text_in_promoted_column_keeps_database_json_semantics_count_rows_15(), 0
-        )
-        self.assertEqual(
-            orm_record_rows_row_facts1.json_text_in_promoted_column_keeps_database_json_semantics_count_rows_16(), 1
-        )
+        fixture.update(row_id, None)
+        self.assertIsNone(fixture.snapshot(row_id)['document'])
+        self.assertEqual(fixture.sql_null_count(), 1)
+        fixture.update(row_id, 'null')
+        self.assertEqual(fixture.sql_null_count(), 0)
+        self.assertEqual(fixture.json_null_count(), 1)
 
     def test_guard_or_does_not_claim_a_different_row(self):
         first = record_fixtures.create_account({"email": "guard-one@example.test", "note": "second"})

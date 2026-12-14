@@ -49,7 +49,7 @@ class ORMAccountEntitiesTests(PostgresTestCase):
         self.assertEqual(mapped['write'], ['account_protocol_identities'])
 
     def test_bulk_materials_remain_single_projection_without_session_by_default(self):
-        records.update_account(self.account_id, {'chatgpt_session': {'private': 'synthetic'}})
+        facts.save_private_session(self.account_id)
         with mapped_operations() as mapped, query_count() as count:
             result = bulk_reads.read_accounts([self.account_id, self.account_id, False])
         self.assertEqual(count.count, 1)

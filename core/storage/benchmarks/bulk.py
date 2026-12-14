@@ -1,5 +1,6 @@
 """批量任务合成建数与样本终态操作。"""
 from core.storage import postgres
+from core.storage.accounts import credentials
 
 from .isolation import require_isolated
 
@@ -11,9 +12,13 @@ def seed_accounts(count):
             (email,created_at,updated_at,archived,email_source,current_plan_type,plan_check_status,plan_check_ok,
              plus_promo_kind,data)
             SELECT 'bulk-benchmark-'||n||'@example.test','2026-10-15T12:00:00','2026-10-15T12:00:00',false,
-              'synthetic','free','success',true,'none','{{"access_token":"synthetic"}}'::jsonb
+              'synthetic','free','success',true,'none','{{}}'::jsonb
             FROM generate_series(1,%s) n RETURNING id""", (count,))
         ids = [row[0] for row in cur.fetchall()]
+        # 建数不计入被测操作耗时；通过真实仓储触发换代和元数据约束。
+        for account_id in ids:
+            if not credentials.save_session(account_id, 'synthetic', conn=conn):
+                raise RuntimeError('合成账号凭据初始化失败')
     return ids
 
 

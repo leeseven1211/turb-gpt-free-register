@@ -27,3 +27,11 @@ def initialize_device_profiles():
 def forget_device_profile(account_id, email):
     require_isolated()
     return device_profiles.forget(account_id, email)
+
+
+def save_private_session(account_id):
+    require_isolated()
+    from core.storage.accounts import credentials
+    return credentials.save_session(account_id, 'synthetic', session_info={
+        'accessToken': 'synthetic', 'private': 'synthetic',
+    })

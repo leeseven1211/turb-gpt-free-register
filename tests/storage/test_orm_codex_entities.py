@@ -12,7 +12,8 @@ class ORMCodexEntitiesTests(PostgresTestCase):
         account_facts.initialize_record_schema()
         self.filename = 'codex-synthetic@example.test-free.json'
         self.account_id = records.create_account({
-            'email': 'synthetic@example.test', 'chatgpt_session': {'synthetic': True},
+            'email': 'synthetic@example.test', 'access_token': 'synthetic',
+            'chatgpt_session': {'accessToken': 'synthetic', 'synthetic': True},
         })
         self.credential_id = records.create_codex_credential({
             'filename': self.filename, 'email': 'synthetic@example.test',
@@ -49,6 +50,6 @@ class ORMCodexEntitiesTests(PostgresTestCase):
     def test_account_session_is_a_mapped_projection(self):
         with credential_transaction() as work, mapped_operations() as mapped, query_count() as count:
             session = work.account_session('synthetic@example.test')
-        self.assertEqual(session, {'synthetic': True})
+        self.assertEqual(session, {'accessToken': 'synthetic', 'synthetic': True})
         self.assertEqual(count.count, 1)
         self.assertEqual(mapped['select'], ['registered_accounts'])

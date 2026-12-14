@@ -77,26 +77,6 @@ def trusted_predicates_preserve_percent_casts_and_literal_colons_list_rows_12(pa
     )
 
 
-def json_text_in_promoted_column_keeps_database_json_semantics_get_row_by_13():
-    require_isolated()
-    return rs.get_row_by(rs.ACCOUNTS, "chatgpt_session", '{"synthetic": {"value": 1}}')
-
-
-def json_text_in_promoted_column_keeps_database_json_semantics_count_rows_14():
-    require_isolated()
-    return rs.count_rows(rs.ACCOUNTS, where="chatgpt_session IS NULL")
-
-
-def json_text_in_promoted_column_keeps_database_json_semantics_count_rows_15():
-    require_isolated()
-    return rs.count_rows(rs.ACCOUNTS, where="chatgpt_session IS NULL")
-
-
-def json_text_in_promoted_column_keeps_database_json_semantics_count_rows_16():
-    require_isolated()
-    return rs.count_rows(rs.ACCOUNTS, where="chatgpt_session = 'null'::jsonb")
-
-
 def guard_or_does_not_claim_a_different_row_claim_row_17(value_1, changes, guard_params):
     require_isolated()
     return rs.claim_row(
