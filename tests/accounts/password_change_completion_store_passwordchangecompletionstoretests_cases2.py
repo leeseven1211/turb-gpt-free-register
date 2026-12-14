@@ -98,8 +98,7 @@ class PasswordChangeCompletionStoreTestsCases2:
             checkpoint.recovery_id, **self.owner, expected_version=checkpoint.version, state="unknown",
         )
         task_a = self.operation_task_id(self.owner["operation_run_id"])
-        cipher, _ = store._cipher()
-        password_change_completion_store_passwordchangecompletionstoretests_cases2_scenario.legacy_unknown_takeover_preserves_original_task_without_metadata_database_6(checkpoint, cipher)
+        password_change_completion_store_passwordchangecompletionstoretests_cases2_scenario.legacy_unknown_takeover_preserves_original_task_without_metadata_database_6(checkpoint)
         self.end_owner()
         self.owner = self.make_owner()
         resumed = store.resume_password_recovery(**self.owner, intent="password_change")

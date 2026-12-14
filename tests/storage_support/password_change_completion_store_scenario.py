@@ -55,7 +55,9 @@ def operation_task_id_database_1(run_id):
         return cur.fetchone()[0]
 
 
-def completion_task_ids_database_2(cipher, recovery_id):
+def completion_task_ids_database_2(recovery_id):
+    from core.storage.accounts import password_recovery as store
+    cipher, _ = store._cipher()
     require_isolated()
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(

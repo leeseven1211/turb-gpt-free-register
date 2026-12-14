@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.storage_support import internal_value_observations as values
 from tests.storage_support import account_business_transaction
 from core.storage.accounts import password_recovery as store
 from core.storage.accounts import protocol_sessions
@@ -122,10 +123,10 @@ class PasswordChangeCompletionStoreTestsCases3:
 
     def test_source_bound_completion_rejects_session_without_replay_marker(self):
         with self.assertRaisesRegex(store.PasswordRecoveryError, "protocol_session_invalid"):
-            store._validate_protocol_session(
+            values.validate_replay_session(
                 protocol_session(),
                 matching_session(self.email),
-                store._owner(self.owner),
+                self.owner,
                 replay_provenance(),
             )
 

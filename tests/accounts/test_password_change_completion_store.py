@@ -123,6 +123,5 @@ class PasswordChangeCompletionStoreTests(PasswordChangeCompletionStoreTestsCases
         return password_change_completion_store_scenario.operation_task_id_database_1(run_id)
 
     def completion_task_ids(self, recovery_id):
-        cipher, _ = store._cipher()
-        payload = password_change_completion_store_scenario.completion_task_ids_database_2(cipher, recovery_id)
+        payload = password_change_completion_store_scenario.completion_task_ids_database_2(recovery_id)
         return payload["completion_task_ids"]

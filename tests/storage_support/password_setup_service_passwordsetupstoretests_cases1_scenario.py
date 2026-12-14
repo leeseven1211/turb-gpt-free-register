@@ -4,7 +4,9 @@ from core.storage import postgres as pg
 from tests.storage_support.isolation import require_isolated
 
 
-def legacy_add_candidate_resumes_without_changing_its_password_database_3(cipher, cp):
+def legacy_add_candidate_resumes_without_changing_its_password_database_3(cp):
+    from core.storage.accounts import password_recovery as store
+    cipher, _ = store._cipher()
     require_isolated()
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(f"SELECT credential_ciphertext FROM {pg.qualified('account_password_recoveries')} WHERE id=%s",

@@ -188,8 +188,7 @@ class PasswordSetupStoreTestsCases1:
     def test_legacy_add_candidate_resumes_without_changing_its_password(self):
         cp = store.prepare_password_recovery(**self.owner, candidate_factory=lambda: "Legacy-add-42")
         # 旧版补密码检查点没有 intent；模拟该旧格式，恢复仍复用原私有候选。
-        cipher, _ = store._cipher()
-        password_setup_service_passwordsetupstoretests_cases1_scenario.legacy_add_candidate_resumes_without_changing_its_password_database_3(cipher, cp)
+        password_setup_service_passwordsetupstoretests_cases1_scenario.legacy_add_candidate_resumes_without_changing_its_password_database_3(cp)
         with self.assertRaisesRegex(store.PasswordRecoveryError, "recovery_intent_conflict"):
             store.resume_password_recovery(**self.owner, intent="password_change")
         resumed = self.prepare()

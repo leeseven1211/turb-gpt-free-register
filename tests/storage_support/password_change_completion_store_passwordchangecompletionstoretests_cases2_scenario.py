@@ -4,7 +4,9 @@ from core.storage import postgres as pg
 from tests.storage_support.isolation import require_isolated
 
 
-def legacy_unknown_takeover_preserves_original_task_without_metadata_database_6(checkpoint, cipher):
+def legacy_unknown_takeover_preserves_original_task_without_metadata_database_6(checkpoint):
+    from core.storage.accounts import password_recovery as store
+    cipher, _ = store._cipher()
     require_isolated()
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
