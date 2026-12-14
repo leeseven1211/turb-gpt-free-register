@@ -40,7 +40,11 @@ def wrapper_error(node, tainted=None):
         parameters = (*member.args.posonlyargs, *member.args.args, *member.args.kwonlyargs)
         if member.name in {"execute", "executemany", "query", "scalars"} and any(item.arg in {"sql", "statement", "query", "params"} for item in parameters):
             return "通用数据库执行"
+        parameter_names = {parameter.arg for parameter in parameters}
         for item in ast.walk(member):
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute) and item.func.attr in {"execute", "executemany", "query", "scalars"} and item.args:
+                if isinstance(item.func.value, ast.Attribute) and item.func.value.attr in fields and isinstance(item.args[0], ast.Name) and item.args[0].id in parameter_names:
+                    return "调用方SQL透传"
             if isinstance(item, ast.Return) and isinstance(item.value, ast.Attribute) and item.value.attr in fields | {"_connection", "connection", "conn", "_conn", "session", "cursor"}:
                 return "原始句柄属性"
             if isinstance(item, ast.Call) and isinstance(item.func, ast.Name) and item.func.id == "getattr" and item.args and isinstance(item.args[0], ast.Attribute) and item.args[0].attr in fields:
@@ -105,7 +109,9 @@ def unit_adapter(root, full):
     candidate = bindings.get(expression.orelse.func.id)
     if isinstance(candidate, str):
         _, candidate = canonical(root, candidate)
-    return isinstance(candidate, ast.ClassDef) and wrapper_error(candidate) is None
+    reference = bindings.get(expression.orelse.func.id)
+    reference = reference if isinstance(reference, str) else target.rpartition(".")[0] + "." + expression.orelse.func.id
+    return isinstance(candidate, ast.ClassDef) and finite_type(root, reference)
 
 
 @lru_cache(maxsize=4096)
@@ -146,7 +152,8 @@ def finite_guard_names(root, module, declaration):
             continue
         binding = bindings.get(test.args[1].id)
         _, type_node = canonical(root, binding if isinstance(binding, str) else module + "." + test.args[1].id)
-        if not isinstance(type_node, ast.ClassDef) or wrapper_error(type_node):
+        reference = binding if isinstance(binding, str) else module + "." + test.args[1].id
+        if not isinstance(type_node, ast.ClassDef) or not finite_type(root, reference):
             continue
         name = test.args[0].id
         for branch in node.body:

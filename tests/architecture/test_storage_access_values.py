@@ -183,3 +183,19 @@ def test_typed_work_with_generic_raw_base_does_not_gain_finite_annotation(tmp_pa
     write(tmp_path, source, 'core/storage/sample.py')
     with pytest.raises(CatalogError):
         generate(tmp_path, {'core.storage.sample': ['admission_lock']})
+
+
+def test_finite_guard_cannot_hide_generic_database_capability_in_parent(tmp_path):
+    source = 'class Raw:\n def execute(self, sql):\n  return sql\nclass Work(Raw):\n pass\ndef scope(cursor=None):\n if isinstance(cursor, Work):\n  yield cursor\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['scope']})
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['Work']})
+
+
+def test_nonstandard_method_name_does_not_hide_caller_sql_passthrough(tmp_path):
+    source = 'class Work:\n def __init__(self, connection):\n  self.__handle = connection\n def run(self, expression):\n  return self.__handle.execute(expression)\ndef scope():\n with pg.connect() as conn:\n  return Work(conn)\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['scope']})

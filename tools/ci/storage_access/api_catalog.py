@@ -150,7 +150,16 @@ def pure_constant(value):
     return isinstance(value, ast.Constant) and not isinstance(value.value, bytes) or isinstance(value, (ast.Tuple, ast.List, ast.Set)) and all(pure_constant(item) for item in value.elts) or isinstance(value, ast.Dict) and all(pure_constant(item) for item in [*value.keys, *value.values] if item is not None)
 
 
-def inspect_wrapper(root, full, node, tainted=None):
+def inspect_wrapper(root, full, node, tainted=None, seen=()):
+    if full in seen:
+        return
+    module = full.rpartition(".")[0]
+    for base in node.bases:
+        if isinstance(base, ast.Name):
+            binding = declarations(root, module).get(base.id)
+            target, parent = canonical(root, binding if isinstance(binding, str) else module + "." + base.id)
+            if isinstance(parent, ast.ClassDef):
+                inspect_wrapper(root, target, parent, None, (*seen, full))
     error = wrapper_error(node, tainted)
     if error:
         raise CatalogError(f"公开 API 包装泄漏数据库能力：{full} ({error})")
