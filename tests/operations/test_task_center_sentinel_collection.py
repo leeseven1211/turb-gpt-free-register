@@ -3,12 +3,12 @@ import hashlib
 import uuid
 from unittest.mock import patch
 
-from psycopg import Cursor
-
 from core.maintenance import sentinel
 from core.operations import task_gateway
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import operations_status_facts as fixture
+from tests.storage_support import operations_legacy_retry_probe as probe
 
 
 class SentinelRetryCollectionTests(PostgresTestCase):
@@ -24,23 +24,14 @@ class SentinelRetryCollectionTests(PostgresTestCase):
             result = store.create_runtime_task(
                 task_type=sentinel._TASK_TYPE, account_id=None, email='', source_id=uuid.uuid4().hex,
                 data={'cache_key': key, 'retained': 'old-config'}, resource_family='maintenance_check')
-            with store._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {store._table('operation_runs')} SET status='failed' WHERE id=%s",
-                            (result['run']['id'],))
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed' WHERE id=%s",
-                            (result['id'],))
+            fixture.set_failed_task_and_run(result["id"], result["run"]["id"])
             result.update(status='failed', runs=[result['run']])
             tasks[result['id']] = result
         return tasks
 
     def retry(self, tasks):
         from core.operations.task_center_sentinel import accept_retries
-        statements = []
-        execute = Cursor.execute
-        def record(cursor, query, *args, **kwargs):
-            statements.append(str(query))
-            return execute(cursor, query, *args, **kwargs)
-        with patch.object(Cursor, 'execute', record), patch.object(task_gateway, 'notify_dispatch'):
+        with probe.count_statements() as statements, patch.object(task_gateway, 'notify_dispatch'):
             result = accept_retries(tasks)
         return result, statements
 
@@ -81,12 +72,7 @@ class SentinelRetryCollectionTests(PostgresTestCase):
     def test_stale_first_source_is_rejected_but_next_source_can_queue_same_cache(self):
         tasks = self.tasks(3, same_key=True)
         first = next(iter(tasks.values()))
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='running',"
-                        "data=data || %s::jsonb WHERE id=%s",
-                        ('{"cache_key":"' + 'f' * 64 + '"}', first['run']['id']))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='running' WHERE id=%s",
-                        (first['id'],))
+        fixture.replace_active_sentinel_cache([first])
         replies, _ = self.retry(tasks)
         payloads = [payload for payload, _ in replies.values()]
         self.assertFalse(payloads[0]['accepted'])
@@ -98,12 +84,7 @@ class SentinelRetryCollectionTests(PostgresTestCase):
     def test_group_winner_survives_statement_chunks_after_rejected_prefix(self):
         tasks = self.tasks(5, same_key=True)
         prefix = list(tasks.values())[:2]
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='running',"
-                        "data=data || %s::jsonb WHERE id=ANY(%s)",
-                        ('{"cache_key":"' + 'f' * 64 + '"}', [task['run']['id'] for task in prefix]))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='running' WHERE id=ANY(%s)",
-                        ([task['id'] for task in prefix],))
+        fixture.replace_active_sentinel_cache(prefix)
         with patch('core.storage.operations.bulk_retry_tasks._CHUNK_SIZE', 2):
             replies, _ = self.retry(tasks)
         payloads = [payload for payload, _ in replies.values()]

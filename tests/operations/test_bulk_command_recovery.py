@@ -12,6 +12,7 @@ from core.runtime.bootstrap import RuntimeBootstrap
 from core.storage.operations import bulk_mutations as commands
 from core.storage.operations import store as operation_store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import operations_bulk_counters as fixture
 from tests.support_settlement import install_native_settlement_fixture
 
 
@@ -22,15 +23,10 @@ class BulkCommandRecoveryTests(PostgresTestCase):
         self.addCleanup(schema_patch.stop)
         account_task_store.init()
         commands.init()
-        with operation_store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""CREATE TABLE IF NOT EXISTS {operation_store._table('test_bulk_counters')}
-                (id bigint PRIMARY KEY, value integer NOT NULL DEFAULT 0)""")
+        fixture.initialize_counters()
 
     def _increment(self, chunk, parameters, *, conn):
-        with conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {operation_store._table('test_bulk_counters')} (id, value)
-                SELECT id, 1 FROM unnest(%s::bigint[]) AS id
-                ON CONFLICT (id) DO UPDATE SET value = test_bulk_counters.value + 1""", (list(chunk),))
+        fixture.increment(conn, chunk)
         return [BulkItemResult(key, "updated") for key in chunk]
 
     def _submit(self, callback):
@@ -43,9 +39,7 @@ class BulkCommandRecoveryTests(PostgresTestCase):
         self.assertIsNotNone(run)
         if cancelled:
             operation_store.request_run_cancel(run["id"], reason="test cancellation")
-        with operation_store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {operation_store._table('operation_runs')}
-                SET heartbeat_at = now() - interval '30 minutes' WHERE id = %s""", (run["id"],))
+        fixture.expire_recovery_heartbeat(run["id"])
         return task_gateway.OperationHandlerContext(run, execution_id="recovery-old")
 
     def test_recovery_enqueues_one_new_run_without_replaying_the_committed_chunk(self):
@@ -62,9 +56,7 @@ class BulkCommandRecoveryTests(PostgresTestCase):
         context = self._stale_claim(command)
         with self.assertRaises(KeyboardInterrupt):
             worker._handle_claimed_bulk_mutation(context)
-        with operation_store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {operation_store._table('operation_runs')}
-                SET heartbeat_at = now() - interval '30 minutes' WHERE id = %s""", (context.run_id,))
+        fixture.expire_recovery_heartbeat(context.run_id)
         worker.register_bulk_mutation_handler("test_bulk_recovery", self._increment, chunk_size=1)
         worker.register_runtime_handler()
 
@@ -77,9 +69,7 @@ class BulkCommandRecoveryTests(PostgresTestCase):
         self.assertEqual(2, len(current["runs"]))
         result = worker.run_bulk_mutation(current["last_run_id"])
         self.assertEqual("success", result["status"])
-        with operation_store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id, value FROM {operation_store._table('test_bulk_counters')} ORDER BY id")
-            self.assertEqual([{"id": 1, "value": 1}, {"id": 2, "value": 1}], cur.fetchall())
+        self.assertEqual({1: 1, 2: 1}, fixture.counter_snapshot())
 
     def test_recovery_leaves_an_interrupted_cancellation_terminal(self):
         command = self._submit(self._increment)

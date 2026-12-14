@@ -81,3 +81,38 @@ def capture_chunk_targets():
 
     with patch.object(commands, '_chunk_command', capture):
         yield seen
+
+
+def expire_recovery_heartbeat(run_id):
+    require_isolated()
+    with operation._connect() as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {operation._table('operation_runs')} "
+                    "SET heartbeat_at=now()-interval '30 minutes' WHERE id=%s", (run_id,))
+
+
+def target_lease_count(run_ids):
+    require_isolated()
+    with operation._connect() as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT count(*) AS n FROM {operation._table('account_operation_leases')} WHERE run_id=ANY(%s)", (list(run_ids),))
+        return cur.fetchone()["n"]
+
+
+def clear_codex_asset_state(account_id):
+    require_isolated()
+    from core.storage import records
+    with operation._connect() as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {records._qualified(records.ACCOUNTS)} SET codex_status=NULL,codex_credential_state=NULL WHERE id=%s",
+                    (account_id,))
+
+
+def command_task_current_run(task_id):
+    require_isolated()
+    with operation._connect() as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT last_run_id FROM {operation._table('operation_tasks')} WHERE id=%s", (int(task_id),))
+        return cur.fetchone()["last_run_id"]
+
+
+def replace_command_execution(run_id):
+    require_isolated()
+    with operation._connect() as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {operation._table('operation_runs')} SET execution_id='replacement' WHERE id=%s", (run_id,))

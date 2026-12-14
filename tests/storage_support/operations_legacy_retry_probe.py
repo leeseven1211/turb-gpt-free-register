@@ -54,3 +54,18 @@ def recordset_payload_sizes():
 
     with patch.object(Cursor, "execute", measured):
         yield sizes
+
+
+@contextmanager
+def fail_credential_marker_write():
+    require_isolated()
+    from core.storage import records
+    execute = Cursor.execute
+
+    def fail_marker(cursor, query, params=None, **kwargs):
+        if str(query).lstrip().startswith(f"UPDATE {records._qualified(records.CODEX_CREDENTIALS)}"):
+            raise RuntimeError("isolated marker failure")
+        return execute(cursor, query, params, **kwargs)
+
+    with patch.object(Cursor, "execute", fail_marker):
+        yield

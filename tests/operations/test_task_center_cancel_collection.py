@@ -2,19 +2,20 @@
 import uuid
 from unittest.mock import patch
 
-from psycopg import Cursor
-
 from core.codex import operation_service as codex
 from core.operations import task_gateway
-from core.storage import records
-from core.storage.operations import bulk_submission, store
+from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import operations_native_retry_facts as fixture
+from tests.storage_support import operations_legacy_retry_facts as legacy_fixture
+from tests.storage_support import operations_legacy_retry_probe as probe
+from tests.storage_support import operations_account_facts as account_fixture
 
 
 class TaskCenterCancelCollectionTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        account_fixture.initialize_records()
         store.reset_ready()
         store.init()
         from core import account_task_store
@@ -31,21 +32,15 @@ class TaskCenterCancelCollectionTests(PostgresTestCase):
             accounts.append(record_fixtures.create_account({
                 'email': f'{prefix}{number}@example.test',
                 'codex_credential_state': 'valid', 'codex_status': 'success'}))
-        with store._connect() as conn:
-            replies = bulk_submission.create_specs([
+        replies = fixture.create_cancel_tasks([
                 {'task_type': 'codex_retry', 'account_id': account_id,
                  'email': f'{prefix}{number}@example.test', 'source_id': uuid.uuid4().hex}
-                for number, account_id in enumerate(accounts)], conn=conn)
+                for number, account_id in enumerate(accounts)])
         return store.get_action_tasks_many([row['task_id'] for row in replies])
 
     def cancel(self, tasks):
         from core.operations.task_center_cancel import accept_cancellations
-        queries = []
-        original = Cursor.execute
-        def measured(cursor, query, *args, **kwargs):
-            queries.append(str(query))
-            return original(cursor, query, *args, **kwargs)
-        with patch.object(Cursor, 'execute', measured), patch.object(task_gateway, 'notify_dispatch'):
+        with probe.count_statements() as queries, patch.object(task_gateway, 'notify_dispatch'):
             result = accept_cancellations(tasks)
         return result, queries
 
@@ -60,14 +55,13 @@ class TaskCenterCancelCollectionTests(PostgresTestCase):
                             and row['codex_execution_status'] == 'empty'
                             and row['codex_last_run_status'] == 'cancelled'
                             and row['codex_active_run_id'] is None
-                            for row in records.list_rows(records.ACCOUNTS)))
+                            for row in fixture.cancel_account_snapshots()))
 
     def test_status_changed_after_snapshot_is_skipped_and_running_task_is_not_selected(self):
         tasks = self.tasks(3)
         task_ids = list(tasks)
         run_ids = [tasks[task_id]['last_run_id'] for task_id in task_ids]
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='running' WHERE id=%s", (run_ids[0],))
+        legacy_fixture.set_run_status(run_ids[0], "running")
         tasks[task_ids[1]]['status'] = 'running'
         result, _ = self.cancel(tasks)
         self.assertEqual(result[task_ids[0]][1], 409)

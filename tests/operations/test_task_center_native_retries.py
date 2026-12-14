@@ -1,20 +1,18 @@
 """任务中心普通任务重跑按既有 handler 语义集合受理。"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from threading import Event
 from unittest.mock import patch
-
-from psycopg import Cursor
 
 from core.accounts import operation_handlers
 from core.accounts.plans import service as plans
 from core.accounts.liveness import service as liveness
 from core.codex import operation_service as codex
 from core.operations import action_service, task_gateway
-from core.storage import records
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import operations_native_retry_facts as fixture
+from tests.storage_support import operations_legacy_retry_probe as probe
 
 
 class TaskCenterNativeRetryTests(PostgresTestCase):
@@ -46,38 +44,18 @@ class TaskCenterNativeRetryTests(PostgresTestCase):
             source_systems=("native_operations",))
 
     def tasks(self, count=100, *, kind="center_test", source="native_operations", data=None):
-        with store._connect() as conn:
-            receipts = []
-            for index in range(1, count + 1):
-                task = store.create_runtime_task(task_type=kind, account_id=index,
-                    email=f"center-retry-{index}@example.test", source_system=source,
-                    source_id=f"{kind}:{index}", resource_family="openai_interactive", data=data or {}, conn=conn)
-                receipts.append({"task_id": task["id"], "run_id": task["run"]["id"]})
-            with conn.cursor() as cur:
-                cur.execute(f"""UPDATE {store._table('operation_runs')} SET status='failed',completed_at=now(),
-                    data=data || '{{"remote_intent":{{"kind":"remote_write"}},"previous_only":"yes"}}'::jsonb""")
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed',completed_at=now()")
-        return receipts
+        return fixture.create_failed_native_tasks(count, kind=kind, source=source, data=data)
 
     def test_hundred_default_retries_have_bounded_sql_and_one_dispatch(self):
         original = self.tasks()
-        statements = []
-        execute = Cursor.execute
-
-        def measured(cursor, query, params=None, **kwargs):
-            statements.append(str(query))
-            return execute(cursor, query, params, **kwargs)
-
-        with patch.object(Cursor, "execute", measured):
+        with probe.count_statements() as statements:
             reply = action_service.accept_bulk_operation_action("retry", [row["task_id"] for row in original])
         print(f"任务中心 100 个普通重试 SQL：{len(statements)}")
         self.assertEqual(reply["accepted_count"], 100)
         self.assertEqual(reply["skipped_count"], 0)
         self.assertLessEqual(len(statements), 28, f"实际 SQL {len(statements)}")
         self.dispatch.assert_called_once()
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT task_id,run_no,data FROM {store._table('operation_runs')} ORDER BY task_id,run_no")
-            runs = list(cur.fetchall())
+        runs = fixture.native_run_history()
         self.assertEqual(len(runs), 200)
         for old, new in zip(runs[::2], runs[1::2], strict=True):
             self.assertEqual(old["task_id"], new["task_id"])
@@ -122,10 +100,7 @@ class TaskCenterNativeRetryTests(PostgresTestCase):
 
     def test_mixed_invalid_active_and_deactivated_keep_order(self):
         original = self.tasks(3)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='running' WHERE id=%s",
-                (original[1]["task_id"],))
-            records.patch_row(records.ACCOUNTS, 3, changes={"account_status": "deactivated"}, conn=conn)
+        fixture.reject_active_and_deactivated(original[1]["task_id"])
         ids = [999999, original[2]["task_id"], original[0]["task_id"], original[1]["task_id"]]
         reply = action_service.accept_bulk_operation_action("retry", ids)
         self.assertEqual([row["task_id"] for row in reply["accepted"]], [original[0]["task_id"]])
@@ -134,17 +109,10 @@ class TaskCenterNativeRetryTests(PostgresTestCase):
 
     def test_codex_hundred_uses_one_snapshot_and_account_projection(self):
         original = self.tasks(kind="codex_retry", data={"config_snapshot": {"codex_driver": "protocol"}})
-        statements = []
-        execute = Cursor.execute
-
-        def measured(cursor, query, params=None, **kwargs):
-            statements.append(str(query))
-            return execute(cursor, query, params, **kwargs)
-
         with patch.object(codex, "_config_snapshot", return_value={"codex_driver": "roxy"}) as snapshot, \
                 patch.object(codex, "start_dispatcher", side_effect=AssertionError("批量受理不能启动执行器")), \
                 patch.object(codex, "register_handler", side_effect=AssertionError("批量受理不能安装执行handler")), \
-                patch.object(Cursor, "execute", measured):
+                probe.count_statements() as statements:
             reply = action_service.accept_bulk_operation_action("retry", [row["task_id"] for row in original])
         self.assertEqual(reply["accepted_count"], 100)
         self.assertLessEqual(len(statements), 30)
@@ -190,37 +158,16 @@ class TaskCenterNativeRetryTests(PostgresTestCase):
             email="center-retry-1@example.test", resource_family="completion_coordinator")
         child = store.create_runtime_task(task_type="center_test", account_id=1,
             email="center-retry-1@example.test", parent_task_id=parent["id"])
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='failed' WHERE id=%s",
-                (child["run"]["id"],))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed' WHERE id=%s", (child["id"],))
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='queued' WHERE id=%s",
-                (parent["run"]["id"],))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='queued' WHERE id=%s", (parent["id"],))
-        run_locked, retry_reached_account, release_claim = Event(), Event(), Event()
-        execute = Cursor.execute
-
-        def observed(cursor, query, params=None, **kwargs):
-            text = str(query)
-            result = execute(cursor, query, params, **kwargs)
-            if ("operation_runs" in text and "status='queued'" in text and "FOR UPDATE" in text
-                    and params == (parent["run"]["id"],)):
-                run_locked.set()
-                if not release_claim.wait(10):
-                    raise RuntimeError("父认领等待超时")
-            if ("registered_accounts" in text and "SELECT" in text
-                    and params == ([1],)):
-                retry_reached_account.set()
-            return result
-
-        with patch.object(Cursor, "execute", observed), ThreadPoolExecutor(max_workers=2) as pool:
+        fixture.prepare_parent_claim_race(parent, child)
+        race = fixture.ParentClaimRace(parent["run"]["id"])
+        with race.observing(), ThreadPoolExecutor(max_workers=2) as pool:
             claim = pool.submit(store.claim_run, parent["run"]["id"], execution_id="parent-account-race", worker_pid=1)
             try:
-                self.assertTrue(run_locked.wait(10))
+                self.assertTrue(race.run_locked.wait(10))
                 retry = pool.submit(action_service.accept_bulk_operation_action, "retry", [child["id"]])
-                self.assertTrue(retry_reached_account.wait(10))
+                self.assertTrue(race.retry_reached_account.wait(10))
             finally:
-                release_claim.set()
+                race.release_claim.set()
             self.assertEqual(claim.result(timeout=15)["status"], "running")
             reply = retry.result(timeout=15)
         self.assertEqual(reply["accepted_count"], 1)

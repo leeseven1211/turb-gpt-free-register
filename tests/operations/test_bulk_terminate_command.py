@@ -1,71 +1,20 @@
 """批量终止只受理一条持久命令，worker 对冻结 Run 独立安全收口。"""
 from __future__ import annotations
 
-import importlib
-import logging
-import uuid
 from unittest.mock import Mock, patch
 
-from flask import Flask
-from psycopg import Cursor, OperationalError
+from psycopg import OperationalError
 
 from core.operations import action_service, bulk_mutation_service, task_gateway
-from core.storage import records
-from core.storage.operations import bulk_mutations as commands, bulk_submission, common, legacy_task_store, runtime, schema
+from core.storage.operations import bulk_mutations as commands, runtime
 from core.storage.operations import store as operation_store
-from tests.support_pg import PostgresTestCase
-from webui.routes.operations import create_operations_blueprint
-from webui.runtime import WebUIContext
+from tests.operations.support_bulk_terminate import BulkTerminateFixture
+from tests.storage_support import operations_bulk_counters as fixture
+from tests.storage_support import record_fixtures
 
 
-class BulkTerminateCommandTests(PostgresTestCase):
-    def setUp(self):
-        records.init()
-        self.enterContext(patch.object(legacy_task_store, "_SCHEMA", self.schema))
-        self.enterContext(patch.object(legacy_task_store, "_READY_KEY", ""))
-        legacy_task_store.init()
-        schema.init_operation_schema()
-        commands.init()
-        self.enterContext(patch.object(task_gateway, "notify_dispatch"))
-        task_gateway.register_operation_actions(
-            "fixture_terminate", terminate_handler=task_gateway.default_operation_terminate,
-            source_systems=("native_operations",),
-        )
-        app = Flask(__name__)
-        app.register_blueprint(create_operations_blueprint(WebUIContext(app, logging.getLogger(__name__))))
-        self.client = app.test_client()
+class BulkTerminateCommandTests(BulkTerminateFixture):
 
-    @staticmethod
-    def service():
-        return importlib.import_module("core.operations.bulk_terminate_command")
-
-    def target(
-        self, *, remote_unknown=False, parent_task_id=None, task_type="fixture_terminate",
-        source_system="native_operations",
-    ):
-        account_id = records.insert_row(records.ACCOUNTS, {"email": f"target-{uuid.uuid4().hex}@example.test"})
-        task = runtime.create_runtime_task(
-            task_type=task_type, account_id=account_id, email="fixture@example.test",
-            parent_task_id=parent_task_id, source_system=source_system,
-            data={"remote_intent": {"kind": "remote_write", "receipt_state": "started"}} if remote_unknown else {},
-        )
-        run = runtime.claim_run(task["run"]["id"], execution_id=f"target-{task['id']}", worker_pid=123)
-        self.assertEqual("running", run["status"])
-        return task
-
-    def submit(self, ids, key="terminate-request"):
-        response = self.client.post(
-            "/api/operations/bulk", json={"action": "terminate", "task_ids": ids},
-            headers={"Idempotency-Key": key},
-        )
-        self.assertEqual(202, response.status_code)
-        return response.get_json()
-
-    def claim(self, accepted, name="bulk-worker"):
-        service = self.service()
-        service.register_worker()
-        run = runtime.claim_run(int(accepted["run_id"]), execution_id=name, worker_pid=456)
-        return task_gateway.OperationHandlerContext(run, execution_id=name)
 
     def test_http_accepts_once_without_performing_any_target_termination(self):
         target = self.target()
@@ -95,10 +44,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         receipt = commands.get_command_result(int(accepted["command_id"]))
         self.assertEqual(["attention_required", "stopped"], [item["data"]["state"] for item in receipt["items"]])
         self.assertEqual(2, len(receipt["items"]))
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS n FROM {common._table('account_operation_leases')} WHERE run_id=ANY(%s)",
-                        ([first["run"]["id"], second["run"]["id"]],))
-            self.assertEqual(0, cur.fetchone()["n"])
+        self.assertEqual(0, fixture.target_lease_count([first["run"]["id"], second["run"]["id"]]))
 
     def test_worker_terminates_runtime_setup_tasks_without_expanding_to_registration_wrappers(self):
         from core.accounts import operation_handlers
@@ -183,9 +129,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         self.assertEqual("deferred", result["status"])
         self.assertEqual("stopped", runtime.get_run(target["run"]["id"])["status"])
         self.assertEqual([], commands.get_command_result(int(accepted["command_id"]))["items"])
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {common._table('operation_runs')} SET next_attempt_at=NULL WHERE id=%s",
-                        (context.run_id,))
+        fixture.make_run_immediately_retryable(context.run_id)
         result = self.service().handle(self.claim(accepted, "replacement"))
         self.assertEqual(1, result.summary["updated_count"])
 
@@ -205,7 +149,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         from core.codex import operation_service as codex
         codex.register_actions()
         target = self.target(task_type="codex_retry")
-        records.patch_row(records.ACCOUNTS, target["account_id"], changes={
+        record_fixtures.update_account(target["account_id"], {
             "codex_execution_status": "running", "codex_active_run_id": target["run"]["id"],
         })
         accepted = self.submit([target["id"]])
@@ -225,7 +169,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         self.assertEqual("stopped", runtime.get_run(target["run"]["id"])["status"])
         result = self.service().handle(context)
         self.assertEqual(1, result.summary["updated_count"])
-        account = records.get_row(records.ACCOUNTS, target["account_id"])
+        account = record_fixtures.snapshot_account( target["account_id"])
         self.assertEqual("empty", account["codex_execution_status"])
         self.assertIsNone(account["codex_active_run_id"])
         token.request_local.assert_called_once()
@@ -243,7 +187,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
             retry = runtime.retry_runtime_task(target["id"])
             runtime.claim_run(retry["id"], execution_id="new-codex-run", worker_pid=321)
             later.append(retry["id"])
-            records.patch_row(records.ACCOUNTS, target["account_id"], changes={
+            record_fixtures.update_account(target["account_id"], {
                 "codex_active_run_id": retry["id"], "codex_execution_status": "running",
             })
             project(run)
@@ -251,7 +195,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         with patch.object(bulk_terminate, "project_codex", side_effect=race_after_finish):
             result = self.service().handle(self.claim(accepted))
         self.assertEqual(1, result.summary["updated_count"])
-        account = records.get_row(records.ACCOUNTS, target["account_id"])
+        account = record_fixtures.snapshot_account( target["account_id"])
         self.assertEqual(later[0], account["codex_active_run_id"])
         self.assertEqual("running", account["codex_execution_status"])
         self.assertEqual("running", runtime.get_run(later[0])["status"])
@@ -260,14 +204,11 @@ class BulkTerminateCommandTests(PostgresTestCase):
         from core.codex import operation_service as codex
         codex.register_actions()
         target = self.target(task_type="codex_retry", remote_unknown=True)
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)}
-                SET codex_status=NULL,codex_credential_state=NULL WHERE id=%s""", (target["account_id"],))
+        fixture.clear_codex_asset_state(target["account_id"])
         accepted = self.submit([target["id"]])
         result = self.service().handle(self.claim(accepted))
         self.assertEqual(1, result.summary["updated_count"])
-        self.assertEqual("attention_required", records.get_row(records.ACCOUNTS, target["account_id"])["codex_status"])
-
+        self.assertEqual("attention_required", record_fixtures.snapshot_account( target["account_id"])["codex_status"])
 
 
     def test_later_retry_run_is_never_terminated_by_an_older_command(self):
@@ -314,10 +255,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         context = self.claim(accepted)
         runtime.finish_run(context.run_id, status="interrupted", result_summary={"recovery_reason": "worker_restart"})
         self.assertEqual(1, bulk_mutation_service.resume_interrupted_commands())
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT last_run_id FROM {common._table('operation_tasks')} WHERE id=%s",
-                        (int(accepted["task_id"]),))
-            next_run = cur.fetchone()["last_run_id"]
+        next_run = fixture.command_task_current_run(accepted["task_id"])
         self.assertNotEqual(context.run_id, next_run)
         result = self.service().handle(self.claim({**accepted, "run_id": next_run}, "replacement"))
         self.assertEqual(1, result.summary["updated_count"])
@@ -327,9 +265,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         target = self.target()
         accepted = self.submit([target["id"]])
         context = self.claim(accepted)
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {common._table('operation_runs')} SET execution_id='replacement' WHERE id=%s",
-                        (context.run_id,))
+        fixture.replace_command_execution(context.run_id)
         with self.assertRaises((PermissionError, task_gateway.OperationLeaseLost)):
             self.service().handle(context)
         self.assertEqual("running", runtime.get_run(target["run"]["id"])["status"])
