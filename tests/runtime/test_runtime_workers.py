@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from core.storage import runtime_workers as store
+from tests.storage_support.orm_runtime import statement_session
 
 
 class Cursor:
@@ -47,6 +48,9 @@ class WorkerStoreTests(unittest.TestCase):
         self.no_db = patch.object(store.postgres_store, 'connect', side_effect=AssertionError('real DB forbidden'))
         self.no_db.start()
         self.addCleanup(self.no_db.stop)
+        self.orm = patch.object(store.worker_entities, 'orm_session', statement_session)
+        self.orm.start()
+        self.addCleanup(self.orm.stop)
 
     def test_status_projects_only_nonsecret_component_and_count_fields(self):
         raw = {'state': 'running', 'ready': True, 'password': 'secret', 'config': {'TOKEN': 'secret'},
@@ -223,7 +227,8 @@ class WorkerStoreTests(unittest.TestCase):
         self.assertEqual(len(conn.calls), 1)
         sql, params = conn.calls[0]
         self.assertTrue(sql.startswith('UPDATE'))
-        self.assertIn('instance_id = %s AND owner_nonce = %s AND generation = %s', sql)
+        for field in ('instance_id', 'owner_nonce', 'generation'):
+            self.assertIn(f'runtime_workers.{field} = %s', sql)
         self.assertEqual(params[-3:], ('local', 'nonce-a', 3))
         self.assertNotIn('INSERT', sql)
 
@@ -242,8 +247,9 @@ class WorkerStoreTests(unittest.TestCase):
         self.assertEqual(token, store.WorkerGeneration('local', 'nonce-a', 8))
         sql, params = conn.calls[0]
         self.assertIn('ON CONFLICT (instance_id) DO UPDATE', sql)
-        self.assertIn('owner_nonce = EXCLUDED.owner_nonce', sql)
-        self.assertIn('generation + 1', sql)
+        self.assertIn('owner_nonce = excluded.owner_nonce', sql)
+        self.assertIn('generation + %s', sql)
+        self.assertIn(1, params)
         self.assertNotIn('secret', str(params))
         self.assertNotIn('CREATE', sql)
 

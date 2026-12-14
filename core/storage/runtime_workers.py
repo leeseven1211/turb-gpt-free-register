@@ -5,7 +5,6 @@ A generation receipt is a fencing token for status writes, never a business leas
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 from contextlib import contextmanager
@@ -14,6 +13,7 @@ from collections.abc import Mapping
 
 from psycopg.rows import dict_row
 from core.storage import postgres as postgres_store
+from core.storage.orm import runtime_workers as worker_entities
 
 _INSTANCE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')
 _NONCE = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
@@ -225,21 +225,9 @@ def begin_generation(instance_id: str, owner_nonce: str, identity: Mapping, *, c
     """Owner-verified bootstrap only; same-nonce retries retain their generation."""
     _identifiers(instance_id, owner_nonce)
     safe = _identity(identity, owner_nonce)
-    initial = json.dumps(normalize_status({'state': 'starting'}))
-    with _connection(conn) as current, current.cursor(row_factory=dict_row) as cur:
-        cur.execute(f'''INSERT INTO {postgres_store.qualified('runtime_workers')} AS worker
-            (instance_id, owner_nonce, generation, host, pid, process_start, mode, release, heartbeat_at, status)
-            VALUES (%s, %s, 1, %s, %s, %s, %s, %s, clock_timestamp(), %s::jsonb)
-            ON CONFLICT (instance_id) DO UPDATE SET
-                generation = CASE WHEN worker.owner_nonce = EXCLUDED.owner_nonce
-                                  THEN worker.generation ELSE worker.generation + 1 END,
-                owner_nonce = EXCLUDED.owner_nonce, host = EXCLUDED.host, pid = EXCLUDED.pid,
-                process_start = EXCLUDED.process_start, mode = EXCLUDED.mode, release = EXCLUDED.release,
-                heartbeat_at = clock_timestamp(), status = EXCLUDED.status
-            RETURNING generation''',
-            (instance_id, owner_nonce, safe['host'], safe['pid'], safe['process_start'],
-             safe['mode'], safe['release'], initial))
-        generation = int(cur.fetchone()['generation'])
+    initial = normalize_status({'state': 'starting'})
+    with _connection(conn) as current:
+        generation = worker_entities.begin(current, instance_id, owner_nonce, safe, initial)
     return WorkerGeneration(instance_id, owner_nonce, generation)
 
 
@@ -247,14 +235,9 @@ def heartbeat(generation: WorkerGeneration, status: Mapping, *, conn=None) -> bo
     """CAS update only. False means fenced/absent; callers must not begin again."""
     if not isinstance(generation, WorkerGeneration):
         raise ValueError('runtime_worker_invalid_generation')
-    payload = json.dumps(normalize_status(status), separators=(',', ':'))
-    with _connection(conn) as current, current.cursor(row_factory=dict_row) as cur:
-        cur.execute(f'''UPDATE {postgres_store.qualified('runtime_workers')}
-            SET heartbeat_at = clock_timestamp(), status = %s::jsonb
-            WHERE instance_id = %s AND owner_nonce = %s AND generation = %s
-            RETURNING generation''',
-            (payload, generation.instance_id, generation.owner_nonce, generation.generation))
-        return cur.fetchone() is not None
+    payload = normalize_status(status)
+    with _connection(conn) as current:
+        return worker_entities.heartbeat(current, generation, payload)
 
 
 def _absent(instance_id, server_epoch):
@@ -274,11 +257,7 @@ def read_worker(instance_id: str, *, conn=None, max_age: float = 20.0) -> dict:
         probe = cur.fetchone()
         if probe['relation'] is None:
             return _absent(instance_id, probe['server_epoch'])
-        cur.execute(f'''SELECT instance_id, owner_nonce, generation, host, pid, process_start, mode, release,
-            status, EXTRACT(EPOCH FROM heartbeat_at) AS heartbeat_epoch,
-            EXTRACT(EPOCH FROM clock_timestamp()) AS server_epoch
-            FROM {table} WHERE instance_id = %s''', (instance_id,))
-        row = cur.fetchone()
+        row = worker_entities.read(current, instance_id)
     if row is None:
         return _absent(instance_id, probe['server_epoch'])
     safe = normalize_status(row['status'])

@@ -11,10 +11,10 @@ from typing import Iterable, Iterator
 import psycopg
 from cryptography.fernet import Fernet, InvalidToken
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 from psycopg_pool import PoolTimeout
 
 from core.storage import postgres as postgres_store
+from core.storage.orm import runtime_config as config_entities
 
 _CURRENT_CONNECTION: ContextVar[object | None] = ContextVar("runtime_config_connection", default=None)
 _KEY_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -100,8 +100,7 @@ def _metadata(conn) -> dict | None:
     with conn.cursor(row_factory=dict_row) as cur:
         if not _metadata_table_exists(cur, table):
             return None
-        cur.execute(f"SELECT active, revision FROM {table} WHERE id = 1")
-        return cur.fetchone()
+        return config_entities.metadata(conn)
 
 
 def is_active(*, conn=None) -> bool:
@@ -121,19 +120,11 @@ def current_revision(*, conn=None) -> int:
 def read_snapshot(*, conn=None, keys: Iterable[str] | None = None) -> tuple[dict[str, str] | None, int]:
     """在同一条 SELECT 中读取配置值和数据库版本，沿用调用方的事务。"""
     meta_table = postgres_store.qualified("runtime_config_meta")
-    values_table = postgres_store.qualified("runtime_config_values")
     with _connection(conn) as current, current.cursor(row_factory=dict_row) as cur:
         if not _metadata_table_exists(cur, meta_table):
             return None, 0
         selected = list(dict.fromkeys(keys)) if keys is not None else None
-        # 把键限制放在 JOIN 上，选中零行时仍然保留激活标记和版本。
-        key_filter = "" if selected is None else " AND v.key = ANY(%s)"
-        cur.execute(
-            f"SELECT m.active, m.revision, v.key, v.value_encrypted FROM {meta_table} AS m "
-            f"LEFT JOIN {values_table} AS v ON m.active{key_filter} WHERE m.id = 1 ORDER BY v.key",
-            None if selected is None else (selected,),
-        )
-        rows = cur.fetchall()
+        rows = config_entities.snapshot(current, selected)
     if not rows:
         return None, 0
     revision = int(rows[0]["revision"])
@@ -204,51 +195,20 @@ def write_values(updates, *, conn=None, activate=False, source="webui") -> list[
     with _connection(conn) as current:
         _lock(current)
         ensure_tables(current)
-        values_table = postgres_store.qualified("runtime_config_values")
-        meta_table = postgres_store.qualified("runtime_config_meta")
-        history_table = postgres_store.qualified("runtime_config_history")
-        with current.cursor(row_factory=dict_row) as cur:
-            cur.execute(f"SELECT active, revision FROM {meta_table} WHERE id = 1 FOR UPDATE")
-            metadata = cur.fetchone()
-            cur.execute(f"SELECT key, value_encrypted FROM {values_table}")
-            encrypted = {row["key"]: row["value_encrypted"] for row in cur.fetchall()}
-            # 激活前也核验全部现存密文，避免用另一把密钥制造混合配置。
-            previous = {key: _decrypt(cipher, value) for key, value in encrypted.items()}
-            changed = sorted(key for key, value in updates.items() if key not in previous or value != previous[key])
-            becoming_active = bool(activate) and not metadata["active"]
-            if not changed and not becoming_active:
-                return []
-            revision = int(metadata["revision"]) + 1
-            if changed:
-                # 加密只在内存逐键进行；历史和当前值分别一次集合写入，仍由整份配置事务提交。
-                payload = Jsonb([
-                    {
-                        "key": key,
-                        "old_value_encrypted": encrypted.get(key),
-                        "new_value_encrypted": _encrypt(cipher, updates[key]),
-                    }
-                    for key in changed
-                ])
-                cur.execute(
-                    f"INSERT INTO {history_table} (revision, key, old_value_encrypted, new_value_encrypted, source) "
-                    "SELECT %s, s.key, s.old_value_encrypted, s.new_value_encrypted, %s "
-                    "FROM jsonb_to_recordset(%s::jsonb) AS s("
-                    "key TEXT, old_value_encrypted TEXT, new_value_encrypted TEXT) ORDER BY s.key",
-                    (revision, source, payload),
-                )
-                cur.execute(
-                    f"INSERT INTO {values_table} (key, value_encrypted, updated_revision) "
-                    "SELECT s.key, s.new_value_encrypted, %s "
-                    "FROM jsonb_to_recordset(%s::jsonb) AS s(key TEXT, new_value_encrypted TEXT) ORDER BY s.key "
-                    "ON CONFLICT (key) DO UPDATE SET value_encrypted = EXCLUDED.value_encrypted, "
-                    "updated_revision = EXCLUDED.updated_revision, updated_at = now()",
-                    (revision, payload),
-                )
-            cur.execute(
-                f"UPDATE {meta_table} SET active = active OR %s, revision = %s WHERE id = 1",
-                (bool(activate), revision),
-            )
-            return changed
+        metadata = config_entities.metadata(current, for_update=True)
+        encrypted = config_entities.encrypted_values(current)
+        # 激活前核验全部现存密文，避免用另一把密钥制造混合配置。
+        previous = {key: _decrypt(cipher, value) for key, value in encrypted.items()}
+        changed = sorted(key for key, value in updates.items() if key not in previous or value != previous[key])
+        becoming_active = bool(activate) and not metadata["active"]
+        if not changed and not becoming_active:
+            return []
+        revision = int(metadata["revision"]) + 1
+        payload = [{"key": key, "old_value_encrypted": encrypted.get(key),
+                    "new_value_encrypted": _encrypt(cipher, updates[key])} for key in changed]
+        config_entities.write(current, payload, revision, source, activate)
+        return changed
+
 
 
 class ConfigurationBatch:

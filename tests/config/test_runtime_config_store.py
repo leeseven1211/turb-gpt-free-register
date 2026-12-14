@@ -9,6 +9,7 @@ from cryptography.fernet import Fernet
 
 from core.storage import postgres as postgres_store, runtime_config as store
 from tests.support_pg import PostgresTestCase, drop_schema, temporary_schema_name
+from tests.storage_support.orm_runtime import sql_mentions_relation
 
 
 class RuntimeConfigStoreTests(PostgresTestCase):
@@ -152,7 +153,7 @@ class RuntimeConfigStoreTests(PostgresTestCase):
             def execute(self, query, *args, **kwargs):
                 statement = str(query)
                 if statement.lstrip().startswith("INSERT") and any(
-                    table in statement for table in (history_table, values_table)
+                    sql_mentions_relation(statement, table) for table in (history_table, values_table)
                 ):
                     writes.append(statement)
                 return super().execute(query, *args, **kwargs)
@@ -171,7 +172,7 @@ class RuntimeConfigStoreTests(PostgresTestCase):
         class FailValuesWrite(psycopg.Cursor):
             def execute(self, query, *args, **kwargs):
                 statement = str(query)
-                if statement.lstrip().startswith("INSERT") and values_table in statement:
+                if statement.lstrip().startswith("INSERT") and sql_mentions_relation(statement, values_table):
                     raise RuntimeError("集合写入故障")
                 return super().execute(query, *args, **kwargs)
 

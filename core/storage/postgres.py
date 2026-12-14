@@ -234,29 +234,23 @@ def load_collection(name: str) -> tuple[bool, Any]:
         cached = _CACHE.get(key)
         if cached and time.monotonic() - cached[0] <= _CACHE_TTL_SECONDS:
             return True, deepcopy(cached[1])
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT payload FROM {qualified('app_collections')} WHERE name = %s", (name,))
-        row = cur.fetchone()
-    if row is None:
+    from core.storage.orm import collections
+    with _connect() as conn:
+        present, payload = collections.load(conn, name)
+    if not present:
         return False, None
     with _LOCK:
-        _CACHE[key] = (time.monotonic(), row[0])
-    return True, deepcopy(row[0])
+        _CACHE[key] = (time.monotonic(), payload)
+    return True, deepcopy(payload)
+
 
 
 def save_collection(name: str, payload: Any) -> None:
     ensure_schema()
     serialized = json.dumps(payload, ensure_ascii=False)
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            INSERT INTO {qualified("app_collections")}(name, payload, updated_at)
-            VALUES (%s, %s::jsonb, now())
-            ON CONFLICT (name) DO UPDATE
-            SET payload = EXCLUDED.payload, updated_at = now()
-            """,
-            (name, serialized),
-        )
+    from core.storage.orm import collections
+    with _connect() as conn:
+        collections.save(conn, name, serialized)
     with _LOCK:
         _CACHE[_cache_key(name)] = (time.monotonic(), deepcopy(payload))
 

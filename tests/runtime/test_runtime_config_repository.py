@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from core.storage import runtime_config as repository
+from tests.storage_support.orm_runtime import config_statement_session
 
 
 class Cursor:
@@ -50,6 +51,9 @@ class Connection:
 
 class RepositoryTests(unittest.TestCase):
     def setUp(self):
+        orm = patch.object(repository.config_entities, 'orm_read_session', config_statement_session)
+        orm.start()
+        self.addCleanup(orm.stop)
         no_db = patch.object(repository.postgres_store, 'connect', side_effect=AssertionError('real DB forbidden'))
         no_db.start()
         self.addCleanup(no_db.stop)

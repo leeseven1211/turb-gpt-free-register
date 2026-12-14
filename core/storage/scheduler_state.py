@@ -6,6 +6,10 @@ import json
 from datetime import datetime
 
 from core.storage import postgres as postgres_store
+from sqlalchemy import Text, bindparam, func, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
+from core.storage.orm.runtime_entities import AppCollection
+from core.storage.orm.session import orm_session
 
 _COLLECTION = "scheduler_state"
 
@@ -25,13 +29,10 @@ def _lock_key(task: str) -> int:
     return int.from_bytes(hashlib.sha256(namespace.encode()).digest()[:8], "big", signed=True)
 
 
-def _read_entry(cur, task: str) -> dict:
-    cur.execute(
-        f"SELECT payload -> %s, jsonb_typeof(payload) "
-        f"FROM {postgres_store.qualified('app_collections')} WHERE name = %s",
-        (task, _COLLECTION),
-    )
-    row = cur.fetchone()
+def _read_entry(conn, task: str) -> dict:
+    with orm_session(conn) as session:
+        row = session.execute(select(AppCollection.payload[task],
+            func.jsonb_typeof(AppCollection.payload)).where(AppCollection.name == _COLLECTION)).first()
     if row is None:
         return {}
     if row[1] != "object":
@@ -51,8 +52,8 @@ def last_run_at(task: str) -> datetime | None:
     if not readonly_task_query():
         postgres_store.ensure_schema()
     # No collection cache: a reset/mark in another process must be visible.
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        entry = _read_entry(cur, task)
+    with postgres_store.connect() as conn:
+        entry = _read_entry(conn, task)
     raw = str(entry.get("last_run_at") or "").strip()
     return datetime.fromisoformat(raw) if raw else None
 
@@ -62,22 +63,18 @@ def mark_ran(task: str) -> None:
     postgres_store.ensure_schema()
     with postgres_store.connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (_lock_key(task),))
-        entry = _read_entry(cur, task)
+        entry = _read_entry(conn, task)
         entry["last_run_at"] = datetime.now().isoformat(timespec="seconds")
         entry["run_count"] = int(entry.get("run_count") or 0) + 1
-        cur.execute(
-            f"INSERT INTO {postgres_store.qualified('app_collections')}(name, payload) "
-            "VALUES (%s, '{}'::jsonb) ON CONFLICT (name) DO NOTHING",
-            (_COLLECTION,),
-        )
-        # SQL reads the current row after any row-lock wait, preserving another
-        # task's write. Never serialize and replace the whole collection here.
-        cur.execute(
-            f"UPDATE {postgres_store.qualified('app_collections')} "
-            "SET payload = jsonb_set(payload, %s::text[], %s::jsonb, true), updated_at = now() "
-            "WHERE name = %s",
-            ([task], json.dumps(entry, ensure_ascii=False), _COLLECTION),
-        )
+        with orm_session(conn) as session:
+            session.execute(insert(AppCollection).values(name=_COLLECTION, payload={}).on_conflict_do_nothing())
+            # 数据库端合并，行锁等待后仍保留其他任务已经提交的键。
+            session.execute(update(AppCollection).where(AppCollection.name == _COLLECTION).values(
+                payload=func.jsonb_set(AppCollection.payload,
+                    bindparam('path', [task], type_=ARRAY(Text)),
+                    bindparam('entry', entry, type_=JSONB), True), updated_at=func.now(),
+            ))
+
 
 
 def reset(task: str) -> None:
@@ -86,9 +83,9 @@ def reset(task: str) -> None:
     with postgres_store.connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (_lock_key(task),))
         # Invalid storage is an error, never an implicit destructive reset.
-        _read_entry(cur, task)
-        cur.execute(
-            f"UPDATE {postgres_store.qualified('app_collections')} "
-            "SET payload = payload - %s, updated_at = now() WHERE name = %s",
-            (task, _COLLECTION),
-        )
+        _read_entry(conn, task)
+        with orm_session(conn) as session:
+            session.execute(update(AppCollection).where(AppCollection.name == _COLLECTION).values(
+                payload=AppCollection.payload.op('-')(bindparam('task', task, type_=Text)),
+                updated_at=func.now(),
+            ))

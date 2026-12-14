@@ -35,4 +35,6 @@ def ensure_tables(conn) -> None:
                 PRIMARY KEY (revision, key)
             )
         """)
-        cur.execute(f"INSERT INTO {postgres_store.qualified('runtime_config_meta')} (id) VALUES (1) ON CONFLICT DO NOTHING")
+    from core.storage.orm.runtime_config import initialize_metadata
+    with _database_errors():
+        initialize_metadata(conn)
