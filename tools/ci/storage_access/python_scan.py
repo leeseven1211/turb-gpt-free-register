@@ -12,6 +12,7 @@ from .callbacks import bound_callbacks
 from .test_effects import call_is_offline
 from .effects import pure_storage_symbol
 from .choices import function_choices
+from .annotations import annotation_import, value_annotation
 from .catalog_flow import finite_annotations, finite_member, finite_parameter, unit_adapter
 from .model import Finding, fingerprint
 from .offline import MOCKS, deferred_patches, mutation_target, offline_class, patch_target
@@ -104,6 +105,8 @@ class Scanner(Flow, ast.NodeVisitor):
             return
         if self.public.public(name) or self.public.package(name):
             return
+        if annotation_import(self, node, name):
+            return
         if forbidden(name):
             if call or not self.testing:
                 self.add(node, "database-internal")
@@ -175,7 +178,7 @@ class Scanner(Flow, ast.NodeVisitor):
                 for call in ast.walk(node):
                     if isinstance(call, ast.Call) and self.public.public(self.resolve(call.func)) and unit_adapter(self.root, self.resolve(call.func)) and any(isinstance(value, ast.Name) and value.id == argument.arg for value in call.args):
                         self.kinds[argument.arg] = "unit"
-            if argument.annotation and any(isinstance(item, ast.Name) and item.id in {"dict", "list", "str", "int", "bool"} for item in ast.walk(argument.annotation)):
+            if value_annotation(argument.annotation):
                 self.kinds[argument.arg] = "value"
             if argument.arg in SQL_NAMES and not self.testing:
                 self.add(argument, "sql-capability")

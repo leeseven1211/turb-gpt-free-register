@@ -246,19 +246,11 @@ def finite_type(root, full, visiting=()):
 
 
 def finite_annotations(root, module, function):
-    from .symbols import assignment_reference
+    from .annotations import annotation_unit
     if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return set()
     result = set()
     for argument in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs):
-        annotation = argument.annotation
-        if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
-            try:
-                annotation = ast.parse(annotation.value, mode='eval').body
-            except SyntaxError:
-                continue
-        if isinstance(annotation, (ast.Name, ast.Attribute)):
-            reference = assignment_reference(root, module, annotation)
-            if reference and finite_type(root, reference):
-                result.add(argument.arg)
+        if annotation_unit(root, module, argument.annotation):
+            result.add(argument.arg)
     return result
