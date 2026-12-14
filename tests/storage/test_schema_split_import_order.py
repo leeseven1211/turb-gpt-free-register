@@ -11,6 +11,8 @@ import pytest
     "legacy_job_projection", "legacy_domain_exports", "accounts.manual_import_materials",
     "registration.bulk_retry_commands", "registration.retry_followup_queries",
     "registration.retry_followup_candidates", "registration.retry_followup_commands",
+    "retired_files", "retired_commands", "retired_relations",
+    "retired_archive_stream", "retired_archive_paths", "retired_archive_index",
 ])
 def test_storage_helper_can_be_imported_first(module):
     result = subprocess.run(
