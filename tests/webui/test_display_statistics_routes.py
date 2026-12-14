@@ -4,14 +4,15 @@ from unittest.mock import patch
 
 from config import email as email_config
 from core.email import inventory as local_email_inventory
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 
 
+from tests.storage_support import ancillary_record_facts
+
 class DisplayStatisticsRoutesTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        ancillary_record_facts.initialize_records()
         self.app = create_app(auth_code="test-display")
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()
@@ -45,10 +46,7 @@ class DisplayStatisticsRoutesTests(PostgresTestCase):
             return_value={"enabled": True, "reason": ""},
         ):
             self.client.get("/api/summary", headers=self.headers)
-            record_store.insert_row(
-                record_store.GENERIC_API_POOL,
-                {"email": "fresh-capability@example.test", "status": "available"},
-            )
+            ancillary_record_facts.create_generic_api_pool({"email": "fresh-capability@example.test", "status": "available"})
 
             response = self.client.get("/api/capabilities", headers=self.headers)
 
@@ -60,10 +58,7 @@ class DisplayStatisticsRoutesTests(PostgresTestCase):
     def test_email_sources_use_realtime_exists_after_cached_zero_snapshot(self):
         with patch.object(email_config, "USE_EMAIL_SERVICE", True):
             self.client.get("/api/summary", headers=self.headers)
-            record_store.insert_row(
-                record_store.GENERIC_API_POOL,
-                {"email": "fresh@example.test", "status": "available"},
-            )
+            ancillary_record_facts.create_generic_api_pool({"email": "fresh@example.test", "status": "available"})
             response = self.client.get("/api/email-sources", headers=self.headers)
 
         self.assertEqual(response.status_code, 200)
@@ -73,8 +68,7 @@ class DisplayStatisticsRoutesTests(PostgresTestCase):
     def test_successful_mutation_invalidates_snapshot(self):
         @self.app.post("/test-mutation")
         def mutate():
-            record_store.insert_row(record_store.GENERIC_API_POOL,
-                                    {"email": "new@example.test", "status": "available"})
+            ancillary_record_facts.create_generic_api_pool({"email": "new@example.test", "status": "available"})
             return {"ok": True}
 
         first = self.client.get("/api/summary", headers=self.headers).get_json()
@@ -86,7 +80,7 @@ class DisplayStatisticsRoutesTests(PostgresTestCase):
     def test_optional_expiry_boundary_is_safe_for_malformed_and_old_data(self):
         future = datetime.now(timezone.utc) + timedelta(minutes=1)
         for index, expiry in enumerate([future.timestamp(), "bad", -1, 10**16]):
-            record_store.insert_row(record_store.GENERIC_API_POOL, {
+            ancillary_record_facts.create_generic_api_pool({
                 "email": f"expiry-{index}@example.test", "status": "available",
                 "expires_at_epoch": expiry,
             })
@@ -96,10 +90,10 @@ class DisplayStatisticsRoutesTests(PostgresTestCase):
         self.assertNotIn("next_expiry_epoch", local_email_inventory.summary())
 
     def test_display_cache_never_supplies_claim_eligibility(self):
-        account_id = record_store.insert_row(record_store.GENERIC_API_POOL, {
+        account_id = ancillary_record_facts.create_generic_api_pool({
             "email": "claim@example.test", "status": "available",
         })
         snapshot = self.client.get("/api/summary", headers=self.headers).get_json()
         self.assertEqual(snapshot["email_supply"]["available"], 1)
-        record_store.patch_row(record_store.GENERIC_API_POOL, account_id, {"status": "disabled"})
+        ancillary_record_facts.update_generic_api_pool(account_id, {"status": "disabled"})
         self.assertIsNone(local_email_inventory.claim("generic_api", acquisition_id="display-test"))

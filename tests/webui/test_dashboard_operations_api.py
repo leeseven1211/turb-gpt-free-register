@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
 
+from tests.storage_support import ancillary_record_facts
+
 class DashboardOperationsApiTests(DashboardApiFixture, PostgresTestCase):
     def test_jobs_status_filter_keeps_global_counts(self):
-        self.seed(record_store.JOBS, [
+        ancillary_record_facts.seed_jobs([
             {"job_uuid": "j3", "status": "success"},
             {"job_uuid": "j2", "status": "failed"},
             {"job_uuid": "j1", "status": "failed"},
@@ -25,7 +26,7 @@ class DashboardOperationsApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual({item["value"] for item in payload["facets"]["status"]}, {"success", "failed"})
 
     def test_jobs_query_and_email_source_filters(self):
-        self.seed(record_store.JOBS, [
+        ancillary_record_facts.seed_jobs([
             {"job_uuid": "j3", "status": "failed", "email": "target@example.com", "email_source": "email_butler"},
             {"job_uuid": "j2", "status": "success", "email": "other@example.com", "email_source": "email_butler"},
             {"job_uuid": "j1", "status": "failed", "email": "target@elsewhere.com", "email_source": "outlook"},
@@ -41,7 +42,7 @@ class DashboardOperationsApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(payload["status_counts"], {"failed": 1, "active": 0})
 
     def test_jobs_date_range_filter(self):
-        self.seed(record_store.JOBS, [
+        ancillary_record_facts.seed_jobs([
             {"job_uuid": "j3", "status": "success", "created_at": "2026-08-11T10:00:00"},
             {"job_uuid": "j2", "status": "failed", "created_at": "2026-08-10T10:00:00"},
         ])
@@ -54,7 +55,7 @@ class DashboardOperationsApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(payload["items"][0]["status"], "success")
 
     def test_jobs_column_filters_can_be_combined(self):
-        self.seed(record_store.JOBS, [
+        ancillary_record_facts.seed_jobs([
             {"id": 31, "job_uuid": "j31", "status": "failed", "email": "target@example.com", "proxy_provider": "1024proxy", "proxy_region": "JP", "error_message": "OTP timeout"},
             {"id": 32, "job_uuid": "j32", "status": "failed", "email": "other@example.com", "proxy_provider": "1024proxy", "proxy_region": "US", "error_message": "browser timeout"},
         ])

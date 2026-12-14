@@ -12,6 +12,8 @@ from core.registration.debug import _RoxyTargetCollector
 from core.browser.roxy.client import RoxyBrowserClient, RoxyOpenResult
 
 
+from tests.storage_support import ancillary_record_facts
+
 class BrowserTransportPortTests(unittest.TestCase):
     def tearDown(self):
         for profile in list(roxybrowser_client._PROFILE_RELAYS):
@@ -153,7 +155,6 @@ from tests.support_pg import PostgresTestCase
 
 class BrowserTransportStorageTests(PostgresTestCase):
     def test_new_metadata_is_persisted_without_changing_primary_byte_semantics(self):
-        from core.storage import records as record_store
         browser_traffic.persist_summary(summary_key='transport-storage', summary={
             'source': 'roxy_cdp', 'upload_bytes': 3, 'download_bytes': 7,
             'proxy_transport': {'available': True, 'upload_bytes': 30, 'download_bytes': 70,
@@ -167,7 +168,7 @@ class BrowserTransportStorageTests(PostgresTestCase):
             'js_coverage': {'enabled': True, 'scripts': [{'url': 'https://cdn.example/app.js?session=private-secret',
                               'function_count': 4, 'executed_function_count': 1, 'source': 'private-source'}]},
         }, proxy_lease_id='lease-test', registration_job_id=91)
-        row = record_store.get_row_by(record_store.BROWSER_TRAFFIC, 'summary_key', 'transport-storage')
+        row = ancillary_record_facts.find_browser_traffic_by_summary_key('transport-storage')
         self.assertEqual(row['total_bytes'], 10)
         self.assertEqual(row['proxy_transport']['total_bytes'], 100)
         self.assertEqual(len(row['proxy_transport']['destinations']), 1)

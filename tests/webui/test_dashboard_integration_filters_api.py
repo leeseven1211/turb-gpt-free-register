@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 
 from core import db
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
+
+from tests.storage_support import ancillary_record_facts
 
 class DashboardIntegrationFiltersApiTests(DashboardApiFixture, PostgresTestCase):
     def test_codex_column_filters_are_combined(self):
@@ -16,12 +17,12 @@ class DashboardIntegrationFiltersApiTests(DashboardApiFixture, PostgresTestCase)
             "email": "b@example.com", "account_id": "acc-b", "access_token": "b",
             "expired": "2026-09-30T00:00:00Z",
         })
-        record_store.insert_row(record_store.ACCOUNTS, {
+        ancillary_record_facts.create_accounts({
             "email": "b@example.com",
             "extra_json": '{"sub2api_account_id": 77}',
         })
-        second = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", "codex-b@example.com-plus.json")
-        record_store.patch_row(record_store.CODEX_CREDENTIALS, second["id"], {"exported_count": 2})
+        second = ancillary_record_facts.find_codex_credentials_by_filename("codex-b@example.com-plus.json")
+        ancillary_record_facts.update_codex_credentials(second["id"], {"exported_count": 2})
         response = self.client.get(
             "/api/codex?paged=1&page=1&page_size=20&plan=plus&status=exported&account_id=acc-b&sub2api_id=77&expired_date=2026-09-30",
             headers=self.headers,
@@ -33,7 +34,7 @@ class DashboardIntegrationFiltersApiTests(DashboardApiFixture, PostgresTestCase)
         self.assertEqual({item["value"] for item in payload["facets"]["status"]}, {"unexported", "exported"})
 
     def test_outlook_column_filters_are_combined(self):
-        self.seed(record_store.OUTLOOK_POOL, [
+        ancillary_record_facts.seed_outlook_pool([
             {"email": "used@example.com", "status": "used", "access_token": "token", "imported_at": "2026-08-10T10:00:00", "used_at": "2026-08-11T09:00:00"},
             {"email": "free@example.com", "status": "available", "access_token": "", "imported_at": "2026-08-09T10:00:00"},
         ])

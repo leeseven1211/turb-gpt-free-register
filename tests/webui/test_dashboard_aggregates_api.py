@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
-from core.storage import records as record_store
 from core.storage.task_query_context import readonly_task_query
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
+
+from tests.storage_support import ancillary_record_facts
 
 class DashboardAggregatesApiTests(DashboardApiFixture, PostgresTestCase):
     @patch("webui.routes.dashboard.registration_analytics.registration_daily_analytics")
@@ -33,7 +34,7 @@ class DashboardAggregatesApiTests(DashboardApiFixture, PostgresTestCase):
         aggregate.assert_called_once_with(date_from="2026-11-20", date_to="2026-11-26", recent_data_days=None)
 
     def test_registration_daily_route_accepts_recent_data_days_and_rejects_mixed_modes(self):
-        record_store.init()
+        ancillary_record_facts.initialize_records()
         response = self.client.get(
             "/api/dashboard/registration-daily", query_string={"recent_data_days": "3"}, headers=self.headers,
         )
@@ -94,12 +95,7 @@ class DashboardAggregatesApiTests(DashboardApiFixture, PostgresTestCase):
         "codex": {"total": 2, "exported": 1, "pending": 1},
     })
     def test_dashboard_returns_aggregates_without_account_secrets(self, *_mocks):
-        for spec, count in ((record_store.OUTLOOK_POOL, 4), (record_store.GENERIC_API_POOL, 2),
-                            (record_store.DOMAIN_POOL, 2), (record_store.ICLOUD_HIDE_POOL, 3)):
-            for index in range(count):
-                email = f'{spec.name}-{index}@example.test'
-                row = self._local_hme(email) if spec == record_store.ICLOUD_HIDE_POOL else {'email': email, 'status': 'available'}
-                record_store.insert_row(spec, row)
+        ancillary_record_facts.seed_dashboard_available_mailboxes(self._local_hme)
         for source in ("1024proxy", "711proxy", "manual"):
             with self.subTest(source=source):
                 # 切换来源后旧租约仍可存续，总览平台必须使用当前池来源。
@@ -131,8 +127,8 @@ class DashboardAggregatesApiTests(DashboardApiFixture, PostgresTestCase):
     def test_dashboard_email_sources_include_visibility_and_forward_butler_dependency(
         self, *_mocks
     ):
-        record_store.insert_row(record_store.ICLOUD_HIDE_POOL, self._local_hme('local@icloud.com'))
-        record_store.insert_row(record_store.OUTLOOK_POOL, {'email': 'disabled@example.test', 'status': 'disabled'})
+        ancillary_record_facts.create_icloud_hide_pool(self._local_hme('local@icloud.com'))
+        ancillary_record_facts.create_outlook_pool({'email': 'disabled@example.test', 'status': 'disabled'})
         with patch("config.email.USE_EMAIL_SERVICE", True), patch("config.email.EMAIL_SOURCE", "icloud_hide"), patch(
             "config.email.ICLOUD_HME_INBOX_MODE", "forward_butler"
         ):

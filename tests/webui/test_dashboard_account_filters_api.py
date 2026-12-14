@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
 
 from core import db
-from core.storage import records as record_store
 from core.storage.accounts.promotion_offers import offer_key
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
 
+from tests.storage_support import ancillary_record_facts
+
 class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
     def test_plan_details_are_read_on_demand_with_empty_state(self):
-        self.seed(record_store.ACCOUNTS, [{"email": "detail@example.test", "account_promotions": [],
+        ancillary_record_facts.seed_accounts([{"email": "detail@example.test", "account_promotions": [],
             "plan_check_country_results": [], "promotion_query_snapshot": {"version": 1}}])
         account = db.get_account_by_email("detail@example.test")
         response = self.client.get(f"/api/accounts/{account['id']}/plan-details", headers=self.headers)
@@ -27,7 +28,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
                 result.update(duration_num_periods=months, duration_period="month")
             return result
 
-        self.seed(record_store.ACCOUNTS, [
+        ancillary_record_facts.seed_accounts([
             {"email": "go-half@example.test", "email_source": "outlook", "account_promotions": [offer("plus", 100), offer("go", 50), offer("go", 50)]},
             {"email": "plus-half@example.test", "email_source": "icloud_hide", "account_promotions": [offer("plus", 50), offer("go", 100)]},
             {"email": "go-other@example.test", "account_promotions": [offer("go", 25)]},
@@ -57,7 +58,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual({item["value"]: item["count"] for item in batch_facets["source"]}, expected_sources)
 
     def test_accounts_column_filters_are_combined(self):
-        self.seed(record_store.ACCOUNTS, [
+        ancillary_record_facts.seed_accounts([
             {"email": "target@example.com", "email_source": "outlook", "access_token": "token", "totp_secret": "JBSWY3DPEHPK3PXP", "codex_status": "success", "plan_type": "free", "current_plan_type": "free", "plan_check_status": "success", "plus_promo_kind": "free_trial", "plus_trial_eligible": True, "quota_status": "success", "quota_type": "月限额", "quota_windows": [{"kind": "monthly", "label": "月限额", "used_percent": 25, "remaining_percent": 75}], "extra_json": '{"account_password":"Account123!abcd"}'},
             {"email": "other@example.com", "email_source": "icloud_hide", "access_token": "", "totp_enabled": False, "codex_status": "failed", "plan_type": "plus", "current_plan_type": "plus"},
         ])
@@ -102,7 +103,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(status_item["quota_type"], "月限额")
 
     def test_accounts_promotion_filter_distinguishes_trial_discount_and_history(self):
-        self.seed(record_store.ACCOUNTS, [
+        ancillary_record_facts.seed_accounts([
             {"email": "eligible@example.com", "plan_type": "free", "current_plan_type": "free", "plan_check_status": "success", "plus_promo_kind": "free_trial", "plus_trial_eligible": True},
             {"email": "half-price@example.com", "plan_type": "free", "current_plan_type": "free", "plan_check_status": "success", "plus_promo_kind": "discount", "plus_promo_discount_percentage": 50, "plus_trial_eligible": False},
             {"email": "discount@example.com", "plan_type": "free", "current_plan_type": "free", "plan_check_status": "success", "plus_promo_kind": "discount", "plus_promo_discount_percentage": 20, "plus_trial_eligible": False},
@@ -151,7 +152,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(status["items"][0]["email"], "half-price@example.com")
 
     def test_accounts_token_filter_distinguishes_valid_expired_and_missing(self):
-        self.seed(record_store.ACCOUNTS, [
+        ancillary_record_facts.seed_accounts([
             {
                 "email": "valid@example.com",
                 "access_token": "valid-token",

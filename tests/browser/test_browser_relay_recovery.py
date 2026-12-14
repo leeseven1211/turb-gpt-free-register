@@ -7,19 +7,20 @@ from unittest.mock import Mock, patch
 
 from core.browser import traffic as browser_traffic
 from core.storage.proxy import leases as proxy_lease_store
-from core.storage import records as record_store
 from core.browser.roxy import client as roxybrowser_client
 from core.network.protocol_traffic import correlation_context
 from core.proxy.chain import ProxyChainRelay
 from tests.support_pg import PostgresTestCase
 
 
+from tests.storage_support import proxy_record_facts
+
 class BrowserRelayRecoveryTests(PostgresTestCase):
     def setUp(self):
         self.route = 'http://private-user:private-password@127.0.0.1:19999'
         self.lease_id = 'original-lease'
         self.profile_id = 'retained-profile'
-        record_store.insert_row(record_store.PROXY_LEASES, {
+        proxy_record_facts.create_proxy_leases({
             'lease_id': self.lease_id, 'provider': 'test', 'endpoint': '127.0.0.1:19999',
             'proxy_url': self.route, 'state': 'released', 'operation_task_id': 501,
             'acquired_at': '2026-10-19T00:00:00',
@@ -111,7 +112,7 @@ class BrowserRelayRecoveryTests(PostgresTestCase):
         self.assertEqual(proxy_lease_store.private_browser_relays(self.profile_id), [])
         self.assertIsNone(roxybrowser_client._profile_relay(self.profile_id))
         self.assertIsNone(relay._listener)
-        self.assertEqual(record_store.get_row_by(record_store.PROXY_LEASES, 'lease_id', self.lease_id)['state'], 'released')
+        self.assertEqual(proxy_record_facts.find_proxy_leases_by_lease_id(self.lease_id)['state'], 'released')
 
     def test_conflicting_local_port_is_not_silently_replaced(self):
         original = self.bind()

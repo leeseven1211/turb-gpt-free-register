@@ -3,10 +3,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pyotp
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
+
+from tests.storage_support import ancillary_record_facts
 
 class DashboardAccountSecretsApiTests(DashboardApiFixture, PostgresTestCase):
     @patch("webui.app.db.get_account", return_value={
@@ -45,7 +46,7 @@ class DashboardAccountSecretsApiTests(DashboardApiFixture, PostgresTestCase):
         _get_session.assert_called_once_with(1)
 
     def test_account_copy_line_includes_openai_password_and_totp_secret(self):
-        self.seed(record_store.ACCOUNTS, [
+        ancillary_record_facts.seed_accounts([
             {
                 "email": "target@example.com",
                 "original_email_line": "mail@example.com----mail-password----client-id----refresh-token",
