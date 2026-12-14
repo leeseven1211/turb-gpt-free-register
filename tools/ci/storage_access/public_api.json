@@ -21,6 +21,7 @@
     "core.storage.accounts.auth": [
       "AccountAuthStorageError",
       "AuthContextRecorder",
+      "STABLE_PROFILE_FIELDS",
       "audit_auth_run_context_access",
       "cleanup_expired_auth_contexts",
       "create_auth_run_context",
@@ -253,6 +254,7 @@
       "upload_runs"
     ],
     "core.storage.c2a_work": [
+      "ACTIVE_RUN_STATUSES",
       "RepairSubmissionWork",
       "repair_submission_scope"
     ],
@@ -321,6 +323,7 @@
       "capture_database"
     ],
     "core.storage.email.address_allocations": [
+      "ALLOCATION_STATES",
       "EmailDerivationError",
       "OtpLeaseBusy",
       "StaleOtpFence",
@@ -469,12 +472,14 @@
     "core.storage.email.service_fact_work": [
       "ServiceFactWork",
       "initialize",
+      "publication_work",
       "service_fact_scope"
     ],
     "core.storage.email.usage_work": [
       "UsageWork",
       "has_success",
-      "initialize"
+      "initialize",
+      "usage_scope"
     ],
     "core.storage.instance_lock": [
       "InstanceLock",
@@ -716,9 +721,12 @@
       "read_item_page"
     ],
     "core.storage.operations.diagnostic_revisions": [
+      "DIAGNOSTIC_TERMINAL_STATUSES",
+      "PROPOSAL_FIELDS",
       "positive_id",
       "proposal_digest",
-      "terminal_run"
+      "terminal_run",
+      "validate_metadata"
     ],
     "core.storage.operations.diagnostic_work": [
       "DiagnosticWork",
@@ -786,6 +794,7 @@
       "validate"
     ],
     "core.storage.operations.policy": [
+      "ACTIVE_RUN_STATUSES",
       "account_is_deactivated",
       "capacity_reasons",
       "normalize_sentinel_key",
@@ -988,6 +997,7 @@
     ],
     "core.storage.registration": [
       "ACTIVE_RUN_STATUSES",
+      "TERMINAL_RUN_STATUSES",
       "advance_checkpoint",
       "authorize_route_resume",
       "backfill",
@@ -1018,6 +1028,8 @@
       "recover_stale_runs",
       "reset_ready",
       "retry_run",
+      "route_preauth_authorized",
+      "save_browser_resume_context",
       "save_password_checkpoint",
       "save_totp_checkpoint",
       "start_run",
@@ -1199,7 +1211,9 @@
       "list_repairs",
       "queue",
       "rename_reference",
+      "repair_fields",
       "repair_lock",
+      "repair_targets",
       "requeue_generation",
       "save_repair"
     ],
