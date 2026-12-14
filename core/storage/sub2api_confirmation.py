@@ -93,11 +93,9 @@ def _confirm_sync(
         if not account:
             return False
         # Run → 账号 → 凭证 → 目标，与执行 fence 的顺序一致；取消事实必须在事务内再核对。
-        cur.execute(
-            f"SELECT * FROM {operation._table('operation_runs')} WHERE id=%s FOR UPDATE",
-            (replaced_run_id,),
-        )
-        run = cur.fetchone()
+        from core.storage.orm.operation_entities import OperationRun as Run
+        run = one(conn, select(Run.account_id, Run.cancel_requested_at, Run.status).where(equal(Run.id, replaced_run_id))
+            .with_for_update(), schema=operation._schema_name())
         if (
             not run or run["account_id"] != account["id"] or run.get("cancel_requested_at")
             or run["status"] in {"cancelled", "cancelling", "stopping", "stopped", "terminated"}

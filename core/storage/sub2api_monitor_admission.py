@@ -176,9 +176,9 @@ def locked_accounts(conn, account_ids):
     with conn.cursor() as cur:
         existing = {row["id"] for row in all_rows(conn, select(Account.id).where(Account.id == any_(sorted(set(account_ids)))))}
         # 旧 Worker 收尾按 Run→账号→sync Job 取锁；持 Job 的生产者不得反向等待账号锁。
-        cur.execute(f"SELECT * FROM {pg.qualified(records.ACCOUNTS.name)} WHERE id=ANY(%s) "
-                    "ORDER BY id FOR UPDATE SKIP LOCKED", (sorted(set(account_ids)),))
-        locked = {row["id"]: records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
+        rows = all_rows(conn, select(*columns(Account)).where(Account.id == any_(sorted(set(account_ids))))
+            .order_by(Account.id).with_for_update(skip_locked=True))
+        locked = {row["id"]: records.merge_row(records.ACCOUNTS, row) for row in rows}
         return locked, existing - set(locked)
 
 
@@ -209,15 +209,8 @@ def enqueue_due_many(backend, *, include_retries, conn=None, held_accounts=()):
                     f"UPDATE {sub2api._table()} j SET status='pending',stage='recovered',task_id=NULL,run_id=NULL,"
                     "dispatch_requested=TRUE,next_attempt_at=now(),updated_at=now() FROM selected s WHERE j.id=s.id",
                     (list(sub2api.ACTIVE), list((*sub2api.ACTIVE, "cancelled", "stopped", "terminated"))))
-        cur.execute(f"SELECT j.* FROM {sub2api._table()} j "
-                    "WHERE j.backend=%s AND j.status IN ('pending','blocked_backend') "
-                    f"AND (j.trigger='manual' OR NOT {sub2api.associations.deleted_job_sql('j')}) "
-                    "AND (j.dispatch_requested OR %s) AND j.next_attempt_at<=now() "
-                    f"AND NOT EXISTS (SELECT 1 FROM {common._table('operation_runs')} r "
-                    "WHERE r.id=j.run_id AND r.status IN ('cancelled','stopped','terminated')) "
-                    "ORDER BY j.next_attempt_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 100",
-                    (backend, bool(include_retries)))
-        rows = [dict(row) for row in cur.fetchall()]
+        from core.storage.orm.cleanbiz_sub2api import due
+        rows = due(conn, backend, bool(include_retries), exclude_cancelled=True)
         if not rows:
             return {"queued": 0, "pending": 0}
         owners = [row["account_id"] for row in rows if row["account_id"]]

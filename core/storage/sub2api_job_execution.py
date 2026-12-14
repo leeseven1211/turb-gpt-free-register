@@ -89,14 +89,8 @@ def cancel(job_id, *, generation, run_id, execution_id):
 
     init()
     with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""UPDATE {_table()} j SET status='cancelled',stage='cancelled',
-            dispatch_requested=FALSE,error_code='sub2api_sync_cancelled',error='用户已停止补传，可手动再次排队',updated_at=now()
-            FROM {operation._table("operation_runs")} r WHERE j.id=%s AND j.generation=%s AND j.run_id=%s
-            AND r.id=j.run_id AND r.execution_id=%s AND j.status NOT IN ('superseded','disconnected')""",
-            (job_id, generation, run_id, execution_id),
-        )
-        return cur.rowcount == 1
+        from core.storage.orm.cleanbiz_sub2api import cancel as cancel_job
+        return cancel_job(conn, job_id, generation, run_id, execution_id) == 1
 
 
 def finish(

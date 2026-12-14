@@ -100,9 +100,10 @@ def has_pending(backend: str) -> bool:
 def status_facts(backend: str | None, task: str) -> tuple[dict, str | None]:
     """读调度时间和阶段计数，供 Web 查询。"""
     with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT payload->%s->>'last_run_at'
-            FROM {postgres.qualified('app_collections')} WHERE name='scheduler_state'""", (task,))
-        last_run = cur.fetchone()
+        from core.storage.orm.runtime_entities import AppCollection
+        with orm_session(conn) as session:
+            last_run = session.execute(select(AppCollection.payload[task]["last_run_at"].astext)
+                .where(AppCollection.name == "scheduler_state")).first()
         counts = {}
         if backend:
             stage = C2aRepair.data["stage"].astext
@@ -158,11 +159,9 @@ def upload_submission_transaction():
 def upload_submission_facts(conn, account_ids, source_ids, *, resource_family):
     """使用受理事务依次锁定账号、读取原请求的最新 Run 和活动 Run。"""
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT * FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (account_ids,),
-        )
-        accounts = {int(row["id"]): records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
+        account_rows = all_rows(conn, select(*columns(Account)).where(Account.id == any_(account_ids))
+            .order_by(Account.id).with_for_update())
+        accounts = {int(row["id"]): records.merge_row(records.ACCOUNTS, row) for row in account_rows}
         cur.execute(
             f"""SELECT t.source_id,t.id AS task_id,t.account_id,t.email_snapshot AS email,
                        r.id AS run_id,r.status

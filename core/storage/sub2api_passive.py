@@ -26,19 +26,15 @@ _REUSABLE_STATUSES = {"success", "linked", "cancelled"}
 
 
 def _lock_record(cur, table, row_id):
-    cur.execute(f"SELECT * FROM {postgres.qualified(table.name)} WHERE id=%s FOR UPDATE NOWAIT", (row_id,))
-    return records.merge_row(table, cur.fetchone())
+    from core.storage.orm.record_entities import record_model
+    model = record_model(table)
+    return records.merge_row(table, one(cur.connection,
+        select(*columns(model)).where(equal(model.id, row_id)).with_for_update(nowait=True)))
 
 
 def _account_busy(cur, account_id):
-    cur.execute(f"""SELECT EXISTS (
-        SELECT 1 FROM {operation._table('operation_runs')}
-        WHERE account_id=%s AND resource_family='openai_interactive' AND status=ANY(%s)
-    ) OR EXISTS (
-        SELECT 1 FROM {operation._table('account_operation_leases')}
-        WHERE account_id=%s AND resource_family='openai_interactive' AND expires_at>now()
-    ) AS busy""", (account_id, list(sub2api.ACTIVE), account_id))
-    return cur.fetchone()["busy"]
+    from core.storage.orm.cleanbiz_sub2api import busy
+    return busy(cur.connection, account_id, sub2api.ACTIVE)
 
 
 def _cancellation(cur, account_id, repair, old_jobs):
@@ -53,10 +49,11 @@ def _cancellation(cur, account_id, repair, old_jobs):
         run_ids.append(repair_run)
     if not account_id or not run_ids:
         return ""
-    cur.execute(f"""SELECT status,cancel_requested_at,result_summary->'sub2api_sync'->>'status' AS sync_status
-        FROM {operation._table('operation_runs')} WHERE id=ANY(%s) AND account_id=%s
-        ORDER BY id FOR UPDATE NOWAIT""", (run_ids, account_id))
-    runs = list(cur.fetchall())
+    from core.storage.orm.operation_entities import OperationRun as Run
+    runs = all_rows(cur.connection, select(Run.status, Run.cancel_requested_at,
+        Run.result_summary["sub2api_sync"]["status"].astext.label("sync_status"))
+        .where(Run.id == any_(run_ids), equal(Run.account_id, account_id))
+        .order_by(Run.id).with_for_update(nowait=True), schema=operation._schema_name())
     if any(row["sync_status"] == "cancelled" for row in runs):
         return "sub2api_sync_cancelled"
     return "repair_cancelled" if any(

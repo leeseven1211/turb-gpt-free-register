@@ -115,7 +115,7 @@ def login_material(selected):
             from core.storage.email import provider_orders
 
             provider_orders.init()
-            cur.execute(f"SELECT * FROM {provider_orders._table()} WHERE lower(email)=ANY(%s) "
-                        "AND provider=ANY(%s) ORDER BY id DESC", (emails, list(sources & {"mailcode", "xigua"})))
-            orders = list(cur.fetchall())
+            from core.storage.email.order_entities import MailProviderOrder as Order
+            orders = all_rows(conn, select(*columns(Order)).where(func.lower(Order.email) == any_(emails),
+                Order.provider == any_(list(sources & {"mailcode", "xigua"}))).order_by(Order.id.desc()))
     return {"pools": pools, "profiles": profiles, "bindings": bindings, "orders": orders}

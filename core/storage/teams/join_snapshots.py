@@ -89,41 +89,12 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
             departed_managed_members = [row["id"] for row in departed if row["membership_state"] == "left" and row["absent_complete_count"] >= 2]
         if confirmed_managed_members or departed_managed_members:
             # 仅投影本次同身份成员事实；邀请回执、认证保存和执行结果仍分别保留。
-            with db.cursor(row_factory=r.dict_row) as cur:
-                cur.execute(f"""
-                    UPDATE {r.table('team_invitations')} i SET membership_state=CASE
-                      WHEN m.membership_state='left' AND i.membership_state='unconfirmed'
-                        THEN i.membership_state ELSE m.membership_state END,updated_at=now()
-                    FROM {r.table('team_members')} m
-                    JOIN {r.table(r.records.ACCOUNTS.name)} a ON a.id=m.account_id
-                    WHERE i.team_id=%s AND NOT i.invite_only AND i.account_id=m.account_id
-                      AND m.team_id=i.team_id
-                      AND ((m.id=ANY(%s::bigint[]) AND m.membership_state='joined'
-                            AND m.last_verified_at=%s AND m.source_revision=%s)
-                        OR (m.id=ANY(%s::bigint[]) AND m.membership_state='left'
-                            AND m.absent_complete_count>=2
-                            AND NOT EXISTS (
-                              SELECT 1 FROM {r.table('team_members')} present
-                              WHERE present.team_id=i.team_id AND present.membership_state='joined'
-                                AND (present.account_id=i.account_id OR
-                                  lower(btrim(COALESCE(present.email,'')))=lower(btrim(COALESCE(i.email_snapshot,''))))
-                            )))
-                      AND NULLIF(lower(btrim(COALESCE(m.email,''))),'')
-                        =lower(btrim(COALESCE(i.email_snapshot,'')))
-                      AND lower(btrim(COALESCE(a.email,'')))=lower(btrim(COALESCE(m.email,'')))
-                      AND NOT EXISTS (
-                        SELECT 1 FROM {r.table(r.records.ACCOUNTS.name)} other
-                        WHERE other.id<>a.id
-                          AND lower(btrim(COALESCE(other.email,'')))=lower(btrim(COALESCE(m.email,'')))
-                      )
-                      AND (i.last_verified_at IS NULL OR i.last_verified_at<=%s)
-                      AND (i.membership_state<>m.membership_state OR m.membership_state='left')
-                    RETURNING m.id,m.membership_state
-                """, (int(team_id), confirmed_managed_members, at, sequence, departed_managed_members, at))
-                departed = [row["id"] for row in cur.fetchall() if row["membership_state"] == "left"]
-                if departed:
-                    # 缺项确认使用独立成员事实时间，迟到核验不能复活已确认离开的关系。
-                    execute(db, update(Member).where(Member.team_id == int(team_id), Member.id == any_(departed)).values(last_verified_at=at))
+            from core.storage.orm.cleanbiz_team_snapshots import project_members
+            projected = project_members(db, team_id, confirmed_managed_members, departed_managed_members, at, sequence)
+            departed = [row["id"] for row in projected if row["membership_state"] == "left"]
+            if departed:
+                # 缺项确认使用独立成员事实时间，迟到核验不能复活已确认离开的关系。
+                execute(db, update(Member).where(Member.team_id == int(team_id), Member.id == any_(departed)).values(last_verified_at=at))
         if invitations_complete and invitations is not None:
             execute(db, update(Invitation).where(Invitation.team_id == int(team_id), Invitation.id == any_(seen_invitations)).values(absent_complete_count=0))
             execute(db, update(Invitation).where(Invitation.team_id == int(team_id), ~(Invitation.id == any_(seen_invitations)),
@@ -158,78 +129,11 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
 
 def _release_external_departed_members(db, team_id, *, at):
     """已接受的历史邀请不能覆盖成员名单连续完整缺项的离开事实。"""
-    from core.storage.teams import repository as r
-
-    with db.cursor() as cur:
-        cur.execute(f"""
-            UPDATE {r.table('team_invitations')} i SET membership_state='left',
-              seat_reserved=CASE WHEN execution_status IN
-                ('queued','running','waiting','cancelling','settling','stopping')
-                THEN seat_reserved ELSE FALSE END,
-              active=CASE WHEN execution_status IN
-                ('queued','running','waiting','cancelling','settling','stopping')
-                THEN active ELSE FALSE END,updated_at=now()
-            WHERE i.team_id=%s AND i.invite_only AND i.membership_state='joined'
-              AND i.invitation_state<>'pending'
-              AND (i.last_verified_at IS NULL OR i.last_verified_at<=%s)
-              AND EXISTS (
-                SELECT 1 FROM {r.table('team_members')} m WHERE m.team_id=i.team_id
-                  AND lower(btrim(COALESCE(m.email,'')))=lower(btrim(COALESCE(i.email_snapshot,'')))
-                  AND m.membership_state='left' AND m.absent_complete_count>=2
-              )
-              AND NOT EXISTS (
-                SELECT 1 FROM {r.table('team_members')} m WHERE m.team_id=i.team_id
-                  AND lower(btrim(COALESCE(m.email,'')))=lower(btrim(COALESCE(i.email_snapshot,'')))
-                  AND m.membership_state='joined'
-              )
-              AND NOT EXISTS (
-                SELECT 1 FROM {r.table('team_invitations')} pending WHERE pending.team_id=i.team_id
-                  AND lower(btrim(COALESCE(pending.email_snapshot,'')))=lower(btrim(COALESCE(i.email_snapshot,'')))
-                  AND pending.invitation_state='pending'
-              )
-        """, (int(team_id), at))
+    from core.storage.orm.cleanbiz_team_snapshots import release_external
+    release_external(db, team_id, at)
 
 
 def _release_confirmed_absent(db, team_id):
     """仅双完整缺项、执行已终态且无当前远端关系时释放意图名额与业务占用。"""
-    from core.storage.teams import repository as r
-
-    with db.cursor() as cur:
-        cur.execute(f"""
-            UPDATE {r.table('team_account_ownership')} o SET absent_complete_count=CASE
-              WHEN EXISTS (SELECT 1 FROM {r.table('team_workspaces')} t
-                    WHERE t.id=o.team_id AND t.manager_account_id=o.account_id)
-                OR EXISTS (SELECT 1 FROM {r.table('team_members')} m
-                    WHERE m.team_id=o.team_id AND m.account_id=o.account_id
-                      AND m.membership_state='joined' AND m.absent_complete_count=0)
-                OR EXISTS (SELECT 1 FROM {r.table('team_invitations')} i
-                    WHERE i.team_id=o.team_id AND i.account_id=o.account_id
-                      AND i.invitation_state='pending' AND i.absent_complete_count=0)
-              THEN 0 ELSE absent_complete_count+1 END,updated_at=now()
-            WHERE o.team_id=%s
-        """, (int(team_id),))
-        cur.execute(f"""
-            UPDATE {r.table('team_invitations')} i SET seat_reserved=FALSE,active=FALSE,
-              membership_state=CASE WHEN membership_state='joined' THEN 'left' ELSE membership_state END,updated_at=now()
-            WHERE i.team_id=%s
-              AND (i.absent_complete_count>=2 OR i.invitation_state IN ('revoked','expired'))
-              AND i.invitation_state<>'pending'
-              AND i.execution_status NOT IN ('queued','running','waiting','cancelling','settling','stopping')
-              AND NOT EXISTS (
-                SELECT 1 FROM {r.table('team_members')} m WHERE m.team_id=i.team_id AND m.membership_state='joined'
-                  AND ((i.account_id IS NOT NULL AND m.account_id=i.account_id) OR
-                       (i.email_snapshot IS NOT NULL AND lower(btrim(m.email))=lower(btrim(i.email_snapshot))))
-              )
-        """, (int(team_id),))
-        cur.execute(f"""
-            DELETE FROM {r.table('team_account_ownership')} o
-            WHERE o.team_id=%s AND o.absent_complete_count>=2
-              AND NOT EXISTS (SELECT 1 FROM {r.table('team_workspaces')} t
-                WHERE t.id=o.team_id AND t.manager_account_id=o.account_id)
-              AND NOT EXISTS (SELECT 1 FROM {r.table('team_members')} m
-                WHERE m.team_id=o.team_id AND m.account_id=o.account_id AND m.membership_state='joined')
-              AND NOT EXISTS (SELECT 1 FROM {r.table('team_invitations')} i
-                WHERE i.team_id=o.team_id AND i.account_id=o.account_id AND
-                  (i.active OR i.invitation_state='pending' OR i.membership_state='joined' OR i.seat_reserved OR
-                   i.execution_status IN ('queued','running','waiting','cancelling','settling','stopping')))
-        """, (int(team_id),))
+    from core.storage.orm.cleanbiz_team_snapshots import release_absent
+    release_absent(db, team_id)

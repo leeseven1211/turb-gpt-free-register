@@ -152,27 +152,10 @@ def enqueue_due(backend, submit, *, include_retries=True):
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         execute(conn, update(Job).where(Job.backend != backend, Job.status == "pending").values(status="blocked_backend", stage="configuration",
             error_code="sub2api_backend_changed", error="Sub2API 后端已变化，旧目标保留等待原后端", updated_at=func.now()))
-        cur.execute(
-            f"""UPDATE {_table()} j SET status='cancelled',stage='cancelled',
-            dispatch_requested=FALSE,error_code='sub2api_sync_cancelled',error='用户已停止补传，可手动再次排队',updated_at=now()
-            FROM {operation._table("operation_runs")} r WHERE r.id=j.run_id AND j.status=ANY(%s)
-            AND r.status IN ('cancelled','stopped','terminated')""",
-            (list((*ACTIVE, "pending", "blocked_backend")),),
-        )
-        cur.execute(
-            f"""UPDATE {_table()} j SET status='pending',stage='recovered',task_id=NULL,run_id=NULL,
-            dispatch_requested=TRUE,next_attempt_at=now(),updated_at=now() WHERE j.status=ANY(%s) AND NOT EXISTS
-            (SELECT 1 FROM {operation._table("operation_runs")} r WHERE r.id=j.run_id AND r.status=ANY(%s))""",
-            (list(ACTIVE), list(ACTIVE)),
-        )
-        cur.execute(
-            f"""SELECT j.* FROM {_table()} j WHERE backend=%s AND status IN ('pending','blocked_backend')
-            AND (j.trigger='manual' OR NOT {associations.deleted_job_sql("j")})
-            AND (dispatch_requested OR %s) AND next_attempt_at<=now()
-            ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 100""",
-            (backend, bool(include_retries)),
-        )
-        for row in list(cur.fetchall()):
+        from core.storage.orm.cleanbiz_sub2api import recover_cancelled, recover_pending, due
+        recover_cancelled(conn, ACTIVE)
+        recover_pending(conn, ACTIVE)
+        for row in due(conn, backend, bool(include_retries)):
             if not row["account_id"]:
                 execute(conn, update(Job).where(Job.id == row["id"]).values(stage="waiting_account",
                     error_code="sub2api_local_account_missing", error="本地账号暂不存在，等待账号恢复后继续补传", updated_at=func.now()))

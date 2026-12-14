@@ -204,9 +204,10 @@ def association_refs(cur, backend, *, credential_id=None, allow_legacy=False):
 
 def locked_credentials(cur, credential_ids):
     """在补传账本事务内固定原凭证，繁忙时留给后续轮次读取。"""
-    table = postgres.qualified(records.CODEX_CREDENTIALS.name)
-    cur.execute(f"SELECT * FROM {table} WHERE id=ANY(%s) ORDER BY id FOR SHARE SKIP LOCKED", (list(credential_ids),))
-    return {row["id"]: records.merge_row(records.CODEX_CREDENTIALS, row) for row in cur.fetchall()}
+    rows = all_rows(cur.connection, select(*columns(Credential))
+        .where(Credential.id == any_(list(credential_ids))).order_by(Credential.id)
+        .with_for_update(read=True, skip_locked=True))
+    return {row["id"]: records.merge_row(records.CODEX_CREDENTIALS, row) for row in rows}
 
 
 def verified_monitor_targets(cur, credential_id, backend):

@@ -100,9 +100,9 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
         if not cur.fetchone()["acquired"]:
             return False
     if run_id:
-        cur.execute(f"SELECT account_id,status,cancel_requested_at FROM {operation._table('operation_runs')} "
-                    "WHERE id=%s FOR UPDATE NOWAIT", (run_id,))
-        run = cur.fetchone()
+        from core.storage.orm.operation_entities import OperationRun as Run
+        run = one(conn, select(Run.account_id, Run.status, Run.cancel_requested_at)
+            .where(equal(Run.id, run_id)).with_for_update(nowait=True), schema=operation._schema_name())
         if (not run or not account_id or run["account_id"] != account_id or run["cancel_requested_at"]
                 or run["status"] in {"cancelled", "cancelling", "stopping", "stopped", "terminated"}):
             return False
@@ -113,16 +113,8 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
         if not account or str(account.get("email") or "").strip().casefold() != email:
             return False
         # Run 和租约创建会先锁账号。只读核验不能盖过其间提交的上传或同步。
-        cur.execute(f"""SELECT EXISTS (
-            SELECT 1 FROM {operation._table('operation_runs')}
-            WHERE account_id=%s AND resource_family='openai_interactive'
-              AND status=ANY(%s) AND id<>%s
-        ) OR EXISTS (
-            SELECT 1 FROM {operation._table('account_operation_leases')}
-            WHERE account_id=%s AND resource_family='openai_interactive'
-              AND expires_at>now() AND run_id<>%s
-        ) AS busy""", (account_id, list(sub2api.ACTIVE), run_id or 0, account_id, run_id or 0))
-        if cur.fetchone()["busy"]:
+        from core.storage.orm.cleanbiz_sub2api import busy
+        if busy(conn, account_id, sub2api.ACTIVE, excluding_run=run_id or 0):
             return False
     credential = records.get_row(records.CODEX_CREDENTIALS, credential_id, conn=conn, for_update=True)
     content = (credential or {}).get("content")

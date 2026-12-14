@@ -71,10 +71,8 @@ def get_current_run_with_task_lock(conn, task_id):
 def read_cancellation_family(conn, task_id, source_system):
     with conn.cursor(row_factory=dict_row) as cur:
         # 子任务入队同样先锁父链；拿到锁后再读取后代，覆盖并发创建边界。
-        cur.execute(f"SELECT r.id FROM {common._table('operation_runs')} r "
-                    f"JOIN {common._table('operation_tasks')} t ON t.last_run_id=r.id "
-                    "WHERE t.id=%s FOR UPDATE OF r", (int(task_id),))
-        cur.fetchall()
+        all_rows(conn, select(Run.id).join(Task, Task.last_run_id == Run.id)
+            .where(Task.id == int(task_id)).with_for_update(of=Run), schema=common._schema_name())
         cur.execute(f"""
             WITH RECURSIVE family AS (
               SELECT id,last_run_id,task_type,data FROM {common._table('operation_tasks')} WHERE id=%s

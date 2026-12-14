@@ -1,7 +1,7 @@
 """Team 加入、快照和回执共享的成员事实更新。"""
 from __future__ import annotations
 
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from core.storage.orm.domain_commands import all_rows, columns, equal, execute, one
 from core.storage.orm.team_entities import TeamMember as Member, TeamInvitation as Invitation, TeamWorkspace as Workspace, TeamOwnership as Ownership
@@ -13,23 +13,21 @@ def _release_departed_ownership(db, team_id, account_id, email, match_email):
     """仅释放目标 Team 已无当前成员或邀请占用的账号归属。"""
     from core.storage.teams import repository as r
 
-    with db.cursor() as cur:
-        cur.execute(f"""
-            DELETE FROM {r.table('team_account_ownership')} ownership
-            WHERE ownership.team_id=%s AND ownership.account_id=%s
-              AND NOT EXISTS (SELECT 1 FROM {r.table('team_workspaces')} workspace
-                WHERE workspace.id=ownership.team_id AND workspace.manager_account_id=ownership.account_id)
-              AND NOT EXISTS (SELECT 1 FROM {r.table('team_members')} member
-                WHERE member.team_id=ownership.team_id AND member.membership_state='joined'
-                  AND (member.account_id=ownership.account_id OR (member.account_id IS NULL AND %s
-                    AND lower(btrim(COALESCE(member.email,'')))=%s)))
-              AND NOT EXISTS (SELECT 1 FROM {r.table('team_invitations')} invitation
-                WHERE invitation.team_id=ownership.team_id
-                  AND (invitation.account_id=ownership.account_id OR (invitation.account_id IS NULL AND %s
-                    AND lower(btrim(COALESCE(invitation.email_snapshot,'')))=%s))
-                  AND (invitation.active OR invitation.seat_reserved OR invitation.invitation_state='pending'
-                    OR invitation.membership_state='joined' OR invitation.execution_status=ANY(%s::text[])))
-        """, (int(team_id), int(account_id), match_email, email, match_email, email, list(r.ACTIVE_STATUSES)))
+    from core.storage.orm.team_predicates import normalized
+
+    def identity(model, email_field):
+        return or_(model.account_id == Ownership.account_id, and_(model.account_id.is_(None), match_email,
+            normalized(getattr(model, email_field)) == email))
+    manager = select(Workspace.id).where(Workspace.id == Ownership.team_id,
+        Workspace.manager_account_id == Ownership.account_id).exists()
+    member = select(Member.id).where(Member.team_id == Ownership.team_id, Member.membership_state == "joined",
+        identity(Member, "email")).exists()
+    invitation = select(Invitation.id).where(Invitation.team_id == Ownership.team_id,
+        identity(Invitation, "email_snapshot"),
+        or_(Invitation.active, Invitation.seat_reserved, Invitation.invitation_state == "pending",
+            Invitation.membership_state == "joined", Invitation.execution_status.in_(r.ACTIVE_STATUSES))).exists()
+    execute(db, delete(Ownership).where(Ownership.team_id == int(team_id), Ownership.account_id == int(account_id),
+        ~manager, ~member, ~invitation))
 
 
 def _settle_confirmed_member_departure(db, team_id, invitation):

@@ -174,12 +174,11 @@ def init() -> None:
                     CREATE INDEX IF NOT EXISTS sales_items_archive_pending_idx
                     ON {_table('sales_items')} (archive_pending, id)
                 """)
-                cur.execute(f"""
-                    INSERT INTO {_table('sales_sources')}
-                        (id, name, kind, base_url, auth_env, enabled)
-                    VALUES ('local', '本地账号', 'local', '', '', TRUE)
-                    ON CONFLICT (id) DO NOTHING
-                """)
+                from sqlalchemy.dialects.postgresql import insert
+                from core.storage.orm.domain_commands import execute
+                from core.storage.orm.domain_entities import SalesSource
+                execute(conn, insert(SalesSource).values(id="local", name="本地账号", kind="local",
+                    base_url="", auth_env="", enabled=True).on_conflict_do_nothing(index_elements=[SalesSource.id]))
         _READY_KEYS.add(key)
 
 

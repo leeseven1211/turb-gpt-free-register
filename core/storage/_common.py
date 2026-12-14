@@ -72,11 +72,12 @@ def _patch_account(acc_id: int, changes: dict, *, conn=None) -> bool:
 
 def _locked_row_by_email(conn, spec, email: str) -> dict | None:
     """在调用者事务中按不区分大小写的邮箱读取并锁定一行。"""
-    table = postgres_store.qualified(spec.name)
-    with conn.cursor() as cur:
-        cur.execute(
-            f'SELECT * FROM {table} WHERE lower("email") = lower(%s) '
-            "ORDER BY id LIMIT 1 FOR UPDATE",
-            (str(email or "").strip(),),
-        )
-        return record_store.merge_row(spec, cur.fetchone())
+    from sqlalchemy import func, select
+    from core.storage.orm.domain_commands import all_rows, columns
+    from core.storage.orm.record_entities import record_model
+
+    model = record_model(spec)
+    rows = all_rows(conn, select(*columns(model)).where(
+        func.lower(model.email) == func.lower(str(email or "").strip())
+    ).order_by(model.id).limit(1).with_for_update())
+    return record_store.merge_row(spec, rows[0]) if rows else None

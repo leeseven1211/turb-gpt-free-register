@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from typing import Any
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.query_support import PageRequest, _connect, _facet_dict, _q, _revision, _text
 from core.storage.orm.record_entities import record_model
-from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm import cleanbiz_codex as codex_expressions
 from core.storage.orm.session import orm_session
 
 
@@ -134,63 +134,18 @@ def list_codex(request: PageRequest) -> dict:
     table = _q(record_store.CODEX_CREDENTIALS)
     accounts_table = _q(record_store.ACCOUNTS)
     from_clause = _codex_account_join_sql(table, accounts_table)
-    filters = request.filters
-    where: list[str] = []
-    params: list[Any] = []
-    archived = _text(filters.get("archived")).lower()
-    if archived in {"1", "true", "yes", "only"}:
-        where.append("c.archived IS TRUE")
-    elif archived not in {"all", "include"}:
-        where.append("c.archived IS FALSE")
-    q = _text(filters.get("q"))
-    if q:
-        where.append(
-            "(c.filename ILIKE %s OR COALESCE(c.email, '') ILIKE %s "
-            f"OR COALESCE(c.account_id, '') ILIKE %s OR COALESCE({_SUB2API_ID_SQL}, '') ILIKE %s)"
-        )
-        params.extend((f"%{q}%", f"%{q}%", f"%{q}%", f"%{q}%"))
-    for key, column in (("plan", "plan"), ("oauth_status", "oauth_status")):
-        value = _text(filters.get(key)).lower()
-        if value:
-            where.append(f"LOWER(COALESCE(c.{column}, '')) = %s")
-            params.append(value)
-    status = _text(filters.get("status")).lower()
-    if status == "exported":
-        where.append(_CODEX_EXPORTED_SQL)
-    elif status == "unexported":
-        where.append(f"NOT {_CODEX_EXPORTED_SQL}")
-    account_id = _text(filters.get("account_id"))
-    if account_id:
-        where.append("COALESCE(c.account_id, '') ILIKE %s")
-        params.append(f"%{account_id}%")
-    sub2api_id = _text(filters.get("sub2api_id"))
-    if sub2api_id:
-        where.append(f"COALESCE({_SUB2API_ID_SQL}, '') = %s")
-        params.append(sub2api_id)
-    expired = _text(filters.get("expired_date"))
-    if expired:
-        where.append("LEFT(COALESCE(c.oauth_expires_at, c.data->>'expired', ''), 10) = %s")
-        params.append(expired[:10])
-    date_from = _text(filters.get("date_from"))
-    if date_from:
-        where.append("LEFT(COALESCE(c.mtime, c.updated_at), 10) >= %s")
-        params.append(date_from[:10])
-    date_to = _text(filters.get("date_to"))
-    if date_to:
-        where.append("LEFT(COALESCE(c.mtime, c.updated_at), 10) <= %s")
-        params.append(date_to[:10])
     credential = aliased(record_model(record_store.CODEX_CREDENTIALS), name='c')
     account = aliased(record_model(record_store.ACCOUNTS), name='a')
     promoted = ["id", *record_store.CODEX_CREDENTIALS.promoted]
     join = func.lower(func.btrim(func.coalesce(credential.email, ''))) == func.lower(
         func.btrim(func.coalesce(account.email, '')))
-    predicate = trusted_clause(' AND '.join(where), params) if where else True
+    conditions = codex_expressions.predicates(request.filters, credential, account)
     aggregate_statement = select(func.count().label('total'), func.max(credential.updated_at).label('latest')).select_from(
-        credential).outerjoin(account, join).where(predicate)
+        credential).outerjoin(account, join).where(*conditions)
     selected = [getattr(credential, column) for column in promoted]
     selected.extend((credential.data.op('-')('content').label('data'),
-        literal_column(_SUB2API_ID_SQL).label('sub2api_account_id')))
-    page_statement = select(*selected).outerjoin(account, join).where(predicate).order_by(
+        codex_expressions.sub2api_id(credential, account).label('sub2api_account_id')))
+    page_statement = select(*selected).outerjoin(account, join).where(*conditions).order_by(
         func.coalesce(credential.mtime, credential.updated_at).desc(), credential.id.desc()).limit(
             request.limit).offset(request.offset)
     with _connect() as conn, conn.cursor() as cur:
