@@ -1,11 +1,11 @@
 """母号移除确认后的停用成员、外部成员与本地占用回归。"""
 from datetime import timedelta
 
-from core.storage import records
 from core.storage.teams import repository as store
 from tests.support_pg import PostgresTestCase
 from tests.teams import test_storage_member_leave as leave_fixture
 from tests.storage_support import other_records
+from tests.storage_support import storage_member_remove_dbfacts1
 
 
 class TeamMemberRemoveStorageTests(PostgresTestCase):
@@ -52,14 +52,7 @@ class TeamMemberRemoveStorageTests(PostgresTestCase):
     def test_unlinked_external_member_and_completed_invitation_are_released(self):
         external = self.external()
         self.assertIsNone(external['account_id'])
-        with store.transaction() as conn:
-            invitation = store._one(conn, f"""
-                INSERT INTO {store.table('team_invitations')}
-                    (team_id,target_key,email_snapshot,invite_only,invitation_state,
-                     membership_state,execution_status,active,seat_reserved,last_verified_at)
-                VALUES (%s,'external','external@example.test',TRUE,'accepted',
-                        'joined','success',TRUE,TRUE,%s) RETURNING *
-            """, (self.team['id'], self.at))
+        invitation = storage_member_remove_dbfacts1.facts_unlinked_external_member_and_completed_invitation_are_released_1(self.at, self.team)
         result = store.apply_member_remove_receipt(
             self.team['id'], external['id'], account_id=None, remote_user_id='external-user',
             workspace_id=self.team['workspace_id'], checked_at=self.checked, task_id=123, run_id=456,
@@ -81,9 +74,7 @@ class TeamMemberRemoveStorageTests(PostgresTestCase):
 
     def test_late_receipt_preserves_newer_confirmed_membership(self):
         later = self.checked + timedelta(seconds=1)
-        with store.transaction() as conn:
-            store._one(conn, f"UPDATE {store.table('team_members')} SET last_verified_at=%s "
-                       'WHERE id=%s RETURNING id', (later, self.member['id']))
+        storage_member_remove_dbfacts1.facts_late_receipt_preserves_newer_confirmed_membership_2(self.member, later)
         result = self.apply()
         self.assertTrue(result['superseded'])
         self.assertEqual('joined', result['member']['membership_state'])
@@ -99,9 +90,7 @@ class TeamMemberRemoveStorageTests(PostgresTestCase):
             self.team['id'], self.member['id'])['membership_state'])
 
     def test_target_becoming_manager_is_preserved(self):
-        with store.transaction() as conn:
-            store._one(conn, f"UPDATE {store.table('team_workspaces')} SET manager_account_id=%s "
-                       'WHERE id=%s RETURNING id', (self.accounts[1], self.team['id']))
+        storage_member_remove_dbfacts1.facts_target_becoming_manager_is_preserved_3(self.accounts, self.team)
         with self.assertRaises(store.TeamError) as caught:
             self.apply()
         self.assertEqual('team_member_remove_manager', caught.exception.code)
@@ -168,10 +157,7 @@ class TeamMemberRemoveStorageTests(PostgresTestCase):
         invitation = self.invitation(execution='running')
         self.save_receipt('old-removal')
         self.apply()
-        with store.transaction() as conn:
-            store._one(conn, f"UPDATE {store.table('team_invitations')} "
-                       "SET membership_state='joined',last_verified_at=%s WHERE id=%s RETURNING id",
-                       (self.checked + timedelta(seconds=5), invitation['id']))
+        storage_member_remove_dbfacts1.facts_newer_join_evidence_keeps_its_occupation_after_old_remove_4(self.checked, invitation)
         settled = store.update_invitation(
             self.team['id'], invitation['id'], changes={'execution_status': 'success', 'active': False},
         )
@@ -181,14 +167,7 @@ class TeamMemberRemoveStorageTests(PostgresTestCase):
 
     def test_external_join_terminal_releases_independent_remove_occupation(self):
         member = self.external()
-        with store.transaction() as conn:
-            invitation = store._one(conn, f"""
-                INSERT INTO {store.table('team_invitations')}
-                    (team_id,target_key,email_snapshot,invite_only,invitation_state,
-                     membership_state,execution_status,active,seat_reserved,last_verified_at)
-                VALUES (%s,'external-running','external@example.test',TRUE,'accepted',
-                        'joined','running',TRUE,TRUE,%s) RETURNING *
-            """, (self.team['id'], self.at))
+        invitation = storage_member_remove_dbfacts1.facts_external_join_terminal_releases_independent_remove_occupation_5(self.at, self.team)
         self.save_receipt('external-running-remove', member_id=member['id'], account_id=None,
                           remote_user_id='external-user')
         saved = store.apply_member_remove_receipt(
