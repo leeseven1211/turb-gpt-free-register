@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, func, case, literal
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -38,11 +40,15 @@ def freeze_round(round_id: int, *, owner_id: str | None = None, fence: int | Non
         guard(cur, batch_id)
         controls = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
-            (batch_id,),
+            _mapped.select(*_mapped.columns(_mapped.Control))
+            .where(_mapped.Control.batch_id == batch_id)
+            .with_for_update(),
         )
         row = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_rounds')} WHERE id=%s FOR UPDATE", (round_id,)
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Round))
+            .where(_mapped.Round.id == round_id)
+            .with_for_update(),
         )
         if row["state"] != "preparing":
             return row
@@ -71,8 +77,9 @@ def freeze_round(round_id: int, *, owner_id: str | None = None, fence: int | Non
             return bulk_batches._cancel_preparing(cur, row)
         selected = require_row(
             cur,
-            f"SELECT * FROM {table('operation_selections')} WHERE id=%s FOR UPDATE",
-            (row["member_selection_id"],),
+            _mapped.select(*_mapped.columns(_mapped.Selection))
+            .where(_mapped.Selection.id == row["member_selection_id"])
+            .with_for_update(),
         )
         spec = dict(selected["query_spec"]["selection"])
         src = selected["query_spec"].get("source", {})
@@ -134,11 +141,19 @@ def freeze_round(round_id: int, *, owner_id: str | None = None, fence: int | Non
             if new_metrics[metric["key"]] < 0:
                 raise BulkError("projection_metrics_invalid", "重跑维度统计出现负数", 500)
 
-        cur.execute(
-            f"""UPDATE {table("operation_selection_targets")} root SET latest_requested_round_id=%s,
-          current_contribution='{{"pending_submit":1}}'::jsonb,current_projection_revision=root.current_projection_revision+1
-          FROM {table("operation_selection_targets")} member WHERE member.canonical_target_id=root.id AND member.selection_id=%s""",
-            (round_id, row["member_selection_id"]),
+        member = _mapped.aliased(_mapped.Root)
+        _mapped.operation(
+            cur,
+            update(_mapped.Root)
+            .values(
+                latest_requested_round_id=round_id,
+                current_contribution=_mapped.cast({"pending_submit": 1}, _mapped.JSONB),
+                current_projection_revision=_mapped.Root.current_projection_revision + 1,
+            )
+            .where(
+                member.canonical_target_id == _mapped.Root.id,
+                member.selection_id == row["member_selection_id"],
+            ),
         )
         observed = selected["observed_summary_revision"]
         orm_result = orm.execute(
@@ -205,11 +220,15 @@ def fail_round(
         guard(cur, identity["batch_id"])
         require_row(
             cur,
-            f"SELECT batch_id FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
-            (identity["batch_id"],),
+            _mapped.select(_mapped.Control.batch_id)
+            .where(_mapped.Control.batch_id == identity["batch_id"])
+            .with_for_update(),
         )
         row = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_rounds')} WHERE id=%s FOR UPDATE", (round_id,)
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Round))
+            .where(_mapped.Round.id == round_id)
+            .with_for_update(),
         )
         if row["state"] != "preparing":
             return False

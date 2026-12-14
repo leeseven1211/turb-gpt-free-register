@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, func
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -90,13 +92,17 @@ def freeze_selection(
             guard(cur, row["basis_batch_id"])
             basis = require_row(
                 cur,
-                f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
-                (row["basis_batch_id"],),
+                _mapped.select(*_mapped.columns(_mapped.Control))
+                .where(_mapped.Control.batch_id == row["basis_batch_id"])
+                .with_for_update(),
             )
         else:
             basis = None
         row = require_row(
-            cur, f"SELECT * FROM {table('operation_selections')} WHERE id=%s FOR UPDATE", (selection_id,)
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Selection))
+            .where(_mapped.Selection.id == selection_id)
+            .with_for_update(),
         )
         if preflight_policy is not None and row["action_key"] != "plan_check":
             raise BulkError("preflight_policy_operation_mismatch", "预检策略与操作不匹配", 422)

@@ -1,5 +1,8 @@
 """根据账号事实收口历史注册 Job、父任务及批次。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 import json
 
@@ -101,10 +104,17 @@ def reconcile_parent_registration_job(cur, job_id: int, *, account_id: int | Non
     changes = {"status": "success", "error_message": "", "completed_at": completed_at}
     if captured:
         # 捕获结算域已完成初始化，只使用当前事务，避免就绪缓存漂移后另借连接。
-        cur.execute(
-            f"""UPDATE {registration._table('registration_jobs')}
-                   SET status='success', updated_at=%s, data=data || %s::jsonb WHERE id=%s""",
-            (completed_at, common._json({"error_message": "", "completed_at": completed_at}), int(job_id)),
+        _mapped.registration(
+            cur,
+            _mapped.update(_mapped.Job)
+            .values(
+                status="success",
+                updated_at=completed_at,
+                data=_mapped.Job.data.op("||")(
+                    _mapped.cast({"error_message": "", "completed_at": completed_at}, _mapped.JSONB)
+                ),
+            )
+            .where(_mapped.Job.id == int(job_id)),
         )
     else:
         records.patch_row(records.JOBS, int(job_id), changes, conn=cur.connection)
@@ -112,7 +122,10 @@ def reconcile_parent_registration_job(cur, job_id: int, *, account_id: int | Non
 
 
 def reconcile_parent_registration_job_for_child(
-    cur, child_task_id: int, *, child_run_id: int | None = None,
+    cur,
+    child_task_id: int,
+    *,
+    child_run_id: int | None = None,
 ) -> bool:
     """同步成功补跑的原 Job、当前父任务和批次；锁争用留给周期重试。"""
     from core.storage.operations import projection, store
@@ -194,12 +207,13 @@ def reconcile_parent_registration_job_for_child(
         cur.execute("SELECT pg_try_advisory_xact_lock(%s) AS acquired", (int(batch_id),))
         if not cur.fetchone()["acquired"]:
             return False
-        cur.execute(
-            f"SELECT id FROM {store._table('operation_batches')} WHERE id=%s "
-            "FOR NO KEY UPDATE SKIP LOCKED",
-            (int(batch_id),),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Batch.id)
+            .where(_mapped.Batch.id == int(batch_id))
+            .with_for_update(key_share=True, skip_locked=True),
         )
-        if not cur.fetchone():
+        if not _mapped_result.fetchone():
             return False
 
     cur.execute(child_query + " FOR UPDATE OF child, child_run SKIP LOCKED", (int(child_task_id),))
@@ -213,12 +227,10 @@ def reconcile_parent_registration_job_for_child(
     locked_parent = cur.fetchone()
     if not locked_parent or locked_parent != parent:
         return False
-    cur.execute(
-        f"SELECT id FROM {registration._table('registration_jobs')} WHERE id=%s "
-        "FOR UPDATE SKIP LOCKED",
-        (job_id,),
+    _mapped_result = _mapped.registration(
+        cur, _mapped.select(_mapped.Job.id).where(_mapped.Job.id == job_id).with_for_update(skip_locked=True)
     )
-    if not cur.fetchone():
+    if not _mapped_result.fetchone():
         return False
     if not reconcile_parent_registration_job(
         cur, job_id, account_id=relation.get("child_account_id"),

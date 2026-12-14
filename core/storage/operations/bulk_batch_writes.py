@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import update, insert, func
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -70,8 +72,12 @@ def create_batch(
             return public_batch(previous)
         selection = require_row(
             cur,
-            f"SELECT *,expires_at<=now() AS expired FROM {table('operation_selections')} WHERE id=%s FOR UPDATE",
-            (selection_id,),
+            _mapped.select(
+                *_mapped.columns(_mapped.Selection),
+                (_mapped.Selection.expires_at <= _mapped.func.now()).label("expired"),
+            )
+            .where(_mapped.Selection.id == selection_id)
+            .with_for_update(),
         )
         if selection["status"] == "consumed":
             raise BulkError(
@@ -189,8 +195,9 @@ def materialize_targets(batch_id: int, *, limit: int = 100) -> list[dict]:
         guard(cur, batch_id)
         controls = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
-            (batch_id,),
+            _mapped.select(*_mapped.columns(_mapped.Control))
+            .where(_mapped.Control.batch_id == batch_id)
+            .with_for_update(),
         )
         cur.execute(
             f"""SELECT * FROM {table("operation_batch_rounds")} WHERE batch_id=%s AND state IN ('active','settling')

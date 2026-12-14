@@ -1,7 +1,9 @@
 """历史来源全量回填与统一任务投影不变量核验。"""
+
 from __future__ import annotations
 
 from typing import Any
+from core.storage.orm import closing_job_access as _mapped
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import common as _common
@@ -74,10 +76,13 @@ def verify() -> dict[str, Any]:
         for key, sql in queries.items():
             cur.execute(sql)
             checks[key] = int(cur.fetchone()["count"])
-        cur.execute(
-            f"SELECT COUNT(*) FROM {_common._table('registration_attempts')} WHERE target_status='email_verification_pending'"
+        result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.func.count().label("count"))
+            .select_from(_mapped.Attempt)
+            .where(_mapped.Attempt.target_status == "email_verification_pending"),
         )
-        checks["pending_email_verification_attempts"] = int(cur.fetchone()["count"])
+        checks["pending_email_verification_attempts"] = int(result.fetchone()["count"])
     ok = (
         checks["legacy_registration_jobs"] == checks["mapped_registration_runs"]
         and checks["legacy_account_tasks"] == checks["mapped_account_runs"]

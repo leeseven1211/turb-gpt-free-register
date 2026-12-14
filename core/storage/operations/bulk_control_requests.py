@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, insert, func, case, or_, BigInteger, literal
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -59,8 +61,9 @@ def request_control(
             return previous
         controls = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
-            (batch_id,),
+            _mapped.select(*_mapped.columns(_mapped.Control))
+            .where(_mapped.Control.batch_id == batch_id)
+            .with_for_update(),
         )
         if controls["control_revision"] != expected_control_revision:
             raise BulkError(

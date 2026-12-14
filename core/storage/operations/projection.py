@@ -1,5 +1,8 @@
 """统一任务投影的兼容入口、事务编排与 worker。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 import logging
 import os
@@ -265,12 +268,14 @@ def mark_registration_jobs_deleted(job_ids: Iterable[int]) -> None:
         return
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')} SET data=data || '{{"source_deleted":true}}'::jsonb
-            WHERE source_system='registration_jobs' AND source_id = ANY(%s)
-            """,
-            (ids,),
+        _mapped.operation(
+            cur,
+            _mapped.update(_mapped.Run)
+            .values(data=_mapped.Run.data.op("||")(_mapped.cast({"source_deleted": True}, _mapped.JSONB)))
+            .where(
+                _mapped.Run.source_system == "registration_jobs",
+                _mapped.any_values(_mapped.Run.source_id, ids),
+            ),
         )
 
 

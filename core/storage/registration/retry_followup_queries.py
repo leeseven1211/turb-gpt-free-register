@@ -1,5 +1,8 @@
 """注册重试后处理的候选读取与按序预锁。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 from core.storage.orm.array_predicates import array_member
 from core.storage.operations import projection_orm as orm
@@ -39,12 +42,24 @@ def _source_facts(cur, specs: list[RetryFollowup]):
     } | {int(spec.attempt["id"]) for spec in specs if spec.attempt is not None})
     attempts = {}
     if attempt_ids:
-        cur.execute(f"""SELECT * FROM {owner.registration._table('registration_attempts')}
-            WHERE id=ANY(%s) ORDER BY id FOR UPDATE""", (attempt_ids,))
-        attempts = {int(row["id"]): owner.registration._row(row) for row in cur.fetchall()}
-    cur.execute(f"""SELECT * FROM {owner.records._qualified(owner.records.JOBS)}
-        WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE""", (job_ids,))
-    sources = {int(row["id"]): owner.records.merge_row(owner.records.JOBS, row) for row in cur.fetchall()}
+        _mapped_result = _mapped.registration(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Fact))
+            .where(_mapped.any_values(_mapped.Fact.id, attempt_ids))
+            .order_by(_mapped.Fact.id)
+            .with_for_update(),
+        )
+        attempts = {int(row["id"]): owner.registration._row(row) for row in _mapped_result.fetchall()}
+    _mapped_result = _mapped.registration(
+        cur,
+        _mapped.select(*_mapped.columns(_mapped.Job))
+        .where(_mapped.any_values(_mapped.Job.id, job_ids))
+        .order_by(_mapped.Job.id)
+        .with_for_update(key_share=True),
+    )
+    sources = {
+        int(row["id"]): owner.records.merge_row(owner.records.JOBS, row) for row in _mapped_result.fetchall()
+    }
     return sources, attempts
 
 
@@ -67,25 +82,60 @@ def _read(cur, specs: list[RetryFollowup], *, locked_parent_contexts: dict[int, 
         batch_ids = sorted({int(row["batch_id"]) for row in contexts.values() if row.get("batch_id")})
         # 与注册投影一致，既有 queue/batch 锁先于 Job/账号和新子 Task。
         if batch_ids:
-            cur.execute(f"""SELECT batch_id FROM {owner.common._table('operation_projection_queue')}
-                WHERE batch_id=ANY(%s) ORDER BY batch_id FOR UPDATE""", (batch_ids,))
-            cur.fetchall()
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Queue.batch_id)
+                .where(_mapped.any_values(_mapped.Queue.batch_id, batch_ids))
+                .order_by(_mapped.Queue.batch_id)
+                .with_for_update(),
+            )
+            _mapped_result.fetchall()
             cur.execute("SELECT pg_advisory_xact_lock(id) FROM unnest(%s::bigint[]) item(id) ORDER BY id",
                         (batch_ids,))
             cur.fetchall()
-            cur.execute(f"""SELECT id FROM {owner.common._table('operation_batches')}
-                WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE""", (batch_ids,))
-            cur.fetchall()
-        cur.execute(f"""SELECT id FROM {owner.common._table('operation_runs')}
-            WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED""",
-            (sorted({parent["last_run_id"] for parent in contexts.values() if parent.get("last_run_id")}),))
-        parent_runs = {row["id"] for row in cur.fetchall()}
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Batch.id)
+                .where(_mapped.any_values(_mapped.Batch.id, batch_ids))
+                .order_by(_mapped.Batch.id)
+                .with_for_update(key_share=True),
+            )
+            _mapped_result.fetchall()
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Run.id)
+            .where(
+                _mapped.any_values(
+                    _mapped.Run.id,
+                    sorted(
+                        {parent["last_run_id"] for parent in contexts.values() if parent.get("last_run_id")}
+                    ),
+                )
+            )
+            .order_by(_mapped.Run.id)
+            .with_for_update(skip_locked=True),
+        )
+        parent_runs = {row["id"] for row in _mapped_result.fetchall()}
         # 未拿到 Run 的请求不能再抢其 Task，避免两请求拆开父锁后都判 busy。
-        cur.execute(f"""SELECT * FROM {owner.common._table('operation_tasks')}
-            WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED""",
-            (sorted(parent_id for parent_id, parent in contexts.items()
-                    if not parent.get("last_run_id") or parent["last_run_id"] in parent_runs),))
-        parent_tasks = {row["id"]: dict(row) for row in cur.fetchall()}
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Task))
+            .where(
+                _mapped.any_values(
+                    _mapped.Task.id,
+                    sorted(
+                        (
+                            parent_id
+                            for parent_id, parent in contexts.items()
+                            if not parent.get("last_run_id") or parent["last_run_id"] in parent_runs
+                        )
+                    ),
+                )
+            )
+            .order_by(_mapped.Task.id)
+            .with_for_update(skip_locked=True),
+        )
+        parent_tasks = {row["id"]: dict(row) for row in _mapped_result.fetchall()}
         for parent_id, parent in contexts.items():
             locked = parent_tasks.get(parent["id"])
             contexts[parent_id] = {**parent, **(locked or {}), "__lock_acquired": bool(locked
@@ -112,10 +162,14 @@ def _read(cur, specs: list[RetryFollowup], *, locked_parent_contexts: dict[int, 
         }
     # 区分不存在和正在被旧单项路径持有的账号；只读存在性不会反向等待业务锁。
     busy_accounts = {row["id"] for row in owner.fact_orm.rows(cur, Account, array_member(Account.id, sorted(busy_accounts)), fields=[Account.id])}
-    cur.execute(f"""SELECT * FROM {owner.common._table('operation_tasks')}
-        WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED""",
-        (sorted(row["id"] for row in existing.values()),))
-    locked_tasks = {row["id"]: dict(row) for row in cur.fetchall()}
+    _mapped_result = _mapped.operation(
+        cur,
+        _mapped.select(*_mapped.columns(_mapped.Task))
+        .where(_mapped.any_values(_mapped.Task.id, sorted((row["id"] for row in existing.values()))))
+        .order_by(_mapped.Task.id)
+        .with_for_update(skip_locked=True),
+    )
+    locked_tasks = {row["id"]: dict(row) for row in _mapped_result.fetchall()}
     for source_name, task in list(existing.items()):
         locked = locked_tasks.get(task["id"])
         if locked_parent_contexts is not None and locked and locked.get("parent_task_id") != task.get("parent_task_id"):
@@ -145,4 +199,5 @@ def _read(cur, specs: list[RetryFollowup], *, locked_parent_contexts: dict[int, 
 
 # 定义先完成，再绑定唯一门面，支持辅助模块首次导入。
 import core.storage.registration.retry_followups as owner
+
 RetryFollowup = owner.RetryFollowup

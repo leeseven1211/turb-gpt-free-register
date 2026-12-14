@@ -156,12 +156,10 @@ def request_guard(cur, kind: str, key: str) -> None:
     )
 
 
-def require_row(cur, sql: str, params=(), *, code="not_found") -> dict:
-    cur.execute(sql, params)
-    row = cur.fetchone()
-    if not row:
-        raise BulkError(code, "请求的批量资源不存在", 404)
-    return dict(row)
+def require_row(cur, statement, *, code="not_found") -> dict:
+    from core.storage.orm.bulk_commands import required
+
+    return required(cur, statement, code=code)
 
 
 def public_selection(row: dict) -> dict:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -90,12 +92,14 @@ def _retry_chunk(
     output = {}
     task_ids = sorted({int(spec["task_id"]) for spec in specs})
     with conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT * FROM {common._table("operation_tasks")}
-            WHERE id=ANY(%s) ORDER BY id FOR UPDATE""",
-            (task_ids,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Task))
+            .where(_mapped.any_values(_mapped.Task.id, task_ids))
+            .order_by(_mapped.Task.id)
+            .with_for_update(),
         )
-        tasks = {int(row["id"]): dict(row) for row in cur.fetchall()}
+        tasks = {int(row["id"]): dict(row) for row in _mapped_result.fetchall()}
         # 沿用单项 retry：Task 锁串行化新 attempt，锁后读取 latest Run。
         # 不反向锁旧 Run；普通终态/迟到事件可能正持 Run 锁等待更新 Task。
         orm_result = orm.execute(

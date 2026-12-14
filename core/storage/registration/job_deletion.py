@@ -1,5 +1,8 @@
 """清除注册任务及其日志和统一任务来源标记。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 import logging
 from typing import Any
@@ -87,16 +90,22 @@ def delete_registration_jobs_many(job_ids: list[int]) -> tuple[list[dict], list[
     jobs = postgres.qualified(record_store.JOBS.name)
     runs = postgres.qualified("registration_runs")
     with record_store.transaction() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id,status FROM {jobs} WHERE id = ANY(%s) ORDER BY id FOR UPDATE",
-            (ids,),
+        _mapped_result = _mapped.registration(
+            cur,
+            _mapped.select(_mapped.Job.id, _mapped.Job.status)
+            .where(_mapped.any_values(_mapped.Job.id, ids))
+            .order_by(_mapped.Job.id)
+            .with_for_update(),
         )
-        selected = {row["id"]: row["status"] for row in cur.fetchall()}
-        cur.execute(
-            f"SELECT job_id,status FROM {runs} WHERE job_id = ANY(%s) ORDER BY job_id FOR UPDATE",
-            (ids,),
+        selected = {row["id"]: row["status"] for row in _mapped_result.fetchall()}
+        _mapped_result = _mapped.registration(
+            cur,
+            _mapped.select(_mapped.FactRun.job_id, _mapped.FactRun.status)
+            .where(_mapped.any_values(_mapped.FactRun.job_id, ids))
+            .order_by(_mapped.FactRun.job_id)
+            .with_for_update(),
         )
-        run_statuses = {row["job_id"]: row["status"] for row in cur.fetchall()}
+        run_statuses = {row["job_id"]: row["status"] for row in _mapped_result.fetchall()}
         protected = {
             job_id for job_id, status in selected.items()
             if status in {"running", "stopping"} or run_statuses.get(job_id) == "running"
@@ -107,11 +116,18 @@ def delete_registration_jobs_many(job_ids: list[int]) -> tuple[list[dict], list[
         reason = "用户删除排队任务"
         db._cancel_queued_registration_runs(conn, pending, completed_at=completed_at, error_message=reason)
         if eligible:
-            cur.execute(
-                f"""UPDATE {runs}
-                    SET data=data || jsonb_build_object('deleted_job_id', job_id), job_id=NULL
-                    WHERE job_id = ANY(%s)""",
-                (sorted(eligible),),
+            _mapped.registration(
+                cur,
+                _mapped.update(_mapped.FactRun)
+                .values(
+                    data=_mapped.FactRun.data.op("||")(
+                        _mapped.func.jsonb_build_object(
+                            _mapped.cast("deleted_job_id", _mapped.Text), _mapped.FactRun.job_id
+                        )
+                    ),
+                    job_id=None,
+                )
+                .where(_mapped.any_values(_mapped.FactRun.job_id, sorted(eligible))),
             )
             deleted = record_store.delete_rows_where_returning(
                 record_store.JOBS, where="id = ANY(%s)", params=(sorted(eligible),), conn=conn,

@@ -1,5 +1,8 @@
 """注册重试后处理的分块建单、账号预占和来源回执提交。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 
 def _commit(cur, prepared: PreparedFollowups, rows: list[dict]) -> dict[int, dict]:
@@ -48,14 +51,44 @@ def _claim_plans(cur, rows: list[dict], output: dict) -> None:
         return
     guard, params = owner.stage_claims.stage_claim_guard("plan_check")
     now = owner.records._now()
-    cur.execute(f"""UPDATE {owner.records._qualified(owner.records.ACCOUNTS)}
-        SET plan_check_status='queued',updated_at=%s,
-            data=data || jsonb_build_object('plan_check_trigger','registration_retry_plan_check',
-                'plan_check_queued_at',%s::text,'plan_check_started_at',NULL,
-                'plan_check_deadline_at',NULL,'plan_check_completed_at',NULL,'plan_check_error',NULL)
-        WHERE id=ANY(%s) AND ({guard}) RETURNING id""",
-        (now, now, [row["account_id"] for row in plans], *params))
-    allowed = {row["id"] for row in cur.fetchall()}
+    # 时间边界继续由原入口计算，条件只改为显式映射表达式。
+    status = _mapped.Account.plan_check_status
+    queued = _mapped.Account.data["plan_check_queued_at"].astext
+    started = _mapped.Account.data["plan_check_started_at"].astext
+    deadline = _mapped.Account.data["plan_check_deadline_at"].astext
+    timestamp = lambda field: _mapped.func.coalesce(field, "").op("~")("^[0-9]{4}-")
+    available = _mapped.or_(
+        _mapped.func.coalesce(status, "").not_in(["queued", "running"]),
+        _mapped.and_(status == "queued", _mapped.or_(~timestamp(queued), queued < params[0])),
+        _mapped.and_(status == "running", _mapped.or_(~timestamp(started), started < params[1])),
+    )
+    guard = _mapped.and_(
+        available, ~_mapped.and_(status == "running", timestamp(deadline), deadline > params[2])
+    )
+    result = _mapped.registration(
+        cur,
+        _mapped.update(_mapped.Account)
+        .values(
+            plan_check_status="queued",
+            updated_at=now,
+            data=_mapped.Account.data.op("||")(
+                _mapped.cast(
+                    {
+                        "plan_check_trigger": "registration_retry_plan_check",
+                        "plan_check_queued_at": now,
+                        "plan_check_started_at": None,
+                        "plan_check_deadline_at": None,
+                        "plan_check_completed_at": None,
+                        "plan_check_error": None,
+                    },
+                    _mapped.JSONB,
+                )
+            ),
+        )
+        .where(_mapped.any_values(_mapped.Account.id, [row["account_id"] for row in plans]), guard)
+        .returning(_mapped.Account.id),
+    )
+    allowed = {row["id"] for row in result.fetchall()}
     rejected = {row["source_job_id"] for row in plans if row["account_id"] not in allowed}
     for source_id in rejected:
         output[source_id] = owner._error("该账号正在查询套餐", busy=True)
@@ -117,4 +150,5 @@ def _insert(cur, rows: list[dict]) -> None:
 
 # 定义先完成，再绑定唯一门面，支持辅助模块首次导入。
 import core.storage.registration.retry_followups as owner
+
 PreparedFollowups = owner.PreparedFollowups

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 import json
 
 from sqlalchemy import select, update, func
@@ -51,11 +53,13 @@ def _lock_inline_task_retry(cur, command_id: int) -> dict:
     """仅 HTTP 内联接缝可以不使用 Worker execution fence。"""
     from core.storage.operations import bulk_mutations as commands
 
-    cur.execute(
-        f"SELECT * FROM {commands.common._table(commands._COMMANDS)} WHERE id=%s FOR UPDATE",
-        (int(command_id),),
+    _mapped_result = _mapped.operation(
+        cur,
+        _mapped.select(*_mapped.columns(_mapped.Command))
+        .where(_mapped.Command.id == int(command_id))
+        .with_for_update(),
     )
-    row = cur.fetchone()
+    row = _mapped_result.fetchone()
     if row is None or row["operation"] != "task_center_team_retry" or row["task_id"] is not None:
         raise ValueError("inline_task_retry_command_invalid")
     return dict(row)

@@ -1,5 +1,8 @@
 """注册重试的集合建单和投影写入；沿用调用方事务。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 
 def _insert_facts(cur, plans, attempts, run_state, history, projected, batch_ids):
@@ -113,10 +116,20 @@ def _insert_facts(cur, plans, attempts, run_state, history, projected, batch_ids
         projection_requested_at=now(),projection_next_retry_at=NULL,
         projection_error=CASE WHEN b.projection_status='running' THEN b.projection_error END
       FROM dirty_batches WHERE b.id=dirty_batches.batch_id""", (payload,))
-    cur.execute(f"""UPDATE {jobs} SET data=data ||
-                  '{{"registration_dispatch_ready":true,"registration_account_task_id":null}}'::jsonb
-                  WHERE id=ANY(%s) RETURNING *""", ([row['id'] for row in inserted.values()],))
-    return {row['root_job_id']: owner.records.merge_row(owner.records.JOBS, row) for row in cur.fetchall()}
+    result = _mapped.registration(
+        cur,
+        _mapped.update(_mapped.Job)
+        .values(
+            data=_mapped.Job.data.op("||")(
+                _mapped.cast(
+                    {"registration_dispatch_ready": True, "registration_account_task_id": None}, _mapped.JSONB
+                )
+            ),
+        )
+        .where(_mapped.any_values(_mapped.Job.id, [row["id"] for row in inserted.values()]))
+        .returning(*_mapped.columns(_mapped.Job)),
+    )
+    return {row["root_job_id"]: owner.records.merge_row(owner.records.JOBS, row) for row in result.fetchall()}
 
 
 # 定义先完成，再绑定唯一门面，支持辅助模块首次导入。

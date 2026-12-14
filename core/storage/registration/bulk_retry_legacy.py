@@ -1,5 +1,8 @@
 """补齐旧注册链的本地事实，供同一批量重试事务继续使用。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 import uuid
 
@@ -100,9 +103,16 @@ def prepare(cur, plans, *, attempts, projected, batch_ids, run_state) -> None:
         JOIN {op_attempts} a ON {projection_root}=f.root
         LEFT JOIN {batches} b ON b.source_system='registration_batches' AND b.source_id=f.batch_id
         ON CONFLICT (source_system,source_id) DO NOTHING""", (payload,))
-    cur.execute(f"""UPDATE {tasks} t SET root_task_id=t.id
-        WHERE source_system='registration_chains' AND root_task_id IS NULL
-          AND source_id=ANY(%s)""", ([f"{root}:registration" for root in selected],))
+    _mapped.operation(
+        cur,
+        _mapped.update(_mapped.Task)
+        .values(root_task_id=_mapped.Task.id)
+        .where(
+            _mapped.Task.source_system == "registration_chains",
+            _mapped.Task.root_task_id.is_(None),
+            _mapped.any_values(_mapped.Task.source_id, [f"{root}:registration" for root in selected]),
+        ),
+    )
     cur.execute(f"""SELECT a.id,{projection_root} AS source_root_job_id,
                           a.target_status,t.id AS root_task_id
         FROM {op_attempts} a JOIN {tasks} t ON t.attempt_id=a.id

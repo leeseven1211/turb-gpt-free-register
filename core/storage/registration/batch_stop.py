@@ -1,5 +1,8 @@
 """注册批次本地停止标记的集合更新，运行中的资源由原 Worker 收尾。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 from core.storage import postgres, records
 
@@ -109,15 +112,30 @@ def request_stops(job_ids: list[int], *, active_job_ids: set[int], now_iso: str)
                 SELECT id,'registration_job_updated','registration_jobs','queued',now(),now()
                 FROM {common._table('operation_batches')} WHERE id=ANY(%s) ORDER BY id
                 ON CONFLICT (batch_id) DO NOTHING""", (batches,))
-            cur.execute(f"""SELECT batch_id FROM {common._table('operation_projection_queue')}
-                WHERE batch_id=ANY(%s) ORDER BY batch_id FOR UPDATE""", (batches,))
-            cur.fetchall()
-            cur.execute(f"""SELECT id FROM {common._table('operation_batches')}
-                WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE""", (batches,))
-            cur.fetchall()
-            cur.execute(f"SELECT * FROM {records._qualified(records.JOBS)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-                        (job_ids,))
-            rows = [records.merge_row(records.JOBS, row) for row in cur.fetchall()]
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Queue.batch_id)
+                .where(_mapped.any_values(_mapped.Queue.batch_id, batches))
+                .order_by(_mapped.Queue.batch_id)
+                .with_for_update(),
+            )
+            _mapped_result.fetchall()
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Batch.id)
+                .where(_mapped.any_values(_mapped.Batch.id, batches))
+                .order_by(_mapped.Batch.id)
+                .with_for_update(key_share=True),
+            )
+            _mapped_result.fetchall()
+            _mapped_result = _mapped.registration(
+                cur,
+                _mapped.select(*_mapped.columns(_mapped.Job))
+                .where(_mapped.any_values(_mapped.Job.id, job_ids))
+                .order_by(_mapped.Job.id)
+                .with_for_update(),
+            )
+            rows = [records.merge_row(records.JOBS, row) for row in _mapped_result.fetchall()]
         by_id = {int(row["id"]): row for row in rows}
         live = [ident for ident, row in by_id.items()
                 if row.get("status") in ("running", "stopping") and ident in active_job_ids]

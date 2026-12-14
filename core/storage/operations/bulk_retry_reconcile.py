@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, delete, func
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -77,20 +79,24 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
     if not observed:
         return {"batch_ids": set(), "registration_run_ids": registration_runs}
     run_ids = sorted({int(task["last_run_id"]) for task in observed.values() if task.get("last_run_id")})
-    cur.execute(
-        f"""SELECT * FROM {common._table("operation_runs")}
-        WHERE id=ANY(%s) ORDER BY id FOR UPDATE""",
-        (run_ids,),
+    _mapped_result = _mapped.operation(
+        cur,
+        _mapped.select(*_mapped.columns(_mapped.Run))
+        .where(_mapped.any_values(_mapped.Run.id, run_ids))
+        .order_by(_mapped.Run.id)
+        .with_for_update(),
     )
-    runs = {int(row["id"]): dict(row) for row in cur.fetchall()}
-    cur.execute(
-        f"""SELECT * FROM {common._table("operation_tasks")}
-        WHERE id=ANY(%s) ORDER BY id FOR UPDATE""",
-        (sorted(observed),),
+    runs = {int(row["id"]): dict(row) for row in _mapped_result.fetchall()}
+    _mapped_result = _mapped.operation(
+        cur,
+        _mapped.select(*_mapped.columns(_mapped.Task))
+        .where(_mapped.any_values(_mapped.Task.id, sorted(observed)))
+        .order_by(_mapped.Task.id)
+        .with_for_update(),
     )
     parents = {
         int(row["id"]): dict(row)
-        for row in cur.fetchall()
+        for row in _mapped_result.fetchall()
         if int(row.get("last_run_id") or 0) == int(observed[int(row["id"])].get("last_run_id") or 0)
     }
     if not parents:

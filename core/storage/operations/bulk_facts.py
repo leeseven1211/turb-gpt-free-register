@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, func, cast
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -44,20 +46,19 @@ def delete_tasks_many(task_ids: Iterable[int]) -> dict[str, Any]:
     if normalized:
         schema.init_operation_schema()
         with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                SELECT task.id, task.status, task.data,
-                       EXISTS (
-                           SELECT 1 FROM {common._table("operation_runs")} run
-                           WHERE run.task_id=task.id AND run.status IN ({common._ACTIVE_RUN_STATUS_SQL})
-                       ) AS has_active_run
-                FROM {common._table("operation_tasks")} task
-                WHERE task.id = ANY(%s)
-                ORDER BY task.id FOR UPDATE OF task
-                """,
-                (normalized,),
+            active = (
+                _mapped.select(_mapped.Run.id)
+                .where(_mapped.Run.task_id == Task.id, _mapped.Run.status.in_(common._ACTIVE_RUN_STATUSES))
+                .exists()
             )
-            rows = {row["id"]: row for row in cur.fetchall()}
+            result = orm.execute(
+                cur,
+                select(Task.id, Task.status, Task.data, active.label("has_active_run"))
+                .where(array_member(Task.id, normalized))
+                .order_by(Task.id)
+                .with_for_update(of=Task),
+            )
+            rows = {row["id"]: row for row in result.fetchall()}
             eligible = []
             for task_id in normalized:
                 row = rows.get(task_id)
@@ -104,18 +105,22 @@ def request_cancel_runs_many(run_reasons: dict[int, str]) -> dict[int, str | Non
     runs = common._table("operation_runs")
     tasks = common._table("operation_tasks")
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT id,task_id,status FROM {runs}
-                WHERE id = ANY(%s) ORDER BY id FOR UPDATE""",
-            (ids,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Run.id, _mapped.Run.task_id, _mapped.Run.status)
+            .where(_mapped.any_values(_mapped.Run.id, ids))
+            .order_by(_mapped.Run.id)
+            .with_for_update(),
         )
-        selected = {row["id"]: row for row in cur.fetchall()}
+        selected = {row["id"]: row for row in _mapped_result.fetchall()}
         if not selected:
             return dict.fromkeys(ids, "执行实例不存在")
-        cur.execute(
-            f"""SELECT id FROM {tasks}
-                WHERE id = ANY(%s) ORDER BY id FOR UPDATE""",
-            (sorted({row["task_id"] for row in selected.values()}),),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Task.id)
+            .where(_mapped.any_values(_mapped.Task.id, sorted({row["task_id"] for row in selected.values()})))
+            .order_by(_mapped.Task.id)
+            .with_for_update(),
         )
         candidates = [
             {

@@ -1,5 +1,8 @@
 """Admit validated registration retries under the same fences as the single-item path."""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 from dataclasses import dataclass
 import uuid
@@ -98,15 +101,38 @@ def admit(plans: list[RetryAdmission]) -> dict[int, tuple[dict, bool] | dict]:
             array_member(Batch.source_id, sorted({p.batch_id for p in plans if p.batch_id})), fields=[Batch.id, Batch.source_id])
         batch_ids = {row['source_id']: row['id'] for row in batch_rows}
         # The projection writer also locks queue rows before changing any projected facts.
-        cur.execute(f'SELECT batch_id FROM {queue} WHERE batch_id=ANY(%s) ORDER BY batch_id FOR UPDATE',
-                    (sorted(batch_ids.values()),))
-        cur.fetchall()
-        cur.execute(f"""SELECT * FROM {attempts}
-            WHERE source_root_job_id=ANY(%s) OR root_job_id=ANY(%s) ORDER BY id FOR UPDATE""", (roots, roots))
-        locked_attempts = {row['source_root_job_id'] or row['root_job_id']: registration._row(row)
-                           for row in cur.fetchall()}
-        cur.execute(f'SELECT * FROM {jobs} WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE', (ids,))
-        locked_jobs = {row['id']: records.merge_row(records.JOBS, row) for row in cur.fetchall()}
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Queue.batch_id)
+            .where(_mapped.any_values(_mapped.Queue.batch_id, sorted(batch_ids.values())))
+            .order_by(_mapped.Queue.batch_id)
+            .with_for_update(),
+        )
+        _mapped_result.fetchall()
+        _mapped_result = _mapped.registration(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Fact))
+            .where(
+                _mapped.or_(
+                    _mapped.any_values(_mapped.Fact.source_root_job_id, roots),
+                    _mapped.any_values(_mapped.Fact.root_job_id, roots),
+                )
+            )
+            .order_by(_mapped.Fact.id)
+            .with_for_update(),
+        )
+        locked_attempts = {
+            row["source_root_job_id"] or row["root_job_id"]: registration._row(row)
+            for row in _mapped_result.fetchall()
+        }
+        _mapped_result = _mapped.registration(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Job))
+            .where(_mapped.any_values(_mapped.Job.id, ids))
+            .order_by(_mapped.Job.id)
+            .with_for_update(key_share=True),
+        )
+        locked_jobs = {row["id"]: records.merge_row(records.JOBS, row) for row in _mapped_result.fetchall()}
         cur.execute(f"""SELECT DISTINCT ON (root_job_id) * FROM {jobs}
                        WHERE root_job_id=ANY(%s) AND status=ANY(%s) ORDER BY root_job_id,id""", (roots, list(_ACTIVE)))
         active_children = {row['root_job_id']: records.merge_row(records.JOBS, row) for row in cur.fetchall()}
@@ -137,9 +163,14 @@ def admit(plans: list[RetryAdmission]) -> dict[int, tuple[dict, bool] | dict]:
         _advisory_locks(cur, [f'registered-account:{a}' for a in addresses])
         deleted = _deleted_addresses(cur, addresses)
         account_ids = sorted({p.account_id for p in plans if p.account_id is not None})
-        cur.execute(f"""SELECT id,email,updated_at FROM {postgres.qualified(records.ACCOUNTS.name)}
-                        WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE""", (account_ids,))
-        current_accounts = {row['id']: row for row in cur.fetchall()}
+        _mapped_result = _mapped.registration(
+            cur,
+            _mapped.select(_mapped.Account.id, _mapped.Account.email, _mapped.Account.updated_at)
+            .where(_mapped.any_values(_mapped.Account.id, account_ids))
+            .order_by(_mapped.Account.id)
+            .with_for_update(key_share=True),
+        )
+        current_accounts = {row["id"]: row for row in _mapped_result.fetchall()}
         batch_ids[None] = None
 
         results = {}

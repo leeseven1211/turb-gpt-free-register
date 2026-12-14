@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -34,19 +36,28 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
             return set()
         account_ids = sorted({row["account_id"] for row in linked if row["account_id"]})
         if account_ids:
-            cur.execute(
-                f"SELECT id FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-                (account_ids,),
+            _mapped_result = _mapped.registration(
+                cur,
+                _mapped.select(_mapped.Account.id)
+                .where(_mapped.any_values(_mapped.Account.id, account_ids))
+                .order_by(_mapped.Account.id)
+                .with_for_update(),
             )
-        cur.execute(
-            f"SELECT id FROM {table('operation_tasks')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (sorted({row["task_id"] for row in linked}),),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Task.id)
+            .where(_mapped.any_values(_mapped.Task.id, sorted({row["task_id"] for row in linked})))
+            .order_by(_mapped.Task.id)
+            .with_for_update(),
         )
-        cur.execute(
-            f"SELECT id,status FROM {table('operation_runs')} WHERE id=ANY(%s) ORDER BY task_id,id FOR UPDATE",
-            (sorted({row["id"] for row in linked}),),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Run.id, _mapped.Run.status)
+            .where(_mapped.any_values(_mapped.Run.id, sorted({row["id"] for row in linked})))
+            .order_by(_mapped.Run.task_id, _mapped.Run.id)
+            .with_for_update(),
         )
-        active = {row["id"] for row in cur.fetchall() if row["status"] in ACTIVE_RUNS}
+        active = {row["id"] for row in _mapped_result.fetchall() if row["status"] in ACTIVE_RUNS}
         if not active:
             return {row["target_round_id"] for row in linked}
         selected = [{"run_id": run_id, "event_uuid": uuid.uuid4().hex} for run_id in sorted(active)]
@@ -113,17 +124,29 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
             ):
                 release.append({"account_id": run["account_id"], "queued_at": str(queued_at)})
         if release:
-            cur.execute(
-                f"""UPDATE {records._qualified(records.ACCOUNTS)} account
-                SET live_check_status='cancelled',
-                    updated_at=%s,
-                    data=account.data || jsonb_build_object(
-                        'live_check_ok',false,'live_check_error','批量任务取消未开始',
-                        'live_checked_at',now()::text)
-                FROM jsonb_to_recordset(%s::jsonb) AS item(account_id bigint,queued_at text)
-                WHERE account.id=item.account_id AND account.live_check_status='queued'
-                  AND account.data->>'live_check_queued_at'=item.queued_at
-                  AND account.data->>'live_check_trigger'='manual_bulk'""",
-                (records._now(), dumps(release)),
+            item = _mapped.recordset(release, bigint="account_id", text="queued_at")
+            _mapped.registration(
+                cur,
+                _mapped.update(_mapped.Account)
+                .values(
+                    live_check_status="cancelled",
+                    updated_at=records._now(),
+                    data=_mapped.Account.data.op("||")(
+                        _mapped.func.jsonb_build_object(
+                            _mapped.cast("live_check_ok", _mapped.Text),
+                            False,
+                            _mapped.cast("live_check_error", _mapped.Text),
+                            _mapped.cast("批量任务取消未开始", _mapped.Text),
+                            _mapped.cast("live_checked_at", _mapped.Text),
+                            _mapped.cast(_mapped.func.now(), _mapped.Text),
+                        )
+                    ),
+                )
+                .where(
+                    _mapped.Account.id == item.c.account_id,
+                    _mapped.Account.live_check_status == "queued",
+                    _mapped.Account.data["live_check_queued_at"].astext == item.c.queued_at,
+                    _mapped.Account.data["live_check_trigger"].astext == "manual_bulk",
+                ),
             )
         return {row["target_round_id"] for row in linked}

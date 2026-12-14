@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, func
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -42,8 +44,9 @@ def submit_targets(target_round_ids, submitter) -> list[dict]:
             raise runtime.BulkError("mixed_submission_batch", "一个提交事务只能处理一个批次", 422)
         context = runtime.require_row(
             cur,
-            f"SELECT * FROM {runtime.table('operation_batch_controls')} WHERE batch_id=%s FOR SHARE",
-            (batches[0],),
+            _mapped.select(*_mapped.columns(_mapped.Control))
+            .where(_mapped.Control.batch_id == batches[0])
+            .with_for_update(read=True),
         )
         if context["is_paused"]:
             return []
@@ -79,11 +82,14 @@ def submit_targets(target_round_ids, submitter) -> list[dict]:
         ]
         receipts = []
         if ready:
-            cur.execute(
-                f"SELECT id FROM {runtime.records._qualified(runtime.records.ACCOUNTS)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-                (sorted({x["account_id"] for x in ready}),),
+            _mapped_result = _mapped.registration(
+                cur,
+                _mapped.select(_mapped.Account.id)
+                .where(_mapped.any_values(_mapped.Account.id, sorted({x["account_id"] for x in ready})))
+                .order_by(_mapped.Account.id)
+                .with_for_update(),
             )
-            cur.fetchall()
+            _mapped_result.fetchall()
             context["operation_key"] = context["action_key"]
             from core.storage.operations.bulk_execution_work import execution_scope
 

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, func, case
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -58,13 +60,15 @@ def settle_control(
         guard(cur, batch_id)
         controls = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
-            (batch_id,),
+            _mapped.select(*_mapped.columns(_mapped.Control))
+            .where(_mapped.Control.batch_id == batch_id)
+            .with_for_update(),
         )
         command = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_control_commands')} WHERE id=%s FOR UPDATE",
-            (command_id,),
+            _mapped.select(*_mapped.columns(_mapped.ControlCommand))
+            .where(_mapped.ControlCommand.id == command_id)
+            .with_for_update(),
         )
         if owner_id is not None and (command["owner_id"] != owner_id or command["fence"] != fence):
             raise BulkError("lease_lost", "控制命令租约已失效")
@@ -137,14 +141,16 @@ def settle_control(
         # controls → target → 账号 → Task → Run，与准入和领域事实事务保持同一锁序。
         require_row(
             cur,
-            f"SELECT batch_id FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR SHARE",
-            (batch_id,),
+            _mapped.select(_mapped.Control.batch_id)
+            .where(_mapped.Control.batch_id == batch_id)
+            .with_for_update(read=True),
         )
         # 两个阶段之间可能被新owner接管；必须重读命令和游标，旧worker不得继续执行取消。
         command = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_control_commands')} WHERE id=%s FOR UPDATE",
-            (command_id,),
+            _mapped.select(*_mapped.columns(_mapped.ControlCommand))
+            .where(_mapped.ControlCommand.id == command_id)
+            .with_for_update(),
         )
         if owner_id is not None and (command["owner_id"] != owner_id or command["fence"] != fence):
             raise BulkError("lease_lost", "控制命令租约已失效")

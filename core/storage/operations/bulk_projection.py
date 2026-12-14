@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, func
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -54,8 +56,9 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
         guard(cur, batch_id)
         controls = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
-            (batch_id,),
+            _mapped.select(*_mapped.columns(_mapped.Control))
+            .where(_mapped.Control.batch_id == batch_id)
+            .with_for_update(),
         )
         orm_result = orm.execute(
             cur,
@@ -81,21 +84,30 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
         pairs = list(orm_result.fetchall())
         round_ids = sorted({x["round_id"] for x in pairs})
         root_ids = sorted({x["canonical_target_id"] for x in pairs})
-        cur.execute(
-            f"SELECT * FROM {table('operation_batch_rounds')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (round_ids,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Round))
+            .where(_mapped.any_values(_mapped.Round.id, round_ids))
+            .order_by(_mapped.Round.id)
+            .with_for_update(),
         )
-        rounds = {x["id"]: dict(x) for x in cur.fetchall()}
-        cur.execute(
-            f"SELECT * FROM {table('operation_selection_targets')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (root_ids,),
+        rounds = {x["id"]: dict(x) for x in _mapped_result.fetchall()}
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Root))
+            .where(_mapped.any_values(_mapped.Root.id, root_ids))
+            .order_by(_mapped.Root.id)
+            .with_for_update(),
         )
-        roots = {x["id"]: dict(x) for x in cur.fetchall()}
-        cur.execute(
-            f"SELECT * FROM {table('operation_batch_target_rounds')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (target_ids,),
+        roots = {x["id"]: dict(x) for x in _mapped_result.fetchall()}
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Target))
+            .where(_mapped.any_values(_mapped.Target.id, target_ids))
+            .order_by(_mapped.Target.id)
+            .with_for_update(),
         )
-        targets = [dict(x) for x in cur.fetchall()]
+        targets = [dict(x) for x in _mapped_result.fetchall()]
         orm_result = orm.execute(
             cur,
             select(

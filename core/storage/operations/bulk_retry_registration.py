@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, func, case, and_, or_
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_entities import (
@@ -62,12 +64,14 @@ def _enqueue_projections(cur, parents: list[dict]) -> set[int]:
             "SELECT pg_advisory_xact_lock(id) FROM unnest(%s::bigint[]) AS value(id) ORDER BY id", (chunk,)
         )
         cur.fetchall()
-        cur.execute(
-            f"""SELECT id FROM {common._table("operation_batches")}
-            WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE""",
-            (chunk,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Batch.id)
+            .where(_mapped.any_values(_mapped.Batch.id, chunk))
+            .order_by(_mapped.Batch.id)
+            .with_for_update(key_share=True),
         )
-        cur.fetchall()
+        _mapped_result.fetchall()
         orm.execute(
             cur,
             update(Batch)
@@ -147,19 +151,26 @@ def reconcile_registration_many(cur, *, child_task_ids=(), parent_run_ids=()) ->
         return set()
     batch_ids = _enqueue_projections(cur, list(parents.values()))
     for chunk in _chunks(sorted(parents)):
-        cur.execute(
-            f"SELECT id FROM {common._table('operation_runs')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (chunk,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Run.id)
+            .where(_mapped.any_values(_mapped.Run.id, chunk))
+            .order_by(_mapped.Run.id)
+            .with_for_update(),
         )
-        cur.fetchall()
+        _mapped_result.fetchall()
     locked_tasks = {}
     for chunk in _chunks(sorted({int(parent["task_id"]) for parent in parents.values()})):
-        cur.execute(
-            f"""SELECT id,last_run_id FROM {common._table("operation_tasks")}
-            WHERE id=ANY(%s) ORDER BY id FOR UPDATE""",
-            (chunk,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Task.id, _mapped.Task.last_run_id)
+            .where(_mapped.any_values(_mapped.Task.id, chunk))
+            .order_by(_mapped.Task.id)
+            .with_for_update(),
         )
-        locked_tasks.update({int(row["id"]): int(row["last_run_id"] or 0) for row in cur.fetchall()})
+        locked_tasks.update(
+            {int(row["id"]): int(row["last_run_id"] or 0) for row in _mapped_result.fetchall()}
+        )
     parents = {
         run_id: parent
         for run_id, parent in parents.items()

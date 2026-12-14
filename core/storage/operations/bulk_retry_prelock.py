@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, and_, or_
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
@@ -101,43 +103,73 @@ def prelock_selected_parents(
         ]
         batches = sorted({int(row["batch_id"]) for row in registrations if row["batch_id"]})
         if batches:
-            cur.execute(
-                f"""INSERT INTO {common._table("operation_projection_queue")}
-                    (batch_id,reason,source_system,source_id,status,requested_at,available_at)
-                SELECT id,'registration_completion','registration_completion','','queued',now(),now()
-                FROM unnest(%s::bigint[]) AS batch(id) ORDER BY id
-                ON CONFLICT(batch_id) DO NOTHING""",
-                (batches,),
+            batch = _mapped.func.unnest(batches, type_=_mapped.Batch.id.type).column_valued("id")
+            _mapped.operation(
+                cur,
+                _mapped.insert(_mapped.Queue)
+                .from_select(
+                    [
+                        "batch_id",
+                        "reason",
+                        "source_system",
+                        "source_id",
+                        "status",
+                        "requested_at",
+                        "available_at",
+                    ],
+                    _mapped.select(
+                        batch,
+                        _mapped.cast("registration_completion", _mapped.Text),
+                        _mapped.cast("registration_completion", _mapped.Text),
+                        _mapped.cast("", _mapped.Text),
+                        _mapped.cast("queued", _mapped.Text),
+                        _mapped.func.now(),
+                        _mapped.func.now(),
+                    ).order_by(batch),
+                )
+                .on_conflict_do_nothing(index_elements=[_mapped.Queue.batch_id]),
             )
-            cur.execute(
-                f"SELECT id FROM {common._table('operation_projection_queue')} WHERE batch_id=ANY(%s) ORDER BY batch_id FOR UPDATE",
-                (batches,),
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Queue.id)
+                .where(_mapped.any_values(_mapped.Queue.batch_id, batches))
+                .order_by(_mapped.Queue.batch_id)
+                .with_for_update(),
             )
-            cur.fetchall()
+            _mapped_result.fetchall()
             cur.execute(
                 "SELECT pg_advisory_xact_lock(id) FROM unnest(%s::bigint[]) AS batch(id) ORDER BY id",
                 (batches,),
             )
             cur.fetchall()
-            cur.execute(
-                f"SELECT id FROM {common._table('operation_batches')} WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE",
-                (batches,),
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Batch.id)
+                .where(_mapped.any_values(_mapped.Batch.id, batches))
+                .order_by(_mapped.Batch.id)
+                .with_for_update(key_share=True),
             )
-            cur.fetchall()
+            _mapped_result.fetchall()
         expected = {task_id: int(row.get("last_run_id") or 0) for task_id, row in parents.items()}
         run_ids = sorted({value for value in expected.values() if value})
         if run_ids:
-            cur.execute(
-                f"SELECT id FROM {common._table('operation_runs')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-                (run_ids,),
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Run.id)
+                .where(_mapped.any_values(_mapped.Run.id, run_ids))
+                .order_by(_mapped.Run.id)
+                .with_for_update(),
             )
-            cur.fetchall()
+            _mapped_result.fetchall()
         # 不等待旧单项 retry 的 Task→account 锁；冲突整波回滚重读。
-        cur.execute(
-            f"SELECT id,last_run_id FROM {common._table('operation_tasks')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED",
-            (sorted(parents),),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Task.id, _mapped.Task.last_run_id)
+            .where(_mapped.any_values(_mapped.Task.id, sorted(parents)))
+            .order_by(_mapped.Task.id)
+            .with_for_update(skip_locked=True),
         )
-        locked = {int(row["id"]): int(row.get("last_run_id") or 0) for row in cur.fetchall()}
+        locked = {int(row["id"]): int(row.get("last_run_id") or 0) for row in _mapped_result.fetchall()}
         if locked != expected:
             raise _ParentChanged()
         return expected

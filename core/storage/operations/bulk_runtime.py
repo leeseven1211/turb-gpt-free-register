@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -75,15 +77,18 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
         identity = orm_result.fetchone()
         if not identity:
             return None
-        cur.execute(
-            f"SELECT batch_id,is_paused FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR SHARE NOWAIT",
-            (identity["batch_id"],),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Control.batch_id, _mapped.Control.is_paused)
+            .where(_mapped.Control.batch_id == identity["batch_id"])
+            .with_for_update(read=True, nowait=True),
         )
-        controls = cur.fetchone()
+        controls = _mapped_result.fetchone()
         target = require_row(
             cur,
-            f"SELECT * FROM {table('operation_batch_target_rounds')} WHERE id=%s FOR UPDATE NOWAIT",
-            (identity["id"],),
+            _mapped.select(*_mapped.columns(_mapped.Target))
+            .where(_mapped.Target.id == identity["id"])
+            .with_for_update(nowait=True),
         )
         orm_result = orm.execute(cur, select(Round.control_action).where(Round.id == target["round_id"]))
         action = orm_result.fetchone()["control_action"]

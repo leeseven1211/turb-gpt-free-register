@@ -33,10 +33,12 @@ def claim_control_race(claimed_target, release_claim, control_waiting):
             raise RuntimeError("测试认领等待超时")
         return target
 
-    def observe_control(cur, query, params=()):
-        if "operation_batch_controls" in query and "FOR UPDATE" in query:
+    def observe_control(cur, statement):
+        lock = statement._for_update_arg
+        if (lock is not None and not lock.read
+                and any(table.name == "operation_batch_controls" for table in statement.get_final_froms())):
             control_waiting.set()
-        return require_original(cur, query, params)
+        return require_original(cur, statement)
 
     with patch.object(bulk, "ensure_managed_claim", side_effect=hold_claim), \
             patch.object(bulk_control, "require_row", side_effect=observe_control):

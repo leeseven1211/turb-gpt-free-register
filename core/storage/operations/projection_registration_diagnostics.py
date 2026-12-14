@@ -1,5 +1,8 @@
 """注册诊断的当前来源核验、维护与历史更正。"""
+
 from __future__ import annotations
+
+from core.storage.orm import closing_job_access as _mapped
 
 import json
 from collections.abc import Mapping
@@ -59,8 +62,13 @@ def _correct_registration_failure_projection(
 
 
 def refresh_registration_diagnostic(
-    job_id: int, *, diagnostic, expected_revision: int = 0, expected_source_token: str | None = None,
-    expected_registration_run: Mapping | None = None, conn=None,
+    job_id: int,
+    *,
+    diagnostic,
+    expected_revision: int = 0,
+    expected_source_token: str | None = None,
+    expected_registration_run: Mapping | None = None,
+    conn=None,
 ) -> dict:
     """首写终态诊断；完整注册来源已核验时也维护实际观察的后续变更。
 
@@ -69,7 +77,7 @@ def refresh_registration_diagnostic(
     """
     from core.storage.operations.diagnostics import prepare_diagnostic_cur, registration_run_source_sql
 
-    with (_common._connect() if conn is None else nullcontext(conn)) as connection, connection.cursor() as cur:
+    with _common._connect() if conn is None else nullcontext(conn) as connection, connection.cursor() as cur:
         source_run = None
         if expected_registration_run is not None:
             from core.operations.diagnostics.adapters.registration import registration_diagnostic_source
@@ -88,11 +96,15 @@ def refresh_registration_diagnostic(
                     or not isinstance(marker, dict)
                     or marker != registration_diagnostic_source(diagnostic, marker.get("driver"))):
                 return {'updated': False, 'reason': 'source_changed'}
-        cur.execute(
-            f"SELECT id,attempt_id,job_uuid,execution_id FROM {postgres_store.qualified(record_store.JOBS.name)} "
-            "WHERE id=%s FOR SHARE", (int(job_id),),
+        _mapped_result = _mapped.registration(
+            cur,
+            _mapped.select(
+                _mapped.Job.id, _mapped.Job.attempt_id, _mapped.Job.job_uuid, _mapped.Job.execution_id
+            )
+            .where(_mapped.Job.id == int(job_id))
+            .with_for_update(read=True),
         )
-        job = cur.fetchone()
+        job = _mapped_result.fetchone()
         if job is None:
             return {'updated': False, 'reason': 'source_missing'}
         if source_run is not None and (job["attempt_id"] != source_run["attempt_id"]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, insert, func
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -113,11 +115,13 @@ def create_command(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             (f"{common._schema_name()}:bulk-mutation-request:{request_key_hash}",),
         )
-        cur.execute(
-            f"SELECT * FROM {common._table(_COMMANDS)} WHERE request_key_hash=%s FOR UPDATE",
-            (request_key_hash,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Command))
+            .where(_mapped.Command.request_key_hash == request_key_hash)
+            .with_for_update(),
         )
-        prior = cur.fetchone()
+        prior = _mapped_result.fetchone()
         if prior:
             if prior["payload_hash"] != payload_hash or prior["operation"] != operation:
                 raise ValueError("idempotency_key_conflict")
@@ -175,12 +179,19 @@ def get_command(command_id: int, *, conn=None) -> dict:
 
 def _execution_fence(cur, command: Mapping[str, Any], run_id: int, execution_id: str) -> None:
     """持 Run 锁直到业务与回执共同提交，阻止旧执行覆盖新 owner。"""
-    cur.execute(
-        f"""SELECT r.status,r.execution_id,r.cancel_requested_at,r.task_id,r.data
-        FROM {common._table("operation_runs")} r WHERE id=%s FOR UPDATE""",
-        (int(run_id),),
+    _mapped_result = _mapped.operation(
+        cur,
+        _mapped.select(
+            _mapped.Run.status,
+            _mapped.Run.execution_id,
+            _mapped.Run.cancel_requested_at,
+            _mapped.Run.task_id,
+            _mapped.Run.data,
+        )
+        .where(_mapped.Run.id == int(run_id))
+        .with_for_update(),
     )
-    run = cur.fetchone()
+    run = _mapped_result.fetchone()
     if (
         run is None
         or run["execution_id"] != execution_id
@@ -259,10 +270,13 @@ def execute_chunk(
 def save_result(command_id: int, result: Mapping[str, Any], *, run_id: int, execution_id: str) -> None:
     """保存完整最终结果；通用 Run 只保存计数和命令引用。"""
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id,task_id FROM {common._table(_COMMANDS)} WHERE id=%s FOR UPDATE", (int(command_id),)
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Command.id, _mapped.Command.task_id)
+            .where(_mapped.Command.id == int(command_id))
+            .with_for_update(),
         )
-        command = cur.fetchone()
+        command = _mapped_result.fetchone()
         if command is None:
             raise LookupError("bulk_command_not_found")
         _execution_fence(cur, command, run_id, execution_id)

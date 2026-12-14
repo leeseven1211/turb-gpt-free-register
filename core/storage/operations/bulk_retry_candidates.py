@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -61,11 +63,14 @@ def _prepare_chunk(
                     busy_accounts.add(account_id)
                 else:
                     accounts[account_id] = records.merge_row(records.ACCOUNTS, row)
-        cur.execute(
-            f"SELECT * FROM {common._table('operation_tasks')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED",
-            (ids,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Task))
+            .where(_mapped.any_values(_mapped.Task.id, ids))
+            .order_by(_mapped.Task.id)
+            .with_for_update(skip_locked=True),
         )
-        tasks = {int(row["id"]): dict(row) for row in cur.fetchall()}
+        tasks = {int(row["id"]): dict(row) for row in _mapped_result.fetchall()}
         for task_id, previous_run_id in selected_parents.items():
             if task_id in tasks and int(tasks[task_id].get("last_run_id") or 0) != previous_run_id:
                 raise _ParentChanged()

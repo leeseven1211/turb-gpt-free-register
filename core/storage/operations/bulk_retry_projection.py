@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -33,12 +35,14 @@ def refresh_batches_many(cur, batch_ids) -> None:
             "SELECT pg_advisory_xact_lock(id) FROM unnest(%s::bigint[]) AS value(id) ORDER BY id", (selected,)
         )
         cur.fetchall()
-        cur.execute(
-            f"""SELECT id FROM {common._table("operation_batches")}
-            WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE""",
-            (selected,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(_mapped.Batch.id)
+            .where(_mapped.any_values(_mapped.Batch.id, selected))
+            .order_by(_mapped.Batch.id)
+            .with_for_update(key_share=True),
         )
-        existing = [int(row["id"]) for row in cur.fetchall()]
+        existing = [int(row["id"]) for row in _mapped_result.fetchall()]
         if not existing:
             continue
         cur.execute(

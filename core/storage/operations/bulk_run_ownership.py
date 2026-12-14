@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, func, case, and_, or_, cast, Text, literal
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from core.storage.orm.array_predicates import array_member
@@ -27,8 +29,9 @@ def record_managed_change(conn, target_round_id: int, *, event_kind: str = "fact
     with conn.cursor() as cur:
         target = runtime.require_row(
             cur,
-            f"SELECT * FROM {runtime.table('operation_batch_target_rounds')} WHERE id=%s FOR UPDATE",
-            (target_round_id,),
+            _mapped.select(*_mapped.columns(_mapped.Target))
+            .where(_mapped.Target.id == target_round_id)
+            .with_for_update(),
         )
         orm_result = orm.execute(
             cur,
@@ -136,11 +139,14 @@ def record_managed_changes_many(
     if not ids:
         return {}
     with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {runtime.table('operation_batch_target_rounds')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (ids,),
+        _mapped_result = _mapped.operation(
+            cur,
+            _mapped.select(*_mapped.columns(_mapped.Target))
+            .where(_mapped.any_values(_mapped.Target.id, ids))
+            .order_by(_mapped.Target.id)
+            .with_for_update(),
         )
-        targets = list(cur.fetchall())
+        targets = list(_mapped_result.fetchall())
         if len(targets) != len(ids):
             raise runtime.BulkError("managed_target_missing", "批量目标不存在", 404)
         orm_result = orm.execute(

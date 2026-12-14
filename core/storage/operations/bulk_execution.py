@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.storage.orm import closing_job_access as _mapped
+
 from sqlalchemy import select, update, cast, Text
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
@@ -71,11 +73,13 @@ def lock_run_account_then_task(conn, run_id: int, *, claim: bool) -> None:
         if identity:
             if identity.get("account_id"):
                 records.get_row(records.ACCOUNTS, int(identity["account_id"]), conn=conn, for_update=True)
-            cur.execute(
-                f"SELECT id FROM {store._table('operation_tasks')} WHERE id=%s FOR UPDATE",
-                (identity["task_id"],),
+            _mapped_result = _mapped.operation(
+                cur,
+                _mapped.select(_mapped.Task.id)
+                .where(_mapped.Task.id == identity["task_id"])
+                .with_for_update(),
             )
-            cur.fetchone()
+            _mapped_result.fetchone()
 
 
 def release_queued_refresh(conn, account_id: int, queued_at: str, checked_at: str) -> None:
@@ -168,14 +172,27 @@ def retry_target(conn, target_round_id: int) -> dict | None:
 
 def project_codex_queued(conn, changes: list[dict], now: str) -> None:
     with conn.cursor() as cur:
-        cur.execute(
-            f"""UPDATE {records._qualified(records.ACCOUNTS)} a
-          SET codex_execution_status='queued',codex_active_run_id=s.run_id,
-              codex_status=CASE WHEN a.codex_status='success' OR a.codex_credential_state IN ('valid','pending_confirmation')
-                THEN a.codex_status ELSE 'retrying' END,
-              updated_at=%s,data=a.data || %s::jsonb
-          FROM jsonb_to_recordset(%s::jsonb) s(account_id BIGINT,run_id BIGINT) WHERE a.id=s.account_id""",
-            (now, json.dumps({"updated_at": now}), json.dumps(changes)),
+        item = _mapped.recordset(changes, bigint="account_id run_id")
+        _mapped.registration(
+            cur,
+            _mapped.update(_mapped.Account)
+            .values(
+                codex_execution_status="queued",
+                codex_active_run_id=item.c.run_id,
+                codex_status=_mapped.case(
+                    (
+                        _mapped.or_(
+                            _mapped.Account.codex_status == "success",
+                            _mapped.Account.codex_credential_state.in_(["valid", "pending_confirmation"]),
+                        ),
+                        _mapped.Account.codex_status,
+                    ),
+                    else_="retrying",
+                ),
+                updated_at=now,
+                data=_mapped.Account.data.op("||")(_mapped.cast({"updated_at": now}, _mapped.JSONB)),
+            )
+            .where(_mapped.Account.id == item.c.account_id),
         )
 
 
