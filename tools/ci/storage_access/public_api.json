@@ -52,6 +52,18 @@
     "core.storage.accounts.cleanup": [
       "delete_deactivated"
     ],
+    "core.storage.accounts.codex_writes": [
+      "update_account_codex_status"
+    ],
+    "core.storage.accounts.credential_writes": [
+      "clear_account_totp_pending",
+      "mark_account_totp_disabled_for_rotation",
+      "stage_account_totp_secret",
+      "update_account_email_verification_checkpoint",
+      "update_account_password_capability",
+      "update_account_totp_secret",
+      "update_account_twofa_status"
+    ],
     "core.storage.accounts.deactivation_mail": [
       "update_many"
     ],
@@ -124,6 +136,12 @@
     "core.storage.accounts.plan_submission": [
       "queued_changes"
     ],
+    "core.storage.accounts.plan_writes": [
+      "update_account_plan_check"
+    ],
+    "core.storage.accounts.projection": [
+      "decorate_account"
+    ],
     "core.storage.accounts.promotion_offers": [
       "LEGACY_OFFER_CHECKED_FIELD",
       "LEGACY_OFFER_DURATION_FIELD",
@@ -142,11 +160,40 @@
     "core.storage.accounts.query_scope": [
       "resolve_query_scope"
     ],
+    "core.storage.accounts.record_mutations": [
+      "archive_account",
+      "archive_accounts",
+      "delete_account",
+      "delete_accounts",
+      "set_accounts_email_invalid",
+      "update_account_note",
+      "update_accounts_note"
+    ],
     "core.storage.accounts.record_reads": [
+      "count_accounts",
       "get_account"
     ],
     "core.storage.accounts.registration_provenance": [
       "fill_pending_registration_driver"
+    ],
+    "core.storage.accounts.registration_writes": [
+      "insert_account",
+      "update_account_registration_proxy"
+    ],
+    "core.storage.accounts.repository": [
+      "update_account_roxy_profile",
+      "update_account_roxy_profile_window_name"
+    ],
+    "core.storage.accounts.stage_claims": [
+      "claim_account_live_check",
+      "mark_account_plan_check_running",
+      "mark_account_plan_check_skipped",
+      "recover_interrupted_live_checks"
+    ],
+    "core.storage.accounts.token_writes": [
+      "sync_account_token_metadata",
+      "update_account_session",
+      "update_account_token_metadata"
     ],
     "core.storage.admin_repository": [
       "PageRequest",
@@ -293,6 +340,9 @@
       "cancellation_scope",
       "submission_scope"
     ],
+    "core.storage.codex.credential_writes": [
+      "delete_codex_credential"
+    ],
     "core.storage.codex.refresh_markers": [
       "MarkerGenerationChanged",
       "apply_settlement_marker",
@@ -300,6 +350,8 @@
     ],
     "core.storage.codex.repository": [
       "codex_public_row",
+      "mark_codex_exported",
+      "reset_codex_exported",
       "validate_codex_filename"
     ],
     "core.storage.codex.workspace_metadata": [
@@ -447,6 +499,49 @@
       "sources",
       "summary",
       "validate_source"
+    ],
+    "core.storage.email.pool_domain": [
+      "claim_next_domain_email",
+      "get_domain_email_by_email",
+      "list_domain_email_pool",
+      "release_domain_email",
+      "release_unconsumed_domain_email"
+    ],
+    "core.storage.email.pool_icloud_claims": [
+      "claim_next_icloud_hide_email",
+      "release_unconsumed_icloud_hide_email"
+    ],
+    "core.storage.email.pool_icloud_reads": [
+      "delete_icloud_hide_email",
+      "get_icloud_hide_email_by_email",
+      "icloud_hide_email_pool_summary",
+      "icloud_hide_email_pool_summary_by_account"
+    ],
+    "core.storage.email.pool_icloud_sync": [
+      "sync_icloud_hide_aliases"
+    ],
+    "core.storage.email.pool_lifecycle": [
+      "delete_pool_emails"
+    ],
+    "core.storage.email.pool_mailbox_sources": [
+      "claim_next_generic_api_email",
+      "claim_next_outlook",
+      "delete_generic_api_email",
+      "generic_api_email_pool_summary",
+      "get_generic_api_email_by_email",
+      "get_outlook_by_email",
+      "import_generic_api_emails",
+      "import_outlook_accounts",
+      "release_generic_api_email",
+      "release_outlook",
+      "release_unconsumed_generic_api_email",
+      "release_unconsumed_outlook"
+    ],
+    "core.storage.email.pool_material": [
+      "email_pool_secret"
+    ],
+    "core.storage.email.pool_registered_imports": [
+      "import_registered_email_accounts"
     ],
     "core.storage.email.provider_inventory": [
       "contains_domain_email"
@@ -772,6 +867,9 @@
       "recover_interrupted",
       "start_task"
     ],
+    "core.storage.operations.legacy_task_writes": [
+      "create_batch"
+    ],
     "core.storage.operations.observations": [
       "record_legacy_observation",
       "record_native_observation"
@@ -810,6 +908,7 @@
       "reconcile_all",
       "repair_stale_compatibility_projections",
       "run_projection_once",
+      "start_projection_worker",
       "stop_projection_worker",
       "sync_account_task",
       "sync_registration_job",
@@ -817,6 +916,9 @@
     ],
     "core.storage.operations.projection_contract": [
       "ProjectionQueue"
+    ],
+    "core.storage.operations.projection_registration_diagnostics": [
+      "refresh_registration_diagnostic"
     ],
     "core.storage.operations.recovery": [
       "has_active_runtime_operations",
@@ -863,13 +965,28 @@
       "retry_runtime_task",
       "terminate_run"
     ],
+    "core.storage.operations.runtime_batch_submission": [
+      "create_runtime_batch",
+      "set_runtime_batch_skipped"
+    ],
     "core.storage.operations.runtime_dependencies": [
+      "claim_task_dependency",
+      "complete_task_dependency",
       "list_ready_task_dependencies",
       "register_task_dependency"
+    ],
+    "core.storage.operations.runtime_dependency_results": [
+      "apply_task_dependency_result"
     ],
     "core.storage.operations.runtime_dispatch": [
       "get_run",
       "list_dispatchable_runs"
+    ],
+    "core.storage.operations.runtime_parents": [
+      "link_registration_setup_parent"
+    ],
+    "core.storage.operations.runtime_progress": [
+      "confirm_grizzly_sms_cancellation"
     ],
     "core.storage.operations.sales_queries": [
       "list_sales_job_rows"
@@ -880,7 +997,8 @@
       "reset_ready"
     ],
     "core.storage.operations.sentinel_checks": [
-      "active_check"
+      "active_check",
+      "request_check"
     ],
     "core.storage.operations.settlement_cleanup_queue": [
       "retry_cleanup"
@@ -910,8 +1028,11 @@
       "verify_domain"
     ],
     "core.storage.operations.store": [
+      "acquire_account_lease",
+      "cancel_pending_jobs_many",
       "cleanup_terminal_history",
       "clear_progress_snapshot_cache",
+      "delete_registration_jobs_many",
       "delete_tasks",
       "delete_tasks_many",
       "export_task_run_log",
@@ -935,6 +1056,10 @@
     "core.storage.operations.submission": [
       "SubmissionWork",
       "submission_work"
+    ],
+    "core.storage.operations.task_details": [
+      "get_run_task_links",
+      "get_task_types"
     ],
     "core.storage.operations.terminal_errors": [
       "legacy_terminal_error_fields"
@@ -1079,17 +1204,44 @@
       "auto_retry_candidates",
       "pending_jobs"
     ],
+    "core.storage.registration.job_batch_emails": [
+      "claim_registration_batch_email",
+      "count_registration_jobs_by_batch_email"
+    ],
     "core.storage.registration.job_commands": [
       "link_account_setup_task",
       "mark_dispatch_ready",
       "record_auto_retry_failure",
       "record_auto_retry_result"
     ],
+    "core.storage.registration.job_deletion": [
+      "delete_jobs"
+    ],
+    "core.storage.registration.job_progress": [
+      "JOB_PROGRESS_STAGES",
+      "update_job_progress"
+    ],
     "core.storage.registration.job_reads": [
+      "get_successful_retries_for_jobs",
+      "get_successful_retry_for_job",
+      "list_jobs",
       "list_jobs_for_stop"
     ],
+    "core.storage.registration.job_recovery": [
+      "recover_interrupted_registration_jobs"
+    ],
     "core.storage.registration.job_retry_accounts": [
+      "get_accounts_for_jobs",
       "read_retry_jobs"
+    ],
+    "core.storage.registration.job_route_progress": [
+      "begin_job_route_attempt",
+      "finish_job_progress",
+      "record_job_otp_evidence"
+    ],
+    "core.storage.registration.job_status": [
+      "cancel_pending_jobs",
+      "transition_job_status"
     ],
     "core.storage.registration.jobs": [
       "claim_job_for_execution",
@@ -1257,6 +1409,9 @@
       "TaskSchemaUnavailable",
       "readonly_task_query",
       "task_query"
+    ],
+    "core.storage.teams.account_references": [
+      "account_refs"
     ],
     "core.storage.teams.diagnostics": [
       "read_selected_runs"
