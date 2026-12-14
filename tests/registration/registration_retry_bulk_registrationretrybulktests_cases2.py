@@ -1,4 +1,6 @@
 """按场景拆分的回归用例；由原测试类组合并收集。"""
+from tests.storage_support import legacy_compatibility_probes as compat_probes
+from tests.storage_support import account_record_access
 import threading
 from unittest.mock import patch
 from core import db
@@ -15,8 +17,8 @@ from tests.storage_support import registration_retry_bulk_observer11
 
 class RegistrationRetryBulkTestsCases2:
     def test_legacy_backfill_and_retry_roll_back_together(self):
-        records.init()
-        row = db._new_job_row(
+        account_record_access.initialize_record_schema()
+        row = compat_probes.new_registration_row(
             email_source="outlook",
             email="legacy-rollback@example.test",
             batch_id="legacy-rollback",

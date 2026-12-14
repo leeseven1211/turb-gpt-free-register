@@ -1,4 +1,5 @@
 """GETs read deployed schemas, including when the database login can write."""
+from tests.storage_support import legacy_compatibility_probes as compat_probes
 import logging
 import os
 from contextlib import contextmanager
@@ -59,14 +60,14 @@ class TaskCenterReadonlyTests(PostgresTestCase):
         self.assertEqual((task_id, run_id), expected[1])
         self.assertEqual((legacy, last_run), expected[4])
         isolation.reset_cache()
-        ready = operation_schema._READY_KEY, account_task_store._READY_KEY, records._READY_KEY
+        ready = compat_probes.legacy_cache_keys()
         with fixture.reader_scope(readonly=True), self._read_sql_only():
             for (path, project), data in zip(routes, expected):
                 with self.subTest(path=path):
                     response = self.client.get(path)
                     self.assertEqual(200, response.status_code)
                     self.assertEqual(data, project(response.get_json()))
-        self.assertEqual(ready, (operation_schema._READY_KEY, account_task_store._READY_KEY, records._READY_KEY))
+        self.assertEqual(ready, compat_probes.legacy_cache_keys())
 
     def _linked_job(self):
         operation_task_store.init()

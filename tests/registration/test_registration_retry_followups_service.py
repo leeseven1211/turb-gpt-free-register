@@ -1,4 +1,6 @@
 """注册重试把不同补跑动作规划为集合，再交原生队列执行。"""
+from tests.storage_support import legacy_compatibility_probes as compat_probes
+from tests.storage_support import account_record_access
 from unittest.mock import patch
 
 from core import db
@@ -38,7 +40,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
             db.update_job(job["id"], email=email, account_id=account_id, status="partial_success")
             registration.finish_run(registration.list_runs(job["attempt_id"])[0]["id"], status="partial_success")
         else:
-            row = db._new_job_row(email_source="outlook", email=email, account_id=account_id,
+            row = compat_probes.new_registration_row(email_source="outlook", email=email, account_id=account_id,
                                   data={"config_snapshot": snapshot})
             row["status"] = "partial_success"
             job = {"id": other_records.create_registration_job( row)}
@@ -67,7 +69,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
         return results, admit.call_args.args[0]
 
     def test_mixed_actions_keep_original_data_parent_and_debug_results(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         sources = [self.source(index, action=action)
                    for index, action in enumerate(("plan_check", "codex", "twofa"), 1)]
         results, plans = self.retry(sources)
@@ -95,7 +97,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
                 self.assertEqual(source["attempt_id"], run["data"]["registration_attempt_id"])
 
     def test_legacy_unlinked_account_uses_the_same_collection_followup(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         source = self.source(1, action="codex", linked=False)
         results, plans = self.retry([source])
         self.assertTrue(results[source["id"]]["ok"], results)
@@ -103,7 +105,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
         self.assertIsNone(source.get("attempt_id"))
 
     def test_setup_terminal_retries_append_to_the_original_task(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         source = self.source(1, action="twofa")
         first, _ = self.retry([source])
         first_result = first[source["id"]]
@@ -116,7 +118,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
         self.assertEqual(2, store.get_run(second_result["run_id"])["run_no"])
 
     def test_storage_failure_returns_each_source_without_worker_wake_or_internal_details(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         source = self.source(1, action="codex")
         with (
             patch.object(codex_service, "_config_snapshot", return_value={"oauth_driver": "protocol"}),

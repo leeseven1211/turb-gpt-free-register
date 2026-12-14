@@ -1,5 +1,6 @@
 """Database-lock regressions for nested account metadata, using synthetic data."""
 from __future__ import annotations
+from tests.storage_support import legacy_compatibility_probes as compat_probes
 
 import json
 import threading
@@ -34,7 +35,7 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
         thread = threading.Thread(target=worker, daemon=True)
         observed_wait = False
         try:
-            with patch.object(db.compat_export, "schedule"):
+            with compat_probes.observe_export_schedule():
                 with account_row_lock.locked_account(account_id) as blocker:
                     thread.start()
                     # Both implementations eventually block on this row. The
@@ -103,7 +104,7 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
             if entity == "outlook":
                 raise RuntimeError("synthetic pool failure")
 
-        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(fail_pool)), patch.object(db.compat_export, "schedule") as export:
+        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(fail_pool)), compat_probes.observe_export_schedule() as export:
             with self.assertRaisesRegex(RuntimeError, "synthetic pool failure"):
                 db.update_account_totp_secret(email, "synthetic-new", setup_pending=True)
         export.assert_not_called()
@@ -172,7 +173,7 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
             account_id, "synthetic-new", {"token_expires_at": "new-expiry", "token_expired": False},
         ), patch.object(
             chatgpt_plan, "token_claims", return_value={"token_expires_at": "old-expiry", "token_expired": True},
-        ), patch.object(db.compat_export, "schedule") as export:
+        ), compat_probes.observe_export_schedule() as export:
             self.assertFalse(db.update_account_token_metadata(account_id, "synthetic-old"))
         export.assert_not_called()
         saved = record_fixtures.snapshot_account(account_id)

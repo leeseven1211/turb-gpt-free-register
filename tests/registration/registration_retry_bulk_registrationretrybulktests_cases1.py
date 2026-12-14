@@ -1,4 +1,6 @@
 """按场景拆分的回归用例；由原测试类组合并收集。"""
+from tests.storage_support import legacy_compatibility_probes as compat_probes
+from tests.storage_support import account_record_access
 import threading
 from unittest.mock import patch
 from core import db
@@ -186,10 +188,10 @@ class RegistrationRetryBulkTestsCases1:
 
 
     def test_legacy_roots_without_attempts_are_backfilled_in_the_collection_transaction(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         roots = []
         for index in range(2):
-            row = db._new_job_row(
+            row = compat_probes.new_registration_row(
                 email_source="outlook",
                 email=f"legacy-{index}@example.test",
                 batch_id="legacy-selected",

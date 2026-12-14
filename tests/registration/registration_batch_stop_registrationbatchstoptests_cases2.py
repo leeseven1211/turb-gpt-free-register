@@ -1,4 +1,6 @@
 """按场景拆分的回归用例；由原测试类组合并收集。"""
+from tests.storage_support import legacy_compatibility_probes as compat_probes
+from tests.storage_support import account_record_access
 
 from threading import Event
 import threading
@@ -96,10 +98,10 @@ class RegistrationBatchStopTestsCases2:
         from core.storage import records, registration
         from core.storage.operations import store
 
-        records.init()
+        account_record_access.initialize_record_schema()
         sources = []
         for index in range(2):
-            row = db._new_job_row(
+            row = compat_probes.new_registration_row(
                 email_source="outlook",
                 email=f"unprojected-stop-{index}@example.test",
                 batch_id="unprojected-stop",
@@ -139,8 +141,8 @@ class RegistrationBatchStopTestsCases2:
         from core.storage.operations import common
         from core.storage.registration import batch_stop_projection
 
-        records.init()
-        row = db._new_job_row(
+        account_record_access.initialize_record_schema()
+        row = compat_probes.new_registration_row(
             email_source="outlook", email="unprojected-rollback@example.test", batch_id="unprojected-stop-rollback"
         )
         row["status"] = "running"
@@ -169,7 +171,7 @@ class RegistrationBatchStopTestsCases2:
         from core.storage import records, registration
         from core.storage.operations import store
 
-        records.init()
+        account_record_access.initialize_record_schema()
         account_id = team_registration_records.create_account(
             {
                 "email": "unprojected-account@example.test",
@@ -177,7 +179,7 @@ class RegistrationBatchStopTestsCases2:
                 "codex_status": "failed",
             }
         )
-        row = db._new_job_row(
+        row = compat_probes.new_registration_row(
             email_source="outlook",
             email="unprojected-account@example.test",
             account_id=account_id,
@@ -199,8 +201,8 @@ class RegistrationBatchStopTestsCases2:
         from core.storage import records
         from core.storage.operations import store
 
-        records.init()
-        root = db._new_job_row(
+        account_record_access.initialize_record_schema()
+        root = compat_probes.new_registration_row(
             email_source="outlook", email="large-unprojected@example.test", batch_id="large-unprojected"
         )
         root.update(status="stopped")
@@ -237,7 +239,7 @@ class RegistrationBatchStopTestsCases2:
         from core.storage.operations import common
 
         self._batch("existing-batch-before-unprojected")
-        row = db._new_job_row(
+        row = compat_probes.new_registration_row(
             email_source="outlook",
             email="prelock-unprojected@example.test",
             batch_id="existing-batch-before-unprojected",

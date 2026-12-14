@@ -1,5 +1,7 @@
 """历史停止补投影与原单项投影器的事实对照。"""
 from __future__ import annotations
+from tests.storage_support import legacy_compatibility_probes as compat_probes
+from tests.storage_support import account_record_access
 
 from core import db
 from core.registration import service
@@ -13,12 +15,12 @@ from tests.storage_support import batch_stop_projection_compat_facts as db_facts
 
 class BatchStopProjectionCompatibilityTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         store.reset_ready()
         store.init()
 
     def _source(self, *, email, batch_id, **changes):
-        row = db._new_job_row(email_source="outlook", email=email, batch_id=batch_id)
+        row = compat_probes.new_registration_row(email_source="outlook", email=email, batch_id=batch_id)
         row.update(status="running", **changes)
         ident = other_records.create_registration_job( row)
         return other_records.snapshot_registration_job( ident)
