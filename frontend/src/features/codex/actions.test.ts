@@ -1,3 +1,4 @@
+import {Blob as NodeBlob} from 'node:buffer';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ref} from 'vue';
 import {createCodexActions, type CodexAction} from './actions';
@@ -126,6 +127,9 @@ describe('confirmation and submission boundaries', () => {
 });
 
 describe('download actions', () => {
+  // Node 24 的 Response.blob() 使用全局构造器，jsdom 的 Blob 缺少 text()。
+  beforeEach(() => {vi.stubGlobal('Blob', NodeBlob);});
+
   it.each(['download', 'downloadCpa'] as const)('%s triggers one native save and releases its object URL', async (action) => {
     vi.useFakeTimers(); const create = vi.fn().mockReturnValue('blob:test'), revoke = vi.fn();
     vi.stubGlobal('URL', class extends URL {static createObjectURL = create; static revokeObjectURL = revoke;});

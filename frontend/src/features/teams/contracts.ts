@@ -120,7 +120,7 @@ export interface AccountsJoinRequestPayload {
 /** 宿主导航只传显示所需上下文，不作为后端 TeamDTO 使用。 */
 export interface TeamsHostCallbacks {
   notify(message: string): void;
-  formatDateTime(value: string | null | undefined): string;
+  formatDateTime: (value: string | null | undefined) => string;
   openTask(taskId: TeamDecimalId, runId?: TeamDecimalId | null): void;
   openTasksForTeam(teamId: TeamDecimalId, teamName?: string): void;
   openAccountDetail(accountId: TeamDecimalId): void;

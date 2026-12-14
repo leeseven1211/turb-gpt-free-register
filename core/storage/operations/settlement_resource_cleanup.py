@@ -1,10 +1,10 @@
 """结算后的精确资源核验和释放。"""
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from core.storage.operations import common as _common
 from core.storage.operations.settlement_identity import _protocol
+from core.storage.operations.settlement_run_log import append_log_once
 from core.storage.operations.settlement_write_fences import _lock_origin, _lock_original_managed_target, _permit_fence
 
 
@@ -117,24 +117,7 @@ def _execute_cleanup(job, *, domain, deadline=None):
     payload = _common._decode(job['payload']) or {}
     kind = str(job['action_kind'])
     if kind == 'run_log':
-        from core.operations import run_log
-        import fcntl
-        path = run_log.resolve_path(payload['log_file'], for_write=True)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Exact event identity is the idempotency key. Hold the same file lock
-        # across verification and append, including across cleanup processes.
-        with run_log._LOCK, path.open('a+', encoding='utf-8') as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            handle.seek(0)
-            for line in handle:
-                try:
-                    record = json.loads(line)
-                except (ValueError, TypeError):
-                    continue
-                if record.get('event_uuid') == payload['event_uuid']:
-                    return
-            if not run_log.append(**payload):
-                raise RuntimeError('run_log_append_unconfirmed')
+        append_log_once(job, payload, _common._decode(job.get('disposition')))
     elif kind == 'dependency_ready':
         from core.storage.operations import runtime
         from core.operations import task_gateway

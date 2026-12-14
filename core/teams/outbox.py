@@ -1,4 +1,4 @@
-"""Team 出站事件投递、恢复入口与循环任务。"""
+"""Team 出站事件投递、启动恢复和历史排队任务收尾。"""
 from __future__ import annotations
 
 import logging
@@ -40,7 +40,7 @@ def _attach_outbox_result(kind: str, payload: Mapping, submitted: Mapping, *, co
                                              "execution_status": "queued"}, conn=conn)
 
 
-def process_pending_outbox(*, limit: int = 100) -> int:
+def process_pending_outbox(*, limit: int = 100, admitted=None) -> int:
     """按准确租约消费，重复投递只复用原 Task/Run，不另建调度线程。"""
     store = execution_common._store()
     processed = 0
@@ -48,6 +48,9 @@ def process_pending_outbox(*, limit: int = 100) -> int:
     if observation is not None:
         observation["observed"] = True
     for event in store.claim_outbox(limit=limit, kinds=list(_OUTBOX_KINDS)):
+        if admitted is not None and not admitted():
+            # 未处理的已领取事件由原租约超时后接管，不在失去执行权后继续写入。
+            break
         if observation is not None:
             observation["claimed_count"] += 1
         try:
@@ -80,25 +83,17 @@ def process_pending_outbox(*, limit: int = 100) -> int:
     return processed
 
 
-def ensure_outbox_drain() -> dict:
-    """唯一的持久扫描 Run 在共享 dispatcher 内短时消费并延后重入。"""
-    submitted = submission.enqueue_operation(None, "team_outbox_drain", {
-        "source_id": "team:outbox-drain:v1", "request_key": "team-outbox-drain-v1",
-    })
-    run = execution_common._operations().get_run(submitted["run_id"]) or {}
-    if run.get("status") not in execution_common._ACTIVE:
-        retry = execution_common._operations().retry_runtime_task(
-            submitted["task_id"], trigger="startup_recovery",
-            expected_previous_run_id=submitted["run_id"],
-        )
-        submitted["run_id"] = retry["id"]
-    gateway.notify_dispatch()
-    return submitted
-
-
 def wake_outbox() -> None:
-    """写请求提交后的轻量唤醒，不在 HTTP 中访问远端或遍历目标。"""
-    ensure_outbox_drain()
+    """兼容已有调用方，显式唤醒也不创建业务任务。"""
+    from core.storage.teams.notifications import signal_change
+    with execution_common._store().transaction() as conn:
+        signal_change(conn)
+
+
+def ensure_outbox_drain() -> dict:
+    """兼容旧入口。旧任务只由原调度器接管一次。"""
+    wake_outbox()
+    return {"accepted": True, "reused": True}
 
 
 def recover_pending(runtime_logger=None) -> int:
@@ -106,7 +101,6 @@ def recover_pending(runtime_logger=None) -> int:
     store.init()
     execution_recovery.reconcile_execution_projections(recover=True)
     processed = process_pending_outbox()
-    ensure_outbox_drain()
     if runtime_logger is not None:
         runtime_logger.info("Team 持久任务恢复完成：outbox=%s", processed)
     return processed
@@ -136,4 +130,7 @@ def _drain(context):
                      message="本轮 Team 出站事件已处理完成" if observation["claimed_count"] else "本轮没有待投递 Team 事件，任务投影恢复已完成", detail=observation)
     else:
         report_phase(context.report, stage="dispatch", message="本轮投递未提供可确认的过程观察")
-    return context.defer(delay_seconds=execution_common._WAIT_SECONDS, reason="waiting_remote", stage="dispatch")
+    # 历史常驻 Run 在升级后只收尾一次。未完成事件仍留在持久队列。
+    if observation["failed_count"]:
+        return gateway.OperationResult("partial_success", observation, "未投递的事件已交给后台重试")
+    return gateway.OperationResult.success(observation, message="Team 出站维护已交接")

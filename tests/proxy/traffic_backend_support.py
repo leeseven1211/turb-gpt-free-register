@@ -31,7 +31,8 @@ class ProxyTrafficCase(PostgresTestCase):
         endpoint="10.20.30.40:8080",
         exit_ip="203.0.113.41",
     ):
-        now = datetime.now()
+        # 租约字段保存无时区的北京时间，测试机的本地时区可能是 UTC。
+        now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
         proxy_lease_store.reserve_pending(
             lease_id=lease_id,
             provider="1024proxy",

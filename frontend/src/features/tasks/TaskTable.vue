@@ -4,6 +4,7 @@ import {useColumnWidths} from '../../shared/useColumnWidths';
 import {emptyFilters, type Facets, type OperationTask, type TaskAction, type TaskFilters, type TaskId} from '../../api/tasks';
 import TaskColumnFilter from './TaskColumnFilter.vue';
 import {filterColumns} from './filterDefinitions';
+import MobileListTools from '../../components/MobileListTools.vue';
 import ListCell from '../../components/ListCell.vue';
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import TableState from '../../components/TableState.vue';
@@ -34,7 +35,9 @@ function batchRound(task: OperationTask) { return String(task.bulk_round_id || r
 defineExpose({resetColumns});
 </script>
 <template>
-  <div class="ui-table-scroll tc-table-scroll" tabindex="0" aria-label="任务列表，可横向滚动" :aria-busy="loading">
+  <MobileListTools :breakpoint="680" label="全选当前页任务" :checked="allChecked" :indeterminate="partial"
+    :disabled="!items.length" @change="emit('selectPage', $event)" />
+  <div data-list-scroll class="ui-table-scroll tc-table-scroll" tabindex="0" aria-label="任务列表，可横向滚动" :aria-busy="loading">
     <table class="ui-table ui-table--sticky-end ui-table--cards tc-table" :style="{'--ui-table-width': `${widths.reduce((sum, n) => sum + n, 0)}px`}">
       <caption class="ui-sr-only">任务中心列表，选择任务可批量操作</caption>
       <colgroup><col v-for="(width, index) in widths" :key="index" :style="{width: `${width}px`}"></colgroup>

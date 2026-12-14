@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 REQUIRED_COMPONENTS = (
-    'settlement',
+    'settlement', 'team_maintenance',
     'registration_dispatcher', 'operation_dispatcher', 'dependency_dispatcher',
     'projection_worker', 'bulk_workers', 'bulk_mutations', 'butler_import_dispatcher',
     'config_observer', 'deactivation_scanner', 'at_refresher', 'codex_refresher',

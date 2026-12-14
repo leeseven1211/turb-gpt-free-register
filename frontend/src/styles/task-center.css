@@ -34,9 +34,10 @@
 .tc-feedback {max-height:min(18dvh, 8rem);overflow:auto}
 
 /* 矮窗口内让工具栏、列表和分页一起滚动；窄屏分页换行时需要更多垂直空间。 */
-@media(max-height:420px),(max-width:680px) and (max-height:520px) {
+@media(max-height:460px),(max-width:680px) and (max-height:600px) {
   #task-center-root>.tc-root {overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}
-  .tc-workspace,.tc-table-scroll {flex:0 0 auto}
+  .tc-root .tc-workspace,.tc-workspace .tc-table-scroll {flex:0 0 auto;overflow-y:visible}
+  .tc-root .tc-workspace {overflow:visible}
   .tc-feedback {max-height:none;overflow:visible}
 }
 

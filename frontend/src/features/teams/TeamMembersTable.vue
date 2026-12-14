@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import MobileListTools from '../../components/MobileListTools.vue';
 import TableState from '../../components/TableState.vue';
+import { useTeamTableTools } from './useTeamTableTools';
 import { useColumnWidths } from '../../shared/useColumnWidths';
 import { canChangeTeamMemberRole, teamMemberLeaveReason, type TeamDTO, type TeamDecimalId, type TeamMemberDTO, type TeamFacets, type TeamsHostCallbacks } from './contracts';
 import TeamMembersFilters from './TeamMembersFilters.vue';
@@ -13,12 +15,13 @@ import {
 } from './statusLabels';
 
 
-defineProps<{
+const props = defineProps<{
   items: TeamMemberDTO[]; team?: TeamDTO | null; filters: TeamMemberFilters; facets: TeamFacets;
   selectedIds: Set<TeamDecimalId>; visible: boolean; openFilter: string | null; loading: boolean; error: string;
   selectableCount: number; pageSelected: boolean; pageIndeterminate: boolean; isFiltered: boolean;
   formatDateTime: TeamsHostCallbacks['formatDateTime'];
 }>();
+const { mobileFilters, selection } = useTeamTableTools(props, '全选当前页可调整角色的成员', () => props.loading || !props.selectableCount);
 const emit = defineEmits<{
   'select-page': [checked: boolean]; select: [member: TeamMemberDTO, checked: boolean];
   linked: [value: 'all' | 'linked' | 'unlinked']; role: [value: string]; membership: [value: string];
@@ -38,6 +41,9 @@ function badgeClass(tone: BadgeTone): string {
 
 </script>
 <template>
+<MobileListTools :breakpoint="680" v-bind="selection" @change="emit('select-page', $event)">
+  <div ref="mobileFilters" style="display: contents"></div>
+</MobileListTools>
 <div class="ui-table-wrap ui-table-scroll" tabindex="0" aria-label="成员表格，可横向滚动" :aria-busy="loading">
   <table class="ui-table ui-table--sticky-end ui-table--cards" :style="{ '--ui-table-width': `${tableWidth}px` }">
     <caption class="ui-sr-only">工作区已同步成员列表</caption>
@@ -45,7 +51,7 @@ function badgeClass(tone: BadgeTone): string {
       <col v-for="(width, idx) in widths" :key="idx" :style="{ width: `${width}px` }" />
     </colgroup>
     <TeamMembersFilters :filters="filters" :facets="facets" :visible="visible" :open-filter="openFilter"
-      :loading="loading" :selectable-count="selectableCount" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate"
+      :selection="selection" :mobile-filters="mobileFilters"
       @select-page="emit('select-page', $event)" @linked="emit('linked', $event)" @role="emit('role', $event)"
       @membership="emit('membership', $event)" @filter="emit('filter', $event)" @resize="resize" @nudge="resizeWithKeyboard" />
 

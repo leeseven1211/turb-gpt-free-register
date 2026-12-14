@@ -25,6 +25,12 @@ python3 tools/deploy.py "$target" --check
 
 核对 Oracle 两个 PID 可在目标机执行 `systemctl show turb-oracle-web.service turb-oracle-worker.service -p Id -p MainPID -p WorkingDirectory`。启动日志按本次启动时间从对应单元的 journal 读取。本机用 `launchctl list com.leeseven.turb-console-webui` 和 `launchctl list com.leeseven.turb-console-worker` 核对 PID。
 
+### Team 维护验收
+
+核对 `runtime_workers.status.components.team_maintenance` 中的 `alive`、`listening`、`checks`、`idle_checks`、`processed`、`reconciled` 和 `failures`。计数随 Worker 重启重置。监听短时不可用时仍会定时核对。若失败数持续增长，检查本次 Worker 日志、数据库连通性和待投递事件的到期时间。不要在生产库手动改写租约、任务状态或历史回执。
+
+切换时已排队的旧轮询任务允许正常收尾一次。确认其停止重新入队后，在无 Team 业务及恢复工作的窗口观察至少两个核对周期，空闲计数应增加，旧轮询任务的运行事件和执行许可数量应保持不变。真实业务验收分别核对新事件投递、终态同步和中断恢复。详见[后台投递与状态核对](../architecture/business-logic.md#team-后台投递与状态核对)。
+
 ## 新建实例或更换服务单元
 
 - Oracle 从独立空库开始，使用独立 `TURB_MAIL_CONSUMER_ID` 和加密主密钥。仅使用协议驱动时设置 `TURB_BROWSER_ENABLED=false`。使用 711Proxy IP 白名单的实例还需登记新服务器出口。保留现有 [Nginx 站点](../../deploy/nginx/turb.leeseven.com.conf)及备份服务。

@@ -100,9 +100,9 @@ class TeamHandlerPhaseReportingTests(PostgresTestCase):
         self.assertEqual(["running", "success"], self.states(task, "state_check"))
         self.assertIn("success", self.states(task, "dispatch"))
 
-    def test_outbox_drain_reports_actual_round_before_deferral(self):
+    def test_legacy_outbox_drain_reports_once_and_finishes(self):
         submitted = self.execution.enqueue_operation(None, "team_outbox_drain", {"request_key": "phase-drain"})
         result = self.run_task("team_outbox_drain", submitted["run_id"])
-        self.assertEqual("deferred", result["status"])
+        self.assertEqual("success", result["status"])
         task = operations.get_task(submitted["task_id"])
         self.assertEqual(["running", "skipped"], self.states(task, "dispatch"))

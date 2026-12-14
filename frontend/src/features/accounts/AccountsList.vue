@@ -10,6 +10,7 @@ import {accountFilters,filterChips,type AccountFilterField} from './filterDefini
 import type {AccountPresentation,AccountsCallbacks} from './presentation';
 import {useAccounts} from './useAccounts';
 import './accounts.css';
+import './accounts-mobile.css';
 const props=defineProps<{adapter:AccountQueryAdapter;api:AccountsReadApi;presentation:AccountPresentation;callbacks:AccountsCallbacks}>();
 const list=useAccounts(props.adapter,props.api);
 const {query,items,facets,searchTerms,total,page,size,pages,selected,loading,error,visible,invalidSearch,draftSearch,stale,pageSelected,pageIndeterminate}=list;

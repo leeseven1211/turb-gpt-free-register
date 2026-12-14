@@ -1,17 +1,20 @@
 <script setup lang="ts">
+import MobileListTools from '../../components/MobileListTools.vue';
 import TableState from '../../components/TableState.vue';
+import { useTeamTableTools } from './useTeamTableTools';
 import { useColumnWidths } from '../../shared/useColumnWidths';
 import type { TeamDecimalId, TeamInvitationDTO, TeamsHostCallbacks } from './contracts';
 import type { TeamInvitationFacets, TeamInvitationFilters } from '../../api/teams/invitationRead';
 import TeamInvitationsFilters from './TeamInvitationsFilters.vue';
 import TeamInvitationRow from './TeamInvitationRow.vue';
 
-defineProps<{
+const props = defineProps<{
   items: TeamInvitationDTO[]; filters: TeamInvitationFilters; facets: TeamInvitationFacets;
   selectedIds: Set<TeamDecimalId>; actingIds: Set<TeamDecimalId>;
   loading: boolean; error: string; isFiltered: boolean; visible: boolean; openFilter: string | null;
   pageSelected: boolean; pageIndeterminate: boolean; formatDateTime: TeamsHostCallbacks['formatDateTime'];
 }>();
+const { mobileFilters, selection } = useTeamTableTools(props, '全选当前页邀请记录', () => !props.items.length);
 const emit = defineEmits<{
   'select-page': [checked: boolean]; filter: [value: string | null];
   business: [field: 'invitationState' | 'membershipState', value: string];
@@ -30,6 +33,9 @@ const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidth
 
 </script>
 <template>
+  <MobileListTools :breakpoint="680" v-bind="selection" @change="emit('select-page', $event)">
+    <div ref="mobileFilters" style="display: contents"></div>
+  </MobileListTools>
   <div class="ui-table-wrap ui-table-scroll" tabindex="0" aria-label="邀请与入组表格，可横向滚动" :aria-busy="loading">
     <table class="ui-table ui-table--sticky-end ui-table--cards" :style="{ '--ui-table-width': `${tableWidth}px` }">
       <caption class="ui-sr-only">工作区邀请记录与入组状态（严格六列）</caption>
@@ -37,7 +43,7 @@ const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidth
         <col v-for="(width, idx) in widths" :key="idx" :style="{ width: `${width}px` }" />
       </colgroup>
       <TeamInvitationsFilters :filters="filters" :facets="facets" :visible="visible" :open-filter="openFilter"
-        :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :empty="!items.length"
+        :selection="selection" :mobile-filters="mobileFilters"
         @select-page="emit('select-page', $event)" @filter="emit('filter', $event)"
         @business="(field, value) => emit('business', field, value)" @execution="(field, value) => emit('execution', field, value)"
         @clear-business="emit('clear-business')" @clear-execution="emit('clear-execution')" @resize="resize" @nudge="resizeWithKeyboard" />

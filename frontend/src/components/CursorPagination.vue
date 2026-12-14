@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {usePageScroll} from '../shared/usePageScroll';
+const {pager, toStart} = usePageScroll();
 const props = withDefaults(defineProps<{
   hasPrevious: boolean;
   nextCursor: string | null;
@@ -8,12 +10,12 @@ const props = withDefaults(defineProps<{
   label?: string;
 }>(), {busy: false, hasCursor: false, label: '列表分页'});
 const emit = defineEmits<{previous: []; next: []; first: []}>();
-function previous() {if (!props.busy && props.hasPrevious) emit('previous');}
-function next() {if (!props.busy && props.nextCursor) emit('next');}
-function first() {if (!props.busy && props.hasCursor) emit('first');}
+function previous() {if (!props.busy && props.hasPrevious) {toStart(); emit('previous');}}
+function next() {if (!props.busy && props.nextCursor) {toStart(); emit('next');}}
+function first() {if (!props.busy && props.hasCursor) {toStart(); emit('first');}}
 </script>
 <template>
-  <nav class="cursor-pagination" :aria-label="label" :aria-busy="busy">
+  <nav ref="pager" class="cursor-pagination" :aria-label="label" :aria-busy="busy">
     <div class="cursor-pagination__layout">
       <span class="cursor-pagination__count" aria-live="polite">本页 {{ itemCount }} 个</span>
       <div class="cursor-pagination__actions">

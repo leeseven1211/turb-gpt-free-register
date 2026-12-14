@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {usePageScroll} from '../shared/usePageScroll';
 import {computed, ref, watch} from 'vue';
 
 const props = withDefaults(defineProps<{
@@ -12,6 +13,7 @@ const props = withDefaults(defineProps<{
   pageSizes?: number[];
 }>(), {busy: false, label: '列表分页', pageSizes: () => [20, 50, 100]});
 const emit = defineEmits<{'update:page': [number]; 'update:size': [number]}>();
+const {pager} = usePageScroll(() => `${props.page}:${props.size}`);
 const count = computed(() => Math.max(0, Math.floor(props.total) || 0));
 const pageSize = computed(() => Math.max(1, Math.floor(props.size) || 1));
 const pageCount = computed(() => Math.max(1, Math.floor(props.pages || Math.ceil(count.value / pageSize.value)) || 1));
@@ -53,7 +55,7 @@ function changeSize(event: Event) {
 }
 </script>
 <template>
-  <nav class="tc-pagination list-pagination" :class="{'list-pagination--compact': compact}" :aria-label="label" :aria-busy="busy">
+  <nav ref="pager" class="tc-pagination list-pagination" :class="{'list-pagination--compact': compact}" :aria-label="label" :aria-busy="busy">
     <div class="list-pagination__layout">
     <div class="list-pagination__controls">
       <div class="list-pagination__pages">

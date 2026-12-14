@@ -168,7 +168,6 @@ repair_stale_compatibility_projections = _projection.repair_stale_compatibility_
 _correct_registration_failure_projection = _projection._correct_registration_failure_projection
 sync_registration_job = _projection.sync_registration_job
 refresh_registration_diagnostic = _projection.refresh_registration_diagnostic
-sync_account_task = _projection.sync_account_task
 mark_registration_jobs_deleted = _projection.mark_registration_jobs_deleted
 verify = _projection.verify
 _finish_deactivated_before_execution = _runtime._finish_deactivated_before_execution
@@ -219,6 +218,11 @@ has_active_runtime_operations = _recovery.has_active_runtime_operations
 list_active_runtime_recovery_exclusions = _recovery.list_active_runtime_recovery_exclusions
 list_reconciliation_accounts = _recovery.list_reconciliation_accounts
 recover_interrupted_runtime_runs = _recovery.recover_interrupted_runtime_runs
+
+
+def sync_account_task(task_id: int, *, diagnostic: Mapping | None = None) -> None:
+    """调用时解析投影入口，由投影事务保存任务和诊断。"""
+    return _projection.sync_account_task(task_id, diagnostic=diagnostic)
 
 
 def delete_tasks_many(task_ids: Iterable[int]) -> dict[str, Any]:

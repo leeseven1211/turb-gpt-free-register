@@ -136,7 +136,8 @@ def test_outbox_round_never_reports_success_when_any_delivery_is_released_for_re
         patch.object(outbox.gateway, "notify_dispatch"),
     ):
         result = outbox._drain(context)
-    assert result == {"status": "deferred"}
+    assert result.status == "partial_success"
+    assert result.summary["failed_count"] == failures
     assert [value for kind, value in trace if kind == "enqueue"] == [0, 1]
     assert [value for kind, value in trace if kind == "retry"] == list(range(failures))
     assert [event.get("state") for event in events if event.get("stage") == "dispatch"] == ["running", "failed"]

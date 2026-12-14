@@ -13,6 +13,14 @@
 | 校验契约生成物、经典宿主资源和类型，构建到 `webui/static/task-center/` | `npm run build` |
 | 运行单个行为测试文件 | `npm test -- <测试文件路径>` |
 
+## 共用筛选和列表
+
+- [ChoiceSurface](src/components/ChoiceSurface.vue) 在触屏或窄屏上使用底部对话框，在桌面上使用锚定浮层。[FilterPopover](src/components/FilterPopover.vue) 负责列筛选标题、触发器和关闭。业务页持有已提交查询、草稿和选中范围。需要显式应用的筛选只在用户确认时提交，关闭和点遮罩不代替应用。
+- [FilterCheckbox](src/components/FilterCheckbox.vue) 让文字、数量和复选框共用同一条选择事件，多选时面板保持打开。[FilterRadio](src/components/FilterRadio.vue) 在指针选择时先发出值变更，再请求收起。键盘切换沿用原生 change。接入时不要在外层重复绑定点选或失焦关闭。
+- [配置选择器](src/features/config/ConfigChoicePicker.vue) 用 `keepInput` 预先挂载搜索框。触摸打开时在同一次点击里显示对话框并聚焦输入框。验证时分别检查首次输入、选中后继续搜索、短视口和真实设备的软键盘。
+- [MobileListTools](src/components/MobileListTools.vue) 在卡片布局下承接全选本页和列筛选。断点与表头保持一致。全选、半选、禁用及权限由列表提供。Team 的三个列表复用原筛选入口，随断点切换挂载位置。
+- [页码分页](src/components/ListPagination.vue) 和 [游标分页](src/components/CursorPagination.vue) 通过 [usePageScroll](src/shared/usePageScroll.ts) 回到所属列表顶部。列表滚动区域使用 `.ui-table-scroll` 或 `data-list-scroll`，短屏外层可标记 `data-list-outer`。同页刷新保留阅读位置。
+
 ## 更新生成文件
 
 - OpenAPI 契约变更后运行 `npm run generate:api`，生成 `src/api/*schema.d.ts`。[生成脚本](scripts/generate-api.mjs)

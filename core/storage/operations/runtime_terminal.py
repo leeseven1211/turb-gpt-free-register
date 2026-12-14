@@ -234,6 +234,9 @@ def finish_run(
             result["parent_task_id"] = parent_task_id
             result["terminal_event_id"] = terminal_event_id
             result["terminal_event_uuid"] = event_uuid
+            if found.get("source_system") == "team_management":
+                from core.storage.teams.notifications import signal_change
+                signal_change(conn)
         if parent_task_id:
             # Child terminal state is reflected in the same transaction.  The
             # helper is idempotent and also works when finish_run is retried.

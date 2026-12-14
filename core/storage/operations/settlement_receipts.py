@@ -8,6 +8,7 @@ from core.storage.operations import common as _common
 from core.storage.operations.settlement_identity import _CLEANUP_KINDS, _RECEIPT_VERSION, _digest, _identity, _json, _protocol, _thaw, _verify_domain_cur
 from core.storage.operations.settlement_write_fences import _first_write_fence, _lock_origin, _lock_original_managed_target, _permit_fence
 from core.storage.operations.settlement_resource_cleanup import _CONFIRMED_RESOURCE_RELEASE_SQL
+from core.storage.operations.settlement_run_log import capture_team_log
 
 
 def _read_cur(cur, intent, origin) -> dict | None:
@@ -78,15 +79,22 @@ def _obligations(intent):
     return result
 
 
-def _insert_cleanup(cur, receipt, obligations):
+def _insert_cleanup(cur, receipt, obligations, *, builtin_task_type=None):
     for kind, identity, payload, blocking in obligations:
+        disposition = {}
+        if (kind == 'run_log' and builtin_task_type == 'team_outbox_drain'
+                and receipt.get('transition_kind') in ('defer', 'terminal')
+                and receipt.get('transition_event_uuid') == identity == payload.get('event_uuid')):
+            # 本事务的新事件尚未对清理进程可见，现有完整行均早于首次投递。
+            disposition = capture_team_log(receipt, payload['log_file'])
         cur.execute(f'''INSERT INTO {_common._table('operation_settlement_cleanup')}
             (receipt_id,domain_id,run_id,run_uuid,execution_id,permit_id,
-             action_kind,resource_identity,payload,blocks_permit)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
+             action_kind,resource_identity,payload,blocks_permit,disposition)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb)
             ON CONFLICT(receipt_id,action_kind,resource_identity) DO NOTHING''',
             (int(receipt['id']), receipt['domain_id'], int(receipt['run_id']), receipt['run_uuid'],
-             receipt['execution_id'], receipt['permit_id'], kind, identity, _json(payload), blocking))
+             receipt['execution_id'], receipt['permit_id'], kind, identity, _json(payload), blocking,
+             _json(disposition)))
 
 
 def submit_intent(intent, *, domain, deadline=None):
@@ -207,7 +215,13 @@ def submit_intent(intent, *, domain, deadline=None):
                     if 'proxy_pool_child' in detail:
                         resource_payload['proxy_pool_child']=detail['proxy_pool_child']
                     builtins.append(('resource_release',str(resource['resource_uuid']),resource_payload,True))
-                _insert_cleanup(cur, receipt, [*obligations, *builtins])
+                # 自定义清理请求始终全量查重，不能从请求中声明内置事件身份。
+                _insert_cleanup(cur, receipt, obligations)
+                # 仅以本次原生写入返回的事件为准，旧的终态快照不得跳过历史内容。
+                new_event = (result.get('terminal_event_uuid') if intent.kind == 'terminal'
+                             else result.get('transition_event_uuid'))
+                task_type = run.get('task_type') if new_event and new_event == event_uuid else None
+                _insert_cleanup(cur, receipt, builtins, builtin_task_type=task_type)
                 if managed:
                     from core.storage.operations import bulk
                     bulk.record_managed_change(conn, int(managed['id']), event_kind='fact_changed')

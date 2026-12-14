@@ -26,7 +26,7 @@ def _permit_fence(cur, origin, domain):
 
 
 def _first_write_fence(cur, intent, origin):
-    cur.execute(f'''SELECT r.*,t.last_run_id FROM {_common._table('operation_runs')} r
+    cur.execute(f'''SELECT r.*,t.last_run_id,t.task_type FROM {_common._table('operation_runs')} r
         JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s FOR UPDATE OF r''',
                 (int(origin['run_id']),))
     run = cur.fetchone()
