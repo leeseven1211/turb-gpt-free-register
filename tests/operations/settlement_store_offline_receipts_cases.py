@@ -7,6 +7,7 @@ from core.operations.settlement_contracts import OperationSettlementConflict
 from core.storage.operations import common, settlements
 from core.storage.operations import settlement_receipts
 from tests.operations.settlement_store_offline_support import _UNIT_DOMAIN_ID, make_intent
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class OfflineReceiptCases:
@@ -24,6 +25,7 @@ class OfflineReceiptCases:
         }
         conn = MagicMock()
         cursor = conn.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(conn)
         cursor.fetchone.return_value = {
             "id": 1, "domain_id": _UNIT_DOMAIN_ID, "run_id": 1, "run_uuid": "run-one",
             "execution_id": "exec-1", "permit_id": "permit-exec-1",
@@ -41,9 +43,7 @@ class OfflineReceiptCases:
             settlements.submit_intent(intent, domain=self.domain)
         self.assertEqual(diagnostic, finish.call_args.kwargs.get("diagnostic"))
         self.assertEqual({"cause_code": "legacy"}, finish.call_args.kwargs["result_summary"])
-        stored = next(call.args[1] for call in cursor.execute.call_args_list
-                      if "INSERT INTO" in call.args[0] and "operation_settlement_receipts" in call.args[0])
-        result = json.loads(stored[13])
+        result = offline_orm.persisted_receipt_result(cursor)
         self.assertEqual(diagnostic, result["diagnostic"])
         self.assertEqual(1, result["diagnostic_revision"])
         self.assertEqual({"cause_code": "legacy"}, result["result_summary"])
@@ -68,6 +68,7 @@ class OfflineReceiptCases:
                'transition_kind':'terminal','request_digest':intent.request_digest,'request_version':1,'actual_version':1,'receipt_version':1,
                'actual_result':actual,'actual_digest':settlements._digest(actual)}
         cursor = MagicMock()
+        offline_orm.bind_cursor(cursor)
         cursor.fetchall.return_value = [row]
         result = settlements._read_cur(cursor, intent, dict(intent.origin))
         self.assertEqual(result['status'],'attention_required')
@@ -81,6 +82,7 @@ class OfflineReceiptCases:
         intent = make_intent()
         conn = MagicMock()
         cursor = conn.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(conn)
         connect = MagicMock()
         connect.__enter__.return_value = conn
         sql = []
@@ -118,6 +120,7 @@ class OfflineReceiptCases:
              'transition_kind':'terminal','request_digest':intent.request_digest,'request_version':1,
              'actual_version':2,'receipt_version':1,'actual_result':{},'actual_digest':settlements._digest({})}
         cur=MagicMock()
+        offline_orm.bind_cursor(cur)
         cur.fetchall.return_value=[row]
         with self.assertRaises(OperationSettlementConflict):
             settlements._read_cur(cur,intent,dict(intent.origin))

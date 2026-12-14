@@ -128,12 +128,7 @@ class ExecutionPermitTestsPart1:
         with facts.scope_1():
             facts.claim_failure_rolls_back_its_business_write_facts_1()
 
-        def rejected(conn, execution_id):
-            with conn.cursor() as cur:
-                cur.execute(f"INSERT INTO {postgres.qualified('permit_claim_probe')} VALUES (1)")
-            return None
-
-        self.assertFalse(self.admit("rejected", claim=rejected))
+        self.assertFalse(self.admit("rejected", claim=facts.reject_after_probe_write))
         with facts.scope_1():
             observed_3 = facts.claim_failure_rolls_back_its_business_write_facts_3()
             self.assertEqual(0, observed_3[0])

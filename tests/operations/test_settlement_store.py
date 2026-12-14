@@ -17,9 +17,13 @@ from tests.operations.settlement_store_offline_context_cases import OfflineConte
 from tests.storage_support import record_fixtures
 from tests.storage_support import settlement_store_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class SettlementStoreOfflineTests(OfflineReceiptCases, OfflineCleanupCases, OfflineContextCases, unittest.TestCase):
+    def setUp(self):
+        self.enterContext(offline_orm.compiled_boundary())
+
     domain = SettlementDomain('postgresql://unit.invalid/not-contacted', 'test_origin', 'test_origin', _UNIT_DOMAIN_ID)
 
 

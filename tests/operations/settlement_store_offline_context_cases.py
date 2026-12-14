@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from unittest.mock import MagicMock, patch
 from core.storage.operations import common
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class OfflineContextCases:
@@ -23,6 +24,7 @@ class OfflineContextCases:
     def test_initialized_account_lock_never_calls_records_migration(self):
         from core.storage import records
         cur=MagicMock()
+        offline_orm.bind_cursor(cur)
         cur.fetchone.return_value={'id':4,'email':'unit@example.test','data':{}}
         with common.settlement_scope(self.domain), \
              patch.object(records,'init',side_effect=AssertionError('unexpected records DDL')):
@@ -35,6 +37,7 @@ class OfflineContextCases:
         from core.storage import records
         conn=MagicMock()
         cur=conn.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(conn)
         latest_sql=[]
         def execute(sql,params=None):
             latest_sql.append(str(sql))

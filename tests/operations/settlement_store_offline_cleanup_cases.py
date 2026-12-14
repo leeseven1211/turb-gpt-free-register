@@ -6,6 +6,7 @@ from core.operations.settlement_contracts import seal_intent
 from core.storage.operations import common, settlements, settlement_cleanup_queue
 from core.storage.operations import settlement_reconciliation
 from tests.operations.settlement_store_offline_support import make_intent
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class OfflineCleanupCases:
@@ -31,6 +32,7 @@ class OfflineCleanupCases:
     def test_receipt_missing_does_not_infer_no_resource_disposition(self):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(conn)
         cur.fetchone.side_effect = [None]
         self.assertTrue(settlements.cleanup_blocks_permit('p','e',domain=self.domain,conn=conn))
 
@@ -59,6 +61,7 @@ class OfflineCleanupCases:
     def test_independent_disposition_cannot_ignore_cancel_pending_resource(self):
         from core.operations.settlement_contracts import OperationSettlementFenced
         cur=MagicMock()
+        offline_orm.bind_cursor(cur)
         cur.fetchone.return_value=None
         cur.fetchall.return_value=[{'id':5,'resource_uuid':'sms-old','state':'cancel_pending'}]
         ticket=dict(make_intent().origin)
@@ -66,13 +69,14 @@ class OfflineCleanupCases:
                 'resource_disposition':'no_blocking_resources','recovery_reason':'worker_exit_confirmed'}
         with self.assertRaises(OperationSettlementFenced):
             settlements.write_disposition(cur,ticket=ticket,result=result)
-        sql=' '.join(str(item.args[0]) for item in cur.execute.call_args_list)
-        self.assertIn("state <> 'released'",sql)
+        features = offline_orm.unfinished_resource_features(cur)
+        self.assertIn("released_resources_excluded", features)
 
     def test_live_first_page_does_not_starve_later_handoff_cleanup(self):
         conn=MagicMock()
         conn.__enter__.return_value=conn
         cur=conn.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(conn)
         initial=[{'id':index,'origin':{},'handoff_receipt_id':None} for index in range(1,33)]
         eligible={'id':33,'origin':{},'handoff_receipt_id':1,'settlement_actual_result':{}}
         cur.fetchall.side_effect=[initial,[eligible]]
@@ -84,11 +88,12 @@ class OfflineCleanupCases:
             claimed=settlements._claim_cleanup(domain=self.domain)
         self.assertEqual(33,claimed['id'])
         selects=[call for call in cur.execute.call_args_list if 'JOIN' in str(call.args[0])]
-        self.assertEqual(32,selects[1].args[1][1])
+        self.assertEqual(32,offline_orm.cleanup_scan_cursor(selects[1]))
 
     def test_independent_no_resources_proof_does_not_ignore_new_original_resource(self):
         conn=MagicMock()
         cur=conn.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(conn)
         intent=make_intent()
         ticket={**dict(intent.origin),'version':1}
         result={'original_intent_committed':False,'resource_disposition':'no_blocking_resources'}
