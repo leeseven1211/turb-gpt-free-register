@@ -2,10 +2,11 @@
 import json
 from unittest.mock import patch
 from core import account_task_store, operation_task_store
-from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import store as operation
 from core.storage import registration
 from tests.operations.support_operation_store import OperationStoreFixture, use_shanghai_source_time
+from tests.storage_support import record_fixtures
+from tests.storage_support import operations_source_times as fixture
 
 
 class OperationTaskStoreTests(OperationStoreFixture):
@@ -25,7 +26,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         self.assertEqual("2026-08-25T02:02:00+00:00", registration["completed_at"])
 
     def test_legacy_registration_read_model_normalizes_run_start_steps_and_events(self):
-        account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "legacy-time@example.test",
             "access_token": "",
             "codex_status": "failed",
@@ -33,7 +34,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
             "updated_at": "2026-09-08T10:11:15",
             "extra_json": json.dumps({"registration_checkpoint": "failed"}),
         })
-        job_id = record_store.insert_row(record_store.JOBS, {
+        job_id = record_fixtures.create_registration_job({
             "job_uuid": "legacy-time-job",
             "email": "legacy-time@example.test",
             "status": "failed",
@@ -63,17 +64,8 @@ class OperationTaskStoreTests(OperationStoreFixture):
         task_id = int(task["id"])
         run_id = int(task["last_run_id"])
 
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET started_at=%s WHERE id=%s",
-                ("2026-09-08T10:05:46+00:00", run_id),
-            )
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_events')} "
-                "SET created_at=%s WHERE run_id=%s AND source_system='registration_progress'",
-                ("2026-09-08T10:08:12+00:00", run_id),
-            )
+        fixture.write_registration_clock(run_id, started_at="2026-09-08T10:05:46+00:00",
+                                          event_at="2026-09-08T10:08:12+00:00")
 
         detail = operation_task_store.get_task(task_id)
         run = detail["runs"][0]
@@ -124,18 +116,10 @@ class OperationTaskStoreTests(OperationStoreFixture):
             [event["created_at"] for event in build.call_args.args[4]],
         )
         # 读取只修正投影，不回写历史物理行或原始阶段快照。
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT started_at FROM {postgres_store.qualified('operation_runs')} WHERE id=%s",
-                (run_id,),
-            )
-            self.assertEqual("2026-09-08T10:05:46+00:00", cur.fetchone()[0].isoformat())
-            cur.execute(
-                f"SELECT created_at FROM {postgres_store.qualified('operation_events')} WHERE run_id=%s",
-                (run_id,),
-            )
-            self.assertTrue(all(row[0].isoformat() == "2026-09-08T10:08:12+00:00" for row in cur.fetchall()))
-        self.assertEqual("2026-09-08T10:05:46", record_store.get_row(record_store.JOBS, job_id)["started_at"])
+        physical_start, physical_events = fixture.registration_clock_snapshot(run_id)
+        self.assertEqual("2026-09-08T10:05:46+00:00", physical_start)
+        self.assertTrue(all(value == "2026-09-08T10:08:12+00:00" for value in physical_events))
+        self.assertEqual("2026-09-08T10:05:46", record_fixtures.snapshot_registration_job(job_id)["started_at"])
 
     def test_compatibility_time_read_preserves_aware_missing_and_native_values(self):
         for source, detail, expected in (
@@ -172,24 +156,15 @@ class OperationTaskStoreTests(OperationStoreFixture):
         task_id = int(task["id"])
         run_id = int(task["last_run_id"])
 
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('account_action_tasks')} "
-                "SET started_at=%s WHERE id=%s",
-                ("2026-09-08T10:05:46", legacy_task_id),
-            )
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET started_at=%s WHERE id=%s",
-                ("2026-09-08T10:05:46+00:00", run_id),
-            )
+        fixture.write_legacy_account_clock(legacy_task_id, run_id,
+            source_start="2026-09-08T10:05:46", projected_start="2026-09-08T10:05:46+00:00")
 
         detail = operation_task_store.get_task(task_id, include_events=False)
         self.assertEqual("2026-09-08T02:05:46+00:00", detail["runs"][0]["started_at"])
 
     def test_task_list_sorts_by_current_run_creation_time(self):
         def seed_registration(email, created_at):
-            account_id = record_store.insert_row(record_store.ACCOUNTS, {
+            account_id = record_fixtures.create_account({
                 "email": email,
                 "access_token": "",
                 "codex_status": "success",
@@ -197,7 +172,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
                 "updated_at": created_at,
                 "extra_json": json.dumps({"registration_checkpoint": "registered"}),
             })
-            job_id = record_store.insert_row(record_store.JOBS, {
+            job_id = record_fixtures.create_registration_job({
                 "job_uuid": f"job-{email}",
                 "email": email,
                 "status": "success",
@@ -219,11 +194,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         )
         operation_task_store.reconcile_all()
 
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('registration_jobs')} SET created_at=%s WHERE id=%s",
-                ("2026-08-25T11:00:00", int(first_job_id)),
-            )
+        fixture.move_registration_created(first_job_id, "2026-08-25T11:00:00")
 
         listed = operation_task_store.list_tasks(page_size=10, task_type="registration")["items"]
         self.assertEqual(
@@ -248,20 +219,11 @@ class OperationTaskStoreTests(OperationStoreFixture):
         active = operation_task_store.create_runtime_task(
             task_type="live_check", account_id=103, email="active@example.com", trigger="manual",
         )
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            task_table = postgres_store.qualified("operation_tasks")
-            cur.execute(
-                f"UPDATE {task_table} SET created_at=%s, updated_at=%s WHERE id=%s",
-                ("2026-08-17T14:38:43Z", "2026-09-03T18:00:00Z", int(historical["id"])),
-            )
-            cur.execute(
-                f"UPDATE {task_table} SET created_at=%s, updated_at=%s WHERE id=%s",
-                ("2026-09-03T09:00:00Z", "2026-09-03T09:00:00Z", int(recent_terminal["id"])),
-            )
-            cur.execute(
-                f"UPDATE {task_table} SET created_at=%s, updated_at=%s WHERE id=%s",
-                ("2026-09-03T08:00:00Z", "2026-09-03T08:00:00Z", int(active["id"])),
-            )
+        fixture.set_task_times([
+            (historical["id"], "2026-08-17T14:38:43Z", "2026-09-03T18:00:00Z"),
+            (recent_terminal["id"], "2026-09-03T09:00:00Z", "2026-09-03T09:00:00Z"),
+            (active["id"], "2026-09-03T08:00:00Z", "2026-09-03T08:00:00Z"),
+        ])
 
         listed = operation_task_store.list_tasks(page_size=10, task_type="live_check")["items"]
 
