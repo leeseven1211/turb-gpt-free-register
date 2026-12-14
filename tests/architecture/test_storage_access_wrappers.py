@@ -183,3 +183,25 @@ def test_private_method_dispatch_checks_every_explicit_public_choice(tmp_path):
     assert scan(tmp_path) == []
     path.write_text(source + ' def dynamic(self, name):\n  return self._dispatch(name)\n')
     assert any(item.rule == 'dynamic-db-access' for item in scan(tmp_path))
+
+
+def test_callback_parameter_follows_reviewed_consumer_actual_finite_argument(tmp_path):
+    source = 'class Work:\n def read(self):\n  return {}\ndef consume(callback):\n with pg.connect() as conn:\n  work = Work()\n  return callback(work)\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    folder = tmp_path / 'tools/ci/storage_access'
+    folder.mkdir(parents=True)
+    (folder / 'public_api.json').write_text(json.dumps({'modules': {'core.storage.sample': ['consume', 'Work']}}))
+    write(tmp_path, 'def start():\n from core.storage.sample import consume\n def callback(conn):\n  return service.run(conn=conn)\n return consume(callback)\n')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'def start():\n from core.storage.sample import consume\n def callback(conn):\n  return conn.execute(statement)\n return consume(callback)\n')
+    assert scan(tmp_path)
+
+
+def test_callback_forwarding_through_fixed_consumer_keeps_finite_origin(tmp_path):
+    source = 'class Work:\n def read(self):\n  return {}\ndef inner(callback):\n return callback(Work())\ndef consume(*, apply):\n return inner(apply)\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    folder = tmp_path / 'tools/ci/storage_access'
+    folder.mkdir(parents=True)
+    (folder / 'public_api.json').write_text(json.dumps({'modules': {'core.storage.sample': ['consume', 'Work']}}))
+    write(tmp_path, 'from core.storage.sample import consume\ndef start():\n def apply(conn):\n  return service.run(conn=conn)\n return consume(apply=apply)\n')
+    assert scan(tmp_path) == []

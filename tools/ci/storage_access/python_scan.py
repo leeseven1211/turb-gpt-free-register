@@ -7,6 +7,7 @@ import re
 
 from .contracts import COMPAT, DRIVERS, GENERIC, RAW_METHODS, RAW_NAMES, SQL_NAMES, forbidden
 from .flow import Flow
+from .callbacks import bound_callbacks
 from .test_effects import call_is_offline
 from .effects import pure_storage_symbol
 from .choices import function_choices
@@ -28,6 +29,7 @@ class Scanner(Flow, ast.NodeVisitor):
         self.functions, self.parents, self.findings = [], [], []
         self.patched, self.seen = set(), set()
         self.deferred = {}
+        self.callback_bindings = {}
         self.kind_cache, self.resolve_cache = {}, {}
 
     def visit(self, node):
@@ -147,6 +149,9 @@ class Scanner(Flow, ast.NodeVisitor):
         self.functions.append(node.name)
         saved = (self.aliases.copy(), self.values.copy(), self.kinds.copy(), self.patched.copy())
         saved_deferred = self.deferred
+        saved_bindings = self.callback_bindings
+        bound = self.callback_bindings.get(node.name, {})
+        self.callback_bindings = bound_callbacks(self, node)
         self.patched.update(self.deferred.get(node.name, set()))
         self.deferred = deferred_patches(self, node) if self.testing else {}
         positional = [*node.args.posonlyargs, *node.args.args]
@@ -154,13 +159,13 @@ class Scanner(Flow, ast.NodeVisitor):
         module = self.path.removesuffix(".py").replace("/", ".")
         typed = finite_annotations(self.root, module, node)
         absent = {arg.arg for arg, default in [*zip(positional, defaults), *zip(node.args.kwonlyargs, node.args.kw_defaults)] if isinstance(default, ast.Constant) and default.value is None}
-        for argument in (*positional, *node.args.kwonlyargs):
+        for position, argument in enumerate((*positional, *node.args.kwonlyargs)):
             self.aliases.pop(argument.arg, None)
             if argument.arg != "self":
                 self.kinds.pop(argument.arg, None)
             if argument.arg in absent:
                 self.kinds[argument.arg] = "value"
-            if argument.arg in typed:
+            if argument.arg in typed or bound.get(argument.arg) == "unit" or bound.get(position) == "unit":
                 self.kinds[argument.arg] = "unit"
             module = self.path.removesuffix(".py").replace("/", ".")
             if not self.testing and argument.arg in RAW_NAMES and finite_parameter(self.root, module + "." + node.name, argument.arg, self.public):
@@ -180,6 +185,7 @@ class Scanner(Flow, ast.NodeVisitor):
         self.generic_visit(node)
         self.aliases, self.values, self.kinds, self.patched = saved
         self.deferred = saved_deferred
+        self.callback_bindings = saved_bindings
         self.functions.pop()
 
     visit_AsyncFunctionDef = visit_FunctionDef
