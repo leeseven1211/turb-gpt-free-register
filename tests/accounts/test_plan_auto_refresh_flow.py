@@ -13,11 +13,12 @@ from unittest.mock import Mock, patch
 from core.accounts.liveness import service as liveness
 from core.accounts.plans import service as plans
 from core.operations import run_log, task_gateway
-from core.storage import accounts, records
+from core.storage import accounts
 from core.storage.operations import store as operation
 from tests.accounts.test_plan_country_check import offer_result
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import record_fixtures
 
 
 class PlanAutoRefreshFlowTests(PostgresTestCase):
@@ -29,7 +30,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.email = "plan-flow@example.test"
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": self.email, "access_token": "old-at", "plan_check_status": "queued",
         })
         operation.reset_ready()
@@ -178,7 +179,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         self.assertNotIn("plan_check_country_results", accounts.get_account(self.account_id))
 
     def test_missing_at_refreshes_before_any_country_request(self):
-        records.patch_row(records.ACCOUNTS, self.account_id, {"access_token": ""})
+        record_fixtures.update_account(self.account_id, {"access_token": ""})
         task = self.context(countries=["JP"])
 
         def query(token, **kwargs):
@@ -193,7 +194,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
 
     def test_locally_expired_at_refreshes_before_single_country_request(self):
         payload = base64.urlsafe_b64encode(json.dumps({"exp": time.time() - 60}).encode()).decode().rstrip("=")
-        records.patch_row(records.ACCOUNTS, self.account_id, {"access_token": f"header.{payload}.signature"})
+        record_fixtures.update_account(self.account_id, {"access_token": f"header.{payload}.signature"})
         task = self.context(countries=[])
 
         def query(token, **kwargs):
@@ -207,7 +208,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         self.assertEqual("token_local_expired", run["data"]["plan_auto_refresh_at"]["reason"])
 
     def test_failed_refresh_preserves_the_specific_cause_in_task_summary(self):
-        records.patch_row(records.ACCOUNTS, self.account_id, {"access_token": ""})
+        record_fixtures.update_account(self.account_id, {"access_token": ""})
         task = self.context(countries=["JP"])
         query = Mock(side_effect=AssertionError("刷新失败后不应发送套餐请求"))
 

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """账号列表区分本地密码与已记录的远端密码结果。"""
-from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountPasswordStatusApiTests(PostgresTestCase):
@@ -19,7 +19,7 @@ class AccountPasswordStatusApiTests(PostgresTestCase):
             "fixed": {"last_password_auth_status": "verified", "last_auth_error_code": "", "live_check_error": "password_change_required"},
             "other": {"last_password_auth_status": "rejected", "last_auth_error_code": "password_rejected"},
         }
-        ids = {name: rs.insert_row(rs.ACCOUNTS, {
+        ids = {name: record_fixtures.create_account({
             "email": f"{name}@example.test", "extra_json": {"account_password": "private-password"}, **fields,
         }) for name, fields in samples.items()}
         expected = {ids[name] for name in ("protocol", "roxy", "reset", "explicit")}
@@ -40,18 +40,18 @@ class AccountPasswordStatusApiTests(PostgresTestCase):
     def test_refresh_records_requirement_until_password_is_verified(self):
         from core.storage.accounts.lifecycle import update_account_liveness
 
-        account_id = rs.insert_row(rs.ACCOUNTS, {"email": "refresh@example.test"})
+        account_id = record_fixtures.create_account({"email": "refresh@example.test"})
         update_account_liveness(account_id, {"ok": False, "error_code": "password_change_required", "error": "远端要求改密", "password_auth_status": "skipped"})
-        self.assertEqual("change_required", rs.get_row(rs.ACCOUNTS, account_id).get("last_password_auth_status"))
+        self.assertEqual("change_required", record_fixtures.snapshot_account(account_id).get("last_password_auth_status"))
         update_account_liveness(account_id, {"ok": False, "error": "network_error", "password_auth_status": "unknown"})
-        self.assertEqual("change_required", rs.get_row(rs.ACCOUNTS, account_id).get("last_password_auth_status"))
+        self.assertEqual("change_required", record_fixtures.snapshot_account(account_id).get("last_password_auth_status"))
         update_account_liveness(account_id, {"ok": True, "password_auth_status": "verified"})
-        row = rs.get_row(rs.ACCOUNTS, account_id)
+        row = record_fixtures.snapshot_account(account_id)
         self.assertEqual("verified", row.get("last_password_auth_status"))
         self.assertEqual("", row.get("last_auth_error_code"))
 
     def test_list_returns_recorded_password_result_without_credentials(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "recorded-password@example.test",
             "extra_json": {"account_password": "private-password"},
             "last_password_auth_status": "verified", "live_check_status": "failed",
@@ -68,7 +68,7 @@ class AccountPasswordStatusApiTests(PostgresTestCase):
         self.assertNotIn("private-password", response.get_data(as_text=True))
 
     def test_legacy_saved_password_and_token_do_not_create_a_remote_result(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "legacy-password@example.test",
             "extra_json": {"account_password": "private-password"},
             "access_token": "private-token", "last_auth_method": "password",

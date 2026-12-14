@@ -9,6 +9,7 @@ from core.storage import codex, records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import record_fixtures
 
 
 class ManualSub2ApiUploadSettlementTests(PostgresTestCase):
@@ -83,7 +84,7 @@ class ManualSub2ApiUploadSettlementTests(PostgresTestCase):
         self.assertIsNone(saved.get("sub2api_account_id"))
 
     def test_remote_writes_for_other_tasks_or_linked_accounts_still_require_lease(self):
-        linked, = self.seed(records.ACCOUNTS, [{"email": "linked@example.test"}])
+        linked, = record_fixtures.seed_accounts([{"email": "linked@example.test"}])
         for kind, account_id in (("sub2api_sync", None), (manual_upload.TASK_TYPE, linked)):
             with self.subTest(kind=kind):
                 created = operation.create_runtime_task(

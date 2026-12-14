@@ -7,19 +7,20 @@ from core.storage import records as store
 from core.storage.operations import common, schema
 from tests.email.test_email_collection_reads import CursorCounter
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class DeactivationMailCollectionTests(PostgresTestCase):
     def test_collection_projection_preserves_history_restoration_and_codex_facts(self):
         from core.storage.accounts import deactivation_mail
-        self.seed(store.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {'id': 1, 'email': 'dead@example.test'},
             {'id': 2, 'email': 'restored@example.test', 'account_status': 'active',
              'account_restored_at': '2026-11-20T00:00:00Z',
              'account_deactivation_history': [{'deactivation_mail': {'message_id': 'old-id'}}]},
             {'id': 3, 'email': 'unsupported@example.test', 'deactivation_mail_checked_at': 'old-check'},
         ])
-        store.insert_row(store.CODEX_CREDENTIALS, {'email': 'DEAD@example.test', 'filename': 'dead.json'})
+        record_fixtures.create_codex_credential({'email': 'DEAD@example.test', 'filename': 'dead.json'})
         queries = []
         with store.transaction() as conn:
             updated = deactivation_mail.update_many({
@@ -30,21 +31,21 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         self.assertEqual(set(updated), {1, 2, 3})
         self.assertLessEqual(len(queries), 4)
         deactivation_mail.update_many({1: {'status': 'success', 'detected': False}})
-        dead = store.get_row(store.ACCOUNTS, 1)
+        dead = record_fixtures.snapshot_account(1)
         self.assertTrue(dead['deactivation_mail_detected'])
         self.assertEqual(dead['deactivation_mail_subject'], 'Deactivated')
         with store.transaction() as conn, conn.cursor() as cur:
             cur.execute(f'SELECT deactivated FROM {store._qualified(store.ACCOUNTS)} WHERE id=1')
             self.assertTrue(cur.fetchone()['deactivated'])
-        self.assertEqual(store.get_row(store.ACCOUNTS, 2)['account_status'], 'active')
-        self.assertFalse(store.get_row(store.ACCOUNTS, 2).get('deactivation_mail_detected'))
-        self.assertEqual(store.get_row(store.ACCOUNTS, 3)['deactivation_mail_checked_at'], 'old-check')
+        self.assertEqual(record_fixtures.snapshot_account(2)['account_status'], 'active')
+        self.assertFalse(record_fixtures.snapshot_account(2).get('deactivation_mail_detected'))
+        self.assertEqual(record_fixtures.snapshot_account(3)['deactivation_mail_checked_at'], 'old-check')
         credential = store.get_row_by(store.CODEX_CREDENTIALS, 'filename', 'dead.json')
         self.assertEqual(credential['oauth_status'], 'deactivated')
         self.assertTrue(credential['oauth_reauth_required'])
 
     def test_enqueue_uses_collection_specs_and_global_hme_anchor(self):
-        self.seed(store.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {'id': 1, 'email': 'anchor@icloud.test', 'email_source': 'icloud_hide'},
             {'id': 2, 'email': 'alias@icloud.test', 'email_source': 'icloud_hide'},
             {'id': 3, 'email': 'cloud@example.test', 'email_source': 'cloudflare'},
@@ -67,10 +68,10 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         hme = next(row for row in runs if row['data'].get('bulk'))
         self.assertEqual(hme['account_id'], 1)
         self.assertEqual(hme['data']['account_batches'], [[{'account_id': 2, 'email': 'alias@icloud.test'}]])
-        self.assertEqual(store.get_row(store.ACCOUNTS, 4)['deactivation_mail_scan_status'], 'unsupported')
+        self.assertEqual(record_fixtures.snapshot_account(4)['deactivation_mail_scan_status'], 'unsupported')
 
     def test_hme_projection_uses_collections_and_remote_only_once(self):
-        self.seed(store.ACCOUNTS, [{'id': i, 'email': f'{i}@icloud.test', 'email_source': 'icloud_hide'} for i in range(1, 5)])
+        record_fixtures.seed_accounts([{'id': i, 'email': f'{i}@icloud.test', 'email_source': 'icloud_hide'} for i in range(1, 5)])
         context = Mock()
         context.is_cancel_requested.return_value = False
         with patch.object(mail_scan.db, 'update_account_deactivation_mail', side_effect=AssertionError('per-account update')), \
@@ -82,11 +83,11 @@ class DeactivationMailCollectionTests(PostgresTestCase):
             mail_scan._scan_hme_group(context, [{'account_id': i, 'email': f'{i}@icloud.test'} for i in range(1, 5)], 'manual_bulk')
         remote.assert_called_once()
         self.assertEqual(context.finish.call_args.kwargs['result_summary']['failed_count'], 1)
-        self.assertEqual([store.get_row(store.ACCOUNTS, i)['deactivation_mail_scan_status'] for i in range(1, 5)],
+        self.assertEqual([record_fixtures.snapshot_account(i)['deactivation_mail_scan_status'] for i in range(1, 5)],
                          ['success', 'success', 'unsupported', 'failed'])
 
     def test_cloudflare_acceptance_does_not_lock_the_unrelated_hme_anchor(self):
-        self.seed(store.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {'id': 1, 'email': 'anchor@icloud.test', 'email_source': 'icloud_hide'},
             {'id': 2, 'email': 'cloud@example.test', 'email_source': 'cloudflare'},
         ])
@@ -102,7 +103,7 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         self.assertEqual([[2]], locked_ids)
 
     def test_hme_relocks_with_global_anchor_without_rolling_back_the_callers_transaction(self):
-        self.seed(store.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {'id': 1, 'email': 'anchor@icloud.test', 'email_source': 'icloud_hide'},
             {'id': 2, 'email': 'alias@icloud.test', 'email_source': 'icloud_hide'},
             {'id': 3, 'email': 'sentinel@example.test'},
@@ -125,13 +126,13 @@ class DeactivationMailCollectionTests(PostgresTestCase):
                 common._SETTLEMENT_CONNECTION.reset(token)
         self.assertEqual([[2], [1, 2]], locked_ids)
         self.assertEqual(1, len(accepted['started']))
-        self.assertTrue(store.get_row(store.ACCOUNTS, 3)['caller_write'])
+        self.assertTrue(record_fixtures.snapshot_account(3)['caller_write'])
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT account_id FROM {common._table('operation_runs')}")
             self.assertEqual(1, cur.fetchone()['account_id'])
 
     def test_recovery_collection_does_not_overwrite_newer_queued_projection(self):
-        self.seed(store.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {'id': 1, 'email': 'old@icloud.test', 'deactivation_mail_scan_status': 'running',
              'deactivation_mail_scan_started_at': '2026-11-20T00:00:00Z', 'deactivation_mail_checked_at': 'prior'},
             {'id': 2, 'email': 'new@icloud.test', 'deactivation_mail_scan_status': 'queued',
@@ -145,13 +146,13 @@ class DeactivationMailCollectionTests(PostgresTestCase):
              patch.object(mail_scan.db, 'get_account', side_effect=AssertionError('per-account recovery read')), \
              patch.object(mail_scan.db, 'update_account_deactivation_mail', side_effect=AssertionError('per-account recovery write')):
             self.assertEqual(mail_scan.reconcile_interrupted_scans(), 1)
-        self.assertEqual(store.get_row(store.ACCOUNTS, 1)['deactivation_mail_scan_status'], 'failed')
-        self.assertEqual(store.get_row(store.ACCOUNTS, 1)['deactivation_mail_checked_at'], 'prior')
-        self.assertEqual(store.get_row(store.ACCOUNTS, 2)['deactivation_mail_scan_status'], 'queued')
+        self.assertEqual(record_fixtures.snapshot_account(1)['deactivation_mail_scan_status'], 'failed')
+        self.assertEqual(record_fixtures.snapshot_account(1)['deactivation_mail_checked_at'], 'prior')
+        self.assertEqual(record_fixtures.snapshot_account(2)['deactivation_mail_scan_status'], 'queued')
 
     def test_cloudflare_acceptance_sql_budget_is_independent_of_account_count(self):
         from contextlib import contextmanager
-        self.seed(store.ACCOUNTS, [{'id': i, 'email': f'budget{i}@example.test', 'email_source': 'cloudflare'} for i in range(1, 82)])
+        record_fixtures.seed_accounts([{'id': i, 'email': f'budget{i}@example.test', 'email_source': 'cloudflare'} for i in range(1, 82)])
         store.init()
         schema.init_operation_schema()
         connect = common._connect
@@ -171,7 +172,7 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         self.assertLessEqual(eighty, 15)
 
     def test_large_acceptance_bounds_sql_payloads_and_notifies_only_after_commit(self):
-        self.seed(store.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {'id': i, 'email': f'chunk{i}@example.test', 'email_source': 'cloudflare'}
             for i in range(1, 502)
         ])
@@ -190,4 +191,4 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_runs')} WHERE task_id IS NOT NULL")
             self.assertEqual(501, cur.fetchone()['n'])
-        self.assertEqual(store.get_row(store.ACCOUNTS, 501)['deactivation_mail_scan_status'], 'queued')
+        self.assertEqual(record_fixtures.snapshot_account(501)['deactivation_mail_scan_status'], 'queued')

@@ -5,9 +5,9 @@ import json
 import zipfile
 from unittest.mock import patch
 
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountSessionDownloadTests(PostgresTestCase):
@@ -32,7 +32,7 @@ class AccountSessionDownloadTests(PostgresTestCase):
             "additional": {"nested": [1, {"keep": True}]},
         }
         second_session = {"accessToken": "second-at", "user": {"id": "user-2"}}
-        first, second, missing, invalid, unselected = self.seed(record_store.ACCOUNTS, [
+        first, second, missing, invalid, unselected = record_fixtures.seed_accounts([
             {"email": "first@example.test", "access_token": "newer-account-at",
              "chatgpt_session": json.dumps(first_session), "totp_secret": "private-totp",
              "extra_json": '{"account_password":"private-password"}'},
@@ -72,7 +72,7 @@ class AccountSessionDownloadTests(PostgresTestCase):
         self.assertNotIn(unselected, by_id)
 
     def test_prepare_uses_authenticated_one_time_download_without_session_in_metadata(self):
-        account_id = self.seed(record_store.ACCOUNTS, [
+        account_id = record_fixtures.seed_accounts([
             {"email": "prepared@example.test", "chatgpt_session": '{"accessToken":"prepared-session-at"}'},
         ])[0]
 
@@ -97,7 +97,7 @@ class AccountSessionDownloadTests(PostgresTestCase):
         self.assertEqual(self.client.get(download_url, headers=self.headers).status_code, 404)
 
     def test_missing_sessions_are_reported_without_constructing_json_from_at(self):
-        account_id = self.seed(record_store.ACCOUNTS, [
+        account_id = record_fixtures.seed_accounts([
             {"email": "legacy@example.test", "access_token": "legacy-account-at"},
         ])[0]
 
@@ -119,7 +119,7 @@ class AccountSessionDownloadTests(PostgresTestCase):
             self.assertEqual(manifest["skipped"][1]["error_code"], "account_not_found")
 
     def test_saved_non_object_sessions_are_invalid_rather_than_missing(self):
-        account_ids = self.seed(record_store.ACCOUNTS, [
+        account_ids = record_fixtures.seed_accounts([
             {"email": "array@example.test", "chatgpt_session": "[]"},
             {"email": "broken@example.test", "chatgpt_session": json.dumps("not-json")},
             {"email": "scalar@example.test", "chatgpt_session": "42"},
@@ -135,7 +135,7 @@ class AccountSessionDownloadTests(PostgresTestCase):
 
     def test_one_read_failure_does_not_discard_other_exported_sessions(self):
         from core.storage.accounts import bulk_reads
-        first, second = self.seed(record_store.ACCOUNTS, [
+        first, second = record_fixtures.seed_accounts([
             {"email": "unreadable@example.test", "chatgpt_session": '{"accessToken":"first-at"}'},
             {"email": "readable@example.test", "chatgpt_session": '{"accessToken":"second-at"}'},
         ])

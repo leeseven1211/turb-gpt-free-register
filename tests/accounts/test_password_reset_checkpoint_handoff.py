@@ -4,10 +4,11 @@ from unittest.mock import patch
 
 from core.accounts.password_setup import reset
 from core.auth.browser.password_recovery import PasswordRecoverySession
-from core.storage import postgres as pg, records
+from core.storage import postgres as pg
 from core.storage.accounts import password_recovery as store
 from tests.accounts.test_password_setup_service import PasswordSetupFixture
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class PasswordResetCheckpointHandoffTests(PasswordSetupFixture, PostgresTestCase):
@@ -38,7 +39,7 @@ class PasswordResetCheckpointHandoffTests(PasswordSetupFixture, PostgresTestCase
         self.assertEqual("prepared", resumed.state)
         self.assertEqual(self.owner["operation_run_id"], resumed.operation_run_id)
         self.assertEqual({"preserved": 42}, self.extra())
-        self.assertEqual("old-token", records.get_row(records.ACCOUNTS, self.account_id)["access_token"])
+        self.assertEqual("old-token", record_fixtures.snapshot_account(self.account_id)["access_token"])
         self.assertEqual([{
             "intent": "password_add", "state": "prepared", "operation_run_id": original_run_id,
         }], self.private_payload(resumed.recovery_id)["intent_history"])

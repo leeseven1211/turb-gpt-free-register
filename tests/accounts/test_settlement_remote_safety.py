@@ -15,6 +15,7 @@ import pytest
 
 from core.operations import task_gateway as gateway
 from core.storage.operations import recovery
+from tests.storage_support import record_fixtures
 
 
 ACTION = "synthetic_loopback_write"
@@ -208,7 +209,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
         def test_s03_native_checkpoint_and_same_terminal_retry(self):
             for mode, count, receipt_state, status, crash_status in CASES:
                 with self.subTest(mode=mode):
-                    account_id = records.insert_row(records.ACCOUNTS, {
+                    account_id = record_fixtures.create_account({
                         "email": f"s03-{uuid.uuid4().hex}@example.test",
                     })
                     task = operations.create_runtime_task(

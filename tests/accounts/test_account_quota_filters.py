@@ -4,6 +4,7 @@ from core.accounts import query
 from core.storage import admin_repository as repo, postgres, records
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountQuotaFilterTests(PostgresTestCase):
@@ -27,7 +28,7 @@ class AccountQuotaFilterTests(PostgresTestCase):
             "archived": {"archived": True, "quota_windows": [{"kind": "daily"}]},
         }
         for name, values in samples.items():
-            self.ids[name] = records.insert_row(records.ACCOUNTS, {
+            self.ids[name] = record_fixtures.create_account({
                 "email": f"quota-{name}@example.test", "email_source": "outlook",
                 **values,
             })
@@ -76,7 +77,7 @@ class AccountQuotaFilterTests(PostgresTestCase):
             self.assertEqual(seen, expected)
 
     def test_quota_facet_excludes_its_own_filter_and_keeps_other_columns(self):
-        records.patch_row(records.ACCOUNTS, self.ids["weekly"], {"email_source": "icloud_hide"})
+        record_fixtures.update_account(self.ids["weekly"], {"email_source": "icloud_hide"})
         result = self.listed(quota="daily", source="outlook")
         counts = {row["value"]: row["count"] for row in result["facets"]["quota"]}
         self.assertEqual(counts, {"daily": 2, "five_hour+daily": 2, "pending": 2,

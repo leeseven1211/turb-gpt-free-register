@@ -8,13 +8,13 @@ from unittest.mock import Mock, patch
 
 from core import db
 from core.accounts.plans import service as plan_check_service
-from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from core.accounts.plans.client import parse_accounts_check
 from core.operations import task_gateway
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import record_fixtures
 
 
 class PlanPromotionLogSummaryTests(TestCase):
@@ -53,7 +53,7 @@ class PlanPromotionRecordsTests(PostgresTestCase):
         operation.init()
         self.settlement_fixture = install_native_settlement_fixture(self)
         plan_check_service.register_operation_handlers()
-        self.account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": "promotion-records@example.test", "access_token": "synthetic-token",
             "current_plan_type": "free", "plan_check_status": "success",
         })

@@ -15,12 +15,13 @@ from core.accounts.plans import service as plans
 from core.accounts.plans.at_recovery import PlanAtRecovery
 from core.operations import run_log, task_gateway
 from core.operations.runtime import OperationCancelled
-from core.storage import accounts, records
+from core.storage import accounts
 from core.storage.accounts import plan_refresh
 from core.storage.operations import store as operation
 from tests.accounts.test_plan_country_check import offer_result
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import record_fixtures
 
 
 class PlanAtRecoveryTests(PostgresTestCase):
@@ -32,7 +33,7 @@ class PlanAtRecoveryTests(PostgresTestCase):
             context.start()
             self.addCleanup(context.stop)
         self.email = "recovery@example.test"
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": self.email, "access_token": "old-at", "plan_check_status": "queued",
         })
         operation.reset_ready()
@@ -136,9 +137,9 @@ class PlanAtRecoveryTests(PostgresTestCase):
     def test_email_or_at_changed_during_refresh_cannot_be_overwritten(self):
         for changed in ({"email": "changed@example.test"}, {"access_token": "other-at"}):
             with self.subTest(changed=changed):
-                records.patch_row(records.ACCOUNTS, self.account_id, {"email": self.email, "access_token": "old-at"})
+                record_fixtures.update_account(self.account_id, {"email": self.email, "access_token": "old-at"})
                 context, _ = self.make_context()
-                records.patch_row(records.ACCOUNTS, self.account_id, changed)
+                record_fixtures.update_account(self.account_id, changed)
                 with self.assertRaises(task_gateway.OperationLeaseLost):
                     plan_refresh.save_liveness(self.account_id, {"ok": True, "status": "live", "access_token": "stale-at"},
                         fence=context.execution_fence, expected_email=self.email, expected_token="old-at")

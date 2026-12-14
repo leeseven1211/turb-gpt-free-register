@@ -11,6 +11,7 @@ from psycopg import Cursor
 from core.storage import records
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountBulkReadTests(PostgresTestCase):
@@ -19,7 +20,7 @@ class AccountBulkReadTests(PostgresTestCase):
         self.headers = {"X-Auth-Code": "bulk-read-auth"}
 
     def accounts(self):
-        return self.seed(records.ACCOUNTS, [
+        return record_fixtures.seed_accounts([
             {"email": "first@example.test", "access_token": "synthetic-first",
              "chatgpt_session": '{"accessToken":"stored-first","extra":{"keep":true}}',
              "extra_json": '{"account_password":"synthetic-password"}'},
@@ -67,7 +68,7 @@ class AccountBulkReadTests(PostgresTestCase):
     def test_session_zip_queries_once_and_bigint_is_exact(self):
         ids = self.accounts()
         large = 9007199254740993
-        records.insert_row(records.ACCOUNTS, {"id": large, "email": "large@example.test",
+        record_fixtures.create_account({"id": large, "email": "large@example.test",
                                               "chatgpt_session": '{"accessToken":"large-session"}'})
         # 显式ID由数据库identity的独立测试记录保存，不经JS浮点数转换。
         with records.transaction() as conn, conn.cursor() as cur:
@@ -88,7 +89,7 @@ class AccountBulkReadTests(PostgresTestCase):
         from core.storage.codex import bulk_mutations
         ids = self.accounts()
         names = ["codex-first.json", "codex-second.json"]
-        self.seed(records.CODEX_CREDENTIALS, [
+        record_fixtures.seed_codex_credentials([
             {"filename": name, "email": email, "plan": "free", "exported_count": 0}
             for name, email in zip(names, ["first@example.test", "second@example.test"])
         ])
@@ -113,7 +114,7 @@ class AccountBulkReadTests(PostgresTestCase):
 
     def test_local_codex_lookup_selects_latest_unarchived_match_only(self):
         from core.storage.accounts import bulk_reads
-        self.seed(records.CODEX_CREDENTIALS, [
+        record_fixtures.seed_codex_credentials([
             {"filename": "codex-old.json", "email": "First@example.test", "updated_at": "2026-01-01"},
             {"filename": "codex-new.json", "email": " first@example.test ", "updated_at": "2026-02-01"},
             {"filename": "codex-archived.json", "email": "first@example.test",

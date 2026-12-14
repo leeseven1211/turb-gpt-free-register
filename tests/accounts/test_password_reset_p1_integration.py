@@ -4,7 +4,6 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from core.accounts.password_setup import reset, reset_completion
-from core.storage import records
 from core.storage.accounts import password_recovery, protocol_sessions
 from tests.accounts import test_password_change_completion_store as store_fixtures
 from tests.accounts.test_password_change_completion_store import (
@@ -13,6 +12,7 @@ from tests.accounts.test_password_change_completion_store import (
 )
 from tests.accounts.test_password_reset_protocol import _ResetSession, _Response
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 def _object(value):
@@ -36,7 +36,7 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
 
         def business(token, **_kwargs):
             observed_tokens.append(token)
-            stored = records.get_row(records.ACCOUNTS, self.account_id)
+            stored = record_fixtures.snapshot_account(self.account_id)
             self.assertEqual(token, stored["access_token"])
             self.assertEqual(token, _object(stored["chatgpt_session"])["accessToken"])
             return {
@@ -75,7 +75,7 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
         self.assertTrue(result["business_verified"])
         self.assertEqual(1, reset_count)
         self.assertEqual(["fresh-token"], observed)
-        account = records.get_row(records.ACCOUNTS, self.account_id)
+        account = record_fixtures.snapshot_account(self.account_id)
         self.assertNotEqual("old-password", _object(account["extra_json"])["account_password"])
         self.assertEqual("fresh-token", account["access_token"])
         self.assertEqual(protocol_session(), protocol_sessions.load_session(self.account_id, self.email))
@@ -88,7 +88,7 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
         self.assertTrue(result["completion_pending"])
         self.assertEqual("token_revoked", result["cause_code"])
         self.assertEqual(1, reset_count)
-        before = records.get_row(records.ACCOUNTS, self.account_id)
+        before = record_fixtures.snapshot_account(self.account_id)
         stored_password = _object(before["extra_json"])["account_password"]
         self.end_owner()
         self.owner = self.make_owner()
@@ -96,6 +96,6 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(0, reset_count)
         self.assertEqual(["fresh-token"], observed)
-        after = records.get_row(records.ACCOUNTS, self.account_id)
+        after = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual(stored_password, _object(after["extra_json"])["account_password"])
         self.assertFalse(password_recovery.resume_manual_password_change(**self.owner).completion_pending)

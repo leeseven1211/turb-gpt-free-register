@@ -8,6 +8,7 @@ from core.accounts import query
 from core.accounts.password_status import password_auth_status
 from core.storage import admin_repository as repo, postgres, records
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountFilterProjectionTests(PostgresTestCase):
@@ -32,7 +33,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
         ]
         with postgres.connect() as conn:
             for index, sample in enumerate(samples):
-                account_id = records.insert_row(records.ACCOUNTS, {
+                account_id = record_fixtures.create_account({
                     "email": f"projection-{index}@example.test", **sample,
                 })
                 actual = conn.execute(
@@ -40,7 +41,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
                     (account_id,),
                 ).fetchone()[0]
                 self.assertEqual(actual, password_auth_status(sample) == "change_required")
-        records.patch_row(records.ACCOUNTS, account_id, {
+        record_fixtures.update_account(account_id, {
             "last_password_auth_status": "verified", "last_auth_error_code": "",
         })
         self.assertEqual(repo.list_accounts(repo.PageRequest(filters={"id": str(account_id), "password": "change_required"}))["total"], 0)
@@ -56,7 +57,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
             {"password": "synthetic", "quota_windows": [{"kind": "weekly"}, {"kind": "five_hour"}, {"kind": "weekly"}],
              "quota_status": "failed", "email_source": "outlook"},
         ]):
-            ids.append(records.insert_row(records.ACCOUNTS, {"email": f"combined-{index}@example.test", **sample}))
+            ids.append(record_fixtures.create_account({"email": f"combined-{index}@example.test", **sample}))
         for filters, expected in [
             ({"password": "has"}, {ids[0], ids[2]}),
             ({"password": "none"}, {ids[1]}),
@@ -81,7 +82,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
 
     def test_versioned_upgrade_backfills_projections_without_rewriting_business_payload(self):
         self.assert_projection_columns()
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "upgrade-projection@example.test", "last_auth_error_code": "password_change_required",
             "quota_windows": [{"kind": "daily"}], "note": "保留原业务资料",
         })
@@ -103,7 +104,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
         self.assertEqual(params, [])
 
     def test_combined_facets_plan_never_projects_the_wide_account_payload(self):
-        records.insert_row(records.ACCOUNTS, {
+        record_fixtures.create_account({
             "email": "wide-projection@example.test", "email_source": "outlook",
             "last_password_auth_status": "change_required", "quota_windows": [{"kind": "daily"}],
             "history": [{"index": index, "result": "合成历史资料" * 120} for index in range(30)],
@@ -132,13 +133,13 @@ class AccountFilterProjectionTests(PostgresTestCase):
         self.assertEqual(repo.list_accounts(request)["total"], 1)
 
     def test_mail_scan_statuses_clear_previous_display_fields(self):
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "mail-state@example.test", "deactivation_mail_scan_status": "running",
         })
         status = repo.list_account_statuses(repo.PageRequest(), compact=True)["items"][0]
         self.assertEqual(status.get("deactivation_mail_scan_status"), "running")
         self.assertIn("deactivation_mail_subject", status)
-        records.patch_row(records.ACCOUNTS, account_id, {
+        record_fixtures.update_account(account_id, {
             "deactivation_mail_scan_status": "success", "deactivation_mail_detected": False,
         })
         status = repo.list_account_statuses(repo.PageRequest(), compact=True)["items"][0]
@@ -161,7 +162,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
 
     def test_historical_mail_detection_has_the_same_boolean_in_list_and_polling(self):
         for index, detected in enumerate(("yes", "true", "1", True, "false", False, None)):
-            account_id = records.insert_row(records.ACCOUNTS, {
+            account_id = record_fixtures.create_account({
                 "email": f"mail-history-{index}@example.test", "deactivation_mail_detected": detected,
             })
             request = repo.PageRequest(filters={"id": str(account_id)})

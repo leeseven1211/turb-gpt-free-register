@@ -13,6 +13,7 @@ from core.storage import records
 from core.storage.operations import common, store as operations
 from tests.email.test_email_collection_reads import CursorCounter
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class EmailChangeBulkSubmissionTests(PostgresTestCase):
@@ -25,7 +26,7 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
         self.addCleanup(self.ready.stop)
 
     def row(self, index, **extra):
-        return records.insert_row(records.ACCOUNTS, {'email': f'change{index}@example.test',
+        return record_fixtures.create_account({'email': f'change{index}@example.test',
             'created_at': (datetime.now(timezone.utc) - timedelta(days=3)).isoformat(),
             'access_token': 'fixture-at', **extra})
 

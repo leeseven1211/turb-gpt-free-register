@@ -7,6 +7,7 @@ from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from webui.route_helpers import _compact_account_for_list
+from tests.storage_support import record_fixtures
 
 
 class AccountEmailInvalidCompactTests(TestCase):
@@ -37,17 +38,17 @@ class AccountEmailInvalidProjectionTests(PostgresTestCase):
         rs.init()
         self.client = create_app(auth_code="email-status-test").test_client()
         self.headers = {"X-Auth-Code": "email-status-test"}
-        self.invalid = rs.insert_row(rs.ACCOUNTS, {
+        self.invalid = record_fixtures.create_account({
             "email": "invalid@example.test", "email_invalid": True,
             "email_invalid_reason": "副号邮箱失效", "email_invalid_at": "2026-10-25T10:00:00Z",
             "email_invalid_source": "manual", "email_invalid_email": "invalid@example.test",
             "account_status": "active", "updated_at": "2026-10-25T10:00:00Z",
         })
-        self.deactivated = rs.insert_row(rs.ACCOUNTS, {
+        self.deactivated = record_fixtures.create_account({
             "email": "deactivated@example.test", "account_status": "deactivated",
         })
-        self.unmarked = rs.insert_row(rs.ACCOUNTS, {"email": "unmarked@example.test"})
-        self.archived = rs.insert_row(rs.ACCOUNTS, {
+        self.unmarked = record_fixtures.create_account({"email": "unmarked@example.test"})
+        self.archived = record_fixtures.create_account({
             "email": "archived@example.test", "archived": True, "email_invalid": True,
         })
 
@@ -66,7 +67,7 @@ class AccountEmailInvalidProjectionTests(PostgresTestCase):
 
     def test_poll_explicit_false_and_null_fields_clear_previous_marker_and_change_revision(self):
         before = repo.list_account_statuses(repo.PageRequest(page_size=10))
-        rs.patch_row(rs.ACCOUNTS, self.invalid, {
+        record_fixtures.update_account(self.invalid, {
             "email_invalid": False, "email_invalid_reason": None, "email_invalid_at": None,
             "email_invalid_source": None, "updated_at": "2026-10-25T10:00:00Z",
         })

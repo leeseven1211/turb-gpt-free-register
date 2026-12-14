@@ -2,7 +2,6 @@
 from copy import deepcopy
 import json
 
-from core.storage import records as record_store
 from core.accounts.plans.client import parse_accounts_check
 from core.operations.task_gateway import OperationLeaseLost
 from core.accounts.plans.countries import aggregate_country_results
@@ -11,6 +10,7 @@ from core.storage.operations import store as operation
 from core.storage.accounts import plan_countries
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 def checkout_result(country, *, discount=100, session_type="oaics", methods=None, amount=0):
@@ -36,7 +36,7 @@ def checkout_result(country, *, discount=100, session_type="oaics", methods=None
 
 class CheckoutCountryStorageTests(PostgresTestCase):
     def setUp(self):
-        self.account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": "checkout-country@example.test", "access_token": "fixture-account-token",
             "current_plan_type": "free", "plan_check_status": "queued",
         })

@@ -17,6 +17,7 @@ from core.storage.operations import runtime as operation_runtime
 from core.storage.operations import legacy_task_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import record_fixtures
 
 
 class PlanCheckRetryTests(PostgresTestCase):
@@ -53,7 +54,7 @@ class PlanCheckRetryTests(PostgresTestCase):
         self.settlement_fixture.close()
 
     def _terminal_plan(self, status: str, *, email: str) -> tuple[int, dict]:
-        account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": email,
             "access_token": "synthetic-access-token",
             "account_status": "active",
@@ -102,7 +103,7 @@ class PlanCheckRetryTests(PostgresTestCase):
 
                 self.assertEqual("queued", retry["status"])
                 self.assertEqual(2, retry["run_no"])
-                account = record_store.get_row(record_store.ACCOUNTS, account_id)
+                account = record_fixtures.snapshot_account(account_id)
                 self.assertEqual("queued", account["plan_check_status"])
                 self.assertFalse(account["plan_check_ok"])
                 self.assertEqual("test_retry", account["plan_check_trigger"])
@@ -120,7 +121,7 @@ class PlanCheckRetryTests(PostgresTestCase):
 
     def test_run_insert_failure_rolls_back_account_and_task(self):
         account_id, task = self._terminal_plan("failed", email="retry-rollback@example.test")
-        account_before = record_store.get_row(record_store.ACCOUNTS, account_id)
+        account_before = record_fixtures.snapshot_account(account_id)
         observed_statuses = []
 
         def fail_insert(cur, **_kwargs):
@@ -133,7 +134,7 @@ class PlanCheckRetryTests(PostgresTestCase):
                 operation.retry_runtime_task(int(task["id"]), trigger="test_retry")
 
         self.assertEqual(["queued"], observed_statuses)
-        self.assertEqual(account_before, record_store.get_row(record_store.ACCOUNTS, account_id))
+        self.assertEqual(account_before, record_fixtures.snapshot_account(account_id))
         self._assert_original_task_unchanged(task)
 
     def test_another_active_plan_run_rejects_retry_without_overwriting_account(self):
@@ -151,7 +152,7 @@ class PlanCheckRetryTests(PostgresTestCase):
                     self.assertIsNotNone(operation.claim_run(
                         int(active["run"]["id"]), execution_id="test-active-worker", worker_pid=1,
                     ))
-                record_store.patch_row(record_store.ACCOUNTS, account_id, {
+                record_fixtures.update_account(account_id, {
                     "plan_check_status": active_status,
                     "plan_check_trigger": "active_query",
                     "plan_check_queued_at": "2026-10-12T08:00:00+00:00",
@@ -160,12 +161,12 @@ class PlanCheckRetryTests(PostgresTestCase):
                     "plan_check_error": None,
                     "plan_check_http_status": None,
                 })
-                account_before = record_store.get_row(record_store.ACCOUNTS, account_id)
+                account_before = record_fixtures.snapshot_account(account_id)
 
                 with self.assertRaises(UniqueViolation):
                     operation.retry_runtime_task(int(task["id"]), trigger="test_retry")
 
-                self.assertEqual(account_before, record_store.get_row(record_store.ACCOUNTS, account_id))
+                self.assertEqual(account_before, record_fixtures.snapshot_account(account_id))
                 self.assertEqual(active_status, operation.get_run(int(active["run"]["id"]))["status"])
                 self._assert_original_task_unchanged(task)
 

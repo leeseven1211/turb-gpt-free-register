@@ -12,6 +12,7 @@ from core.auth.browser.auth_context import CancellationRequested
 from core.storage import postgres, records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 EMAIL = "invalid-mailbox@example.test"
@@ -107,10 +108,10 @@ class EmailInvalidResultStorageTests(PostgresTestCase):
     def setUp(self):
         records.init()
         operation.init()
-        self.account_id = records.insert_row(records.ACCOUNTS, {"email": EMAIL, "account_status": "active", "access_token": "fixture-at"})
-        self.pool_id = records.insert_row(records.GENERIC_API_POOL, {"email": EMAIL, "status": "used"})
-        self.other_id = records.insert_row(records.GENERIC_API_POOL, {"email": "other@example.test", "status": "available"})
-        self.binding_id = records.insert_row(records.EMAIL_ADDRESS_ALLOCATIONS, {
+        self.account_id = record_fixtures.create_account({"email": EMAIL, "account_status": "active", "access_token": "fixture-at"})
+        self.pool_id = record_fixtures.create_generic_api_mailbox({"email": EMAIL, "status": "used"})
+        self.other_id = record_fixtures.create_generic_api_mailbox({"email": "other@example.test", "status": "available"})
+        self.binding_id = record_fixtures.create_email_address_allocation({
             "source": "generic_api", "parent_id": self.pool_id, "address": EMAIL, "address_norm": EMAIL,
             "parent_kind": "generic_api", "parent_address": EMAIL, "inbox_profile_id": 0,
             "strategy": "original", "tag": "", "state": "used", "account_id": self.account_id,
@@ -131,19 +132,19 @@ class EmailInvalidResultStorageTests(PostgresTestCase):
         for spec, row_id in ((records.ACCOUNTS, self.account_id), (records.GENERIC_API_POOL, self.pool_id),
                              (records.EMAIL_ADDRESS_ALLOCATIONS, self.binding_id)):
             self.assertIs(records.get_row(spec, row_id)["email_invalid"], True)
-        self.assertFalse(records.get_row(records.GENERIC_API_POOL, self.other_id).get("email_invalid", False))
-        account = records.get_row(records.ACCOUNTS, self.account_id)
+        self.assertFalse(record_fixtures.snapshot_generic_api_mailbox(self.other_id).get("email_invalid", False))
+        account = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual(("active", "fixture-at"), (account["account_status"], account["access_token"]))
         self.assertEqual("request_unknown", result["outcome"])
 
     def test_old_mailbox_result_does_not_mark_rebound_account_or_pool(self):
         context = self.context()
-        records.patch_row(records.ACCOUNTS, self.account_id, {"email": "rebound@example.test"})
+        record_fixtures.update_account(self.account_id, {"email": "rebound@example.test"})
         result = {"error_code": "email_resource_invalid"}
         mark(self.account_id, EMAIL, result, operation_context=context)
         self.assertEqual("skipped", result["email_invalid_marking"]["status"])
-        self.assertFalse(records.get_row(records.ACCOUNTS, self.account_id)["email_invalid"])
-        self.assertFalse(records.get_row(records.GENERIC_API_POOL, self.pool_id).get("email_invalid", False))
+        self.assertFalse(record_fixtures.snapshot_account(self.account_id)["email_invalid"])
+        self.assertFalse(record_fixtures.snapshot_generic_api_mailbox(self.pool_id).get("email_invalid", False))
 
     def test_owner_change_after_checkpoint_cannot_mark_any_resource(self):
         context = self.context()
@@ -156,15 +157,15 @@ class EmailInvalidResultStorageTests(PostgresTestCase):
         context.checkpoint.side_effect = replaced
         with self.assertRaises(task_gateway.OperationLeaseLost):
             mark(self.account_id, EMAIL, {"error_code": "email_resource_invalid"}, operation_context=context)
-        self.assertFalse(records.get_row(records.ACCOUNTS, self.account_id)["email_invalid"])
-        self.assertFalse(records.get_row(records.GENERIC_API_POOL, self.pool_id).get("email_invalid", False))
+        self.assertFalse(record_fixtures.snapshot_account(self.account_id)["email_invalid"])
+        self.assertFalse(record_fixtures.snapshot_generic_api_mailbox(self.pool_id).get("email_invalid", False))
 
     def test_wrong_lease_token_cannot_write(self):
         context = self.context()
         context.execution_fence["lease_token"] = "expired-fixture-token"
         with self.assertRaises(task_gateway.OperationLeaseLost):
             mark(self.account_id, EMAIL, {"error_code": "email_resource_invalid"}, operation_context=context)
-        self.assertFalse(records.get_row(records.ACCOUNTS, self.account_id)["email_invalid"])
+        self.assertFalse(record_fixtures.snapshot_account(self.account_id)["email_invalid"])
 
     def test_expired_lease_cannot_write(self):
         context = self.context()
@@ -173,12 +174,12 @@ class EmailInvalidResultStorageTests(PostgresTestCase):
                         (context.execution_fence["run_id"],))
         with self.assertRaises(task_gateway.OperationLeaseLost):
             mark(self.account_id, EMAIL, {"error_code": "email_resource_invalid"}, operation_context=context)
-        self.assertFalse(records.get_row(records.ACCOUNTS, self.account_id)["email_invalid"])
+        self.assertFalse(record_fixtures.snapshot_account(self.account_id)["email_invalid"])
 
     def test_another_accounts_execution_cannot_mark_target(self):
         context = self.context()
         other_email = "other-account@example.test"
-        other_id = records.insert_row(records.ACCOUNTS, {"email": other_email, "account_status": "active"})
+        other_id = record_fixtures.create_account({"email": other_email, "account_status": "active"})
         with self.assertRaises(task_gateway.OperationLeaseLost):
             mark(other_id, other_email, {"error_code": "email_resource_invalid"}, operation_context=context)
-        self.assertFalse(records.get_row(records.ACCOUNTS, other_id)["email_invalid"])
+        self.assertFalse(record_fixtures.snapshot_account(other_id)["email_invalid"])

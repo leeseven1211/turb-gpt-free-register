@@ -10,6 +10,7 @@ from core.storage import admin_repository as admin, postgres, records
 from core.storage.accounts import cleanup
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 ACTIVE_SCOPE = {"archived": "0", "plus_scope": "non_plus", "team_scope": "non_team"}
@@ -40,7 +41,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
         return listed
 
     def test_all_unreleased_local_sales_states_leave_active_scope(self):
-        ids = self.seed(records.ACCOUNTS, [
+        ids = record_fixtures.seed_accounts([
             {"email": f"sales-scope-{index}@example.test", "email_source": "outlook"}
             for index in range(6)
         ])
@@ -59,7 +60,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
             self.assertFalse(db.get_account(account_id)["archived"])
 
     def test_releasing_sales_item_restores_active_visibility_without_archiving(self):
-        account_id, = self.seed(records.ACCOUNTS, [
+        account_id, = record_fixtures.seed_accounts([
             {"email": "sales-release@example.test", "email_source": "outlook"},
         ])
         before = self._assert_active_ids([account_id])
@@ -72,7 +73,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
         self.assertFalse(db.get_account(account_id)["archived"])
 
     def test_http_active_scope_excludes_sales_but_other_scopes_keep_source_accounts(self):
-        active, plus, archived = self.seed(records.ACCOUNTS, [
+        active, plus, archived = record_fixtures.seed_accounts([
             {"email": "sales-active@example.test", "email_source": "outlook"},
             {"email": "sales-plus@example.test", "email_source": "outlook", "current_plan_type": "plus"},
             {"email": "sales-archived@example.test", "email_source": "outlook", "archived": True},
@@ -98,7 +99,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
         import uuid
         from core.storage.operations import bulk
 
-        active, listed, archived = self.seed(records.ACCOUNTS, [
+        active, listed, archived = record_fixtures.seed_accounts([
             {"email": "freeze-active@example.test", "access_token": "synthetic"},
             {"email": "freeze-listed@example.test", "access_token": "synthetic"},
             {"email": "freeze-archived@example.test", "archived": True},
@@ -116,7 +117,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
 
 class AccountSalesUninitializedTests(PostgresTestCase):
     def test_active_query_does_not_initialize_sales_tables(self):
-        account_id, = self.seed(records.ACCOUNTS, [
+        account_id, = record_fixtures.seed_accounts([
             {"email": "without-sales@example.test", "email_source": "outlook"},
         ])
         listed = admin.list_accounts(admin.PageRequest(), **ACTIVE_SCOPE)

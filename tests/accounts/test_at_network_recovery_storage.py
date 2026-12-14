@@ -5,10 +5,10 @@ from unittest.mock import Mock, patch
 from core import db
 from core.accounts.liveness import service
 from core.operations import task_gateway
-from core.storage import records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import record_fixtures
 
 
 class AtNetworkRecoveryStorageTests(PostgresTestCase):
@@ -24,7 +24,7 @@ class AtNetworkRecoveryStorageTests(PostgresTestCase):
 
     def scenario(self, final_result, *, no_mail_fallback=False):
         email = "network-recovery@example.test"
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": email, "access_token": "fixture-old-at", "email_source": "cloudflare",
             "account_status": "active", "registration_proxy_region": "IN",
             "created_at": "2026-11-05T10:00:00", "updated_at": "2026-11-05T10:00:00",

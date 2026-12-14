@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 from unittest.mock import Mock, patch
 
 from core.accounts.plans import service as plan_check_service
-from core.storage import records as record_store
 from core.accounts.plans.client import parse_accounts_check
 from core.operations.runtime import OperationCancelled
 from core.storage import accounts as db
@@ -12,6 +11,7 @@ from core.storage import admin_repository
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.support_account_route_fixture import AccountRouteContext, account_route_resources
+from tests.storage_support import record_fixtures
 
 
 def offer_result(country, percentage=0):
@@ -27,7 +27,7 @@ def offer_result(country, percentage=0):
 
 class CountryPlanCheckTests(PostgresTestCase):
     def setUp(self):
-        self.account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": "country-plan@example.test", "access_token": "synthetic-token",
             "plan_check_status": "queued", "current_plan_type": "free",
         })
@@ -223,14 +223,14 @@ class CountryPlanCheckTests(PostgresTestCase):
         self.assertIn("库存暂缺", row["error"])
 
     def test_frozen_country_deadline_prevents_120_second_false_stale_and_duplicate_claim(self):
-        record_store.patch_row(record_store.ACCOUNTS, self.account_id, {
+        record_fixtures.update_account(self.account_id, {
             "plan_check_status": "running",
             "plan_check_started_at": (datetime.now() - timedelta(seconds=180)).isoformat(timespec="seconds"),
             "plan_check_deadline_at": (datetime.now() + timedelta(seconds=300)).isoformat(timespec="seconds"),
         })
         self.assertEqual("running", db.get_account(self.account_id)["plan_check_status"])
         self.assertFalse(db.claim_account_plan_check(acc_id=self.account_id))
-        record_store.patch_row(record_store.ACCOUNTS, self.account_id, {
+        record_fixtures.update_account(self.account_id, {
             "plan_check_deadline_at": (datetime.now() - timedelta(seconds=1)).isoformat(timespec="seconds"),
         })
         polling = admin_repository.list_account_statuses(admin_repository.PageRequest())

@@ -6,13 +6,14 @@ from unittest.mock import patch
 from core.storage import admin_repository as repo, records
 from core.storage.accounts import listing, listing_facets, status_listing
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountReadPerformanceTests(PostgresTestCase):
     def setUp(self):
         records.init()
         repo.clear_account_facet_cache()
-        self.ids = [records.insert_row(records.ACCOUNTS, {
+        self.ids = [record_fixtures.create_account({
             "email": f"read-performance-{index}@example.test",
             "email_source": "outlook" if index == 0 else "icloud_hide",
             "plan_type": "free", "updated_at": "2026-12-01T00:00:00+00:00",
@@ -37,7 +38,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
             first = repo.list_accounts(request)
             self.assertEqual(repo.list_accounts(request), first)
             self.assertEqual(aggregate.call_count, 1)
-            records.patch_row(records.ACCOUNTS, self.ids[1], {
+            record_fixtures.update_account(self.ids[1], {
                 "email_source": "new_provider", "updated_at": "2026-12-01T00:00:00+00:00",
             })
             changed = repo.list_accounts(request)
@@ -48,7 +49,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
     def test_nonmatching_change_invalidates_nonempty_self_excluded_facets(self):
         request = repo.PageRequest(filters={"source": "outlook"})
         first = repo.list_accounts(request)
-        records.patch_row(records.ACCOUNTS, self.ids[1], {
+        record_fixtures.update_account(self.ids[1], {
             "email_source": "new_provider", "updated_at": "2026-12-01T00:00:00+00:00",
         })
         changed = repo.list_accounts(request)
@@ -63,7 +64,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
             earlier_transaction.execute("SET TRANSACTION READ ONLY")
             earlier_time = earlier_transaction.execute("SELECT CURRENT_TIMESTAMP AS now").fetchone()["now"]
             # 两次列表读取之间不写账号；旧事务固定在到期前，新事务自然处于到期后。
-            records.patch_row(records.ACCOUNTS, self.ids[0], {
+            record_fixtures.update_account(self.ids[0], {
                 "access_token": "fixture-expiring-token",
                 "token_expires_at": (earlier_time + timedelta(microseconds=1)).isoformat(),
             })
@@ -153,14 +154,14 @@ class AccountReadPerformanceTests(PostgresTestCase):
             result = reader(request, **options)
             self.assertEqual((result["total"], result["items"], result["page"]), (3, [], 99))
         for account_id in self.ids:
-            records.patch_row(records.ACCOUNTS, account_id, {"last_password_auth_status": "verified"})
+            record_fixtures.update_account(account_id, {"last_password_auth_status": "verified"})
         for reader, options in ((repo.list_accounts, {"include_facets": False}),
                                 (repo.list_account_statuses, {"compact": True})):
             result = reader(request, **options)
             self.assertEqual((result["total"], result["items"]), (0, []))
 
     def test_password_combined_facets_preserve_the_general_query_payload(self):
-        records.patch_row(records.ACCOUNTS, self.ids[0], {
+        record_fixtures.update_account(self.ids[0], {
             "access_token": "fixture-token", "token_expires_at": "2000-01-01T00:00:00+00:00",
             "registration_driver": "protocol_oss_2", "email_invalid": True,
             "plus_promo_kind": "free_trial", "plus_trial_eligible": True,
@@ -168,11 +169,11 @@ class AccountReadPerformanceTests(PostgresTestCase):
                                     "discount_percentage": 100, "duration_num_periods": 1,
                                     "duration_period": "month"}],
         })
-        records.patch_row(records.ACCOUNTS, self.ids[1], {
+        record_fixtures.update_account(self.ids[1], {
             "quota_windows": [{"kind": "five_hour"}, {"kind": "daily"}],
             "plan_type": "plus", "archived": True,
         })
-        records.insert_row(records.JOBS, {
+        record_fixtures.create_registration_job({
             "job_uuid": "read-performance-driver-fallback", "account_id": self.ids[2],
             "job_type": "registration_resume", "data": {"config_snapshot": {"registration_driver": "roxy_oss"}},
         })
@@ -186,7 +187,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
                     actual = repo.list_accounts(request, archived=archived)
                     self.assertEqual(actual, expected)
         for account_id in self.ids:
-            records.patch_row(records.ACCOUNTS, account_id, {"last_password_auth_status": "verified"})
+            record_fixtures.update_account(account_id, {"last_password_auth_status": "verified"})
         repo.clear_account_facet_cache()
         request = repo.PageRequest(filters={"password": "change_required"})
         with patch.object(listing_facets, "_account_password_combined_facets_eligible", return_value=False):

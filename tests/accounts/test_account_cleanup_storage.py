@@ -4,6 +4,7 @@ from unittest.mock import patch
 from core.storage import postgres, records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountCleanupStorageTests(PostgresTestCase):
@@ -12,7 +13,7 @@ class AccountCleanupStorageTests(PostgresTestCase):
         records.init()
 
     def account(self, index, **changes):
-        return records.insert_row(records.ACCOUNTS, {
+        return record_fixtures.create_account({
             "email": f"cleanup-{index}@example.test", **changes,
         })
 
@@ -25,12 +26,12 @@ class AccountCleanupStorageTests(PostgresTestCase):
         archived_free = self.account(4, archived=True, account_status="deactivated")
         healthy = self.account(5, current_plan_type="plus")
         self.assertEqual(1, cleanup.delete_deactivated("only", plus_scope="non_plus"))
-        self.assertIsNone(records.get_row(records.ACCOUNTS, archived_free))
+        self.assertIsNone(record_fixtures.snapshot_account(archived_free))
         self.assertEqual(2, cleanup.delete_deactivated("all", plus_scope="plus"))
         for account_id in (plus, archived_plus):
-            self.assertIsNone(records.get_row(records.ACCOUNTS, account_id))
+            self.assertIsNone(record_fixtures.snapshot_account(account_id))
         for account_id in (free, healthy):
-            self.assertIsNotNone(records.get_row(records.ACCOUNTS, account_id))
+            self.assertIsNotNone(record_fixtures.snapshot_account(account_id))
 
     def test_team_and_non_team_views_keep_email_matched_members_in_their_scope(self):
         from core.storage.accounts import cleanup
@@ -53,9 +54,9 @@ class AccountCleanupStorageTests(PostgresTestCase):
                     (team_id,identity_key,email,role,membership_state,last_verified_at)
                     VALUES (%s,%s,%s,'member','joined',now())""", (team_id, f"email:{email}", email))
         self.assertEqual(1, cleanup.delete_deactivated("0", plus_scope="non_plus", team_scope="non_team"))
-        self.assertIsNone(records.get_row(records.ACCOUNTS, free))
+        self.assertIsNone(record_fixtures.snapshot_account(free))
         for account_id in (member, archived_member, plus):
-            self.assertIsNotNone(records.get_row(records.ACCOUNTS, account_id))
+            self.assertIsNotNone(record_fixtures.snapshot_account(account_id))
         self.assertEqual(2, cleanup.delete_deactivated("all", team_scope="team"))
         self.assertEqual(1, cleanup.delete_deactivated("0"))
         self.assertEqual([manager], [row["id"] for row in records.list_rows(records.ACCOUNTS)])
@@ -66,12 +67,12 @@ class AccountCleanupStorageTests(PostgresTestCase):
         deactivated = self.account(1)
         archived = self.account(2, archived=True, live_check_status="deactivated")
         healthy = self.account(3)
-        mailbox = records.insert_row(records.OUTLOOK_POOL, {"email": "cleanup-1@example.test", "status": "used"})
+        mailbox = record_fixtures.create_outlook_mailbox({"email": "cleanup-1@example.test", "status": "used"})
         operation.reset_ready()
         operation.init()
         task = operation.create_runtime_task(task_type="plan_check", account_id=deactivated,
             email="cleanup-1@example.test")
-        records.patch_row(records.ACCOUNTS, deactivated, {"account_status": "deactivated"})
+        record_fixtures.update_account(deactivated, {"account_status": "deactivated"})
         self.assertEqual(1, cleanup.delete_deactivated("0"))
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT task_uuid,status,account_id FROM {postgres.qualified('operation_tasks')} WHERE id=%s",
@@ -80,11 +81,11 @@ class AccountCleanupStorageTests(PostgresTestCase):
             for table in ("operation_runs", "operation_events"):
                 cur.execute(f"SELECT count(*) FROM {postgres.qualified(table)} WHERE task_id=%s", (task["id"],))
                 self.assertEqual(1, cur.fetchone()[0])
-        self.assertIsNotNone(records.get_row(records.ACCOUNTS, archived))
+        self.assertIsNotNone(record_fixtures.snapshot_account(archived))
         self.assertEqual(1, cleanup.delete_deactivated("only"))
         self.assertEqual(0, cleanup.delete_deactivated("all"))
-        self.assertIsNotNone(records.get_row(records.ACCOUNTS, healthy))
-        self.assertEqual("used", records.get_row(records.OUTLOOK_POOL, mailbox)["status"])
+        self.assertIsNotNone(record_fixtures.snapshot_account(healthy))
+        self.assertEqual("used", record_fixtures.snapshot_outlook_mailbox(mailbox)["status"])
 
     def test_invalid_scope_is_rejected_before_deleting_accounts(self):
         from core.storage.accounts import cleanup
@@ -96,4 +97,4 @@ class AccountCleanupStorageTests(PostgresTestCase):
         for field in ("plus_scope", "team_scope"):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 cleanup.delete_deactivated("all", **{field: "unknown"})
-        self.assertIsNotNone(records.get_row(records.ACCOUNTS, account_id))
+        self.assertIsNotNone(record_fixtures.snapshot_account(account_id))

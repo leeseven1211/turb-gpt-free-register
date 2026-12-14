@@ -5,6 +5,7 @@ from core.storage import records as rs
 from core.accounts.plans.client import parse_accounts_check
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountPromotionApiTests(PostgresTestCase):
@@ -14,7 +15,7 @@ class AccountPromotionApiTests(PostgresTestCase):
         self.app = create_app(auth_code="promotion-api-test")
         self.client = self.app.test_client()
         self.headers = {"X-Auth-Code": "promotion-api-test"}
-        self.account_id = rs.insert_row(rs.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": "promotion-api@example.test", "current_plan_type": "free",
             "access_token": "synthetic-access-token", "password": "synthetic-password",
         })
@@ -91,7 +92,7 @@ class AccountPromotionApiTests(PostgresTestCase):
         self.assertEqual(item["promotion_query_snapshot"], self.result["promotion_query_snapshot"])
 
     def test_compact_status_keeps_plan_identity_for_all_promotion_summaries(self):
-        rs.patch_row(rs.ACCOUNTS, self.account_id, {
+        record_fixtures.update_account(self.account_id, {
             "plan_check_countries": ["JP"],
             "plan_check_country_results": [{
                 "country": "JP", "status": "success", "result": self.result,
@@ -114,7 +115,7 @@ class AccountPromotionApiTests(PostgresTestCase):
         self.assertNotIn("promotion_query_snapshot", item)
 
     def test_plan_status_poll_clears_stale_single_country_after_multi_country_result(self):
-        rs.patch_row(rs.ACCOUNTS, self.account_id, {
+        record_fixtures.update_account(self.account_id, {
             "plan_promotion_country": "JP",
             "plan_check_status": "success",
             "plan_check_ok": True,

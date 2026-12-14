@@ -12,6 +12,7 @@ from core.storage.proxy import leases as proxy_lease_store
 from core.proxy import provider as proxy_provider
 from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class PlanProxyReuseTests(PostgresTestCase):
@@ -96,7 +97,7 @@ class PlanProxyReuseTests(PostgresTestCase):
     def test_shared_lease_expiry_releases_abandoned_queries(self):
         lease = self._acquire(shared=True)
         row = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", lease.lease_id)
-        record_store.patch_row(record_store.PROXY_LEASES, row["id"], {
+        record_fixtures.update_proxy_lease(row["id"], {
             "expires_at": (datetime.now() - timedelta(seconds=1)).isoformat(timespec="seconds"),
         })
         proxy_lease_store._cleanup_expired()

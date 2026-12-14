@@ -5,13 +5,14 @@ import json
 from core import db
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountPromotionStorageTests(PostgresTestCase):
     def setUp(self):
         rs.reset_ready()
         rs.init()
-        self.account_id = rs.insert_row(rs.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": "promotions@example.test", "current_plan_type": "free",
         })
         self.promotions = [{

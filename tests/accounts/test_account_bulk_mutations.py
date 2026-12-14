@@ -8,11 +8,12 @@ from core.storage import postgres, records as rs
 from core.storage.accounts import bulk_mutations as mutations
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountBulkMutationTests(PostgresTestCase):
     def setUp(self):
-        self.seed(rs.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": 1, "email": "first@example.test", "access_token": "synthetic"},
             {"id": 2, "email": "second@example.test", "account_status": "deactivated"},
             {"id": 3, "email": "untouched@example.test"},
@@ -41,26 +42,26 @@ class AccountBulkMutationTests(PostgresTestCase):
         self.assertEqual(items[-1].reason_code, "account_not_found")
         self.assertEqual(items[-1].reason, "账号不存在")
         self.assertEqual(self.statement_count("UPDATE"), 1)
-        self.assertTrue(rs.get_row(rs.ACCOUNTS, 1)["archived"])
-        self.assertTrue(rs.get_row(rs.ACCOUNTS, 2)["archived"])
-        self.assertFalse(rs.get_row(rs.ACCOUNTS, 3)["archived"])
+        self.assertTrue(record_fixtures.snapshot_account(1)["archived"])
+        self.assertTrue(record_fixtures.snapshot_account(2)["archived"])
+        self.assertFalse(record_fixtures.snapshot_account(3)["archived"])
 
     def test_note_updates_selected_rows_once_and_preserves_other_facts(self):
         items = mutations.update_note_many([1, 2, 1, 99], "reviewed")
         self.assertEqual([x.key for x in items if x.status == "updated"], [1, 2])
         self.assertEqual(self.statement_count("UPDATE"), 1)
-        self.assertEqual(rs.get_row(rs.ACCOUNTS, 1)["note"], "reviewed")
-        self.assertEqual(rs.get_row(rs.ACCOUNTS, 1)["access_token"], "synthetic")
-        self.assertEqual(rs.get_row(rs.ACCOUNTS, 2)["account_status"], "deactivated")
-        self.assertNotEqual(rs.get_row(rs.ACCOUNTS, 3).get("note"), "reviewed")
+        self.assertEqual(record_fixtures.snapshot_account(1)["note"], "reviewed")
+        self.assertEqual(record_fixtures.snapshot_account(1)["access_token"], "synthetic")
+        self.assertEqual(record_fixtures.snapshot_account(2)["account_status"], "deactivated")
+        self.assertNotEqual(record_fixtures.snapshot_account(3).get("note"), "reviewed")
 
     def test_delete_removes_each_selected_account_once(self):
         items = mutations.delete_many([2, 1, 2, 99])
         self.assertEqual([(x.key, x.status) for x in items], [(2, "updated"), (1, "updated"), (99, "skipped")])
         self.assertEqual(self.statement_count("DELETE"), 1)
-        self.assertIsNone(rs.get_row(rs.ACCOUNTS, 1))
-        self.assertIsNone(rs.get_row(rs.ACCOUNTS, 2))
-        self.assertIsNotNone(rs.get_row(rs.ACCOUNTS, 3))
+        self.assertIsNone(record_fixtures.snapshot_account(1))
+        self.assertIsNone(record_fixtures.snapshot_account(2))
+        self.assertIsNotNone(record_fixtures.snapshot_account(3))
 
     def test_malformed_numeric_targets_skip_without_failing_valid_members(self):
         items = mutations.archive_many([1, "01", "1.0", "9" * 5000], True)
@@ -74,12 +75,12 @@ class AccountBulkMutationTests(PostgresTestCase):
                 mutations.update_note_many([1, 2], "not committed", conn=conn)
                 mutations.archive_many([1, 2], True, conn=conn)
                 raise RuntimeError("rollback")
-        self.assertFalse(rs.get_row(rs.ACCOUNTS, 1)["archived"])
-        self.assertNotEqual(rs.get_row(rs.ACCOUNTS, 2).get("note"), "not committed")
+        self.assertFalse(record_fixtures.snapshot_account(1)["archived"])
+        self.assertNotEqual(record_fixtures.snapshot_account(2).get("note"), "not committed")
         self.assertEqual(self.statement_count("UPDATE"), 0)
 
     def test_email_invalid_skips_stale_identity_and_updates_linked_resources(self):
-        parent_id = rs.insert_row(rs.OUTLOOK_POOL, {"email": "first@example.test", "status": "used"})
+        parent_id = record_fixtures.create_outlook_mailbox({"email": "first@example.test", "status": "used"})
         items = mutations.set_email_invalid_many(
             [1, 2, 1, 99], invalid=True, reason="manual evidence",
             expected_emails={1: "first@example.test", 2: "old@example.test", 99: "missing@example.test"},
@@ -88,18 +89,18 @@ class AccountBulkMutationTests(PostgresTestCase):
         self.assertEqual(items[1].reason_code, "account_email_changed")
         self.assertEqual(items[1].reason, "账号邮箱已变更")
         self.assertEqual(self.statement_count("UPDATE"), 1)
-        self.assertTrue(rs.get_row(rs.ACCOUNTS, 1)["email_invalid"])
-        self.assertTrue(rs.get_row(rs.OUTLOOK_POOL, parent_id)["email_invalid"])
-        self.assertEqual(rs.get_row(rs.OUTLOOK_POOL, parent_id)["status"], "used")
-        self.assertFalse(rs.get_row(rs.ACCOUNTS, 2)["email_invalid"])
-        self.assertEqual(rs.get_row(rs.ACCOUNTS, 2)["account_status"], "deactivated")
+        self.assertTrue(record_fixtures.snapshot_account(1)["email_invalid"])
+        self.assertTrue(record_fixtures.snapshot_outlook_mailbox(parent_id)["email_invalid"])
+        self.assertEqual(record_fixtures.snapshot_outlook_mailbox(parent_id)["status"], "used")
+        self.assertFalse(record_fixtures.snapshot_account(2)["email_invalid"])
+        self.assertEqual(record_fixtures.snapshot_account(2)["account_status"], "deactivated")
 
     def test_group_clear_preserves_broader_parent_scope(self):
-        parent = rs.insert_row(rs.ICLOUD_HIDE_POOL, {
+        parent = record_fixtures.create_icloud_mailbox({
             "email": "parent@example.test", "account_id": "group-4", "status": "used",
         })
-        child = rs.insert_row(rs.ACCOUNTS, {"id": 4, "email": "parent+child@example.test", "email_source": "icloud_hide"})
-        allocation = rs.insert_row(rs.EMAIL_ADDRESS_ALLOCATIONS, {
+        child = record_fixtures.create_account({"id": 4, "email": "parent+child@example.test", "email_source": "icloud_hide"})
+        allocation = record_fixtures.create_email_address_allocation({
             "address": "parent+child@example.test", "address_norm": "parent+child@example.test",
             "source": "icloud_hide", "parent_kind": rs.ICLOUD_HIDE_POOL.name, "parent_id": parent,
             "parent_address": "parent@example.test", "inbox_profile_id": 1, "strategy": "plus_tag",
@@ -108,13 +109,13 @@ class AccountBulkMutationTests(PostgresTestCase):
         })
         mutations.set_email_invalid_many(None, invalid=True, icloud_account_id="group-4")
         mutations.set_email_invalid_many([child], invalid=False)
-        self.assertFalse(rs.get_row(rs.ACCOUNTS, child)["email_invalid"])
-        self.assertTrue(rs.get_row(rs.ICLOUD_HIDE_POOL, parent)["email_invalid"])
-        self.assertTrue(rs.get_row(rs.EMAIL_ADDRESS_ALLOCATIONS, allocation)["email_invalid"])
-        self.assertEqual(rs.get_row(rs.EMAIL_ADDRESS_ALLOCATIONS, allocation)["state"], "used")
+        self.assertFalse(record_fixtures.snapshot_account(child)["email_invalid"])
+        self.assertTrue(record_fixtures.snapshot_icloud_mailbox(parent)["email_invalid"])
+        self.assertTrue(record_fixtures.snapshot_email_address_allocation(allocation)["email_invalid"])
+        self.assertEqual(record_fixtures.snapshot_email_address_allocation(allocation)["state"], "used")
 
     def test_group_without_accounts_still_reports_changed_pool_resources(self):
-        parent = rs.insert_row(rs.ICLOUD_HIDE_POOL, {
+        parent = record_fixtures.create_icloud_mailbox({
             "email": "unused@example.test", "account_id": "unused-group", "status": "available",
         })
         items = mutations.set_email_invalid_many(None, invalid=True, icloud_account_id="unused-group")
@@ -122,19 +123,19 @@ class AccountBulkMutationTests(PostgresTestCase):
         self.assertEqual(items[0].data["updated_count"], 0)
         self.assertEqual(items[0].data["pool_updated_count"], 1)
         self.assertEqual(items[0].data["account_ids"], [])
-        self.assertTrue(rs.get_row(rs.ICLOUD_HIDE_POOL, parent)["email_invalid"])
-        self.assertEqual(rs.get_row(rs.ICLOUD_HIDE_POOL, parent)["status"], "available")
+        self.assertTrue(record_fixtures.snapshot_icloud_mailbox(parent)["email_invalid"])
+        self.assertEqual(record_fixtures.snapshot_icloud_mailbox(parent)["status"], "available")
 
     def test_email_invalid_uses_caller_connection_for_all_related_tables(self):
-        parent = rs.insert_row(rs.OUTLOOK_POOL, {"email": "first@example.test", "status": "used"})
+        parent = record_fixtures.create_outlook_mailbox({"email": "first@example.test", "status": "used"})
         with self.assertRaisesRegex(RuntimeError, "rollback"):
             with rs.transaction() as conn:
                 mutations.set_email_invalid_many([1], invalid=True, conn=conn)
                 self.assertTrue(rs.get_row(rs.ACCOUNTS, 1, conn=conn)["email_invalid"])
                 self.assertTrue(rs.get_row(rs.OUTLOOK_POOL, parent, conn=conn)["email_invalid"])
                 raise RuntimeError("rollback")
-        self.assertFalse(rs.get_row(rs.ACCOUNTS, 1)["email_invalid"])
-        self.assertFalse(rs.get_row(rs.OUTLOOK_POOL, parent).get("email_invalid", False))
+        self.assertFalse(record_fixtures.snapshot_account(1)["email_invalid"])
+        self.assertFalse(record_fixtures.snapshot_outlook_mailbox(parent).get("email_invalid", False))
 
     def test_email_invalid_route_command_executes_with_email_snapshot(self):
         from core import account_task_store
@@ -168,8 +169,8 @@ class AccountBulkMutationTests(PostgresTestCase):
             self.assertEqual(persisted["duplicate_count"], 1)
             self.assertEqual(persisted["skipped_count"], 4)
             self.assertEqual(persisted["items"][1]["reason_code"], "account_email_changed")
-        self.assertTrue(rs.get_row(rs.ACCOUNTS, 1)["email_invalid"])
-        self.assertFalse(rs.get_row(rs.ACCOUNTS, 2)["email_invalid"])
+        self.assertTrue(record_fixtures.snapshot_account(1)["email_invalid"])
+        self.assertFalse(record_fixtures.snapshot_account(2)["email_invalid"])
 
     def test_archive_command_keeps_duplicate_invalid_and_missing_receipts_and_conflicts(self):
         from core import account_task_store

@@ -5,9 +5,10 @@ from unittest.mock import patch
 
 from core.integrations.sub2api import manual_upload
 from core.operations import task_gateway
-from core.storage import codex, records
+from core.storage import codex
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountReactivationApiTests(TestCase):
@@ -63,7 +64,7 @@ class RestoredCredentialUploadTests(PostgresTestCase):
     def test_restored_credential_requires_reauthorization_before_upload(self):
         email = "restored@example.test"
         filename = f"codex-{email}-free.json"
-        account_id, = self.seed(records.ACCOUNTS, [{
+        account_id, = record_fixtures.seed_accounts([{
             "email": email, "account_status": "deactivated", "codex_status": "deactivated",
         }])
         codex.save_codex_credential_record(filename, {"email": email, "access_token": "fixture"})

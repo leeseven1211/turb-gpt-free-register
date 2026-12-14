@@ -8,6 +8,7 @@ from core.storage import records as record_store
 from core.storage import accounts
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountReactivationStorageTests(PostgresTestCase):
@@ -36,10 +37,10 @@ class AccountReactivationStorageTests(PostgresTestCase):
             "deactivation_mail_sender": "noreply@openai.com",
         }
         payload.update(overrides)
-        return record_store.insert_row(record_store.ACCOUNTS, payload)
+        return record_fixtures.create_account(payload)
 
     def _credential(self, status="deactivated"):
-        return record_store.insert_row(record_store.CODEX_CREDENTIALS, {
+        return record_fixtures.create_codex_credential({
             "filename": "codex-restored@example.test-free.json",
             "email": "restored@example.test",
             "oauth_status": status,
@@ -82,9 +83,9 @@ class AccountReactivationStorageTests(PostgresTestCase):
     def test_restore_requires_new_codex_authorization_without_touching_credential_content(self):
         account_id = self._account()
         credential_id = self._credential()
-        before = record_store.get_row(record_store.CODEX_CREDENTIALS, credential_id)
+        before = record_fixtures.snapshot_codex_credential(credential_id)
         self.assertTrue(self._restore(account_id))
-        after = record_store.get_row(record_store.CODEX_CREDENTIALS, credential_id)
+        after = record_fixtures.snapshot_codex_credential(credential_id)
         self.assertEqual(before["content"], after["content"])
         self.assertEqual("active", after["oauth_account_status"])
         self.assertEqual("reauth_required", after["oauth_status"])
@@ -96,7 +97,7 @@ class AccountReactivationStorageTests(PostgresTestCase):
         account_id = self._account(codex_credential_state="valid")
         credential_id = self._credential(status="valid")
         self._restore(account_id)
-        row = record_store.get_row(record_store.CODEX_CREDENTIALS, credential_id)
+        row = record_fixtures.snapshot_codex_credential(credential_id)
         self.assertEqual("reauth_required", row["oauth_status"])
         self.assertTrue(row["oauth_reauth_required"])
 
@@ -123,7 +124,7 @@ class AccountReactivationStorageTests(PostgresTestCase):
                 self._restore(account_id)
         self.assertTrue(db.account_is_deactivated(db.get_account(account_id)))
         self.assertNotIn("account_deactivation_history", db.get_account(account_id))
-        self.assertEqual("deactivated", record_store.get_row(record_store.CODEX_CREDENTIALS, credential_id)["oauth_status"])
+        self.assertEqual("deactivated", record_fixtures.snapshot_codex_credential(credential_id)["oauth_status"])
 
     def test_active_operation_run_prevents_restore(self):
         account_id = self._account(account_status="active", codex_status="failed", codex_credential_state="none")
@@ -151,7 +152,7 @@ class AccountReactivationStorageTests(PostgresTestCase):
                     "status": "success", "detected": True, "message_id": "fresh-signal",
                 })
         self.assertEqual(before, db.get_account(account_id))
-        self.assertEqual("active", record_store.get_row(record_store.CODEX_CREDENTIALS, credential_id)["oauth_account_status"])
+        self.assertEqual("active", record_fixtures.snapshot_codex_credential(credential_id)["oauth_account_status"])
 
     def test_active_business_projection_prevents_restore(self):
         for key in ("live_check_status", "plan_check_status", "codex_execution_status", "deactivation_mail_scan_status", "email_change_status"):

@@ -5,11 +5,11 @@ import os
 from unittest.mock import patch
 
 from core.operations import task_gateway
-from core.storage import records
 from core.storage.operations import store as operation_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from webui import runtime
+from tests.storage_support import record_fixtures
 
 
 class PasswordSetupDurableIntegrationTests(PostgresTestCase):
@@ -19,8 +19,8 @@ class PasswordSetupDurableIntegrationTests(PostgresTestCase):
         self.settlement_fixture = install_native_settlement_fixture(self)
 
     def test_native_cooldown_diagnostics_survive_persisted_run_readback(self):
-        account_id = records.insert_row(
-            records.ACCOUNTS,
+        account_id = record_fixtures.create_account(
+
             {"email": "durable-cooldown@example.test"},
         )
         created = operation_store.create_runtime_task(
@@ -81,8 +81,8 @@ class PasswordSetupDurableIntegrationTests(PostgresTestCase):
     ):
         self.guard_case_no = getattr(self, "guard_case_no", 0) + 1
         email = f"guard-password-{self.guard_case_no}@example.test"
-        account_id = records.insert_row(
-            records.ACCOUNTS,
+        account_id = record_fixtures.create_account(
+
             {
                 "email": email,
                 "extra_json": {"account_password": "fixture-password"} if saved else {},
@@ -146,8 +146,8 @@ class PasswordSetupDurableIntegrationTests(PostgresTestCase):
                 self.assertEqual("attention_required", result["status"])
 
     def test_native_password_setup_passes_real_execution_and_account_lease_fence(self):
-        account_id = records.insert_row(
-            records.ACCOUNTS,
+        account_id = record_fixtures.create_account(
+
             {
                 "email": "durable-password@example.test",
                 "access_token": "fixture-at",
@@ -204,8 +204,8 @@ class PasswordSetupDurableIntegrationTests(PostgresTestCase):
         self.assertEqual("confirmed", persisted["data"]["remote_intent"]["receipt_state"])
 
     def test_native_confirmed_partial_keeps_step_evidence_and_partial_terminal(self):
-        account_id = records.insert_row(
-            records.ACCOUNTS,
+        account_id = record_fixtures.create_account(
+
             {
                 "email": "partial-password@example.test",
                 "access_token": "fixture-at",

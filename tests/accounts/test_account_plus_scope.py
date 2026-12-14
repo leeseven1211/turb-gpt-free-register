@@ -3,14 +3,15 @@ from __future__ import annotations
 
 from core import db
 from core.accounts import query
-from core.storage import admin_repository as admin, records
+from core.storage import admin_repository as admin
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountPlusScopeTests(PostgresTestCase):
     def test_list_poll_and_bulk_facets_use_the_same_plus_scope(self):
-        current, historical, downgraded, unknown, archived_free = self.seed(records.ACCOUNTS, [
+        current, historical, downgraded, unknown, archived_free = record_fixtures.seed_accounts([
             {"email": "current@example.test", "current_plan_type": "plus"},
             {"email": "historical@example.test", "archived": True, "plan_type": "  ChatGPT_Plus "},
             {"email": "downgraded@example.test", "current_plan_type": "free", "plan_type": "plus",
@@ -40,7 +41,7 @@ class AccountPlusScopeTests(PostgresTestCase):
                 self.assertEqual(len(expected), sum(row["count"] for row in facets["plan"]))
 
     def test_failed_recheck_keeps_plus_until_successful_downgrade(self):
-        account_id, = self.seed(records.ACCOUNTS, [
+        account_id, = record_fixtures.seed_accounts([
             {"email": "changes@example.test", "archived": True, "current_plan_type": "free"},
         ])
         plus = {"archived": "all", "plus_scope": "plus"}

@@ -9,6 +9,7 @@ import uuid
 from core.accounts import query
 from core.storage import admin_repository as admin, postgres, records
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountTeamScopeContractTests(unittest.TestCase):
@@ -40,7 +41,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
         records.init()
         schema.reset_ready()
         schema.init()
-        self.ids = self.seed(records.ACCOUNTS, [
+        self.ids = record_fixtures.seed_accounts([
             {"email": "scope-unassigned@example.test", "email_source": "outlook"},
             {"email": "scope-joined@example.test", "email_source": "icloud_hide"},
             {"email": "scope-archived@example.test", "email_source": "outlook", "archived": True},
@@ -104,7 +105,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
                 VALUES (%s,'remote:scope-later',' SCOPE-LATER@example.test ','owner','joined',now())
                 RETURNING id""", (self.teams[0],))
             remote_member = cur.fetchone()[0]
-        imported = self.seed(records.ACCOUNTS, [
+        imported = record_fixtures.seed_accounts([
             {"email": "scope-later@example.test", "email_source": "outlook"},
         ])[0]
         all_rows = admin.list_accounts(admin.PageRequest(page_size=100), archived="all")["items"]
@@ -143,7 +144,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
                 (team_id,target_key,email_snapshot,invitation_state)
                 VALUES (%s,'remote:scope-pending','scope-pending@example.test','pending')""",
                         (self.teams[0],))
-        imported = self.seed(records.ACCOUNTS, [
+        imported = record_fixtures.seed_accounts([
             {"email": "scope-pending@example.test", "email_source": "outlook"},
         ])[0]
         for scope, expected in (("team", []), ("non_team", [imported])):
@@ -155,7 +156,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
                     self.assertEqual([], rows[0]["team_memberships"])
 
     def test_ambiguous_email_is_not_inferred_when_duplicate_is_archived_and_outside_query(self):
-        duplicates = self.seed(records.ACCOUNTS, [
+        duplicates = record_fixtures.seed_accounts([
             {"email": "scope-duplicate@example.test", "email_source": "outlook"},
             {"email": " SCOPE-DUPLICATE@example.test ", "email_source": "outlook", "archived": True},
         ])

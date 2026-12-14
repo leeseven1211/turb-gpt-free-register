@@ -2,11 +2,12 @@
 from core import db
 from core.storage import records
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountPlanArchiveTransitionTests(PostgresTestCase):
     def test_only_successful_transition_to_plus_clears_archive(self):
-        account_id, = self.seed(records.ACCOUNTS, [{
+        account_id, = record_fixtures.seed_accounts([{
             "email": "transition@example.test", "current_plan_type": "free",
             "archived": True, "archived_at": "2026-10-01",
         }])
@@ -41,7 +42,7 @@ class AccountPlanArchiveTransitionTests(PostgresTestCase):
                 self.assertEqual(archive_time, row["archived_at"])
 
     def test_historical_plus_and_blank_current_plan_keep_manual_archive(self):
-        account_id, = self.seed(records.ACCOUNTS, [{
+        account_id, = record_fixtures.seed_accounts([{
             "email": "legacy@example.test", "current_plan_type": "  ", "plan_type": "CHATGPT_PLUS",
             "archived": True, "archived_at": "2026-10-01",
         }])

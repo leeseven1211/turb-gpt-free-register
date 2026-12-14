@@ -3,6 +3,7 @@ from core.storage import records as rs
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
 
 
 class AccountSearchApiTests(PostgresTestCase):
@@ -14,10 +15,10 @@ class AccountSearchApiTests(PostgresTestCase):
         self.headers = {"X-Auth-Code": "test-auth"}
 
     def test_list_returns_removable_conditions_and_status_uses_the_same_query(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "search-api@example.test", "registration_proxy_region": "JP", "note": "a/b 待整理",
         })
-        rs.insert_row(rs.JOBS, {
+        record_fixtures.create_registration_job({
             "job_uuid": "search-api-protocol", "account_id": account_id,
             "data": {"config_snapshot": {"registration_driver": "protocol"}},
         })
@@ -38,9 +39,9 @@ class AccountSearchApiTests(PostgresTestCase):
             ("protocol", "optimized-search@example.test"),
             ("protocol_oss", "open-source-search@example.test"),
         ):
-            account_id = rs.insert_row(rs.ACCOUNTS, {"email": email})
+            account_id = record_fixtures.create_account({"email": email})
             account_ids[driver] = account_id
-            rs.insert_row(rs.JOBS, {
+            record_fixtures.create_registration_job({
                 "job_uuid": f"search-api-{driver}",
                 "email": email,
                 "account_id": account_id,
@@ -79,9 +80,9 @@ class AccountSearchApiTests(PostgresTestCase):
         account_ids = {}
         for driver in ("roxy", "roxy_oss"):
             email = f"{driver}-search@example.test"
-            account_id = rs.insert_row(rs.ACCOUNTS, {"email": email})
+            account_id = record_fixtures.create_account({"email": email})
             account_ids[driver] = account_id
-            rs.insert_row(rs.JOBS, {
+            record_fixtures.create_registration_job({
                 "job_uuid": f"search-api-{driver}",
                 "email": email,
                 "account_id": account_id,
@@ -116,8 +117,8 @@ class AccountSearchApiTests(PostgresTestCase):
         self.assertIsInstance(response.get_json(), list)
 
     def test_registration_task_date_search_uses_task_created_at_cohort(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {"email": "registration-date@example.test"})
-        rs.insert_row(rs.JOBS, {
+        account_id = record_fixtures.create_account({"email": "registration-date@example.test"})
+        record_fixtures.create_registration_job({
             "job_uuid": "registration-date-search",
             "email": "registration-date@example.test",
             "account_id": account_id,

@@ -12,6 +12,7 @@ from core.accounts.email_change import service as service
 from core.storage import records as record_store
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class EmailChangeFrozenCompatibilityTests(unittest.TestCase):
@@ -36,7 +37,7 @@ class EmailChangeFrozenCompatibilityTests(unittest.TestCase):
 class EmailChangeAuthGuardTests(PostgresTestCase):
     def setUp(self):
         record_store.init()
-        parent_id = record_store.insert_row(record_store.OUTLOOK_POOL, {
+        parent_id = record_fixtures.create_outlook_mailbox({
             "email": "mother@example.test", "status": "used",
             "client_id": "fixture-client", "refresh_token": "fixture-refresh",
         })
