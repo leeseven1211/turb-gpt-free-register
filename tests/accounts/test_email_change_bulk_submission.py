@@ -37,7 +37,7 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
         capture_queries = account_collection_probe.OperationQueryCapture(queries)
         snapshot = service._config_snapshot()
         with patch.object(service, 'submit_email_change', side_effect=AssertionError('不循环单条提交')), \
-             patch.object(common, '_connect', side_effect=capture_queries.connection), \
+             capture_queries.observe(), \
              patch.object(worker, 'register_operation_handlers', side_effect=AssertionError('Web 不注册执行 handler')), \
              patch.object(submission, '_config_snapshot', return_value=snapshot) as capture, \
              patch.object(service.task_gateway, 'notify_dispatch') as notify:
@@ -69,12 +69,7 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
 
     def test_specs_failure_rolls_back_batch_and_all_tasks(self):
         ids = [self.row(number) for number in range(3)]
-        from core.storage.operations import bulk_submission
-        original = bulk_submission.create_specs
-        def fail(specs, *, conn):
-            original(specs, conn=conn)
-            raise RuntimeError('块提交前故障')
-        with patch.object(bulk_submission, 'create_specs', side_effect=fail), self.assertRaisesRegex(RuntimeError, '块提交前故障'):
+        with account_collection_probe.observe_spec_chunks(fail_after_write=True), self.assertRaisesRegex(RuntimeError, '块提交前故障'):
             service.submit_email_change_bulk(ids, source='outlook')
         observed_1, observed_2 = email_change_bulk_submission_observations1.specs_failure_rolls_back_batch_and_all_tasks_observations_6()
         self.assertEqual(observed_1, 0)

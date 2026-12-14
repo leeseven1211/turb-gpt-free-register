@@ -115,12 +115,7 @@ class PlanCheckRetryTests(PostgresTestCase):
         account_before = record_fixtures.snapshot_account(account_id)
         observed_statuses = []
 
-        def fail_insert(cur, **_kwargs):
-            account = account_record_hooks.account_snapshot_from_runtime_cursor(cur, account_id)
-            observed_statuses.append(account["plan_check_status"])
-            raise RuntimeError("模拟 Run 插入失败")
-
-        with patch.object(operation_runtime, "_insert_runtime_run", side_effect=fail_insert):
+        with account_record_hooks.fail_plan_run_insert(account_id, observed_statuses):
             with self.assertRaisesRegex(RuntimeError, "模拟 Run 插入失败"):
                 operation.retry_runtime_task(int(task["id"]), trigger="test_retry")
 

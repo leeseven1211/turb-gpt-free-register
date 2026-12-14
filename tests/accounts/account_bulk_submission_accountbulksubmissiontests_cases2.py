@@ -20,7 +20,7 @@ class AccountBulkSubmissionTestsCases2:
             calls.append(query)
         with patch.object(bulk_submission, "_capture", return_value=(settings, tuple(settings), settings)), \
                 patch("core.accounts.liveness.service.deployment_unavailable", return_value=None), \
-                patch("core.operations.task_gateway.notify_dispatch"), patch("psycopg.Cursor.execute", account_statement_capture.StatementTrace(count_sql)):
+                patch("core.operations.task_gateway.notify_dispatch"), account_statement_capture.observe_statements(count_sql):
             one = bulk_submission.submit_accounts([21], operation="live")
             first_count = len(calls)
             calls.clear()

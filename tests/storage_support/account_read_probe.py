@@ -1,5 +1,8 @@
 """账号列表的固定只读事务和 SQL 观测适配；替身安装仍由测试负责。"""
 from contextlib import contextmanager
+from unittest.mock import patch
+
+from core.storage.accounts import listing, status_listing
 
 from core.storage import admin_repository as repository, records
 from tests.storage_support.isolation import require_isolated
@@ -29,8 +32,12 @@ class _ReadOnlySnapshot:
         return _version(self._connection, account_id)
 
     @contextmanager
-    def connection(self):
-        yield self._connection
+    def use_for_listing(self):
+        @contextmanager
+        def borrowed():
+            yield self._connection
+        with patch.object(listing, "_connect", borrowed):
+            yield
 
 
 @contextmanager
@@ -79,10 +86,15 @@ class QueryCapture:
         self.statements = []
 
     @contextmanager
-    def connection(self):
+    def listing_reads(self, *, polling=False):
         require_isolated()
-        with self._connect() as connection:
-            yield _ConnectionCapture(connection, self.statements)
+        @contextmanager
+        def captured():
+            with self._connect() as connection:
+                yield _ConnectionCapture(connection, self.statements)
+        owner = status_listing if polling else listing
+        with patch.object(owner, "_connect", captured):
+            yield
 
 
 class JitObserver:
@@ -92,20 +104,28 @@ class JitObserver:
         self.observed = []
 
     @contextmanager
-    def connection(self):
+    def listing_reads(self):
         require_isolated()
-        with self._connect() as connection:
-            before = connection.execute("SHOW jit").fetchone()["jit"]
-            yield connection
-            self.observed.append(connection.execute("SHOW jit").fetchone()["jit"])
-            connection.commit()
-            after = connection.execute("SHOW jit").fetchone()["jit"]
-            self._on_restored(before, after)
+        @contextmanager
+        def observed():
+            with self._connect() as connection:
+                before = connection.execute("SHOW jit").fetchone()["jit"]
+                yield connection
+                self.observed.append(connection.execute("SHOW jit").fetchone()["jit"])
+                connection.commit()
+                after = connection.execute("SHOW jit").fetchone()["jit"]
+                self._on_restored(before, after)
+        with patch.object(listing, "_connect", observed), patch.object(status_listing, "_connect", observed):
+            yield
 
 
 @contextmanager
-def read_only_connection():
+def read_only_listing():
     require_isolated()
-    with repository._connect() as connection:
-        connection.execute("SET TRANSACTION READ ONLY")
-        yield connection
+    @contextmanager
+    def connected():
+        with repository._connect() as connection:
+            connection.execute("SET TRANSACTION READ ONLY")
+            yield connection
+    with patch.object(listing, "_connect", connected):
+        yield

@@ -1,4 +1,6 @@
 """账号回归用例的固定存储动态替换接口，故障和线程逻辑由测试提供。"""
+from contextlib import contextmanager
+from unittest.mock import patch
 from core.storage import records
 from tests.storage_support.isolation import require_isolated
 
@@ -66,9 +68,17 @@ def linked_invalid_snapshots(account_id, pool_id, allocation_id):
     )]
 
 
-def account_snapshot_from_runtime_cursor(cursor, account_id):
+@contextmanager
+def fail_plan_run_insert(account_id, observed_statuses):
+    """在实际 Run 插入边界读取同事务账号投影后抛错。"""
     require_isolated()
-    return records.get_row(records.ACCOUNTS, account_id, conn=cursor.connection)
+    from core.storage.operations import runtime
+    def fail(cursor, **_kwargs):
+        account = records.get_row(records.ACCOUNTS, account_id, conn=cursor.connection)
+        observed_statuses.append(account["plan_check_status"])
+        raise RuntimeError("模拟 Run 插入失败")
+    with patch.object(runtime, "_insert_runtime_run", fail):
+        yield
 
 
 class RegistrationRowsObserver:

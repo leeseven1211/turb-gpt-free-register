@@ -98,4 +98,4 @@ class AccountGroupedFacetRoutingTestsCases1:
         statements, _, helper_calls = self._capture(q="备注:fixture", include_facets=False)
         self.assertEqual(len(statements), 1)
         self.assertEqual(helper_calls, 0)
-        self.assertIn("COUNT(*) AS total", statements[0][0])
+        self.assertIn("count(*) as total", statements[0][0].lower())

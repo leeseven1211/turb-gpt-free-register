@@ -87,3 +87,12 @@ def queried_accounts_and_member_link(spec, member_id):
         account_ids = [row[0] for row in cursor.fetchall()]
         cursor.execute(f"SELECT account_id FROM {postgres.qualified('team_members')} WHERE id=%s", (member_id,))
         return account_ids, cursor.fetchone()[0]
+
+
+def freeze_team_account_query(selection_id, spec):
+    """按原账号查询编译器冻结 Team 名单，SQL 不离开隔离夹具。"""
+    require_isolated()
+    from core.storage.accounts import query as compiler
+    from core.storage.operations import bulk
+    where, values = compiler.compile_query(spec)
+    return bulk.freeze_selection(selection_id, where_sql=where, params=values)

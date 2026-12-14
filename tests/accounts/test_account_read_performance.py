@@ -67,7 +67,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
                 "token_expires_at": (earlier_time + timedelta(microseconds=1)).isoformat(),
             })
 
-            with patch.object(listing, "_connect", side_effect=earlier_transaction.connection):
+            with earlier_transaction.use_for_listing():
                 first = repo.list_accounts(request)
             self.assertEqual((first["total"], first["items"]), (0, []))
             self.assertIn({"value": "has", "count": 1}, first["facets"]["token"])
@@ -91,7 +91,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
             (status_listing, repo.list_account_statuses, {"compact": True}),
         ):
             statements.clear()
-            with patch.object(owner, "_connect", side_effect=capture.connection):
+            with capture.listing_reads(polling=owner is status_listing):
                 result = reader(request, **options)
             self.assertEqual(result["total"], 3)
             self.assertEqual([row["id"] for row in result["items"]], [self.ids[0]])
@@ -153,10 +153,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
             self.assertEqual(after, before)
 
         observer = account_read_probe.JitObserver(verify_restore)
-        with (
-            patch.object(listing, "_connect", side_effect=observer.connection),
-            patch.object(status_listing, "_connect", side_effect=observer.connection),
-        ):
+        with observer.listing_reads():
             repo.list_accounts(repo.PageRequest(), include_facets=False)
             repo.list_account_statuses(repo.PageRequest(), compact=True)
         self.assertEqual(observer.observed, ["off", "off"])

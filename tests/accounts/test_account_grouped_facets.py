@@ -22,7 +22,7 @@ from tests.storage_support import account_record_fixtures
 from tests.storage_support import account_record_access
 from tests.accounts.account_grouped_facets_accountgroupedfacetroutingtests_cases1 import AccountGroupedFacetRoutingTestsCases1
 from tests.accounts.account_grouped_facets_accountgroupedfacetpayloadtests_cases1 import AccountGroupedFacetPayloadTestsCases1
-from tests.storage_support.account_grouped_capture import _SqlCaptureConnection as _SqlCaptureConnection
+from tests.storage_support.account_grouped_capture import _SqlCaptureConnection, compiled_account_reads
 
 
 _EMPTY_ROUTE_FILTERS = {
@@ -47,6 +47,7 @@ class AccountGroupedFacetRoutingTests(AccountGroupedFacetRoutingTestsCases1, uni
         statements = []
         connection = _SqlCaptureConnection(statements)
         with (
+            compiled_account_reads(),
             patch.object(listing, "_connect", return_value=connection),
             patch.object(
                 admin.postgres_store, "connect",

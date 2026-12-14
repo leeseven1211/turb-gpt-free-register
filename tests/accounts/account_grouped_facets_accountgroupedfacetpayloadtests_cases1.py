@@ -31,7 +31,7 @@ class AccountGroupedFacetPayloadTestsCases1:
     def test_unfiltered_statistics_execute_in_read_only_transactions(self):
         # PostgreSQL itself rejects any write from either list query shape.
         # Seed writes happened in setUp and are outside these read transactions.
-        with patch.object(listing, "_connect", side_effect=account_read_probe.read_only_connection):
+        with account_read_probe.read_only_listing():
             for archived, expected_total in (("0", 4), ("all", 5)):
                 with self.subTest(archived=archived):
                     request = admin.PageRequest(
@@ -165,7 +165,7 @@ class AccountGroupedFacetPayloadTestsCases1:
                 facet_queries += 1
 
         request = admin.PageRequest(page=1, page_size=50, filters={})
-        with patch("psycopg.Cursor.execute", account_statement_capture.StatementTrace(trace)):
+        with account_statement_capture.observe_statements(trace):
             first = admin.list_accounts(request, include_facets=True)
             second = admin.list_accounts(request, include_facets=True)
             self.assertEqual(facet_queries, 1)

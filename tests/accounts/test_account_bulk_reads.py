@@ -32,7 +32,7 @@ class AccountBulkReadTests(PostgresTestCase):
         queries = []
         def capture(query):
             queries.append(query)
-        with patch("psycopg.Cursor.execute", account_statement_capture.StatementTrace(capture)):
+        with account_statement_capture.observe_statements(capture):
             response = self.client.post(path, json=body, headers=self.headers)
         return response, [query for query in queries if query.lstrip().upper().startswith("SELECT")
                           and "registered_accounts" in query]

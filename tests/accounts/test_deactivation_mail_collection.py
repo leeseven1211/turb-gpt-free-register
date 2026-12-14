@@ -90,12 +90,7 @@ class DeactivationMailCollectionTests(PostgresTestCase):
             {'id': 1, 'email': 'anchor@icloud.test', 'email_source': 'icloud_hide'},
             {'id': 2, 'email': 'cloud@example.test', 'email_source': 'cloudflare'},
         ])
-        load = mail_scan.mail_store.load_many
-        locked_ids = []
-        def load_selected(account_ids, *, conn):
-            locked_ids.append(list(account_ids))
-            return load(account_ids, conn=conn)
-        with patch.object(mail_scan.mail_store, 'load_many', side_effect=load_selected), \
+        with account_collection_probe.observe_mail_locks() as locked_ids, \
              patch.object(mail_scan.account_task_store, 'notify_dispatch'):
             accepted = mail_scan.enqueue_bulk([2])
         self.assertEqual(1, len(accepted['started']))
@@ -108,13 +103,8 @@ class DeactivationMailCollectionTests(PostgresTestCase):
             {'id': 3, 'email': 'sentinel@example.test'},
         ])
         schema.init_operation_schema()
-        load = mail_scan.mail_store.load_many
-        locked_ids = []
-        def load_selected(account_ids, *, conn):
-            locked_ids.append(list(account_ids))
-            return load(account_ids, conn=conn)
         with account_settlement_probe.sentinel_transaction():
-            with patch.object(mail_scan.mail_store, 'load_many', side_effect=load_selected), \
+            with account_collection_probe.observe_mail_locks() as locked_ids, \
                  patch.object(mail_scan.account_task_store, 'notify_dispatch'):
                 accepted = mail_scan.enqueue_bulk([2])
         self.assertEqual([[2], [1, 2]], locked_ids)
@@ -150,7 +140,7 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         def accept(ids):
             queries = []
             capture_queries = account_collection_probe.OperationQueryCapture(queries)
-            with patch.object(common, '_connect', capture_queries.connection), patch.object(mail_scan.account_task_store, 'notify_dispatch'):
+            with capture_queries.observe(), patch.object(mail_scan.account_task_store, 'notify_dispatch'):
                 result = mail_scan.enqueue_bulk(ids)
             self.assertEqual(len(result['started']), len(ids))
             return len(queries)
@@ -164,12 +154,7 @@ class DeactivationMailCollectionTests(PostgresTestCase):
             {'id': i, 'email': f'chunk{i}@example.test', 'email_source': 'cloudflare'}
             for i in range(1, 502)
         ])
-        create_specs = mail_scan.bulk_submission.create_specs
-        sizes = []
-        def create_block(specifications, *, conn):
-            sizes.append(len(specifications))
-            return create_specs(specifications, conn=conn)
-        with patch.object(mail_scan.bulk_submission, 'create_specs', side_effect=create_block), \
+        with account_collection_probe.observe_spec_chunks() as sizes, \
              patch.object(mail_scan, 'register_operation_handlers', side_effect=AssertionError('Web executor registration')), \
              patch.object(mail_scan.account_task_store, 'notify_dispatch') as notify:
             accepted = mail_scan.enqueue_bulk(list(range(1, 502)))
