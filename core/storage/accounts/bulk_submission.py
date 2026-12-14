@@ -9,6 +9,7 @@ from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.operation_entities import OperationBatch, OperationRun, OperationTask
 from core.storage.orm.session import orm_session
+from core.storage.orm.operation_commands import operation_session
 
 from psycopg.rows import dict_row
 
@@ -41,7 +42,7 @@ def _first_runs_for_sources(conn, source_system, source_ids):
     statement = select(task.id.label('task_id'), task.account_id, task.source_id, task.source_system, task.trigger,
         task.email_snapshot.label('email'), task.data, task.status.label('task_status'), first.c.id.label('run_id'), first.c.status).join(
             first, true()).where(task.source_system == source_system, array_member(task.source_id, source_ids))
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         return {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
 
 
@@ -50,7 +51,7 @@ def _active_runs_for_accounts(conn, account_ids, family):
     statement = select(model.account_id, model.resource_family, model.task_id, model.id.label('run_id'), model.status).where(
         array_member(model.account_id, account_ids), model.resource_family == family,
         model.status.in_(list(common._ACTIVE_RUN_STATUSES))).order_by(model.account_id, model.id)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         return {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
 
 
@@ -96,7 +97,7 @@ def _finish_batch(conn, batch_id, skipped):
     statement = update(model).where(model.id == batch_id).values(skipped_count=len(skipped),
         data=model.data.op('||')(bindparam('skipped', {'skipped': skipped, 'skipped_count': len(skipped)}, type_=JSONB)),
     ).execution_options(synchronize_session=False)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         session.execute(statement)
     with conn.cursor(row_factory=dict_row) as cur:
         bulk_retry_projection.refresh_batches_many(cur, [batch_id])

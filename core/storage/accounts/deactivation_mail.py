@@ -7,6 +7,7 @@ from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.record_statements import promoted_values
 from core.storage.orm.session import orm_session
+from core.storage.orm.operation_commands import operation_session
 from core.storage.orm.operation_entities import OperationRun, OperationTask
 
 from core.storage import postgres as pg, records as store
@@ -51,7 +52,7 @@ def lock_submission_targets(account_ids, *, conn):
 def submission_runs(lock_ids, source_ids, *, first_run, conn):
     """按原请求或旧幂等键读取归属 Run，再读取已锁账号的活动扫描。"""
     task, run = OperationTask, OperationRun
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         prior = {}
         if source_ids:
             order = (run.run_no.asc(), run.id.asc()) if first_run else (run.run_no.desc(), run.id.desc())

@@ -7,7 +7,7 @@ from sqlalchemy import bindparam, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm.operation_entities import OperationBatch, OperationRun
-from core.storage.orm.session import orm_session
+from core.storage.orm.operation_commands import operation_session
 
 from psycopg.rows import dict_row
 
@@ -21,7 +21,7 @@ def lock_and_read_request(conn, identity: str) -> dict | None:
     records.advisory_xact_lock(conn, source_id)
     statement = select(OperationBatch.data).where(OperationBatch.source_system == 'native_operations',
         OperationBatch.source_id == source_id)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         row = session.execute(statement).mappings().first()
         return dict(row) if row is not None else None
 
@@ -30,7 +30,7 @@ def active_account_ids(conn, account_ids, family: str) -> set[int]:
     model = OperationRun
     statement = select(model.account_id, model.task_id, model.id.label('run_id')).where(array_member(model.account_id, account_ids),
         model.resource_family == family, model.status.in_(list(common._ACTIVE_RUN_STATUSES)))
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         return {int(row['account_id']) for row in session.execute(statement).mappings()}
 
 
@@ -43,7 +43,7 @@ def save_result(conn, *, identity: str | None, fingerprint: str, result: dict) -
         source_id=func.coalesce(f'email-change-bulk:{identity}' if identity else None, model.source_id),
         data=model.data.op('||')(bindparam('submission_metadata', metadata, type_=JSONB)),
     ).execution_options(synchronize_session=False)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         session.execute(statement)
 
 

@@ -133,8 +133,8 @@ def reconcile_registration_many(cur, *, child_task_ids=(), parent_run_ids=()) ->
     for chunk in _chunks(sorted({int(parent["source_id"]) for parent in parents.values()})):
         orm_result = orm.execute(
             cur,
-            select(record_model(records.JOBS).id, record_model(records.JOBS).status).where(
-                record_model(records.JOBS).id.in_(chunk)
+            select(record_model(records.JOBS, schema="record").id, record_model(records.JOBS, schema="record").status).where(
+                record_model(records.JOBS, schema="record").id.in_(chunk)
             ),
         )
         jobs.update({int(row["id"]): row["status"] for row in orm_result.fetchall()})
@@ -201,8 +201,8 @@ def reconcile_registration_many(cur, *, child_task_ids=(), parent_run_ids=()) ->
     ):
         orm_result = orm.execute(
             cur,
-            orm.all_columns(record_model(records.ACCOUNTS)).where(
-                record_model(records.ACCOUNTS).id.in_(chunk)
+            orm.all_columns(record_model(records.ACCOUNTS, schema="record")).where(
+                record_model(records.ACCOUNTS, schema="record").id.in_(chunk)
             ),
         )
         accounts.update(

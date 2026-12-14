@@ -8,11 +8,11 @@ from sqlalchemy.dialects.postgresql import JSONB
 from core.storage.accounts.plan_countries import _transaction
 from core.storage import records
 from core.storage.orm.operation_entities import OperationRun
-from core.storage.orm.session import orm_session
+from core.storage.orm.operation_commands import operation_session
 
 
 def _read(conn, fence):
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         state = session.scalar(select(OperationRun.data['plan_auto_refresh_at']).where(OperationRun.id == fence['run_id']))
     return dict(state) if isinstance(state, dict) and state.get("run_id") == fence["run_id"] else {}
 
@@ -21,7 +21,7 @@ def _write(conn, fence, state):
     statement = update(OperationRun).where(OperationRun.id == fence['run_id']).values(
         data=OperationRun.data.op('||')(bindparam('refresh_state', {'plan_auto_refresh_at': state}, type_=JSONB)),
     ).execution_options(synchronize_session=False)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         session.execute(statement)
 
 

@@ -56,6 +56,7 @@ def _session(connection, **schemas):
             permit_schema = schemas.get("permit_schema") or (domain.permit_schema if domain else operation_schema)
             compiled = statement.compile(dialect=psycopg.dialect(), schema_translate_map={
                 "turb": quoted_name(operation_schema, True), "permit": quoted_name(permit_schema, True),
+                "record": quoted_name(permit_schema, True),
             }, render_schema_translate=True)
             with connection.cursor() as cursor:
                 cursor.execute(str(compiled), compiled.params)

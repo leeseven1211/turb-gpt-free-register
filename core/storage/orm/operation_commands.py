@@ -3,6 +3,7 @@ from contextlib import contextmanager
 
 from sqlalchemy import Text, cast, func, insert, select, update
 
+from core.storage import postgres
 from core.storage.orm.session import orm_session
 
 
@@ -10,7 +11,7 @@ from core.storage.orm.session import orm_session
 def operation_session(connection):
     from core.storage.operations import common
     with orm_session(connection) as session:
-        session.bind.execution_options(schema_translate_map={"turb": common._schema_name()})
+        session.bind.execution_options(schema_translate_map={"turb": common._schema_name(), "record": postgres.schema_name()})
         yield session
 
 

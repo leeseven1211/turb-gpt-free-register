@@ -9,13 +9,17 @@ from core.storage.orm.operation_bulk_models import (
     OperationTerminateTarget as TerminateTarget,
 )
 from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
-from core.storage.orm.record_entities import AccountIdentity as Account
+from core.storage.orm.record_entities import record_model
 
 
 import json
 
 from core.operations.control_policy import supports_task_center_termination
 from core.storage.operations import bulk_facts, bulk_mutations as commands, common
+
+from core.storage import records
+
+Account = record_model(records.ACCOUNTS, schema="record")
 
 TABLE = "operation_bulk_terminate_targets"
 

@@ -28,10 +28,10 @@ def _type(declaration):
     return column_type if name == "JSONB" else column_type.evaluates_none()
 
 
-def _model(spec):
+def _model(spec, *, schema="turb"):
     fields = {
         "__tablename__": spec.name,
-        "__table_args__": {"schema": "turb"},
+        "__table_args__": {"schema": schema},
         # 只读回主键，不为服务端默认值增加 RETURNING 或 SELECT。
         "__mapper_args__": {"eager_defaults": False},
         "id": mapped_column(BigInteger, Identity(), primary_key=True),
@@ -52,20 +52,25 @@ def _model(spec):
     class_name = "AccountIdentity" if spec.name == "registered_accounts" else "".join(
         part.title() for part in spec.name.split("_")
     )
-    return type(class_name, (Base,), fields)
+    return type(class_name if schema == "turb" else f"{class_name}RecordDomain", (Base,), fields)
 
 
 MODELS = {spec.name: _model(spec) for spec in ALL_TABLES}
 AccountIdentity = MODELS["registered_accounts"]
 _MODEL_LOCK = RLock()
+_RECORD_DOMAIN_MODELS = {}
 
 
-def record_model(spec):
+def record_model(spec, *, schema="turb"):
+    """跨任务域语句显式选 record 占位，默认映射保持历史调用契约。"""
+    if schema not in {"turb", "record"}:
+        raise ValueError("不支持的行表 schema 占位")
+    models = MODELS if schema == "turb" else _RECORD_DOMAIN_MODELS
     with _MODEL_LOCK:
-        if spec.name not in MODELS:
+        if spec.name not in models:
             # 兼容历史显式 TableSpec；只声明映射，表仍须由原拥有者先建立。
-            MODELS[spec.name] = _model(spec)
-        return MODELS[spec.name]
+            models[spec.name] = _model(spec, schema=schema)
+        return models[spec.name]
 
 
 def entity_row(spec, entity):

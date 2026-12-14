@@ -20,6 +20,7 @@ def runtime_session(connection, *, permit_schema=None, operation_schema=None):
     with orm_session(connection) as session:
         session.bind.execution_options(schema_translate_map={
             'turb': operation_schema or common._schema_name(),
+            'record': postgres.schema_name(),
             'permit': permit_schema or (domain.permit_schema if domain else postgres.schema_name()),
         })
         yield session

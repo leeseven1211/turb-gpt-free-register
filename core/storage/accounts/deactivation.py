@@ -4,6 +4,7 @@ from sqlalchemy import func, or_, select
 from core.storage.orm.operation_entities import OperationRun, OperationTask
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.session import orm_session
+from core.storage.orm.operation_commands import operation_session
 
 import logging
 from datetime import datetime
@@ -222,7 +223,7 @@ def restore_account_after_deactivation(acc_id: int, *, reason: str) -> bool:
             or_(OperationRun.account_id == int(acc_id), OperationTask.account_id == int(acc_id),
                 func.lower(OperationTask.email_snapshot) == func.lower(str(account.get('email') or ''))),
             OperationRun.status.in_(('queued', 'running', 'cancelling', 'settling', 'stopping', 'waiting'))).limit(1)
-        with orm_session(conn) as session:
+        with operation_session(conn) as session:
             if session.scalar(statement) is not None:
                 raise ValueError("账号仍有任务正在执行，请等待结束后恢复")
         now = _now_utc()

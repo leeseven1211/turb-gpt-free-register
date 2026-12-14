@@ -6,7 +6,7 @@ from sqlalchemy import select, case
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_entities import OperationRun as Run
-from core.storage.orm.record_entities import AccountIdentity as Account
+from core.storage.orm.record_entities import record_model
 
 from datetime import datetime, timezone
 
@@ -14,6 +14,8 @@ from core.bulk_operations import preflight_policy as policy
 from core.storage import records
 from core.storage.operations import store
 from core.storage.registration import operation_sources
+
+Account = record_model(records.ACCOUNTS, schema="record")
 
 
 def _read_account_projection(cur, ids: list[int], account_table: str) -> dict[int, dict]:

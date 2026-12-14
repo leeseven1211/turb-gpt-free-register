@@ -20,7 +20,7 @@ def run_query(*, join_task=False, task_fields=()):
 
     run = aliased(OperationRun, name="rr")
     task = aliased(OperationTask, name="t")
-    registration = aliased(record_model(common.record_store.JOBS), name="registration_job")
+    registration = aliased(record_model(common.record_store.JOBS, schema="record"), name="registration_job")
     account = aliased(LegacyTask, name="account_task")
     derived = []
     for name in _FIELDS:

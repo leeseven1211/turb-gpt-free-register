@@ -13,7 +13,7 @@ from core.storage import postgres as postgres_store, records as record_store
 from core.accounts.plans.countries import now_iso, public_country_results, safe_country_result
 from core.accounts.plans.promotion import sanitize_promotion_text
 from core.storage.orm.operation_entities import OperationRun
-from core.storage.orm.session import orm_session
+from core.storage.orm.operation_commands import operation_session
 
 
 @contextmanager
@@ -51,7 +51,7 @@ def _update(account_id: int, transform, *, fence: dict | None = None, conn=None)
 def _read_progress(conn, fence: dict | None) -> dict | None:
     if fence is None:
         return None
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         progress = session.scalar(select(OperationRun.data['plan_country_progress']).where(
             OperationRun.id == int(fence['run_id'])))
     # 手动重跑会复制上一 Run.data；执行预算只属于其原 Run。
@@ -66,7 +66,7 @@ def _write_progress(conn, fence: dict | None, progress: dict) -> None:
     statement = update(OperationRun).where(OperationRun.id == int(fence['run_id'])).values(
         data=OperationRun.data.op('||')(bindparam('country_progress', {'plan_country_progress': progress}, type_=JSONB)),
     ).execution_options(synchronize_session=False)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         session.execute(statement)
 
 

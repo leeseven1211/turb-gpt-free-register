@@ -12,6 +12,7 @@ from core.storage.operations import bulk_retry_projection, common
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.operation_entities import OperationBatch, OperationRun, OperationTask
 from core.storage.orm.session import orm_session
+from core.storage.orm.operation_commands import operation_session
 
 
 def credentials(conn, *, filenames=(), emails=()):
@@ -41,7 +42,7 @@ def active_runs(conn, account_ids):
         array_member(run.account_id, list(account_ids)), run.resource_family == 'openai_interactive',
         run.status.in_(list(common._ACTIVE_RUN_STATUSES)),
     )
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         return {row['account_id']: dict(row) for row in session.execute(statement).mappings()}
 
 
@@ -53,7 +54,7 @@ def reauthorization_runs(conn, account_ids):
         run.status.in_(list(common._ACTIVE_RUN_STATUSES)), task.task_type == 'codex_retry',
         task.source_system == 'native_operations', run.source_system == 'native_operations',
     ).order_by(run.id)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         return {row['account_id']: dict(row) for row in session.execute(statement).mappings()}
 
 
@@ -88,13 +89,13 @@ def refresh_fences(conn, account_ids):
             run.status == 'attention_required',
             func.coalesce(run.result_summary['outcome'].astext, '') == 'request_unknown',
             func.coalesce(run.result_summary['reconcile_required'].astext, 'false') == 'true', uncertain))
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         return set(session.scalars(statement))
 
 
 def create_batch(conn, task_type, requested_count, trigger, title):
     identity = uuid.uuid4().hex
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         batch = OperationBatch(batch_uuid=identity, source_system='native_operations', source_id=identity,
             batch_type=task_type, title=title, status='queued', requested_count=requested_count,
             created_by=trigger, data={})
@@ -124,7 +125,7 @@ def existing_refresh_tasks(conn, source_ids):
             run, run.id == task.last_run_id).outerjoin(batch, batch.id == task.batch_id).where(
                 task.source_system == 'native_operations', task.task_type == 'codex_token_refresh',
                 array_member(task.source_id, list(source_ids)))
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         return {row['source_id']: dict(row) for row in session.execute(statement).mappings()}
 
 
@@ -153,7 +154,7 @@ def finish_batch(conn, batch_id, skipped, accepted):
             {'skipped': skipped, 'skipped_count': len(skipped)}, type_=JSONB)),
         status=case((bool(accepted), batch.status), else_='failed'),
     ).execution_options(synchronize_session=False)
-    with orm_session(conn) as session:
+    with operation_session(conn) as session:
         session.execute(statement)
     if accepted or skipped:
         with conn.cursor() as cur:
