@@ -1,4 +1,5 @@
 """额度组合在账号列表、轮询与批量选择中的一致性。"""
+from core.storage.accounts import query as query_compiler
 from core.accounts import query
 from core.storage import admin_repository as repo, postgres, records
 from tests.support_pg import PostgresTestCase
@@ -87,7 +88,7 @@ class AccountQuotaFilterTests(PostgresTestCase):
 
     def test_bulk_query_compilation_count_and_facets_match_list(self):
         spec = query.normalize_query({"filters": {"quota": ["daily", "five_hour+daily"]}})
-        where, params = query.compile_query(spec)
+        where, params = query_compiler.compile_query(spec)
         with postgres.connect() as conn:
             selected = {row[0] for row in conn.execute(
                 f"SELECT a.id FROM {postgres.qualified('registered_accounts')} a WHERE {where}", params)}

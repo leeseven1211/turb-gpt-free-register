@@ -1,6 +1,8 @@
 """账号 Team 范围在列表、轮询、分面和名单查询中保持一致。"""
 from __future__ import annotations
 
+from core.storage.accounts import query as query_compiler
+
 import unittest
 import uuid
 
@@ -119,7 +121,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
         self.assertEqual(3, admin.account_query_count(spec))
         self.assertEqual(3, sum(row["count"] for row in listed["facets"]["source"]))
         self.assertEqual(3, sum(row["count"] for row in admin.account_query_facets(spec)["source"]))
-        where, values = query.compile_query(spec)
+        where, values = query_compiler.compile_query(spec)
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute(f"""SELECT a.id FROM {postgres.qualified('registered_accounts')} a
                 WHERE {where} ORDER BY a.id DESC""", values)
@@ -204,7 +206,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
             request_key=uuid.uuid4().hex, source={"kind": "query", "query": spec},
             operation_key="team_join", parameters={"team_id": str(self.teams[0])},
             config_revision="team_join.v1", query_spec=spec)
-        where, values = query.compile_query(spec)
+        where, values = query_compiler.compile_query(spec)
         frozen = bulk.freeze_selection(selected["id"], where_sql=where, params=values)
         self.assertEqual(2, frozen["target_count"])
         with postgres.connect() as conn, conn.cursor() as cur:

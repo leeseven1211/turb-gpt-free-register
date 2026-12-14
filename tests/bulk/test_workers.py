@@ -101,7 +101,7 @@ class SelectionWorkerRoutingTests(TestCase):
         with patch.object(adapters, "preflight_many", side_effect=AssertionError("unexpected Python preflight")):
             store = self.run_selection("plan_check", Mock())
         store.freeze_selection.assert_called_once_with(
-            7, where_sql="TRUE", params=[], owner_id="worker-owner", fence=3,
+            7, owner_id="worker-owner", fence=3,
             preflight_policy="plan_check_db_v1",
         )
 
@@ -114,7 +114,7 @@ class SelectionWorkerRoutingTests(TestCase):
 
                 def freeze(selection_id, *, preflight, **kwargs):
                     self.assertEqual(7, selection_id)
-                    self.assertEqual({"where_sql": "TRUE", "params": [], "owner_id": "worker-owner",
+                    self.assertEqual({"owner_id": "worker-owner",
                                       "fence": 3, "preflight_identity_only": True}, kwargs)
                     self.assertIs(receipts, preflight(targets, conn))
 

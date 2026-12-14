@@ -12,7 +12,8 @@ _ACCOUNT_MAIL_DETECTED = """CASE
 
 def _account_where(archived, plan, q, date_from, date_to, filters, *, team_scope="all", plus_scope="all"):
     """旧 URL 参数与批量选择统一到同一个查询契约。"""
-    from core.accounts.query import compile_query, from_legacy
+    from core.accounts.query import from_legacy
+    from core.storage.accounts.query import compile_query
     spec = from_legacy(archived=archived, team_scope=team_scope, plus_scope=plus_scope, plan=plan, q=q, date_from=date_from,
                        date_to=date_to, filters=filters)
     sql, params = compile_query(spec, strict=False)

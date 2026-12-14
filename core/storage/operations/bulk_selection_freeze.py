@@ -77,7 +77,7 @@ def _observe_freeze(selection_id: int, fence: int | None):
 def freeze_selection(
     selection_id: int,
     *,
-    where_sql: str = "TRUE",
+    where_sql: str | None = None,
     params=(),
     owner_id: str | None = None,
     fence: int | None = None,
@@ -143,6 +143,10 @@ def freeze_selection(
                 WHERE root.selection_id=%s AND ({subset}) ORDER BY root.ordinal"""
             args = [basis["selection_id"], *subset_args]
         else:
+            if where_sql is None:
+                from core.storage.accounts.query import compile_query
+                spec = row["query_spec"].get("query", row["query_spec"])
+                where_sql, params = compile_query(spec, exclude_sales=source.get("kind") in {"query", "account_query"}) if spec else ("TRUE", [])
             # 仅接收服务端AccountQuerySpec编译器生成的谓词，禁止客户端SQL拼接。
             if ";" in where_sql or "--" in where_sql or "/*" in where_sql:
                 raise BulkError("invalid_query_predicate", "账号查询谓词不合法", 422)

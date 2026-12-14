@@ -1,6 +1,8 @@
 """Account date filters share the dashboard's Beijing calendar days."""
 from __future__ import annotations
 
+from core.storage.accounts import query as query_compiler
+
 import uuid
 
 from core.accounts import query
@@ -51,7 +53,7 @@ class AccountCreationDateTests(PostgresTestCase):
     def _assert_query_members(self, expected_names, **dates):
         expected = {self.ids[name] for name in expected_names}
         spec = query.from_legacy(q="邮箱:beijing-created-", **dates)
-        where, params = query.compile_query(spec)
+        where, params = query_compiler.compile_query(spec)
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT a.id FROM {postgres.qualified(records.ACCOUNTS.name)} a WHERE {where}",

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Mapping
 
 from psycopg.sql import Literal  # noqa: F401
 
@@ -192,3 +192,19 @@ def compile_account_predicates(
         where.append(predicate)
         params.extend(values)
     return where, params
+
+
+def compile_query(spec: Mapping[str, Any], *, strict: bool = True, exclude_sales: bool = False, scope=None) -> tuple[str, list]:
+    """兼容查询入口；可选表能力在调用边界解析，底层只生成 SQL。"""
+    from core.accounts.query import normalize_query
+
+    spec = normalize_query(spec, strict=strict)
+    from core.storage.accounts.query_scope import resolve_query_scope
+    if scope is None:
+        scope = resolve_query_scope(spec, exclude_sales=exclude_sales)
+    filters = {key: ",".join(value) if isinstance(value, list) else value for key, value in spec["filters"].items()}
+    where, params = compile_account_predicates(spec["archived"], ",".join(spec["plan"]), spec["q"],
+                                                spec["date_from"], spec["date_to"], filters,
+                                                team_scope=spec["team_scope"], plus_scope=spec["plus_scope"],
+                                                exclude_sales=exclude_sales, scope=scope)
+    return " AND ".join(where) or "TRUE", params

@@ -1,6 +1,8 @@
 """贩卖区与活跃账号共用查询范围的隔离回归。"""
 from __future__ import annotations
 
+from core.storage.accounts import query as query_compiler
+
 from core import db
 from core.accounts import query
 from core.sales import store as sales
@@ -29,7 +31,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
         self.assertEqual(len(expected), admin.account_query_count(ACTIVE_SCOPE))
         for facets in (listed["facets"], admin.account_query_facets(ACTIVE_SCOPE)):
             self.assertEqual(len(expected), sum(row["count"] for row in facets.get("source", [])))
-        for where, params in (query.compile_query(ACTIVE_SCOPE),
+        for where, params in (query_compiler.compile_query(ACTIVE_SCOPE),
                               cleanup.scope_predicate("0", "non_plus", "non_team")):
             with postgres.connect() as conn, conn.cursor() as cur:
                 cur.execute(f"SELECT a.id FROM {postgres.qualified('registered_accounts')} a "
@@ -91,6 +93,25 @@ class AccountSalesVisibilityTests(PostgresTestCase):
                     self.assertEqual(200, response.status_code)
                     self.assertEqual(expected, [row["id"] for row in response.json["items"]])
                     self.assertEqual(len(expected), response.json["total"])
+
+    def test_freeze_compiles_saved_query_and_excludes_sales_without_service_sql(self):
+        import uuid
+        from core.storage.operations import bulk
+
+        active, listed, archived = self.seed(records.ACCOUNTS, [
+            {"email": "freeze-active@example.test", "access_token": "synthetic"},
+            {"email": "freeze-listed@example.test", "access_token": "synthetic"},
+            {"email": "freeze-archived@example.test", "archived": True},
+        ])
+        sales.add_item(source_id="local", account_id=listed, email="freeze-listed@example.test")
+        selection = bulk.create_selection(
+            request_key=uuid.uuid4().hex, source={"kind": "query", "query": {"archived": "all"}},
+            query_spec=query.normalize_query({"archived": "0"}),
+            operation_key="plan_check", config_revision="synthetic",
+        )
+        frozen = bulk.freeze_selection(selection["id"])
+        self.assertEqual(1, frozen["target_count"])
+        self.assertEqual([active], [row["target_id"] for row in bulk.get_selection(selection["id"])["targets"]])
 
 
 class AccountSalesUninitializedTests(PostgresTestCase):

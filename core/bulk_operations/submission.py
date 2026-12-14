@@ -5,7 +5,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from core.accounts.query import compile_query, normalize_query, query_schema
+from core.accounts.query import normalize_query, query_schema
 from core.storage.operations.bulk_common import BulkError
 
 def _catalog():
@@ -144,10 +144,6 @@ def create_selection(payload: dict, request_key: str, *, get_store, wake, logger
 
 def prepare_selection(item: dict, *, get_store) -> dict:
     """固定指定的批量名单并写入预检回执。"""
-    saved = item.get("query_spec") or {}
-    spec = saved.get("query", saved) if "source" in saved else saved
-    source_kind = saved.get("source", {}).get("kind", item.get("selection_kind"))
-    where, params = compile_query(spec, exclude_sales=source_kind in {"query", "account_query"}) if spec else ("TRUE", [])
     operation_key = item["action_key"]
     if operation_key == "plan_check":
         preflight_options = {"preflight_policy": "plan_check_db_v1"}
@@ -163,7 +159,7 @@ def prepare_selection(item: dict, *, get_store) -> dict:
 
         preflight_options = {"preflight": preflight, "preflight_identity_only": True}
     return get_store().freeze_selection(
-        item["id"], where_sql=where, params=params,
+        item["id"],
         owner_id=item.get("owner_id"), fence=item.get("fence"), **preflight_options,
     )
 

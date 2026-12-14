@@ -87,7 +87,7 @@ def account_query_facets(spec: dict, *, exclude_sales: bool = False) -> dict:
 
 def account_query_count(spec: dict, *, exclude_sales: bool = False) -> int:
     """与列表同一套谓词，只返回命中总数，供批量创建页显示实时范围。"""
-    from core.accounts.query import compile_query
+    from core.storage.accounts.query import compile_query
     try:
         sql, params = compile_query(spec, strict=False, exclude_sales=exclude_sales)
     except Exception:

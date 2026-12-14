@@ -1,7 +1,7 @@
 """账号清理仓储，使用账号列表的统一范围，不依赖巡检任务。"""
 from __future__ import annotations
 
-from core.accounts.query import compile_query
+from core.storage.accounts.query import compile_query
 from core.storage import postgres as postgres_store, records as record_store
 
 

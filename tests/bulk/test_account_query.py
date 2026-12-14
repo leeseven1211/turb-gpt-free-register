@@ -1,4 +1,5 @@
 """同一列筛选在账号列表和固定名单中的集合对照。"""
+from core.storage.accounts import query as query_compiler
 from core.accounts import query
 from core.storage import admin_repository as admin, records, postgres
 from tests.support_pg import PostgresTestCase
@@ -22,7 +23,7 @@ class AccountQueryTests(PostgresTestCase):
 
     def _compare(self, **legacy):
         spec = query.from_legacy(**legacy)
-        where, params = query.compile_query(spec)
+        where, params = query_compiler.compile_query(spec)
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT a.id FROM {postgres.qualified('registered_accounts')} a WHERE {where} ORDER BY a.id DESC", params)
             ids = [row[0] for row in cur.fetchall()]
