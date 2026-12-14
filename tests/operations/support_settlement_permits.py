@@ -1,5 +1,6 @@
 """结算许可测试共用的离线事务和执行上下文。"""
 from __future__ import annotations
+from tests.storage_support import permit_admission_contract_probe as admission_probe
 from contextlib import ExitStack
 import threading
 import re
@@ -10,86 +11,7 @@ from core.storage.operations import permits
 from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
-class _Database:
-    """Stateful SQL boundary for permit release/recovery, with no actual connection."""
-    def __init__(self, rows):
-        self.autocommit = False
-        self.connection = self
-        self.rows = rows
-        self.writes = []
-        self.last = ""
-        self.params = ()
-        self.rowcount = 0
-        self.queries = []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
-
-    def cursor(self, **_):
-        return self
-
-    def execute(self, query, params=None):
-        self.named_parameters = params if isinstance(params, dict) else None
-        sql = " ".join(str(query).split())
-        if self.named_parameters is not None:
-            ordered = []
-            def parameter(match):
-                ordered.append(params[match[1]])
-                return "%s"
-            sql = re.sub(r"%\(([^)]+)\)s(?:::[A-Z0-9_\[\]]+)?", parameter, sql)
-            params = tuple(ordered)
-            sql = re.sub(r'"[^"]+"\.(operation_\w+)\.', "", sql)
-            sql = re.sub(r"\s*=\s*%s", "=%s", sql)
-        self.last, self.params = sql, params
-        self.queries.append((self.last, params))
-        self.rowcount = 0
-        if self.last.startswith("UPDATE") and "operation_execution_permits" in self.last and "released_at=now()" in self.last:
-            if self.named_parameters is None:
-                reason, permit_id, execution_id = params
-            else:
-                reason, permit_id, execution_id = (self.named_parameters[key]
-                    for key in ("release_reason", "permit_id_1", "execution_id_1"))
-            for row in self.rows:
-                if row["permit_id"] == permit_id and row["execution_id"] == execution_id and not row.get("released_at"):
-                    row.update(released_at=True, release_reason=reason)
-                    self.rowcount += 1
-        if self.last.lstrip().startswith("UPDATE"):
-            self.writes.append((self.last, params))
-
-    def fetchall(self):
-        return self.rows
-
-    def fetchone(self):
-        if "to_regclass" in self.last:
-            return ("present",)
-        if "WHERE permit_id=%s AND execution_id=%s" in self.last:
-            return next((row for row in self.rows if (row["permit_id"], row["execution_id"]) == tuple(self.params)), None)
-        if "SELECT task_uuid FROM" in self.last:
-            return {"task_uuid": "task-original"}
-        if "SELECT task_type, batches" in self.last:
-            return {"task_type": "", "batches": {}}
-        return None
-
-
-class _AdmissionDatabase(_Database):
-    def __init__(self):
-        super().__init__([])
-        self.ticket = None
-        self.claimed = False
-
-    def transaction(self):
-        return self
-
-    def execute(self, query, params=None):
-        super().execute(query, params)
-        if "INSERT INTO" in self.last and "operation_execution_permits" in self.last:
-            import json
-            payload = self.named_parameters["metadata"] if self.named_parameters is not None else params[-1]
-            self.ticket = (json.loads(payload) if isinstance(payload, str) else payload).get("settlement_ticket")
-            self.claimed_before_insert = self.claimed
+from tests.storage_support.permit_offline_database import _Database, _AdmissionDatabase
 
 
 class SettlementPermitFixture(unittest.TestCase):
@@ -137,18 +59,9 @@ class SettlementPermitFixture(unittest.TestCase):
         return result, database
 
     def admit(self, key="operation_run:7", metadata=None, claimed=None):
-        database = _AdmissionDatabase()
         claimed = claimed or {"id": 7, "task_id": 3, "run_uuid": "run-original", "execution_id": "execution-original"}
-        def claim(conn, execution_id):
-            self.assertIs(database, conn)
+        def observe_claim(same_connection, execution_id):
+            self.assertTrue(same_connection)
             self.assertEqual("execution-original", execution_id)
-            database.claimed = True
-            return claimed
-        with patch.object(permits.postgres, "connect", return_value=database), \
-                patch.object(permits, "ensure_tables"):
-            result = permits.try_admit(
-                execution_key=key, task_type="plan_check", execution_id="execution-original", run_id=7,
-                batch_key="", owner={"host_id": "offline-host", "pid": 101, "process_start": "original-start"},
-                metadata=metadata or {}, policy=lambda conn: ([], 11, []), claim=claim,
-            )
-        return result, database
+        return admission_probe.admit_original_claim(key=key, metadata=metadata or {}, claimed=claimed,
+                                                     observe_claim=observe_claim)

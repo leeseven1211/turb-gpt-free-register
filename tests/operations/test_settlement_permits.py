@@ -1,5 +1,6 @@
 """结算许可预留、候选过滤和执行身份。"""
 from __future__ import annotations
+from tests.storage_support import permit_admission_contract_probe as admission_probe
 from contextlib import ExitStack, contextmanager, nullcontext
 from types import SimpleNamespace
 import threading
@@ -30,22 +31,9 @@ class SettlementPermitTests(SettlementPermitFixture):
         self.assertIsNone(database.ticket)
 
     def test_admission_cannot_move_permit_after_claim_changes_environment(self):
-        database = _AdmissionDatabase()
         schema = ["permit_original"]
         url = ["postgresql://offline/original"]
-        def claim(conn, execution_id):
-            database.claimed = True
-            schema[0] = "permit_changed"
-            url[0] = "postgresql://offline/changed"
-            return {"id": 7, "task_id": 3, "task_uuid": "task-original", "run_uuid": "run-original"}
-        with patch.object(permits.postgres, "schema_name", side_effect=lambda: schema[0]), \
-                patch.object(permits.postgres, "database_url", side_effect=lambda: url[0]), \
-                patch.object(permits.postgres, "connect", return_value=database), \
-                patch.object(permits, "ensure_tables"):
-            result = permits.try_admit(
-                execution_key="operation_run:7", task_type="plan_check", execution_id="execution-original", run_id=7,
-                batch_key="", owner={"pid": 101}, metadata={}, policy=lambda conn: ([], 11, []), claim=claim,
-            )
+        result, database = admission_probe.admit_with_environment_drift(schema, url)
         insert_queries = [query for query, _ in database.queries if "INSERT INTO" in query and "operation_execution_permits" in query]
         self.assertEqual(1, len(insert_queries))
         self.assertIn('permit_original.operation_execution_permits', insert_queries[0].replace('"', ''))

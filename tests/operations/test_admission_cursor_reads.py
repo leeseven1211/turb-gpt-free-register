@@ -1,5 +1,6 @@
 """Admission preserves fairness while omitting an unused cursor read on denial."""
 from __future__ import annotations
+from tests.storage_support import admission_cursor_probe as admission_probe
 
 from contextlib import ExitStack, nullcontext
 import unittest
@@ -9,68 +10,8 @@ from core.storage.operations import permits
 
 
 class AdmissionCursorChecks(unittest.TestCase):
-    def admit(self, *, occupied=0, policy_blocks=(), last_type='', active=False):
-        scopes = [{'kind': 'global', 'key': 'deployment', 'limit': 4}]
-        statements = []
-        schema = 'test_admission_cursor_offline'
-        tables = (
-            'operation_execution_dispatch_cursor', 'operation_execution_requests',
-            'operation_execution_permits', 'operation_execution_permit_scopes',
-        )
-
-        class Cursor:
-            result = []
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def execute(self, query, params=None):
-                sql = ' '.join(str(query).split())
-                # The repository captures schema before its transaction. Keep
-                # this SQL-only fixture independent of ambient schema scopes.
-                for table in tables:
-                    sql = sql.replace(f'"{schema}"."{table}"', table)
-                statements.append((sql, params))
-                if sql.startswith('SELECT s.scope_kind'):
-                    self.result = [{'scope_kind': 'global', 'scope_key': 'deployment', 'occupied': occupied}]
-                elif sql.startswith('SELECT 1 FROM operation_execution_permits'):
-                    self.result = [{'one': 1}] if active else []
-                elif sql.startswith('SELECT task_type, batches'):
-                    self.result = [{'task_type': last_type, 'batches': {}}]
-                elif sql.startswith('SELECT execution_key,task_type,batch_key'):
-                    self.result = [{'execution_key': f'request:{name}', 'task_type': name, 'batch_key': '',
-                                    'scopes': scopes, 'blocked_by': []}
-                                   for name in ('live_check', 'token_refresh')]
-                else:
-                    self.result = []
-
-            def fetchone(self):
-                return self.result[0] if self.result else None
-
-            def fetchall(self):
-                return self.result
-
-        class Connection(Cursor):
-            def cursor(self, **_):
-                return Cursor()
-
-            def transaction(self):
-                return nullcontext()
-
-        with ExitStack() as stack:
-            stack.enter_context(patch.object(permits, 'ensure_tables'))
-            stack.enter_context(patch.object(permits, 'admission_lock'))
-            stack.enter_context(patch.object(permits.postgres, 'connect', return_value=Connection()))
-            stack.enter_context(patch.object(permits.postgres, 'schema_name', return_value=schema))
-            stack.enter_context(patch.object(permits.postgres, 'qualified', side_effect=lambda name: name))
-            result = permits.try_admit(execution_key='request:live_check', task_type='live_check',
-                execution_id='execution', run_id=12, batch_key='', owner={}, metadata={},
-                policy=lambda conn: (scopes, 7, list(policy_blocks)),
-                claim=lambda conn, execution_id: {'id': 12})
-        return result, statements
+    def admit(self, *, occupied=0, policy_blocks=(), last_type="", active=False):
+        return admission_probe.admit(occupied=occupied, policy_blocks=policy_blocks, last_type=last_type, active=active)
 
     def test_capacity_denied_records_request_and_reason_without_fairness_cursor_read(self):
         result, statements = self.admit(occupied=4)
