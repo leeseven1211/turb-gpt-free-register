@@ -236,3 +236,17 @@ def freeze_selection(
         frozen = dict(cur.fetchone())
         timing["outcome"] = frozen["status"]
         return public_selection(frozen)
+
+
+def freeze_account_selection(selection_id, *, owner_id=None, fence=None, preflight=None,
+                             preflight_identity_only=False, preflight_policy=None, repository=None):
+    """按已保存的领域查询固定名单；旧 SQL 覆盖仅留给内部兼容入口。"""
+    from core.storage.operations import bulk_selections
+    values = {"owner_id": owner_id, "fence": fence}
+    if preflight is not None:
+        values["preflight"] = preflight
+    if preflight_identity_only:
+        values["preflight_identity_only"] = True
+    if preflight_policy is not None:
+        values["preflight_policy"] = preflight_policy
+    return (repository or bulk_selections).freeze_selection(selection_id, **values)

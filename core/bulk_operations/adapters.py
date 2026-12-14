@@ -9,7 +9,7 @@ from core.accounts.liveness import submission as live_submission
 from core.accounts.plans import submission as plan_submission
 from core.bulk_operations.catalog import normalize_parameters
 from core.bulk_operations import preflight_policy
-from core.storage.operations import store
+from core.storage.operations import policy as storage_policy
 from core.storage.operations.bulk_execution_work import execution_work
 
 
@@ -70,7 +70,7 @@ def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, prefligh
             continue
         if not account:
             item.update(disposition="not_executable", reason_code="account_missing")
-        elif store._account_is_deactivated(account):
+        elif storage_policy.account_is_deactivated(account):
             item.update(disposition="not_executable", reason_code="account_deactivated")
         elif not str(account.get("email") or "").strip():
             item.update(disposition="not_executable", reason_code="account_email_missing")

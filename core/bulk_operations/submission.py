@@ -102,8 +102,8 @@ def _validate_result_selection(selection, *, allow_all=False):
             if not isinstance(result_filters, Mapping) or any(not isinstance(k, str) or not isinstance(v, (str, bool, int)) for k, v in result_filters.items()):
                 raise _error("parameter_invalid", "功能结果筛选值必须为文本、整数或布尔值。")
         # 受理前复用仓储的字段白名单和长度限制，不生成必定准备失败的轮次。
-        from core.storage.operations.bulk_selections import result_predicate
-        result_predicate(selection)
+        from core.storage.operations.bulk_selection_sources import validate_result_filter
+        validate_result_filter(selection)
     elif kind != "all" or not allow_all or set(selection) != {"kind"}:
         raise _error("parameter_invalid", "不支持的结果范围。")
 
@@ -158,8 +158,9 @@ def prepare_selection(item: dict, *, get_store) -> dict:
             return adapters.preflight_many(targets, operation_key=operation_key, settings=settings, conn=conn)
 
         preflight_options = {"preflight": preflight, "preflight_identity_only": True}
-    return get_store().freeze_selection(
-        item["id"],
+    from core.storage.operations.bulk_selection_freeze import freeze_account_selection
+    return freeze_account_selection(
+        item["id"], repository=get_store(),
         owner_id=item.get("owner_id"), fence=item.get("fence"), **preflight_options,
     )
 

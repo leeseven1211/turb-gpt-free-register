@@ -227,8 +227,10 @@ def settle_control(
                 )
                 links = list(cur.fetchall())
                 active_targets = {row["target_round_id"] for row in links}
-                for link in links:
-                    cancel_run(link["run_id"], reason=reason, conn=conn)
+                from core.storage.operations.bulk_control_work import control_scope
+                with control_scope(conn) as work:
+                    for link in links:
+                        cancel_run(link["run_id"], reason=reason, conn=work)
             without_runs = [target_id for target_id in target_ids if target_id not in active_targets]
             if without_runs:
                 cur.execute(

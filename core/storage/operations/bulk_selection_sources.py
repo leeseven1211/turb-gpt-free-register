@@ -158,3 +158,8 @@ def validate_member_scope(cur, selection: dict, basis: dict) -> None:
             )
             if int(cur.fetchone()["total"]) != len(ids):
                 raise BulkError("target_outside_round", "显式目标不属于指定来源轮次", 422)
+
+
+def validate_result_filter(spec):
+    """复用冻结时的校验规则，业务层不取得 SQL 或参数。"""
+    result_predicate(spec)

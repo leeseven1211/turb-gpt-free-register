@@ -169,7 +169,9 @@ def execute_chunk(command_id: int, chunk_index: int, *, run_id: int, execution_i
         chunk = tuple(command['chunk'])
         if not chunk:
             raise ValueError('bulk_chunk_out_of_range')
-        items = apply_chunk(chunk, parameters, conn=conn)
+        from core.storage.operations.bulk_work import chunk_scope
+        with chunk_scope(conn) as work:
+            items = apply_chunk(chunk, parameters, conn=work)
         # 正常返回的逐项失败也属于已提交结果；只有显式整块回滚标记才是 failed。
         chunk_outcome = outcome or 'updated'
         _execution_fence(cur, command, run_id, execution_id)

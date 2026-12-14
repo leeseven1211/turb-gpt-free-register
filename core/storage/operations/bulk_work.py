@@ -75,11 +75,14 @@ def mutation_scope():
             work._invalidate()
 
 
+@contextmanager
+def chunk_scope(connection):
+    work = BulkChunk(connection)
+    try:
+        yield work
+    finally:
+        work._invalidate()
+
+
 def execute_chunk(*args, apply_chunk, **kwargs):
-    def apply(chunk, parameters, *, conn):
-        work = BulkChunk(conn)
-        try:
-            return apply_chunk(chunk, parameters, conn=work)
-        finally:
-            work._invalidate()
-    return commands.execute_chunk(*args, apply_chunk=apply, **kwargs)
+    return commands.execute_chunk(*args, apply_chunk=apply_chunk, **kwargs)
