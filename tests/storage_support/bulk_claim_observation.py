@@ -36,6 +36,23 @@ class SubmissionObservation:
         with patch.object(Cursor, "execute", observed):
             return adapters.submit_chunk(self.__connection, targets, context)
 
+    def prepare(self, targets, context, *, preflight_only=False):
+        return adapters.prepare_many(targets, context=context, conn=self.__connection,
+                                     preflight_only=preflight_only)
+
+    def submit_targets(self, targets, context):
+        return adapters.submit_chunk(self.__connection, targets, context)
+
+    def inherit_handoff_child(self, parent):
+        from core.storage.operations import bulk
+        bulk.lock_managed_target(self.__connection, parent["id"])
+        child = store.create_runtime_task(task_type="password_setup", account_id=1,
+            email="bulk-1@example.test", source_system="webui_runtime", source_id="managed-handoff-child",
+            data={"steps": ["password"]}, conn=self.__connection)
+        bulk.inherit_managed_run(self.__connection, child["run"]["id"], source_run_id=parent["id"],
+                                step_key="password_setup", parent_task_id=parent["task_id"])
+        return child
+
     def owned_run(self, run_id):
         with self.__connection.cursor() as cur:
             cur.execute(f"SELECT t.id AS task_id,t.task_type,t.source_system,t.status AS task_status,"

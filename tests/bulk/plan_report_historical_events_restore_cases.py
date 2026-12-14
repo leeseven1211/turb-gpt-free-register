@@ -2,10 +2,11 @@
 from __future__ import annotations
 import uuid
 from unittest.mock import patch
-from core.storage.operations import bulk, bulk_common as common
+from core.storage.operations import bulk
 from webui.app import create_app
 from tests.storage_support import plan_report_scenario
 from tests.storage_support import plan_report_facts as facts
+from tests.storage_support import plan_report_historical_events_restore_cases_scenario
 
 
 class PlanReportTestsPart2:
@@ -106,11 +107,7 @@ class PlanReportTestsPart2:
                     self.attach(targets[0], seconds=10)
                     self.attach(targets[1], state="failed", seconds=30)
                     self.complete(batch)
-                    with common.connect() as conn, conn.cursor() as cur:
-                        cur.execute(f"UPDATE {common.table('operation_batch_controls')} SET metrics=%s::jsonb WHERE batch_id=%s",
-                                    (common.dumps({metric: 2}), batch["id"]))
-                        cur.execute(f"UPDATE {common.table('operation_batch_rounds')} SET metrics=%s::jsonb WHERE id=%s",
-                                    (common.dumps({metric: 1}), batch["round_id"]))
+                    plan_report_historical_events_restore_cases_scenario.all_other_catalog_operations_share_counts_timing_and_scope_metrics_database_3(batch, metric)
                     report = bulk.get_task_report(batch["id"])
                     self.assertEqual(report["operation_key"], operation)
                     self.assertEqual(report["phase"], "completed")

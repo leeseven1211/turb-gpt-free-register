@@ -1,8 +1,9 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
 import psycopg
-from core.storage.operations import bulk, bulk_common as common, store
+from core.storage.operations import bulk
 from tests.storage_support import partial_counts_scenario
+from tests.storage_support import partial_count_probes as probes
 
 
 class PartialCountsTestsPart2:
@@ -24,12 +25,11 @@ class PartialCountsTestsPart2:
 
     def test_historical_targets_cannot_lose_parents_omitted_from_round_query(self):
         batch, targets = self.legacy_batch()
-        with store._connect() as conn, conn.cursor() as cur:
-            for name, key, value in (("operation_selection_targets", "id", targets[0]["canonical_target_id"]),
-                                     ("operation_batch_controls", "batch_id", batch["id"])):
-                with self.subTest(parent=name), self.assertRaises(psycopg.errors.ForeignKeyViolation):
-                    with conn.transaction():
-                        cur.execute(f"DELETE FROM {common.table(name)} WHERE {key}=%s", (value,))
+        with probes.scope():
+            for parent, identity in (("canonical_target", targets[0]["canonical_target_id"]),
+                                     ("control", batch["id"])):
+                with self.subTest(parent=parent), self.assertRaises(psycopg.errors.ForeignKeyViolation):
+                    probes.delete_protected_parent(parent, identity)
         self.assertEqual({"failed": 1, "partial_success": 1},
                          bulk.get_round(batch["id"], batch["round_id"])["counts"])
 
@@ -44,10 +44,10 @@ class PartialCountsTestsPart2:
         self.assertEqual({"attention_required": 1, "partial_success": 1}, explicit_round["counts"])
 
     def test_compatible_helper_empty_counts_return_original_without_queries(self):
-        with store._connect() as conn, conn.cursor() as cur:
+        with probes.scope():
             for row in ({}, {"counts": None}, {"counts": {}}, {"counts": {"attention_required": 0}},
                         {"counts": {"success": 1, "partial_success": 2}}):
                 for round_id in (None, 123):
                     with self.subTest(row=row, round_id=round_id), self.measured_sql() as queries:
-                        self.assertIs(row, common.preserve_partial_counts(cur, row, round_id=round_id))
+                        self.assertIs(row, probes.preserve_empty_counts(row, round_id))
                     self.assertEqual([], queries)

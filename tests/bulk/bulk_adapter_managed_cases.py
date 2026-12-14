@@ -4,13 +4,14 @@ from unittest.mock import patch
 from core.accounts import operation_settings
 from core.bulk_operations import adapters
 from core.operations import concurrency_policy, task_gateway
-from core.storage import records
 from core.storage.operations import store
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import bulk_adapters_scenario
 from tests.storage_support import bulk_adapters_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
 from tests.storage_support import record_fixtures
+from tests.storage_support import bulk_claim_observation as claim_observation
+from tests.storage_support import native_retry_observation as observation
 
 
 class ManagedAdapterTestsPart1:
@@ -89,18 +90,12 @@ class ManagedAdapterTestsPart1:
 
     def test_full_submission_hundred_accounts_has_bounded_sql(self):
         from core.storage.operations import bulk
-        from psycopg import Cursor
         batch = self.batch(count=100)
         bulk.materialize_targets(batch["id"], limit=100)
-        statements = []
-        original = Cursor.execute
-        def measured(cursor, query, params=None, **kwargs):
-            statements.append(str(query))
-            return original(cursor, query, params, **kwargs)
-        with patch.object(Cursor, "execute", measured):
+        with observation.measure() as metrics:
             value = bulk.process_batch(batch["id"], adapters.submit_chunk, limit=100)
         self.assertEqual(value["submitted"], 100)
-        self.assertLessEqual(len(statements), 40, f"实际SQL数量 {len(statements)}")
+        self.assertLessEqual(metrics.statement_count, 40, f"实际SQL数量 {metrics.statement_count}")
 
     def test_missing_dependency_recovers_from_parent_handoff_without_duplicate_child(self):
         from core.bulk_operations import execution
@@ -111,13 +106,8 @@ class ManagedAdapterTestsPart1:
             observed_7 = facts.missing_dependency_recovers_from_parent_handoff_without_duplicate_child_facts_7()
             parent = dict(observed_7)
         store.claim_run(parent["id"], execution_id="handoff-parent", worker_pid=1)
-        target = bulk.lock_managed_target
-        with store._connect() as conn:
-            target(conn, parent["id"])
-            child = store.create_runtime_task(task_type="password_setup", account_id=1, email="bulk-1@example.test",
-                source_system="webui_runtime", source_id="managed-handoff-child", data={"steps": ["password"]}, conn=conn)
-            bulk.inherit_managed_run(conn, child["run"]["id"], source_run_id=parent["id"],
-                                     step_key="password_setup", parent_task_id=parent["task_id"])
+        with claim_observation.submission_scope() as submission:
+            child = submission.inherit_handoff_child(parent)
         store.finish_run(child["run"]["id"], status="success", result_summary={"setup_step_receipts": [
             {"step": "password", "ok": True, "receipt_state": "confirmed"}]})
         store.finish_run(parent["id"], status="partial_success", result_summary={"awaiting_steps": ["account_setup"],

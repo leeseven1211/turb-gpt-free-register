@@ -7,6 +7,7 @@ from core.bulk_operations import service
 from webui.app import create_app
 from tests.storage_support import bulk_record_facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import bulk_team_selection as team_fixture
 
 
 class BulkApiTestsPart1:
@@ -154,10 +155,7 @@ class BulkApiTestsPart1:
         from core.sales import store as sales
         from core.storage import postgres
         from core.storage.teams import schema
-        sales.reset_ready()
-        sales.init()
-        schema.reset_ready()
-        schema.init()
+        team_fixture.initialize_sales_and_teams()
         plus_sale, plus_free, archived_sale, archived_free, team_sale, team_free = bulk_record_facts.seed_accounts( [
             {"email": "plus-sale@example.test", "current_plan_type": "plus", "email_source": "outlook"},
             {"email": "plus-free@example.test", "current_plan_type": "plus", "email_source": "outlook"},
@@ -166,14 +164,7 @@ class BulkApiTestsPart1:
             {"email": "team-sale@example.test", "email_source": "outlook"},
             {"email": "team-free@example.test", "email_source": "outlook"},
         ])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"INSERT INTO {postgres.qualified('team_workspaces')} (workspace_id,name,manager_account_id) "
-                        "VALUES ('bulk-sales-team','批量范围测试',%s) RETURNING id", (self.ids[0],))
-            team_id = cur.fetchone()[0]
-            for account_id in (team_sale, team_free):
-                cur.execute(f"INSERT INTO {postgres.qualified('team_members')} "
-                            "(team_id,account_id,identity_key,role,membership_state) "
-                            "VALUES (%s,%s,%s,'member','joined')", (team_id, account_id, str(account_id)))
+        team_fixture.sales_team_members(self.ids[0], [team_sale, team_free])
         for account_id in (plus_sale, archived_sale, team_sale):
             sales.add_item(source_id="local", account_id=account_id, email="sale@example.test")
 

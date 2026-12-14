@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
+import threading
 from unittest.mock import patch
 from psycopg import Cursor
 from core.storage.operations import store
@@ -16,12 +17,15 @@ class RetryMeasurements:
 
 
 @contextmanager
-def measure():
+def measure(*, current_thread_only=False):
     require_isolated()
     observed = RetryMeasurements()
     original = Cursor.execute
+    owner_thread = threading.get_ident()
 
     def measured(cursor, query, params=None, **kwargs):
+        if current_thread_only and threading.get_ident() != owner_thread:
+            return original(cursor, query, params, **kwargs)
         statement = str(query)
         observed.statement_count += 1
         observed.has_savepoint |= "SAVEPOINT" in statement

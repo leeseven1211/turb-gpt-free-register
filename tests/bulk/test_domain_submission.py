@@ -5,13 +5,13 @@ from config import account as account_config
 from config.schema import ConfigSnapshot
 from core.accounts.liveness import service as live_service
 from core.accounts.plans import service as plan_service
-from core.bulk_operations.adapters import submit_chunk
-from core.storage import records
-from core.storage.operations import bulk_common as common, store
+from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import domain_submission_work_facts as work_facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import domain_submission_probe as probe
+from tests.storage_support import native_retry_observation as observation
 
 
 class DomainSubmissionTests(PostgresTestCase):
@@ -109,59 +109,41 @@ class DomainSubmissionTests(PostgresTestCase):
         self.assertEqual(1, current.call_count)
 
     def test_queued_marker_and_task_run_roll_back_together(self):
-        create_tasks = store.create_runtime_tasks_many
         for key, prefix in (("plan_check", "plan_check"), ("token_refresh", "live_check")):
             with self.subTest(operation=key):
                 ids = self.accounts(key, count=2, **{f"{prefix}_status": "failed"})
                 context = {"operation_key": key, "batch_id": 1, "config_snapshot": {"refresh_driver": "rust"}}
 
-                def rollback_after_create(specs, *, conn):
-                    receipts = create_tasks(specs, conn=conn)
-                    self.assertEqual(2, len(receipts))
-                    for account_id in ids:
-                        row = records.get_row(records.ACCOUNTS, account_id, conn=conn)
-                        self.assertEqual("queued", row[f"{prefix}_status"])
-                    raise RuntimeError("模拟提交后事务失败")
+                observed = {}
 
                 with (
                     self.assertRaisesRegex(RuntimeError, "模拟提交后事务失败"),
                     patch.object(live_service, "deployment_unavailable", return_value=None),
-                    patch.object(store, "create_runtime_tasks_many", side_effect=rollback_after_create),
-                    common.connect() as conn,
+                    probe.fail_after_queue_projection(ids, observed),
                 ):
-                    submit_chunk(conn, self.targets(ids), context)
-                with common.connect() as conn, conn.cursor() as cursor:
-                    for account_id in ids:
-                        row = records.get_row(records.ACCOUNTS, account_id, conn=conn)
-                        self.assertEqual("failed", row[f"{prefix}_status"])
-                        self.assertIsNone(row.get(f"{prefix}_queued_at"))
-                    for relation in ("operation_tasks", "operation_runs"):
-                        cursor.execute(f"SELECT count(*) AS total FROM {common.table(relation)}")
-                        self.assertEqual(0, cursor.fetchone()["total"])
+                    probe.submit(self.targets(ids), context)
+                self.assertEqual(2, observed["receipt_count"])
+                for row in observed["accounts"]:
+                    self.assertEqual("queued", row[f"{prefix}_status"])
+                accounts, row_counts = probe.rollback_facts(ids)
+                for row in accounts:
+                    self.assertEqual("failed", row[f"{prefix}_status"])
+                    self.assertIsNone(row.get(f"{prefix}_queued_at"))
+                for row_count in row_counts:
+                    self.assertEqual(0, row_count)
 
     def test_adapter_sql_count_is_independent_of_target_count(self):
-        import psycopg
-
-        execute = psycopg.Cursor.execute
-        statements = []
-
-        def measured(cursor, query, *args, **kwargs):
-            statements.append(str(query).split(None, 1)[0])
-            return execute(cursor, query, *args, **kwargs)
-
         for key in ("plan_check", "token_refresh"):
             with self.subTest(operation=key):
                 counts = []
                 for count in (1, 24):
                     ids = self.accounts(f"{key}-{count}", count=count)
                     context = {"operation_key": key, "batch_id": 1, "config_snapshot": {"refresh_driver": "rust"}}
-                    statements.clear()
                     with (
                         patch.object(live_service, "deployment_unavailable", return_value=None),
-                        common.connect() as conn,
-                        patch.object(psycopg.Cursor, "execute", measured),
+                        observation.measure() as metrics,
                     ):
-                        receipts = submit_chunk(conn, self.targets(ids), context)
+                        receipts = probe.submit(self.targets(ids), context)
                     self.assertEqual(["created"] * count, [item["disposition"] for item in receipts])
-                    counts.append(len(statements))
+                    counts.append(metrics.statement_count)
                 self.assertEqual(counts[0], counts[1])

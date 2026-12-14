@@ -4,6 +4,7 @@ import uuid
 from core.storage.operations import bulk, store
 from tests.storage_support import token_refresh_scenario
 from tests.storage_support import token_refresh_facts as facts
+from tests.storage_support import token_refresh_historical_receipt_failure_cases_2_scenario
 
 
 class TokenRefreshStoreTestsPart2:
@@ -22,14 +23,7 @@ class TokenRefreshStoreTestsPart2:
         legacy["result"].update(refresh_outcome="unconfirmed", confirmation="unconfirmed")
         legacy["contribution"] = {"state": "attention_required", "dimensions": {"account.token_refresh.unconfirmed": 1}}
         legacy["_metrics"] = {"account.token_refresh.unconfirmed": 1}
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_batch_target_rounds')} SET outcome='attention_required',result=%s WHERE id=%s",
-                        (Jsonb(legacy), target["target_round_id"]))
-            for table in ("operation_batch_controls", "operation_batch_rounds"):
-                cur.execute(f"UPDATE {store._table(table)} SET counts=%s,metrics=%s WHERE batch_id=%s",
-                            (Jsonb({"attention_required": 1}), Jsonb({"account.token_refresh.unconfirmed": 1}), batch["id"]))
-            cur.execute(f"UPDATE {store._table('operation_selection_targets')} SET current_contribution=%s WHERE id=%s",
-                        (Jsonb({"attention_required": 1}), target["id"]))
+        token_refresh_historical_receipt_failure_cases_2_scenario.historical_receipt_failure_matches_counts_filters_and_retry_members_database_12(Jsonb, batch, legacy, target)
         detail = bulk.get_batch(batch["id"])
         self.assertEqual(detail["counts"]["failed"], 1)
         self.assertNotIn("attention_required", detail["counts"])

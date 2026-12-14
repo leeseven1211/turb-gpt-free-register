@@ -2,7 +2,7 @@
 from __future__ import annotations
 from contextlib import ExitStack
 from unittest.mock import patch
-from core.bulk_operations import adapters, catalog
+from core.bulk_operations import catalog
 from core.storage import records
 from core.storage.operations import store
 from tests.storage_support import bulk_record_facts
@@ -10,6 +10,8 @@ from tests.storage_support import bulk_adapters_facts as facts
 from tests.storage_support import bulk_adapters_work_facts as work_facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
 from tests.storage_support import bulk_claim_observation as claim_observation
+from tests.storage_support import bulk_claim_observation as claim_observation
+from tests.storage_support import native_retry_observation as observation
 
 
 class BulkAdapterStoreTestsPart1:
@@ -88,32 +90,26 @@ class BulkAdapterStoreTestsPart1:
         targets = self.targets([1, 2, 3, 4, 999999])
         context = self.context("plan_check")
         context["config_snapshot"]["auto_refresh_at_enabled"] = False
-        with store._connect() as conn:
-            expected = adapters.prepare_many(targets, context=context, conn=conn)
+        with claim_observation.submission_scope() as submission:
+            expected = submission.prepare(targets, context)
             with patch.object(records, "list_rows", side_effect=AssertionError("预检不能读取完整账号/任务材料")):
-                actual = adapters.prepare_many(targets, context=context, conn=conn, preflight_only=True)
+                actual = submission.prepare(targets, context, preflight_only=True)
         keys = ("disposition", "reason_code", "blocker_run_id")
         self.assertEqual([[row.get(key) for key in keys] for row in expected],
                          [[row.get(key) for key in keys] for row in actual])
         self.assertNotIn("isolated-test-value", str(actual))
 
     def test_hundred_plan_targets_have_bounded_domain_sql(self):
-        from psycopg import Cursor
-        statements = []
-        original = Cursor.execute
-        def measured(cursor, query, params=None, **kwargs):
-            statements.append(str(query))
-            return original(cursor, query, params, **kwargs)
-        with patch.object(Cursor, "execute", measured), work_facts.transaction_1():
+        with observation.measure() as metrics, work_facts.transaction_1():
             receipt = work_facts.hundred_plan_targets_have_bounded_domain_sql_work_3(self.targets(range(1, 101)), self.context("plan_check"))
         self.assertEqual(len(receipt), 100)
         self.assertEqual({item["disposition"] for item in receipt}, {"created"})
-        self.assertLessEqual(len(statements), 12)
+        self.assertLessEqual(metrics.statement_count, 12)
 
     def test_transaction_rollback_removes_run_and_account_queue(self):
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with store._connect() as conn:
-                adapters.submit_chunk(conn, self.targets([1]), self.context("plan_check"))
+            with claim_observation.submission_scope() as submission:
+                submission.submit_targets(self.targets([1]), self.context("plan_check"))
                 raise RuntimeError("rollback")
         with facts.scope_1():
             observed_1 = facts.transaction_rollback_removes_run_and_account_queue_facts_1()

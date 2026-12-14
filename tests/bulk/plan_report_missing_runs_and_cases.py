@@ -11,6 +11,7 @@ from tests.storage_support import bulk_record_facts
 from tests.storage_support import plan_report_scenario
 from tests.storage_support import plan_report_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import plan_report_missing_runs_and_cases_scenario
 
 
 class PlanReportTestsPart1:
@@ -191,16 +192,10 @@ class PlanReportTestsPart1:
         with patch("core.storage.operations.bulk_report.time.monotonic", return_value=10**20):
             self.assertEqual(first["generated_at"], bulk.get_plan_report(batch["id"])["generated_at"])
         with patch("core.storage.operations.bulk_report.aggregate_report", wraps=aggregate_report) as aggregate:
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {common.table('operation_batch_controls')} "
-                            "SET control_revision=control_revision+1 WHERE batch_id=%s", (batch["id"],))
+            plan_report_missing_runs_and_cases_scenario.completed_report_cache_reuses_result_until_control_or_projection_changes_database_3(batch)
             fresh = bulk.get_plan_report(batch["id"])
             self.assertNotEqual(first["generated_at"], fresh["generated_at"])
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"""INSERT INTO {common.table('operation_projection_outbox')}
-                  (event_key,consumer_kind,target_round_id,source_kind,source_id,source_revision,event_kind)
-                  VALUES ('report-cache-pending','bulk_target',%s,'target_round',%s,1,'fact_changed')""",
-                            (target["id"], target["id"]))
+            plan_report_missing_runs_and_cases_scenario.completed_report_cache_reuses_result_until_control_or_projection_changes_database_4(target)
             pending = bulk.get_plan_report(batch["id"])
             self.assertEqual({"state": "syncing", "pending_targets": 1}, pending["projection"])
             self.assertEqual(2, aggregate.call_count)

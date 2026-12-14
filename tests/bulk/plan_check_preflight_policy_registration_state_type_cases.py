@@ -6,6 +6,8 @@ from core.storage.operations import bulk, bulk_common as common
 from tests.storage_support import bulk_record_facts
 from tests.storage_support import plan_check_preflight_policy_scenario
 from tests.storage_support import plan_check_preflight_policy_facts as facts
+from tests.storage_support import plan_check_preflight_policy_registration_state_type_cases_scenario
+from tests.storage_support import plan_freeze_probes as freeze_probes
 
 
 class PlanCheckPreflightPolicyTestsPart2:
@@ -70,29 +72,16 @@ class PlanCheckPreflightPolicyTestsPart2:
         import psycopg
 
         ids = [self.account("rollback-one"), self.account("rollback-two")]
-        for phase, table_name, event in (
-            ("insert", "operation_selection_targets", "BEFORE INSERT"),
-            ("summary", "operation_selections", "BEFORE UPDATE"),
-        ):
+        for phase in ("insert", "summary"):
             with self.subTest(phase=phase):
                 selected = self.selection(ids)
                 before = self.rows(selected)
                 account_before = [bulk_record_facts.snapshot_account( account_id) for account_id in ids]
-                with common.connect() as conn, conn.cursor() as cur:
-                    cur.execute(f"""CREATE OR REPLACE FUNCTION {common.table('policy_freeze_reject')}()
-                        RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-                        RAISE EXCEPTION 'synthetic freeze failure' USING ERRCODE='23514'; END $$""")
-                    cur.execute(f"""CREATE TRIGGER policy_freeze_reject {event}
-                        ON {common.table(table_name)} FOR EACH ROW
-                        EXECUTE FUNCTION {common.table('policy_freeze_reject')}()""")
-                try:
+                with freeze_probes.reject_freeze(phase):
                     with self.assertRaises(psycopg.errors.CheckViolation):
                         self.freeze(selected)
                     self.assertEqual(before, self.rows(selected))
                     self.assertEqual(account_before, [bulk_record_facts.snapshot_account( account_id) for account_id in ids])
-                finally:
-                    with common.connect() as conn, conn.cursor() as cur:
-                        cur.execute(f"DROP TRIGGER policy_freeze_reject ON {common.table(table_name)}")
                 self.assertEqual("ready", self.freeze(selected)["state"])
 
     def test_stale_fence_cannot_freeze_and_successful_replay_preserves_evidence(self):
@@ -116,28 +105,25 @@ class PlanCheckPreflightPolicyTestsPart2:
         selected = self.selection([self.account("immutable")])
         self.freeze(selected)
         before = self.rows(selected)
-        for mutation in ("baseline='{}'::jsonb", "match_evidence='{}'::jsonb", "target_id=999999"):
+        for mutation in ("baseline", "evidence", "identity"):
             with self.subTest(mutation=mutation):
                 with self.assertRaises(psycopg.errors.CheckViolation):
-                    with common.connect() as conn, conn.cursor() as cur:
-                        cur.execute(f"UPDATE {common.table('operation_selection_targets')} SET {mutation} WHERE selection_id=%s",
-                                    (selected["id"],))
+                    freeze_probes.mutate_frozen_evidence(selected["id"], mutation)
                 self.assertEqual(before, self.rows(selected))
         with self.assertRaises(psycopg.errors.ForeignKeyViolation):
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"DELETE FROM {common.table('operation_selections')} WHERE id=%s", (selected["id"],))
+            plan_check_preflight_policy_registration_state_type_cases_scenario.frozen_policy_evidence_and_parent_foreign_key_remain_protected_database_3(selected)
         self.assertEqual(before, self.rows(selected))
 
     def test_empty_query_is_ready_with_zero_summary_and_query_limit_keeps_order(self):
         ids = [self.account(f"query-{number}") for number in range(3)]
-        for predicate, limit, expected in (("FALSE", 2, []), ("TRUE", 2, ids[::-1][:2])):
-            with self.subTest(predicate=predicate):
+        for matches, limit, expected in ((False, 2, []), (True, 2, ids[::-1][:2])):
+            with self.subTest(matches=matches):
                 selected = bulk.create_selection(
                     request_key=uuid.uuid4().hex, source={"kind": "query", "query": {"limit": limit}},
                     operation_key="plan_check", config_revision="saved-policy-v1",
                     config_snapshot={"auto_refresh_at_enabled": False},
                 )
-                frozen = self.freeze(selected, where_sql=predicate)
+                frozen = freeze_probes.freeze_query_matches(selected["id"], matches=matches)
                 parent, targets = self.rows(selected)
                 self.assertEqual("ready", frozen["state"])
                 self.assertEqual(len(expected), frozen["target_count"])
@@ -173,8 +159,7 @@ class PlanCheckPreflightPolicyTestsPart2:
             self.assertTrue(target["baseline"]["has_access_token"])
             self.assertEqual("", bulk_record_facts.snapshot_account( account_id)["access_token"])
         finally:
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"DROP TRIGGER policy_source_change ON {common.table('operation_selection_targets')}")
+            plan_check_preflight_policy_registration_state_type_cases_scenario.eligibility_and_baseline_share_the_insert_statement_snapshot_database_2()
 
     def test_current_and_historical_batch_sources_keep_scope_and_consumed_evidence(self):
         import psycopg
@@ -221,7 +206,5 @@ class PlanCheckPreflightPolicyTestsPart2:
         self.freeze(original)
         self.assertEqual(protected, self.rows(original))
         with self.assertRaises(psycopg.errors.CheckViolation):
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {common.table('operation_selection_targets')} SET match_evidence='{{}}'::jsonb WHERE id=%s",
-                            (middle_target,))
+            plan_check_preflight_policy_registration_state_type_cases_scenario.current_and_historical_batch_sources_keep_scope_and_consumed_evidence_database_4(middle_target)
         self.assertEqual(protected, self.rows(original))

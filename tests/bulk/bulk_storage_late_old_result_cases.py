@@ -6,6 +6,9 @@ from core.storage.operations import bulk, bulk_common as common, store
 from tests.storage_support import bulk_storage_scenario
 from tests.storage_support import bulk_storage_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import bulk_storage_late_old_result_cases_scenario
+from tests.storage_support import bulk_storage_late_old_result_cases_scenario_more
+from tests.storage_support import bulk_storage_probes as probes
 
 
 class BulkStorageTestsPart4:
@@ -23,13 +26,7 @@ class BulkStorageTestsPart4:
             "current_plan_type": "free",
             "plus_promo_kind": "none",
         }
-        with common.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {common.table('operation_runs')} SET status='success',result_summary=%s::jsonb WHERE id=%s",
-                (common.dumps(summary), old["run_id"]),
-            )
-            cur.execute(f"UPDATE {common.table('operation_tasks')} SET status='success' WHERE id=%s", (old["task_id"],))
-            bulk.record_managed_change(conn, old["target_round_id"])
+        bulk_storage_late_old_result_cases_scenario_more.late_old_result_does_not_overwrite_current_round_or_metrics_database_1(old, summary)
         bulk.project_pending()
         self.assertEqual(1, bulk.get_batch(batch["id"])["metrics"]["account.confirmed_no_offer"])
         new = bulk.create_round(
@@ -40,12 +37,7 @@ class BulkStorageTestsPart4:
         )
         bulk.freeze_round(new["id"])
         self.assertEqual(0, bulk.get_batch(batch["id"])["metrics"]["account.confirmed_no_offer"])
-        with common.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {common.table('operation_runs')} SET status='failed',result_summary='{{}}',error_code='late_correction' WHERE id=%s",
-                (old["run_id"],),
-            )
-            bulk.record_managed_change(conn, old["target_round_id"])
+        bulk_storage_late_old_result_cases_scenario.late_old_result_does_not_overwrite_current_round_or_metrics_database_12(old)
         bulk.project_pending()
         detail = bulk.get_batch(batch["id"])
         self.assertEqual(1, detail["counts"]["pending_submit"])
@@ -123,17 +115,10 @@ class BulkStorageTestsPart4:
         one = bulk.list_targets(first["id"])["items"][0]
         two = bulk.list_targets(second["id"])["items"][0]
         with self.assertRaises(psycopg.errors.CheckViolation):
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"UPDATE {common.table('operation_selection_targets')} SET target_id=9999 WHERE id=%s", (one["id"],)
-                )
+            bulk_storage_late_old_result_cases_scenario_more.frozen_members_reject_identity_mutation_and_relationship_mixup_database_3(one)
         bulk.materialize_targets(first["id"])
         with self.assertRaises(psycopg.errors.CheckViolation):
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"UPDATE {common.table('operation_batch_target_rounds')} SET canonical_target_id=%s WHERE batch_id=%s",
-                    (two["id"], first["id"]),
-                )
+            bulk_storage_late_old_result_cases_scenario_more.frozen_members_reject_identity_mutation_and_relationship_mixup_database_4(first, two)
 
     def test_statement_guard_replaces_legacy_row_guard_and_rolls_back_all_changed_members(self):
         import psycopg
@@ -154,32 +139,19 @@ class BulkStorageTestsPart4:
         self.assertEqual("bulk_old_targets", trigger["tgoldtable"])
         self.assertEqual("bulk_new_targets", trigger["tgnewtable"])
         with self.assertRaises(psycopg.errors.CheckViolation):
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"""UPDATE {common.table('operation_selection_targets')}
-                  SET baseline=jsonb_build_object('changed',true) WHERE selection_id=%s""", (selected["id"],))
+            bulk_storage_late_old_result_cases_scenario_more.statement_guard_replaces_legacy_row_guard_and_rolls_back_all_changed_members_database_5(selected)
         self.assertEqual([target["baseline"] for target in targets],
                          [target["baseline"] for target in bulk.get_selection(selected["id"])["targets"]])
         with self.assertRaises(psycopg.errors.CheckViolation):
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {common.table('operation_selection_targets')} SET id=DEFAULT WHERE id=%s",
-                            (targets[0]["id"],))
+            bulk_storage_late_old_result_cases_scenario_more.statement_guard_replaces_legacy_row_guard_and_rolls_back_all_changed_members_database_6(targets)
         bulk_storage_scenario.statement_guard_replaces_legacy_row_guard_and_rolls_back_all_changed_members_database_13(selected)
 
     def test_handoff_partial_does_not_close_before_dependency_registration(self):
         batch = self.batch(1)
         bulk.process_batch(batch["id"], self.submitter)
         row = bulk.list_targets(batch["id"])["items"][0]
-        with common.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {common.table('operation_runs')} SET status='partial_success',result_summary=%s::jsonb WHERE id=%s",
-                (common.dumps({"awaiting_steps": ["account_setup"]}), row["run_id"]),
-            )
-            bulk.record_managed_change(conn, row["target_round_id"])
-            cur.execute(
-                f"SELECT chain_state FROM {common.table('operation_batch_target_rounds')} WHERE id=%s",
-                (row["target_round_id"],),
-            )
-            self.assertNotEqual("closed", cur.fetchone()["chain_state"])
+        with probes.partial_handoff(row) as chain_state:
+            self.assertNotEqual("closed", chain_state)
 
     def test_new_retry_uses_root_task_when_last_owned_run_is_a_child(self):
         batch = self.batch(1)

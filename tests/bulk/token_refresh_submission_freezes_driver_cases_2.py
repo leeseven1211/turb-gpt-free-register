@@ -3,7 +3,6 @@ from __future__ import annotations
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-import threading
 import uuid
 from core.accounts.liveness import service as live_service
 from core.bulk_operations import adapters, service
@@ -16,6 +15,8 @@ from tests.storage_support import token_refresh_scenario
 from tests.storage_support import token_refresh_facts as facts
 from tests.storage_support import token_refresh_work_facts as work_facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import bulk_claim_observation as claim_observation
+from tests.storage_support import native_retry_observation as observation
 
 
 class TokenRefreshStoreTestsPart1:
@@ -88,9 +89,9 @@ class TokenRefreshStoreTestsPart1:
         batch = self.make_batch()
         bulk.materialize_targets(batch["id"])
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with store._connect() as conn:
+            with claim_observation.submission_scope() as submission:
                 target = bulk.list_targets(batch["id"])["items"][0]
-                adapters.submit_chunk(conn, [{"target_round_id": target["target_round_id"], "account_id": self.ids[0]}],
+                submission.submit_targets([{"target_round_id": target["target_round_id"], "account_id": self.ids[0]}],
                     {"operation_key": "token_refresh", "batch_id": batch["id"], "config_snapshot": self.snapshot})
                 raise RuntimeError("rollback")
         self.assertNotEqual(bulk_record_facts.snapshot_account( self.ids[0]).get("live_check_status"), "queued")
@@ -99,23 +100,15 @@ class TokenRefreshStoreTestsPart1:
             self.assertEqual(observed_1["n"], 0)
 
     def test_hundred_refresh_targets_use_bounded_domain_sql(self):
-        from psycopg import Cursor
         ids = bulk_record_facts.seed_accounts( [{"email": f"at-bounded-{index}@example.test", "access_token": "old-synthetic-at"}
             for index in range(100)])
         targets = [{"target_round_id": 1000 + index, "account_id": account_id} for index, account_id in enumerate(ids)]
-        statements = []
-        execute = Cursor.execute
-        observer_thread = threading.get_ident()
-        def measured(cursor, query, params=None, **kwargs):
-            if threading.get_ident() == observer_thread:
-                statements.append(str(query))
-            return execute(cursor, query, params, **kwargs)
-        with patch.object(Cursor, "execute", measured), work_facts.transaction_1():
+        with observation.measure(current_thread_only=True) as metrics, work_facts.transaction_1():
             receipts = work_facts.hundred_refresh_targets_use_bounded_domain_sql_work_1(targets, {"operation_key": "token_refresh", "batch_id": 900,
                 "config_snapshot": self.snapshot, "parameters": {}})
         self.assertEqual(len(receipts), 100)
         self.assertEqual({value["disposition"] for value in receipts}, {"created"})
-        self.assertLessEqual(len(statements), 12, f"实际SQL {len(statements)}")
+        self.assertLessEqual(metrics.statement_count, 12, f"实际SQL {metrics.statement_count}")
 
     def test_http_catalog_to_fixed_selection_and_batch_acceptance(self):
         from webui.app import create_app
@@ -182,10 +175,10 @@ class TokenRefreshStoreTestsPart1:
         store.create_runtime_task(task_type="plan_check", account_id=self.ids[3], email="at-bulk-4@example.test")
         targets = [{"id": index + 100, "account_id": account} for index, account in enumerate(self.ids)]
         context = {"operation_key": "token_refresh", "config_snapshot": self.snapshot}
-        with store._connect() as conn:
-            expected = adapters.prepare_many(targets, context=context, conn=conn)
+        with claim_observation.submission_scope() as submission:
+            expected = submission.prepare(targets, context)
             with patch.object(records, "list_rows", side_effect=AssertionError("预检不能加载完整账号")):
-                actual = adapters.prepare_many(targets, context=context, conn=conn, preflight_only=True)
+                actual = submission.prepare(targets, context, preflight_only=True)
         self.assertEqual([(value["disposition"], value["reason_code"]) for value in expected],
                          [(value["disposition"], value["reason_code"]) for value in actual])
         self.assertEqual([value["reason_code"] for value in actual], [None, "access_token_missing", "account_deactivated", "account_busy"])

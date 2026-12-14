@@ -7,11 +7,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.bulk_operations import catalog, service
-from core.storage.operations import bulk, bulk_common
+from core.storage.operations import bulk
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import team_selection_scenario
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import bulk_team_selection as team_fixture
 
 
 class TeamSelectionParameterTests(unittest.TestCase):
@@ -167,22 +168,14 @@ class TeamSelectionStorageTests(PostgresTestCase):
         from core.storage.teams import schema
         from core.teams.errors import TeamError
         from core.teams.selection import read_team_selection
-        schema.init()
+        team_fixture.initialize_teams()
         selected = self.selection()
-        with bulk_common.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {bulk_common.table('team_workspaces')}
-                (id,workspace_id,manager_account_id) VALUES (7,'consumed-workspace',%s)""", (self.ids[0],))
-            read_team_selection(str(selected["id"]), 1, "7", for_consumption=True, conn=conn)
-            with self.assertRaises(LockNotAvailable), bulk_common.connect() as other, other.cursor() as probe:
-                probe.execute(f"SELECT id FROM {bulk_common.table('operation_selections')} WHERE id=%s FOR UPDATE NOWAIT",
-                              (selected["id"],))
-            cur.execute(f"""INSERT INTO {bulk_common.table('team_join_requests')}
-                (team_id,selection_id,selection_revision,requested_count,unique_count)
-                VALUES (7,%s,1,2,2) RETURNING id""", (selected["id"],))
-            request_id = cur.fetchone()["id"]
+        with team_fixture.consumption_scope(self.ids[0], selected["id"]) as consumption:
+            with self.assertRaises(LockNotAvailable):
+                consumption.try_conflicting_lock()
+            request_id = consumption.create_request()
         for consumption in (False, True):
             with self.subTest(consumption=consumption), self.assertRaises(TeamError) as error:
-                with bulk_common.connect() as conn:
-                    read_team_selection(str(selected["id"]), 1, "7", for_consumption=consumption, conn=conn)
+                team_fixture.read_consumed_selection(selected["id"], for_consumption=consumption)
             self.assertEqual("selection_consumed", error.exception.code)
             self.assertEqual(str(request_id), error.exception.details["existing_join_request_id"])

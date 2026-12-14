@@ -1,17 +1,14 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
-from collections import Counter
-from contextlib import contextmanager
 from unittest.mock import patch
 import uuid
-import psycopg
-from psycopg.types.json import Jsonb
-from core.storage.operations import bulk, bulk_common as common, store
+from core.storage.operations import bulk
 from tests.storage_support import bulk_record_facts
 from tests.storage_support import partial_counts_scenario
 from tests.storage_support import partial_counts_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
 from tests.storage_support import bulk_partial_targets
+from tests.storage_support import partial_count_probes as probes
 
 
 class PartialCountsTestsPart1:
@@ -23,17 +20,7 @@ class PartialCountsTestsPart1:
         settings.start()
         self.addCleanup(settings.stop)
 
-    @contextmanager
-    def measured_sql(self):
-        statements = []
-        execute = psycopg.Cursor.execute
-
-        def measured(cursor, query, *args, **kwargs):
-            statements.append(str(query))
-            return execute(cursor, query, *args, **kwargs)
-
-        with patch.object(psycopg.Cursor, "execute", measured):
-            yield statements
+    measured_sql = staticmethod(probes.measured_queries)
 
     def make_batch(self, outcomes, *, name="selected", operation="plan_check", paused=False):
         ids = bulk_record_facts.seed_accounts( [
@@ -45,17 +32,7 @@ class PartialCountsTestsPart1:
         batch = bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selected["id"], selection_revision=1,
             operation_key="plan_check", parameters={}, config_revision="test-v1", name=name)
         bulk.materialize_targets(batch["id"])
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {common.table('operation_batch_target_rounds')} WHERE batch_id=%s ORDER BY ordinal",
-                        (batch["id"],))
-            targets = [dict(row) for row in cur.fetchall()]
-            for target, outcome in zip(targets, outcomes):
-                self.set_target(cur, target, outcome)
-            values = dict(Counter(outcomes))
-            cur.execute(f"UPDATE {common.table('operation_batch_rounds')} SET counts=%s,state='completed' WHERE id=%s",
-                        (Jsonb(values), batch["round_id"]))
-            cur.execute(f"UPDATE {common.table('operation_batch_controls')} SET counts=%s,state=%s,is_paused=%s,action_key=%s WHERE batch_id=%s",
-                        (Jsonb(values), "active" if paused else "ended", paused, operation, batch["id"]))
+        targets = probes.batch_outcomes(batch, outcomes, operation=operation, paused=paused)
         return batch, targets
 
     set_target = staticmethod(bulk_partial_targets.set_target)
@@ -101,31 +78,18 @@ class PartialCountsTestsPart1:
             for child in plan.get("Plans", []):
                 yield from nodes(child)
 
-        execute = psycopg.Cursor.execute
         for name, expected, limit in (("modern-only", 0, 3), ("history-only", 2, 4)):
-            queries = []
-
-            def measured(cursor, query, params=None, *args, **kwargs):
-                queries.append((str(query), params))
-                return execute(cursor, query, params, *args, **kwargs)
-
-            with patch.object(psycopg.Cursor, "execute", measured):
-                result = bulk.list_batches(q=name)
+            result, query_count, plans = probes.list_source_plans(name)
             self.assertEqual(1, result["summary"]["total_batches"])
-            self.assertEqual(limit, len(queries))
-            probes = []
-            with store._connect() as conn, conn.cursor() as cur:
-                for query, params in queries:
-                    if "operation_runs" not in query:
-                        continue
-                    cur.execute("EXPLAIN (ANALYZE, FORMAT JSON) " + query, params)
-                    plan = next(iter(cur.fetchone().values()))[0]["Plan"]
-                    probes.extend(node["Actual Loops"] for node in nodes(plan)
-                                  if node.get("Subplan Name", "").startswith("SubPlan") and
-                                  any(child.get("Relation Name") == "operation_runs" for child in nodes(node)))
-            self.assertTrue(probes, "必须观测真实 Run 证据子计划")
+            self.assertEqual(limit, query_count)
+            probes_found = []
+            for plan in plans:
+                probes_found.extend(node["Actual Loops"] for node in nodes(plan)
+                                    if node.get("Subplan Name", "").startswith("SubPlan") and
+                                    any(child.get("Relation Name") == "operation_runs" for child in nodes(node)))
+            self.assertTrue(probes_found, "必须观测真实 Run 证据子计划")
             with self.subTest(scope=name):
-                self.assertEqual([expected] * len(probes), probes,
+                self.assertEqual([expected] * len(probes_found), probes_found,
                                  "范围外的历史目标不应执行 Run 证据查询")
 
     def test_mixed_history_list_has_constant_queries_and_full_filtered_summary(self):
@@ -196,14 +160,7 @@ class PartialCountsTestsPart1:
             bulk.freeze_round(retry["id"])
             bulk.materialize_targets(batch["id"])
             round_ids.append(retry["id"])
-            with store._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT * FROM {common.table('operation_batch_target_rounds')} WHERE round_id=%s", (retry["id"],))
-                target = dict(cur.fetchone())
-                self.set_target(cur, target, "attention_required")
-                cur.execute(f"UPDATE {common.table('operation_batch_rounds')} SET counts=%s,state='completed' WHERE id=%s",
-                            (Jsonb({"attention_required": 1}), retry["id"]))
-                cur.execute(f"UPDATE {common.table('operation_batch_controls')} SET counts=%s,state='ended' WHERE batch_id=%s",
-                            (Jsonb({"attention_required": 2}), batch["id"]))
+            target = probes.attention_retry(batch["id"], retry["id"])
             self.add_source(target, {"requested_status": "failed" if index == 4 else "partial_success"})
         before = self.stored_facts()
         with self.measured_sql() as detail_queries:
@@ -211,7 +168,7 @@ class PartialCountsTestsPart1:
         self.assertEqual({"failed": 2}, detail["counts"])
         self.assertEqual([{"failed": 1}] + [{"failed": 0, "partial_success": 1}] * 4 +
                          [{"failed": 1, "partial_success": 1}], [row["counts"] for row in detail["rounds"]])
-        self.assertIn("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY", detail_queries)
+        self.assertIn("repeatable_read_only", detail_queries)
         with self.subTest(surface="detail"):
             self.assertLessEqual(len(detail_queries), 6)
         with self.measured_sql() as round_queries:

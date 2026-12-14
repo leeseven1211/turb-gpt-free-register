@@ -2,9 +2,12 @@
 from __future__ import annotations
 import uuid
 from unittest.mock import patch
-from core.storage.operations import bulk, bulk_common as common, bulk_selections
+from core.storage.operations import bulk, bulk_common as common
 from tests.storage_support import bulk_storage_scenario
 from tests.storage_support import bulk_storage_facts as facts
+from tests.storage_support import bulk_storage_projection_is_idempotent_cases_scenario
+from tests.storage_support import bulk_storage_probes as probes
+from tests.storage_support import native_retry_observation as observation
 
 
 class BulkStorageTestsPart2:
@@ -85,7 +88,6 @@ class BulkStorageTestsPart2:
         )
 
     def test_real_adapter_normal_block_uses_bounded_sql(self):
-        import psycopg
         from core.bulk_operations.adapters import submit_chunk
 
         selected = self.selection(self.accounts(100))
@@ -98,17 +100,12 @@ class BulkStorageTestsPart2:
             config_revision="test-v1",
             max_concurrency=64,
         )
-        statements = []
-        execute = psycopg.Cursor.execute
 
-        def measured(cursor, query, *args, **kwargs):
-            statements.append(str(query).split(None, 1)[0])
-            return execute(cursor, query, *args, **kwargs)
 
-        with patch.object(psycopg.Cursor, "execute", measured):
+        with observation.measure() as metrics:
             result = bulk.process_batch(batch["id"], submit_chunk, limit=100)
         self.assertEqual(100, result["submitted"])
-        self.assertLessEqual(len(statements), 30, f"100账号正常块SQL次数={len(statements)}: {statements}")
+        self.assertLessEqual(metrics.statement_count, 30, f"100账号正常块SQL次数={metrics.statement_count}: {metrics.statement_count}")
         bulk.project_pending()
         self.assertEqual(100, bulk.get_batch(batch["id"])["counts"]["queued"])
 
@@ -142,8 +139,7 @@ class BulkStorageTestsPart2:
         import psycopg
 
         with self.assertRaises(psycopg.errors.ForeignKeyViolation):
-            with common.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"DELETE FROM {common.table('operation_runs')}")
+            bulk_storage_projection_is_idempotent_cases_scenario.cancel_queued_and_preserve_owned_history_database_3()
 
     def test_replay_survives_config_change_and_parameters_are_bound(self):
         selected = self.selection(self.accounts(1))
@@ -174,16 +170,9 @@ class BulkStorageTestsPart2:
             ("empty_arrays", '{"plan_check_country_results":[],"account_promotions":[]}'),
             ("wrong_types", '{"plan_check_country_results":{},"account_promotions":"unexpected"}'),
         ]
-        query = f"""WITH a AS (SELECT 'synthetic@example.test'::text AS email,'2026-10-15'::text AS created_at,
-          'none'::text AS account_promotion_value,'free'::text AS plan_type,'free'::text AS current_plan_type,
-          false AS deactivated,false AS archived,false AS account_has_password,false AS account_totp_enabled,
-          false AS account_has_access_token,NULL::text AS codex_credential_state,'success'::text AS plan_check_status,
-          true AS plan_check_ok,NULL::text AS plan_last_success_at,'none'::text AS plus_promo_kind,%s::jsonb AS data)
-          SELECT {bulk_selections._account_select(plan_baseline=True)} FROM a"""
-        with common.connect() as conn, conn.cursor() as cur:
+        with probes.baseline_scope():
             for label, payload in cases:
                 with self.subTest(case=label):
-                    cur.execute(query, (payload,))
-                    plan = cur.fetchone()["plan_comparison"]
+                    plan = probes.plan_collection_baseline(payload)
                     self.assertIsNone(plan["country_results"])
                     self.assertIsNone(plan["promotions"])

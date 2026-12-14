@@ -1,9 +1,9 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
 from unittest.mock import patch
-from core.storage.operations import bulk_common as common
 from tests.storage_support import plan_check_preflight_policy_scenario
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import plan_freeze_probes as freeze_probes
 
 
 class PlanCheckPreflightPolicyTestsPart3:
@@ -52,18 +52,13 @@ class PlanCheckPreflightPolicyTestsPart3:
         self.assertEqual([], before_targets)
         original_freeze = plan_preflight.freeze
 
-        def observe_unsupported_attempt(cur, **kwargs):
-            result = original_freeze(cur, **kwargs)
+        def inspect_unsupported(result, parent, targets, last_id):
             self.assertIsNone(result)
-            cur.execute(f"SELECT * FROM {common.table('operation_selections')} WHERE id=%s", (selected["id"],))
-            self.assertEqual(before_parent, dict(cur.fetchone()))
-            cur.execute(f"SELECT * FROM {common.table('operation_selection_targets')} WHERE selection_id=%s", (selected["id"],))
-            self.assertEqual([], cur.fetchall())
-            cur.execute(f"SELECT last_value FROM {common.table('operation_selection_targets_id_seq')}")
-            self.assertEqual(last_generic_id, cur.fetchone()["last_value"])
-            return result
+            self.assertEqual(before_parent, parent)
+            self.assertEqual([], targets)
+            self.assertEqual(last_generic_id, last_id)
 
-        with patch.object(plan_preflight, "freeze", side_effect=observe_unsupported_attempt) as attempted, \
+        with freeze_probes.observe_unicode_fallback(selected["id"], inspect_unsupported) as attempted, \
                 patch.object(plan_preflight, "fallback_receipts", wraps=plan_preflight.fallback_receipts) as fallback:
             self.freeze(selected)
         attempted.assert_called_once()
