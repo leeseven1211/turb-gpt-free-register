@@ -82,6 +82,10 @@ def canonical(root: Path, full: str, seen=None):
     declaration = declarations(root, module).get(name)
     if isinstance(declaration, str):
         return canonical(root, declaration, seen)
+    if isinstance(declaration, (ast.Name, ast.Attribute)):
+        reference = assignment_reference(root, module, declaration)
+        if reference:
+            return canonical(root, reference, seen)
     return full, declaration
 
 
@@ -145,3 +149,21 @@ def returned_module(root, full):
         else:
             return ""
     return returns[0] if len(returns) == 1 and returns[0].startswith("core.storage.") else ""
+
+
+def assignment_reference(root, module, expression, visited=None):
+    visited = set() if visited is None else visited
+    if isinstance(expression, ast.Name):
+        if expression.id in visited:
+            return ""
+        visited.add(expression.id)
+        binding = declarations(root, module).get(expression.id)
+        if isinstance(binding, str):
+            return binding
+        if isinstance(binding, (ast.Name, ast.Attribute)):
+            return assignment_reference(root, module, binding, visited)
+        return module + "." + expression.id
+    if isinstance(expression, ast.Attribute):
+        origin = assignment_reference(root, module, expression.value, visited)
+        return origin + "." + expression.attr if origin else ""
+    return ""

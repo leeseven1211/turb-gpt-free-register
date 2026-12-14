@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 from functools import lru_cache
 
-from .catalog_flow import constructor_taint, raw_expression, wrapper_error
+from .catalog_flow import constructor_taint, finite_guard_names, raw_expression, wrapper_error
 from .contracts import DRIVERS, RAW_NAMES
 from .symbols import canonical, declarations
 
@@ -28,6 +28,7 @@ def raw_result(root, full, depth=0):
         elif isinstance(item, ast.Import):
             bindings.update({alias.asname or alias.name.split(".")[0]: alias.name if alias.asname else alias.name.split(".")[0] for alias in item.names})
     raw = set(RAW_NAMES)
+    guarded = finite_guard_names(root, module, node)
 
     def reference(expression):
         if isinstance(expression, ast.Name):
@@ -42,7 +43,7 @@ def raw_result(root, full, depth=0):
         return ""
 
     def capability(expression):
-        if raw_expression(expression, raw):
+        if raw_expression(expression, raw - guarded.get(id(expression), set())):
             return True
         if isinstance(expression, (ast.Tuple, ast.List, ast.Set)):
             return any(capability(item) for item in expression.elts)

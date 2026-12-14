@@ -125,3 +125,24 @@ def finite_parameter(root, full, parameter, public, depth=0):
                 if isinstance(arg, ast.Name) and arg.id == parameter and finite_parameter(root, reference, expected.arg, public, depth + 1):
                     return True
     return False
+
+
+def finite_guard_names(root, module, declaration):
+    from .symbols import canonical, declarations
+    bindings = declarations(root, module)
+    result = {}
+    for node in ast.walk(declaration):
+        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Call):
+            continue
+        test = node.test
+        if not isinstance(test.func, ast.Name) or test.func.id != "isinstance" or len(test.args) != 2 or not isinstance(test.args[0], ast.Name) or not isinstance(test.args[1], ast.Name):
+            continue
+        binding = bindings.get(test.args[1].id)
+        _, type_node = canonical(root, binding if isinstance(binding, str) else module + "." + test.args[1].id)
+        if not isinstance(type_node, ast.ClassDef) or wrapper_error(type_node):
+            continue
+        name = test.args[0].id
+        for branch in node.body:
+            for value in ast.walk(branch):
+                result.setdefault(id(value), set()).add(name)
+    return result
