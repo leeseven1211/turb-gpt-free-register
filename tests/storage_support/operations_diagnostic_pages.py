@@ -6,7 +6,7 @@ from tests.storage_support.isolation import require_isolated
 
 def reset_diagnostic_indexes():
     require_isolated()
-    from tools.migrations.migrate_operation_diagnostic_indexes import INDEX_PATHS
+    from core.storage.migrations.operation_diagnostic_indexes import INDEX_PATHS
     with common._connect() as conn:
         for name in INDEX_PATHS:
             conn.execute(f"DROP INDEX IF EXISTS {common._table(name)}")

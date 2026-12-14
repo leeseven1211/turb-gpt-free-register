@@ -109,8 +109,9 @@ class _ReadSession:
                 or getattr(statement, '_for_update_arg', None) is not None):
             raise ValueError('只读 ORM 仅接受映射 SELECT')
         for node in visitors.iterate(statement):
-            if isinstance(node, TextClause) or getattr(node, 'is_dml', False):
-                raise ValueError('只读 ORM 禁止文本 SQL 和写入语句')
+            if (isinstance(node, TextClause) or getattr(node, 'is_dml', False)
+                    or getattr(node, '_for_update_arg', None) is not None):
+                raise ValueError('只读 ORM 禁止文本 SQL、写入语句和行锁')
         return self.__session.execute(statement)
 
     def scalar(self, statement):

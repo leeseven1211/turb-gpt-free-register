@@ -57,7 +57,7 @@ def initialize():
 def freeze_query_selection(selection_id, query_spec, settings):
     """基准仍编译同一账号查询和执行同一预检；SQL 与原始事务留在存储层。"""
     require_isolated()
-    from core.accounts.query import compile_query
+    from core.storage.accounts.query import compile_query
     from core.bulk_operations import adapters
     from core.storage.operations import bulk
     where, params = compile_query(query_spec)

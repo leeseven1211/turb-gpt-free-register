@@ -30,7 +30,8 @@ def _recover_exited_cli_run(cur, raw_attempt, *, entrypoint: str = "protocol_cli
     """持有原 Attempt 锁，只收口具有本机归属且 PID 已退出的 CLI Run。"""
     for run in orm.rows(cur, Run, Run.attempt_id == int(raw_attempt['id']), Run.status == 'running', lock=True):
         data = dict(registration._decode(run.get("data")) or {})
-        from core.operations.concurrency import current_execution, has_active_execution
+        from core.operations.concurrency import current_execution
+        from core.storage.operations import permits
 
         execution_key = str(data.get("execution_key") or "")
         current = current_execution()
@@ -38,7 +39,7 @@ def _recover_exited_cli_run(cur, raw_attempt, *, entrypoint: str = "protocol_cli
             current is not None and current.execution_key == execution_key
             and current.execution_id != run.get("execution_id")
         )
-        if execution_key and not replaces_recovered_owner and has_active_execution(execution_key, conn=cur.connection):
+        if execution_key and not replaces_recovered_owner and execution_key in permits.active_execution_keys(conn=cur.connection):
             # 许可仍在清理或核验中时，不能仅依据旧 PID 改写执行身份。
             continue
         if (run.get("job_id") is not None or data.get("entrypoint") != entrypoint

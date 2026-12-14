@@ -2,6 +2,8 @@
 from contextlib import contextmanager
 from time import monotonic
 from unittest.mock import patch
+from psycopg import Error  # noqa: F401
+from psycopg.errors import QueryCanceled  # noqa: F401
 from psycopg.pq import TransactionStatus
 from core.storage import postgres
 from core.storage.operations import common, permits, settlements

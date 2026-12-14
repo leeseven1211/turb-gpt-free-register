@@ -21,6 +21,9 @@ def assert_autocommit_read_and_rejections(test):
                 update(AccountIdentity).values(email='forbidden@invalid.example'),
                 select(literal(1)), text('SELECT 1'),
                 select(AccountIdentity).with_for_update(),
+                select(AccountIdentity).where(AccountIdentity.id.in_(
+                    select(AccountIdentity.id).with_for_update())),
+                select(AccountIdentity).add_cte(select(AccountIdentity.id).with_for_update().cte('locked')),
                 select(AccountIdentity).where(text('1=1')),
                 select(AccountIdentity).add_cte(update(AccountIdentity).values(
                     email='forbidden@invalid.example').cte('forbidden')),
