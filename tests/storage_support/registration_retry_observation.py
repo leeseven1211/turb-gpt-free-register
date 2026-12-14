@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 from psycopg import Cursor
 from core.storage.operations import store
+from core.storage.orm import closing_job_access
 from tests.storage_support.isolation import require_isolated
 
 
@@ -32,20 +33,21 @@ def queue_lock_signal(event, *, phase):
 @contextmanager
 def supersede_parent_before_lock(pair, newer):
     require_isolated()
-    original = Cursor.execute
+    original = closing_job_access.operation
     changed = False
 
-    def supersede(cursor, query, params=None, **kwargs):
+    def supersede(cursor, statement):
         nonlocal changed
-        if (not changed and str(query).startswith(f"SELECT id FROM {store._table('operation_runs')}")
-                and "FOR UPDATE" in str(query)):
+        if (not changed and statement._for_update_arg is not None
+                and len(statement.selected_columns) == 1
+                and any(table.name == 'operation_runs' for table in statement.get_final_froms())):
             changed = True
             with store._connect() as other, other.cursor() as cur:
                 cur.execute(f"UPDATE {store._table('operation_tasks')} SET last_run_id=%s WHERE id=%s",
                             (newer["id"], pair["parent"]["id"]))
-        return original(cursor, query, params, **kwargs)
+        return original(cursor, statement)
 
-    with patch.object(Cursor, "execute", supersede):
+    with patch.object(closing_job_access, "operation", supersede):
         yield
 
 
