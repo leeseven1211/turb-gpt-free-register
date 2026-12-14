@@ -52,7 +52,7 @@ def list_rows(
         statement = select(model)
     if include_version:
         statement = statement.add_columns(ROW_VERSION.label("__record_version"))
-    if not isinstance(where, str) or where:
+    if where is not None and where is not False and (not isinstance(where, str) or where):
         statement = statement.where(mapped_clause(model, where, params))
     statement = statement.order_by(*mapped_order(model, order_by))
     if limit is not None:
@@ -128,7 +128,7 @@ def count_rows(table: str | TableSpec, *, where: str = "", params: Iterable[Any]
     records.init()
     model = record_model(spec)
     statement = select(func.count()).select_from(model)
-    if not isinstance(where, str) or where:
+    if where is not None and where is not False and (not isinstance(where, str) or where):
         statement = statement.where(mapped_clause(model, where, params))
     with row_session(conn) as session:
         return int(session.scalar(statement))

@@ -19,4 +19,3 @@ class RecordFragmentTests(unittest.TestCase):
 
     def test_parameter_arity_is_still_checked_before_execution(self):
         checks.check_parameter_arity_is_still_checked_before_execution(self)
-
