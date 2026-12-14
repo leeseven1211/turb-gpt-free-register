@@ -9,12 +9,10 @@ from core.browser.traffic_cdp import _SummaryOnlyCDPSession
 from core.browser.traffic_events import _int_value, summarize_cdp_events as summarize_cdp_events
 from core.browser.traffic_payload import _safe_public_asset_cache, _transport_window, persist_summary
 from core.storage.browser_traffic import (
-    TRAFFIC_SUMMARIES,
     clear_summary_metrics_cache as clear_summary_metrics_cache,
     count_summaries,
     list_summaries,
     list_summaries_with_total,
-    record_store as record_store,
     summary_metrics,
 )
 
@@ -280,7 +278,6 @@ def finish_roxy_capture(opened) -> None:
 
 
 __all__ = [
-    "TRAFFIC_SUMMARIES",
     "aggregate_summaries",
     "count_summaries",
     "list_summaries",

@@ -1,65 +1,13 @@
-"""Product Sentinel repository regressions against fake transactions only."""
+"""Product Sentinel 仓储回归只使用离线事务替身。"""
 from __future__ import annotations
 
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
-from core.storage import postgres
-from core.storage.operations import sentinel_checks as store
-
-
-class FakeCursor:
-    def __init__(self, conn):
-        self.conn = conn
-    def __enter__(self):
-        return self
-    def __exit__(self, *args):
-        return False
-    def execute(self, sql, args):
-        self.conn.queries.append((sql, args))
-    def fetchone(self):
-        return self.conn.active
+from tests.storage_support.sentinel_handoff_store import SentinelStoreFixture
 
 
-class FakeConnection:
-    def __init__(self):
-        self.active = None
-        self.queries = []
-        self.events = []
-        self.in_transaction = False
-    def cursor(self):
-        return FakeCursor(self)
-    def __enter__(self):
-        self.in_transaction = True
-        self.events.append("begin")
-        return self
-    def __exit__(self, kind, *args):
-        self.events.append("rollback" if kind else "commit")
-        self.in_transaction = False
-
-
-class SentinelStoreTests(unittest.TestCase):
-    def setUp(self):
-        self.conn = FakeConnection()
-        self.store = store
-        self.key = "a" * 64
-        self.schema = type("Schema", (), {"init_operation_schema": Mock()})()
-
-        def lock(conn, name):
-            self.assertIs(self.conn, conn)
-            self.assertTrue(conn.in_transaction)
-            conn.events.append(("lock", name))
-
-        for guard in (
-            patch.object(postgres, "connect", side_effect=AssertionError("real database forbidden")),
-            patch.object(store.common, "_connect", return_value=self.conn),
-            patch.object(store.common, "_table", side_effect=lambda name: '"fixture"."' + name + '"'),
-            patch.object(store.records, "advisory_xact_lock", side_effect=lock),
-            patch.object(store.schema, "init_operation_schema", self.schema.init_operation_schema),
-        ):
-            guard.start()
-            self.addCleanup(guard.stop)
-
+class SentinelStoreTests(SentinelStoreFixture):
     def test_invalid_key_rejected_before_any_storage_access(self):
         for key in ("../cache", "", "g" * 64, None):
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -67,10 +15,12 @@ class SentinelStoreTests(unittest.TestCase):
         self.assertEqual([], self.conn.queries)
 
     def test_request_holds_cache_lock_and_commits_task_run_on_same_connection(self):
-        def create(conn):
-            self.assertIs(self.conn, conn)
-            self.assertTrue(conn.in_transaction)
-            self.assertEqual(("lock", "sentinel-maintenance:" + self.key), conn.events[-1])
+        seen = []
+        def create(work):
+            seen.append(work)
+            for name in ("cursor", "execute", "transaction", "connection", "call"):
+                self.assertFalse(hasattr(work, name))
+            self.assert_retry_uses_original_transaction(work)
             return {"accepted": True, "task_id": 5, "run_id": 9, "status": "queued"}
         result = self.store.request_check(self.key, create=create)
         self.assertEqual((5, 9), (result["task_id"], result["run_id"]))
@@ -78,7 +28,12 @@ class SentinelStoreTests(unittest.TestCase):
         sql, args = self.conn.queries[0]
         self.assertIn("operation_runs", sql)
         self.assertIn("operation_tasks", sql)
-        self.assertEqual(("sentinel_maintenance_check", self.key), args)
+        self.assertIn("sentinel_maintenance_check", args)
+        self.assertIn(self.key, args)
+        self.assertIn("cache_key", args)
+        self.assertIn(["queued", "running", "cancelling", "settling", "stopping", "waiting"], args)
+        with self.assertRaisesRegex(RuntimeError, "已退出"):
+            seen[0].retry_runtime_task(5)
 
     def test_existing_active_run_is_reused_without_invoking_submission(self):
         self.conn.active = {"task_id": 5, "run_id": 9, "status": "waiting"}
@@ -89,7 +44,7 @@ class SentinelStoreTests(unittest.TestCase):
 
     def test_failed_acceptance_rolls_back_instead_of_acknowledging(self):
         with self.assertRaisesRegex(RuntimeError, "sentinel_request_not_accepted"):
-            self.store.request_check(self.key, create=lambda conn: {"accepted": False})
+            self.store.request_check(self.key, create=lambda work: {"accepted": False})
         self.assertEqual("rollback", self.conn.events[-1])
 
     def test_status_query_does_not_acquire_execution_or_cache_lock(self):
@@ -98,11 +53,7 @@ class SentinelStoreTests(unittest.TestCase):
         self.assertEqual(["begin", "commit"], self.conn.events)
 
     def test_first_web_read_initializes_schema_before_queue_query(self):
-        def connect():
-            self.schema.init_operation_schema.assert_called_once_with()
-            return self.conn
-        with patch.object(store.common, "_connect", side_effect=connect):
-            self.store.active_check(self.key)
+        self.read_after_schema_initialization()
 
 
 if __name__ == "__main__":

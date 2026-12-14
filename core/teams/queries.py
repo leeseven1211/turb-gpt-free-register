@@ -5,7 +5,7 @@ import hashlib
 import json
 
 from core.storage.teams.work_unit import unit
-from core.storage.teams.candidates import account_refs as account_refs
+from core.storage.teams.account_references import account_refs as account_refs
 from core.teams.domain import classify
 
 

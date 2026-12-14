@@ -199,7 +199,6 @@ _remote_checkpoint_event = _runtime._remote_checkpoint_event
 record_remote_intent = _runtime.record_remote_intent
 record_remote_receipt = _runtime.record_remote_receipt
 heartbeat_run = _runtime.heartbeat_run
-acquire_account_lease = _runtime._acquire_account_lease
 release_account_lease = _runtime.release_account_lease
 request_run_cancel = _runtime.request_run_cancel
 terminate_run = _runtime.terminate_run
@@ -218,6 +217,14 @@ has_active_runtime_operations = _recovery.has_active_runtime_operations
 list_active_runtime_recovery_exclusions = _recovery.list_active_runtime_recovery_exclusions
 list_reconciliation_accounts = _recovery.list_reconciliation_accounts
 recover_interrupted_runtime_runs = _recovery.recover_interrupted_runtime_runs
+
+
+def acquire_account_lease(
+    *, account_id: int, run_id: int, resource_family: str = "openai_interactive", ttl_seconds: int = 600,
+) -> str | None:
+    """在调用时解析历史替换点，公开入口不再导出私有实现对象。"""
+    return _runtime._acquire_account_lease(account_id=account_id, run_id=run_id,
+        resource_family=resource_family, ttl_seconds=ttl_seconds)
 
 
 def sync_account_task(task_id: int, *, diagnostic: Mapping | None = None) -> None:

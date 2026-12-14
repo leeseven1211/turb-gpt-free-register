@@ -18,6 +18,12 @@ def retry_runtime_task(task_id: int, *, trigger: str = "manual_retry", data: dic
     """在同一逻辑任务下新建 attempt；不会制造第二条逻辑任务。"""
     from core.storage.operations import runtime
 
+    from core.storage.operations.submission import SubmissionWork
+
+    if isinstance(conn, SubmissionWork):
+        return conn.retry_runtime_task(task_id, trigger=trigger, data=data,
+                                      expected_previous_run_id=expected_previous_run_id)
+
     if conn is None:
         _schema.init_operation_schema()
     with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:

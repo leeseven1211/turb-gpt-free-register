@@ -33,15 +33,19 @@ from core.operations.permit_lifecycle import (
     validate_execution,
 )
 from core.storage.operations import permits
-from core.storage.operations.admission_work import admission_scope
+from core.storage.operations.admission_work import AdmissionWork, admission_scope
 
 
 active_execution_keys = permits.active_execution_keys
 active_execution_ids = permits.active_execution_ids
 recover_execution_permits = permits.recover_execution_permits
 owner_liveness = permits.owner_liveness
-admission_lock = permits.admission_lock
 admission_transaction = admission_scope
+
+
+def admission_lock(conn: AdmissionWork, *, schema: str | None = None) -> None:
+    """兼容历史调用形式，只在准入工作单元的现有事务中加锁。"""
+    return conn.lock_admission(schema=schema)
 
 
 def has_active_execution(execution_key: str, *, conn=None) -> bool:

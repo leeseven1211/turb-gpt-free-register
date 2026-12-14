@@ -29,6 +29,9 @@ class AdmissionWork:
     def active_execution_keys(self, *, prefix=None):
         return permits.active_execution_keys(prefix=prefix, conn=self.__connection)
 
+    def lock_admission(self, *, schema=None):
+        return permits.admission_lock(self.__connection, schema=schema)
+
     def policy_snapshot(self, keys):
         return runtime_config.read_snapshot(conn=self.__connection, keys=keys)
 

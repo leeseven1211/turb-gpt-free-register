@@ -28,6 +28,10 @@ class SubmissionWork:
         return repository.active_run_for_account(account_id, resource_family,
             **({'conn': self.__connection} if self.__connection is not None else {}))
 
+    def retry_runtime_task(self, task_id, **kwargs):
+        from core.storage.operations import runtime
+        return runtime.retry_runtime_task(task_id, **kwargs, conn=self.__connection)
+
     def submit_operation(self, **kwargs):
         """供其他存储领域组合旧公开回执，业务层不会接触原连接。"""
         from core.operations import task_gateway

@@ -9,6 +9,7 @@ from core.storage.operations import common, schema
 from sqlalchemy import select
 from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
 from core.storage.orm.operation_commands import first, rows
+from core.storage.operations.submission import SubmissionWork
 
 _KEY = re.compile(r"^[0-9a-f]{64}$")
 _ACTIVE = "'queued','running','cancelling','settling','stopping','waiting'"
@@ -42,10 +43,14 @@ def request_check(cache_key, *, create):
         previous = active_check(cache_key, conn=conn)
         if previous is not None:
             return {"accepted": True, "reused": True, **previous}
-        result = create(conn)
-        if not result.get("accepted") or not result.get("task_id") or not result.get("run_id"):
-            raise RuntimeError("sentinel_request_not_accepted")
-        return result
+        work = SubmissionWork(conn)
+        try:
+            result = create(work)
+            if not result.get("accepted") or not result.get("task_id") or not result.get("run_id"):
+                raise RuntimeError("sentinel_request_not_accepted")
+            return result
+        finally:
+            work._invalidate()
 
 
 def active_checks_many(conn, cache_keys: list[str]) -> dict[str, dict]:
