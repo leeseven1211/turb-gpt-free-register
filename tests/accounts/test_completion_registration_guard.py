@@ -48,3 +48,28 @@ class CompletionRegistrationGuardTests(PostgresTestCase):
             "account_id": 4103, "email": "original@example.test",
         })
         self.assertEqual(active_id, completion.active_registration_job(4103, "original@example.test")["id"])
+
+    def test_query_preserves_empty_type_order_and_single_read(self):
+        from unittest.mock import patch
+
+        first = record_store.insert_row(record_store.JOBS, {
+            "job_type": "", "status": "running", "account_id": 4103, "email": "",
+        })
+        latest = record_store.insert_row(record_store.JOBS, {
+            "job_type": "registration_resume", "status": "running", "account_id": 4104,
+            "email": "original@example.test",
+        })
+        with patch.object(record_store, "list_rows", wraps=record_store.list_rows) as read:
+            self.assertEqual(completion.active_registration_job(4103, "original@example.test"),
+                             {"id": latest, "status": "running", "job_type": "registration_resume"})
+        read.assert_called_once()
+        self.assertEqual({"id": first, "status": "running", "job_type": "registration"},
+                         completion.active_registration_job(4103, ""))
+        self.assertIsNone(completion.active_registration_job(9999, ""))
+
+    def test_service_does_not_construct_table_queries(self):
+        import inspect
+
+        source = inspect.getsource(completion.active_registration_job)
+        self.assertNotIn("list_rows", source)
+        self.assertNotIn("where=", source)

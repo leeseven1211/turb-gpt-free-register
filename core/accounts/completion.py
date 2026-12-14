@@ -136,26 +136,8 @@ def completion_plan(account: Mapping | None, settings: Mapping | None = None) ->
 
 def active_registration_job(account_id: int, email: str) -> dict | None:
     """只检查同账号仍在执行的注册任务，历史结果不阻断补全。"""
-    from core.storage import records as record_store
+    from core.storage.registration.activity_reads import find_active_registration
 
-    statuses = (
-        "pending", "queued", "running", "stopping", "cancelling", "settling",
-        "waiting", "debug_paused",
-    )
-    jobs = record_store.list_rows(
-        record_store.JOBS,
-        where=(
-            "COALESCE(NULLIF(job_type, ''), 'registration') IN ('registration', 'registration_resume') "
-            "AND status = ANY(%s) "
-            "AND (account_id = %s OR (%s <> '' AND LOWER(BTRIM(email)) = %s))"
-        ),
-        params=(list(statuses), int(account_id), str(email or "").strip().lower(), str(email or "").strip().lower()),
-        limit=1,
-    )
-    if not jobs:
-        return None
-    job = jobs[0]
-    return {"id": job["id"], "status": job.get("status"), "job_type": job.get("job_type") or "registration"}
-
+    return find_active_registration(account_id, email)
 
 __all__ = ["STEP_LABELS", "active_registration_job", "completion_plan", "needs_registration_resume"]
