@@ -112,8 +112,7 @@ def cancel(batch_id):
 
 def _patch_active_batch(batch, changes, *, conn=None):
     """晚到的协调者和等待状态不能覆盖用户已终止的批次。"""
-    return record_store.claim_row(record_store.EMAIL_BUTLER_IMPORT_BATCHES, batch['id'],
-                                  changes=changes, guard="status <> 'cancelled'", conn=conn)
+    return store.patch_active_batch(batch, changes, conn=conn)
 
 
 def _launch(batch_id):

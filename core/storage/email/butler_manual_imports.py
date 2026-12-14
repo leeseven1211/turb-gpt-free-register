@@ -65,3 +65,16 @@ def pending_batches(*, limit=20):
 def running_batches():
     return record_store.list_rows(record_store.EMAIL_BUTLER_IMPORT_BATCHES,
         where='status = %s', params=('running',))
+
+
+def save_preview(payload):
+    return record_store.insert_row(record_store.EMAIL_BUTLER_IMPORT_PREVIEWS, payload)
+
+
+def patch_item(item_id, changes, *, conn=None):
+    return record_store.patch_row(record_store.EMAIL_BUTLER_IMPORT_ITEMS, item_id, changes, conn=conn)
+
+
+def patch_active_batch(batch, changes, *, conn=None):
+    return record_store.claim_row(record_store.EMAIL_BUTLER_IMPORT_BATCHES, batch['id'],
+        changes=changes, guard="status <> 'cancelled'", conn=conn)

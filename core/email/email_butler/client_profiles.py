@@ -90,13 +90,13 @@ def report_hme_identity(account: EmailButlerAccount, *, status: str, note: str |
 def _return_account_context(address: str) -> tuple[legacy.EmailButlerAccount | None, str]:
     """退号只读取原交接编号和固定连接，不申请或续租邮箱。"""
     from core.storage.email.local_imports import get_butler_email
-    from core.storage import records as record_store
+    from core.storage.email import butler_identity_reads as identity_reads
     from core.email.derivation import _profile_credentials
 
     row = get_butler_email(address)
     if row:
         profile_id = row.get('local_inbox_profile_id') or row.get('inbox_profile_id')
-        profile = record_store.get_row(record_store.EMAIL_INBOX_PROFILES, int(profile_id)) if profile_id else None
+        profile = identity_reads.fixed_profile(profile_id)
         if not profile or profile.get('state') != 'active' or profile.get('connector') != 'forward_butler':
             raise legacy.EmailButlerClientError('fixed_route_unavailable: 退号缺少原固定收件配置')
         connection = _profile_credentials(profile)

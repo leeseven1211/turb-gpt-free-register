@@ -151,3 +151,7 @@ def lock_return_pool(event, *, conn):
     store.advisory_xact_lock(conn, 'registered-account:' + event['address_norm'])
     store.advisory_xact_lock(conn, 'email-usage:' + event['address_norm'])
     return pool
+
+
+def registered_account(address, *, conn):
+    return store.get_row_by(store.ACCOUNTS, 'email', address, lower=True, conn=conn)

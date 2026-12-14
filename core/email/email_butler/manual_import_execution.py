@@ -95,13 +95,13 @@ def _release_batch_owner(batch):
 
 
 def _patch_item(item_id, changes, *, conn=None):
-    legacy.record_store.patch_row(legacy.record_store.EMAIL_BUTLER_IMPORT_ITEMS, item_id, changes, conn=conn)
+    legacy.store.patch_item(item_id, changes, conn=conn)
 
 
 
 def _batch_error_code(error):
     """区分数据库、本地任务和固定远端连接异常，不把任意异常误报为配置失效。"""
-    from psycopg import Error as PostgresError
+    from core.storage.email.errors import DatabaseError as PostgresError
 
     if isinstance(error, PostgresError):
         return 'import_storage_unavailable'
@@ -129,8 +129,8 @@ def _record_item_error(item, error_code, *, rejected=False):
 
 def _wait_import_execution(batch, suffix, claim):
     """容量不足仅等待，不提交远端、不改变重试计数或交接意图。"""
-    from psycopg import Error as PostgresError
-    from psycopg_pool import PoolTimeout
+    from core.storage.email.errors import DatabaseError as PostgresError
+    from core.storage.email.errors import PoolTimeout
 
     key = f"butler-import:{batch['batch_id']}:{suffix}"
     last_reasons = None
@@ -181,8 +181,8 @@ def _wait_import_execution(batch, suffix, claim):
 
 
 def _run_batch(batch_id):
-    from psycopg import Error as PostgresError
-    from psycopg_pool import PoolTimeout
+    from core.storage.email.errors import DatabaseError as PostgresError
+    from core.storage.email.errors import PoolTimeout
 
     while True:
         if legacy._DISPATCH_STOP.is_set() or not legacy._execution_allowed():

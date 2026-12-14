@@ -54,17 +54,16 @@ def _account_from_legacy_intent(intent: dict) -> EmailButlerAccount:
 
 def restore_local_account(email_or_row) -> legacy.EmailButlerAccount | None:
     """只恢复已导入库存及固定路由，网络映射在取码前精确核验。"""
-    from core.storage import records as record_store
+    from core.storage.email import butler_identity_reads as identity_reads
     from core.email.derivation import _profile_credentials
-    row = email_or_row if isinstance(email_or_row, dict) else record_store.get_row_by(
-        record_store.EMAIL_BUTLER_POOL, 'email', legacy._cache_key(email_or_row), lower=True)
+    row = email_or_row if isinstance(email_or_row, dict) else identity_reads.local_butler_email(legacy._cache_key(email_or_row))
     if not row:
         return None
     if row.get('status') == 'tombstone':
         raise legacy.EmailButlerClientError('local_email_deleted: 邮箱已删除，不能恢复原注册领取',
                                      error_code='local_email_deleted')
     profile_id = row.get('local_inbox_profile_id') or row.get('inbox_profile_id')
-    profile = record_store.get_row(record_store.EMAIL_INBOX_PROFILES, int(profile_id)) if profile_id else None
+    profile = identity_reads.fixed_profile(profile_id)
     if not profile or profile.get('state') != 'active' or profile.get('connector') != 'forward_butler':
         raise legacy.EmailButlerClientError('email_derivation_profile_unavailable: 原邮箱缺少固定收件配置',
                                      error_code='email_derivation_profile_unavailable')
@@ -158,7 +157,7 @@ def restore_account_context(email: str, *, purpose: str = "live-check", api_base
         return fixed
     if cache_matches:
         return cached
-    from core.storage import records as record_store
+    from core.storage.email import butler_identity_reads as identity_reads
     from core.storage.email.butler_identity_reads import latest_claimed_intent
     intents = latest_claimed_intent(key)
     if intents:

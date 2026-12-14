@@ -46,3 +46,19 @@ def conflicting_bindings(base, client_id, lease_id, acquisition_id, *, conn):
         where="api_base = %s AND client_id = %s AND service = %s AND lease_id <> %s "
               "AND (acquisition_id = %s OR COALESCE(data->'acquisition_refs', '[]'::jsonb) ? %s)",
         params=(base, client_id, 'openai', lease_id, acquisition_id, acquisition_id), conn=conn)
+
+
+def fixed_profile(profile_id):
+    return records.get_row(records.EMAIL_INBOX_PROFILES, int(profile_id)) if profile_id else None
+
+
+def local_butler_email(address):
+    return records.get_row_by(records.EMAIL_BUTLER_POOL, 'email', address, lower=True)
+
+
+def local_claim(address):
+    return records.get_row_by(records.LOCAL_EMAIL_CLAIMS, 'address_norm', address, lower=True)
+
+
+def account_exists(address, *, conn=None):
+    return records.get_row_by(records.ACCOUNTS, 'email', address, lower=True, conn=conn)

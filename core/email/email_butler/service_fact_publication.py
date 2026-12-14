@@ -122,7 +122,7 @@ def _publish_registered_import(event, row, *, conn):
     imported, _ = import_registered_email_accounts(
         [{**row, 'expires_at': row.get('registered_expires_at')}], event['source'],
         _service_fact_confirmed=True, _conn=conn)
-    if not imported and not store.get_row_by(store.ACCOUNTS, 'email', row['email'], lower=True, conn=conn):
+    if not imported and not queue.registered_account(row['email'], conn=conn):
         raise ValueError('registered_import_conflict: 原已注册账号导入无法完成')
 
 
