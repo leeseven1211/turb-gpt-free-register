@@ -5,7 +5,7 @@ from core.storage.orm.execution_entities import ExecutionDispatchCursor
 from core.storage.orm.operation_bulk_models import (
     OperationMutationCommand, OperationMutationReceipt, OperationTerminateTarget,
 )
-from core.storage.orm.operation_entities import DiagnosticManifest
+from core.storage.orm.operation_entities import DiagnosticManifest, OperationRun, OperationTask
 from core.storage.orm.runtime_entities import RuntimeConfigHistory, RuntimeConfigValue, RuntimeWorker
 from core.storage.orm.session import orm_session
 
@@ -82,3 +82,15 @@ def delete_command_records(cleanup, table, command_id):
 def delete_manifest(cleanup, identifier):
     model = DiagnosticManifest
     _execute(cleanup, model, delete(model).where(model.id == identifier), cleanup.operation_schema)
+
+
+def refuse_command_active(cleanup, task_id):
+    terminal = ('success', 'partial_success', 'failed', 'stopped', 'cancelled', 'interrupted',
+                'deactivated', 'unsupported', 'attention_required', 'skipped')
+    for model, field in ((OperationTask, OperationTask.id), (OperationRun, OperationRun.task_id)):
+        if not cleanup.has(model.__tablename__, 'status'):
+            continue
+        rows = _execute(cleanup, model, select(field).where(
+            field == task_id, func.coalesce(model.status, '').not_in(terminal)).limit(1), cleanup.operation_schema)
+        if rows:
+            raise RuntimeError('retired_features_active: 移除模块仍有非终态任务，须先排空')

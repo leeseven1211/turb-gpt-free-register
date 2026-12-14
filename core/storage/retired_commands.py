@@ -61,8 +61,7 @@ class _CleanupCommands:
                 continue
             task_id = row.get("task_id")
             if task_id:
-                self.refuse_active("operation_tasks", "id=%s" % int(task_id))
-                self.refuse_active("operation_runs", "task_id=%s" % int(task_id))
+                mapped.refuse_command_active(self, int(task_id))
             command_id = int(row["id"])
             kept = [value for value in targets if str(value) not in removed]
             if not kept:
