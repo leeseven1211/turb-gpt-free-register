@@ -4,11 +4,10 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from core.operations.contracts import BulkItemResult
-from core.storage import records as rs
 from core.storage.accounts import bulk_mutations as mutations
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
-from tests.storage_support import record_fixtures, account_mutation_probe
+from tests.storage_support import record_fixtures, account_record_hooks, account_mutation_probe
 
 
 class AccountBulkMutationTests(PostgresTestCase):
@@ -89,7 +88,7 @@ class AccountBulkMutationTests(PostgresTestCase):
         child = record_fixtures.create_account({"id": 4, "email": "parent+child@example.test", "email_source": "icloud_hide"})
         allocation = record_fixtures.create_email_address_allocation({
             "address": "parent+child@example.test", "address_norm": "parent+child@example.test",
-            "source": "icloud_hide", "parent_kind": rs.ICLOUD_HIDE_POOL.name, "parent_id": parent,
+            "source": "icloud_hide", "parent_kind": account_record_hooks.icloud_parent_kind(), "parent_id": parent,
             "parent_address": "parent@example.test", "inbox_profile_id": 1, "strategy": "plus_tag",
             "tag": "child", "acquisition_id": "synthetic", "owner_kind": "registration_root",
             "owner_id": "synthetic", "state": "used", "account_id": child,

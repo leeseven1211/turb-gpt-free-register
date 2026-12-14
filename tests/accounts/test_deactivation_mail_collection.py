@@ -3,9 +3,8 @@ from unittest.mock import Mock, patch
 
 from core.accounts.deactivation import mail_scan
 from core.accounts.deactivation import hme_scan
-from core.storage import records as store
 from core.storage.operations import common, schema
-from tests.email.test_email_collection_reads import CursorCounter
+from tests.storage_support import account_collection_probe
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import account_record_access
@@ -26,12 +25,11 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         ])
         record_fixtures.create_codex_credential({'email': 'DEAD@example.test', 'filename': 'dead.json'})
         queries = []
-        with store.transaction() as conn:
-            updated = deactivation_mail.update_many({
-                1: {'status': 'success', 'detected': True, 'subject': 'Deactivated'},
-                2: {'status': 'success', 'detected': True, 'message_id': 'old-id'},
-                3: {'status': 'unsupported', 'error': 'unsupported', 'preserve_checked_at': True},
-            }, conn=CursorCounter(conn, queries))
+        updated = account_collection_probe.update_mail_many({
+            1: {'status': 'success', 'detected': True, 'subject': 'Deactivated'},
+            2: {'status': 'success', 'detected': True, 'message_id': 'old-id'},
+            3: {'status': 'unsupported', 'error': 'unsupported', 'preserve_checked_at': True},
+        }, queries)
         self.assertEqual(set(updated), {1, 2, 3})
         self.assertLessEqual(len(queries), 4)
         deactivation_mail.update_many({1: {'status': 'success', 'detected': False}})
@@ -149,14 +147,10 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         record_fixtures.seed_accounts([{'id': i, 'email': f'budget{i}@example.test', 'email_source': 'cloudflare'} for i in range(1, 82)])
         account_record_access.initialize_record_schema()
         schema.init_operation_schema()
-        connect = common._connect
         def accept(ids):
             queries = []
-            @contextmanager
-            def counted():
-                with connect() as conn:
-                    yield CursorCounter(conn, queries)
-            with patch.object(common, '_connect', counted), patch.object(mail_scan.account_task_store, 'notify_dispatch'):
+            capture_queries = account_collection_probe.OperationQueryCapture(queries)
+            with patch.object(common, '_connect', capture_queries.connection), patch.object(mail_scan.account_task_store, 'notify_dispatch'):
                 result = mail_scan.enqueue_bulk(ids)
             self.assertEqual(len(result['started']), len(ids))
             return len(queries)

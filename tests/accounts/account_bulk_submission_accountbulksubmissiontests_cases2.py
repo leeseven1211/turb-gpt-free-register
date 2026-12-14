@@ -1,6 +1,6 @@
 from __future__ import annotations
 from unittest.mock import patch
-from psycopg import Cursor
+from tests.storage_support import account_statement_capture
 from concurrent.futures import ThreadPoolExecutor
 from core.accounts import bulk_submission
 from core.storage.operations import schema, bulk_submission as shared
@@ -15,14 +15,14 @@ class AccountBulkSubmissionTestsCases2:
             self.account(account_id)
         schema.init_operation_schema()
         settings = {"live_check_driver": "protocol"}
-        original = Cursor.execute
+        original = account_statement_capture.original_execute()
         calls = []
         def count_sql(cursor, query, *args, **kwargs):
             calls.append(str(query))
             return original(cursor, query, *args, **kwargs)
         with patch.object(bulk_submission, "_capture", return_value=(settings, tuple(settings), settings)), \
                 patch("core.accounts.liveness.service.deployment_unavailable", return_value=None), \
-                patch("core.operations.task_gateway.notify_dispatch"), patch.object(Cursor, "execute", count_sql):
+                patch("core.operations.task_gateway.notify_dispatch"), patch.object(account_statement_capture.cursor_target(), "execute", count_sql):
             one = bulk_submission.submit_accounts([21], operation="live")
             first_count = len(calls)
             calls.clear()

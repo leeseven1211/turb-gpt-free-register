@@ -9,10 +9,9 @@ from core import db
 from core.operations import task_gateway
 from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.auth.browser.auth_context import CancellationRequested
-from core.storage import records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import record_fixtures
+from tests.storage_support import record_fixtures, account_record_hooks
 from tests.storage_support import account_record_access
 from tests.storage_support import email_invalid_result_scenario
 
@@ -131,9 +130,8 @@ class EmailInvalidResultStorageTests(PostgresTestCase):
         result = {"status": "attention_required", "cause_code": "email_resource_invalid", "outcome": "request_unknown"}
         mark(self.account_id, EMAIL, result, operation_context=self.context())
         self.assertEqual("marked", result["email_invalid_marking"]["status"])
-        for spec, row_id in ((records.ACCOUNTS, self.account_id), (records.GENERIC_API_POOL, self.pool_id),
-                             (records.EMAIL_ADDRESS_ALLOCATIONS, self.binding_id)):
-            self.assertIs(records.get_row(spec, row_id)["email_invalid"], True)
+        for snapshot in account_record_hooks.linked_invalid_snapshots(self.account_id, self.pool_id, self.binding_id):
+            self.assertIs(snapshot["email_invalid"], True)
         self.assertFalse(record_fixtures.snapshot_generic_api_mailbox(self.other_id).get("email_invalid", False))
         account = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual(("active", "fixture-at"), (account["account_status"], account["access_token"]))

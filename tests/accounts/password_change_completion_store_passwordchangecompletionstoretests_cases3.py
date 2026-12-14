@@ -1,5 +1,5 @@
 from __future__ import annotations
-from core.storage import postgres as pg
+from tests.storage_support import account_business_transaction
 from core.storage.accounts import password_recovery as store
 from core.storage.accounts import protocol_sessions
 from core.storage.accounts import device_snapshots
@@ -16,12 +16,11 @@ class PasswordChangeCompletionStoreTestsCases3:
     def test_protocol_session_can_join_recovery_transaction_and_roll_back_with_it(self):
         protocol_sessions.init()
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with pg.connect() as conn:
-                protocol_sessions.save_session(
+            with account_business_transaction.protocol_transaction() as transaction:
+                transaction.save_protocol_session(
                     self.account_id,
                     self.email,
                     protocol_session(),
-                    conn=conn,
                 )
                 raise RuntimeError("rollback")
         self.assertIsNone(protocol_sessions.load_session(self.account_id, self.email))

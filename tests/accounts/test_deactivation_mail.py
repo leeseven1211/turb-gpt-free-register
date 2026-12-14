@@ -7,7 +7,7 @@ from core import db
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
 from core.accounts.deactivation import hme_scan
 from core.accounts.deactivation import single_scan
-from core.storage.records import ACCOUNTS
+from tests.storage_support import record_fixtures
 from webui.app import create_app
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import account_record_access
@@ -15,7 +15,7 @@ from tests.storage_support import account_record_access
 
 class DeactivationMailTests(PostgresTestCase):
     def test_detected_mail_deactivates_linked_codex_credential(self):
-        self.seed(ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": 5, "email": "mail-dead@test.com", "email_source": "email_butler"},
         ])
         db.save_codex_credential_record(
@@ -41,7 +41,7 @@ class DeactivationMailTests(PostgresTestCase):
         self.assertEqual("deactivated", credential["oauth_status"])
 
     def test_detected_mail_is_durable_and_empty_rescan_does_not_clear_it(self):
-        self.seed(ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": 1, "email": "a@test.com", "email_source": "email_butler"},
         ])
         db.update_account_deactivation_mail(1, {
@@ -134,7 +134,7 @@ class DeactivationMailTests(PostgresTestCase):
         )
 
     def test_email_butler_missing_account_is_marked_unsupported(self):
-        self.seed(ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": 3, "email": "missing@test.com", "email_source": "email_butler"},
         ])
         with (
@@ -156,7 +156,7 @@ class DeactivationMailTests(PostgresTestCase):
         self.assertEqual("unsupported", finish.call_args.kwargs["status"])
 
     def test_email_butler_non_permanent_error_remains_failed(self):
-        self.seed(ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": 4, "email": "timeout@test.com", "email_source": "email_butler"},
         ])
         with (
@@ -178,7 +178,7 @@ class DeactivationMailTests(PostgresTestCase):
         self.assertEqual("failed", finish.call_args.kwargs["status"])
 
     def test_bulk_enqueue_uses_dedicated_icloud_coordinator(self):
-        self.seed(ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": 1, "email": "first@icloud.com", "email_source": "icloud_hide"},
             {"id": 2, "email": "second@icloud.com", "email_source": "icloud_hide"},
         ])
@@ -200,7 +200,7 @@ class DeactivationMailTests(PostgresTestCase):
             "checked_at": "2026-08-10T00:00:00Z",
             "confidence": "none",
         }
-        self.seed(ACCOUNTS, [{"id": entry["account_id"], "email": entry["email"]} for entry in entries])
+        record_fixtures.seed_accounts([{"id": entry["account_id"], "email": entry["email"]} for entry in entries])
         with (
             patch.object(
                 hme_scan,

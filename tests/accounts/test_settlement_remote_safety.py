@@ -8,7 +8,6 @@ from __future__ import annotations
 import copy
 import os
 from contextlib import ExitStack
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -178,6 +177,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
     import time
     import uuid
     from tests.support_pg import PostgresTestCase
+    from tests.storage_support import account_history_facts
     from tests.support_settlement import install_native_settlement_fixture
     from core.operations import concurrency, settlement
     from core.storage.operations import legacy_task_store
@@ -196,8 +196,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             operations.init()
             # The disposable schema has no deployed policy. Native admission
             # reads schema defaults, independent of process config/environment.
-            with postgres.connect() as conn:
-                values, _revision, migration_required = concurrency._policy(conn)
+            values, _revision, migration_required = account_history_facts.native_concurrency_policy()
             self.assertFalse(migration_required)
             self.assertGreaterEqual(values["GLOBAL_TASK_WORKERS"], 1)
             self.assertGreaterEqual(values["ACCOUNT_PLAN_CHECK_WORKERS"], 1)

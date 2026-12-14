@@ -1,9 +1,9 @@
 from __future__ import annotations
 import json
 import threading
-from core.storage import postgres as pg, registration
+from core.storage import registration
 from core.storage.registration import jobs
-from tests.storage_support import account_record_fixtures
+from tests.storage_support import account_record_fixtures, password_recovery_locks
 from tests.storage_support import password_recovery_store_password_recovery_store_cases2_scenario
 from tests.storage_support import password_recovery_store_password_recovery_store_cases2_nested_observations1
 from tests.storage_support import password_recovery_store_password_recovery_store_cases2_nested_scenario
@@ -158,24 +158,15 @@ class Password_Recovery_StoreCases2:
                 errors.append(type(exc).__name__)
             finally:
                 finished.set()
-        with pg.connect(row_factory=__import__('psycopg').rows.dict_row) as conn, conn.cursor() as cur:
-            cur.execute("SET LOCAL lock_timeout='800ms'")
-            cur.execute(f"SELECT id FROM {pg.qualified('registration_attempts')} WHERE id=%s FOR UPDATE", (self.attempt_id,))
+        with password_recovery_locks.locked_attempt(self.attempt_id) as attempt_lock:
             thread = threading.Thread(target=confirm)
             thread.start()
             self.assertTrue(entered.wait(timeout=2))
             # 等待该事务真正阻塞在 Attempt，避免仅以线程启动时点判断锁序。
-            with pg.connect() as observer, observer.cursor() as watching:
-                for _ in range(100):
-                    watching.execute("SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE %s",
-                                     (f'%"{self.schema}".%',))
-                    if watching.fetchone()[0]:
-                        break
-                    threading.Event().wait(0.01)
-                else:
-                    self.fail("确认事务未进入等待锁状态")
+            if not attempt_lock.wait_for_lock_contender():
+                self.fail("确认事务未进入等待锁状态")
             try:
-                cur.execute(f"SELECT id FROM {pg.qualified('registered_accounts')} WHERE id=%s FOR UPDATE", (self.account_id,))
+                attempt_lock.lock_account(self.account_id)
             except Exception as exc:
                 self.fail(f"确认事务与原密码存储锁序反向：{type(exc).__name__}")
         self.assertTrue(finished.wait(timeout=5))
@@ -196,11 +187,10 @@ class Password_Recovery_StoreCases2:
         thread = threading.Thread(target=confirm)
         try:
             # finish_run 先持有 Run，再更新 Attempt；恢复流程不能反向等候该 Run。
-            with pg.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT id FROM {pg.qualified('registration_runs')} WHERE id=%s FOR UPDATE", (self.owner["registration_run_id"],))
+            with password_recovery_locks.locked_registration_run(self.owner["registration_run_id"]) as run_lock:
                 thread.start()
                 self.assertTrue(done.wait(timeout=3), "恢复确认反向锁定了 RegistrationRun")
-                cur.execute(f"UPDATE {pg.qualified('registration_attempts')} SET active_execution_id=NULL WHERE id=%s", (self.attempt_id,))
+                run_lock.clear_attempt_execution(self.attempt_id)
         finally:
             thread.join(timeout=5)
         self.assertEqual([], failures)

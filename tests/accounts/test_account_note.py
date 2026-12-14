@@ -2,14 +2,14 @@
 import unittest
 
 from core import db
-from core.storage.records import ACCOUNTS
+from tests.storage_support import record_fixtures
 from tests.support_pg import PostgresTestCase
 
 
 class AccountNoteTests(PostgresTestCase):
     def setUp(self):
         super().setUp()
-        self.seed(ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": 1, "email": "a@test.com"},
             {"id": 2, "email": "b@test.com"},
         ])

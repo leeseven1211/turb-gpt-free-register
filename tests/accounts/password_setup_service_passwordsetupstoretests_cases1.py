@@ -1,12 +1,12 @@
 from __future__ import annotations
 import json
 from unittest.mock import patch
-from core.storage import records as records
 from core.storage.accounts import password_recovery as store
 from tests.storage_support import account_record_fixtures
 from tests.storage_support import password_setup_service_passwordsetupstoretests_cases1_scenario
 from tests.storage_support import password_setup_service_passwordsetupstoretests_cases1_observations1
 from tests.accounts.password_setup_samples import matching_session, identity_token
+from tests.storage_support import account_record_hooks
 
 """协议补密码的真实私有检查点、执行围栏及服务编排。"""
 
@@ -60,12 +60,12 @@ class PasswordSetupStoreTestsCases1:
     def test_session_failure_rolls_back_original_password_confirmation(self):
         self.existing_password()
         cp = self.prepare()
-        original_patch = records.patch_row
+        original_patch = account_record_hooks.original_patch()
         def fail_session(collection, row_id, values, **kwargs):
             if "access_token" in values:
                 raise RuntimeError("fixture session persistence failed")
             return original_patch(collection, row_id, values, **kwargs)
-        with patch.object(records, "patch_row", side_effect=fail_session):
+        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_session):
             with self.assertRaisesRegex(RuntimeError, "fixture session persistence failed"):
                 store.save_password_recovery_session(cp.recovery_id, **self.owner,
                     access_token="fresh-token", session_info=matching_session(self.email),

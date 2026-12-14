@@ -3,7 +3,7 @@ import uuid
 from unittest.mock import patch
 from core.codex import operation_service as codex_operation_service
 from core.registration import service as registration_service
-from core.storage import postgres
+from tests.storage_support import account_statement_capture
 from core.storage.operations import store as operation_store
 from tests.storage_support import account_record_fixtures
 from tests.storage_support import account_record_access
@@ -30,21 +30,19 @@ class AccountRegistrationRetryTestsCases2:
         execute.assert_not_called()
 
     def test_retry_sources_use_three_set_queries_or_stop_after_missing_accounts(self):
-        from psycopg import Cursor
 
         from core.storage.registration.account_retry_sources import read_account_retry_sources
-        from core.storage.task_query_context import task_query
 
         linked_account = self._account()
         root, _ = self._chain(linked_account)
         extra_accounts = [self._account(f"extra-{i}@example.test") for i in range(7)]
-        execute = Cursor.execute
+        execute = account_statement_capture.original_execute()
 
         def read(ids):
             with (
-                task_query(),
-                patch.object(Cursor, "execute", autospec=True, side_effect=execute) as statements,
-                patch.object(postgres, "connect", wraps=postgres.connect) as connections,
+                account_statement_capture.task_query_scope(),
+                patch.object(account_statement_capture.cursor_target(), "execute", autospec=True, side_effect=execute) as statements,
+                patch.object(account_statement_capture.postgres_target(), "connect", wraps=account_statement_capture.original_connect()) as connections,
             ):
                 result = read_account_retry_sources(
                     ids,
@@ -71,10 +69,10 @@ class AccountRegistrationRetryTestsCases2:
             self._chain(account, email=email)
             accounts.append({"id": account})
         module.project_accounts(accounts)
-        with patch.object(postgres, "connect", wraps=postgres.connect) as connections:
+        with patch.object(account_statement_capture.postgres_target(), "connect", wraps=account_statement_capture.original_connect()) as connections:
             small = module.project_accounts(accounts[:1])
             small_count = connections.call_count
-        with patch.object(postgres, "connect", wraps=postgres.connect) as connections:
+        with patch.object(account_statement_capture.postgres_target(), "connect", wraps=account_statement_capture.original_connect()) as connections:
             large = module.project_accounts(accounts)
             large_count = connections.call_count
         self.assertTrue(small[accounts[0]["id"]]["available"])

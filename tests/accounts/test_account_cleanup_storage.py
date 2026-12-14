@@ -1,11 +1,10 @@
 """清理已废账号沿用列表范围，并保留邮箱池和任务审计。"""
 from unittest.mock import patch
 
-from core.storage import postgres
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
-from tests.storage_support import account_record_access
+from tests.storage_support import account_record_access, account_history_facts
 from tests.storage_support import account_cleanup_storage_scenario
 
 
@@ -67,13 +66,10 @@ class AccountCleanupStorageTests(PostgresTestCase):
             email="cleanup-1@example.test")
         record_fixtures.update_account(deactivated, {"account_status": "deactivated"})
         self.assertEqual(1, cleanup.delete_deactivated("0"))
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT task_uuid,status,account_id FROM {postgres.qualified('operation_tasks')} WHERE id=%s",
-                (task["id"],))
-            self.assertEqual((task["task_uuid"], "queued", deactivated), tuple(cur.fetchone()))
-            for table in ("operation_runs", "operation_events"):
-                cur.execute(f"SELECT count(*) FROM {postgres.qualified(table)} WHERE task_id=%s", (task["id"],))
-                self.assertEqual(1, cur.fetchone()[0])
+        task_facts, history_counts = account_history_facts.task_history(task["id"])
+        self.assertEqual((task["task_uuid"], "queued", deactivated), task_facts)
+        for count in history_counts:
+            self.assertEqual(1, count)
         self.assertIsNotNone(record_fixtures.snapshot_account(archived))
         self.assertEqual(1, cleanup.delete_deactivated("only"))
         self.assertEqual(0, cleanup.delete_deactivated("all"))

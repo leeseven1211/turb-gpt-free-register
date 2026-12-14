@@ -4,12 +4,12 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from core import db
-from core.storage import records as record_store
 from core.storage import accounts
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import account_record_access
+from tests.storage_support import account_record_hooks
 
 
 class AccountReactivationStorageTests(PostgresTestCase):
@@ -113,14 +113,14 @@ class AccountReactivationStorageTests(PostgresTestCase):
     def test_credential_failure_rolls_back_account_and_history(self):
         account_id = self._account()
         credential_id = self._credential()
-        original = record_store.patch_row
+        original = account_record_hooks.original_patch()
 
         def fail_credential(table, *args, **kwargs):
-            if table is record_store.CODEX_CREDENTIALS:
+            if account_record_hooks.is_codex_table(table):
                 raise RuntimeError("凭证写回失败")
             return original(table, *args, **kwargs)
 
-        with patch.object(record_store, "patch_row", side_effect=fail_credential):
+        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_credential):
             with self.assertRaisesRegex(RuntimeError, "凭证写回失败"):
                 self._restore(account_id)
         self.assertTrue(db.account_is_deactivated(db.get_account(account_id)))
@@ -140,14 +140,14 @@ class AccountReactivationStorageTests(PostgresTestCase):
         credential_id = self._credential()
         self._restore(account_id)
         before = db.get_account(account_id)
-        original = record_store.patch_row
+        original = account_record_hooks.original_patch()
 
         def fail_credential(table, *args, **kwargs):
-            if table is record_store.CODEX_CREDENTIALS:
+            if account_record_hooks.is_codex_table(table):
                 raise RuntimeError("邮件停用凭证写回失败")
             return original(table, *args, **kwargs)
 
-        with patch.object(record_store, "patch_row", side_effect=fail_credential):
+        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_credential):
             with self.assertRaisesRegex(RuntimeError, "邮件停用凭证写回失败"):
                 db.update_account_deactivation_mail(account_id, {
                     "status": "success", "detected": True, "message_id": "fresh-signal",

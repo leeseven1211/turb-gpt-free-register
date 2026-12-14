@@ -1,8 +1,7 @@
 """补全只等待同账号的活跃注册，不使用历史注册结果阻断。"""
-from core.storage import records as record_store
 from core.accounts import completion as completion
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import record_fixtures
+from tests.storage_support import record_fixtures, account_record_hooks
 
 
 class CompletionRegistrationGuardTests(PostgresTestCase):
@@ -60,7 +59,7 @@ class CompletionRegistrationGuardTests(PostgresTestCase):
             "job_type": "registration_resume", "status": "running", "account_id": 4104,
             "email": "original@example.test",
         })
-        with patch.object(record_store, "list_rows", wraps=record_store.list_rows) as read:
+        with patch.object(account_record_hooks.patch_target(), "list_rows", wraps=account_record_hooks.patch_target().list_rows) as read:
             self.assertEqual(completion.active_registration_job(4103, "original@example.test"),
                              {"id": latest, "status": "running", "job_type": "registration_resume"})
         read.assert_called_once()

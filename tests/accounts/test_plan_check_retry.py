@@ -9,7 +9,6 @@ from psycopg.errors import UniqueViolation
 
 from core import db
 from core.accounts.plans import service as plan_check_service
-from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway
 from core.storage.operations import store as operation
@@ -17,7 +16,7 @@ from core.storage.operations import runtime as operation_runtime
 from core.storage.operations import legacy_task_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
-from tests.storage_support import record_fixtures
+from tests.storage_support import record_fixtures, account_record_hooks
 from tests.storage_support import plan_check_retry_observations1
 
 
@@ -117,7 +116,7 @@ class PlanCheckRetryTests(PostgresTestCase):
         observed_statuses = []
 
         def fail_insert(cur, **_kwargs):
-            account = record_store.get_row(record_store.ACCOUNTS, account_id, conn=cur.connection)
+            account = account_record_hooks.account_snapshot_from_runtime_cursor(cur, account_id)
             observed_statuses.append(account["plan_check_status"])
             raise RuntimeError("模拟 Run 插入失败")
 

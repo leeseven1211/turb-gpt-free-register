@@ -1,8 +1,7 @@
 """套餐查询只在账号进入 Plus 时解除旧归档。"""
 from core import db
-from core.storage import records
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import record_fixtures
+from tests.storage_support import record_fixtures, account_business_transaction
 
 
 class AccountPlanArchiveTransitionTests(PostgresTestCase):
@@ -46,9 +45,9 @@ class AccountPlanArchiveTransitionTests(PostgresTestCase):
             "email": "legacy@example.test", "current_plan_type": "  ", "plan_type": "CHATGPT_PLUS",
             "archived": True, "archived_at": "2026-10-01",
         }])
-        with records.transaction() as conn:
-            self.assertTrue(db.update_account_plan_check(
-                acc_id=account_id, result={"ok": True, "current_plan_type": "plus"}, conn=conn,
+        with account_business_transaction.record_transaction() as transaction:
+            self.assertTrue(transaction.update_plan_check(
+                account_id, {"ok": True, "current_plan_type": "plus"},
             ))
         self.assertTrue(db.get_account(account_id)["archived"])
         self.assertEqual("2026-10-01", db.get_account(account_id)["archived_at"])

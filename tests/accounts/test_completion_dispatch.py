@@ -5,14 +5,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from core import account_task_store
-from core.storage import postgres as postgres_store
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from webui import runtime
-from tests.storage_support import account_record_fixtures
+from tests.storage_support import account_record_fixtures, account_runtime_facts
 from tests.accounts.completion_dispatch_completiondispatchtests_cases1 import CompletionDispatchTestsCases1
 from tests.accounts.completion_dispatch_completiondispatchtests_cases2 import CompletionDispatchTestsCases2
 from tests.storage_support import completion_dispatch_observations1
@@ -82,13 +81,7 @@ class CompletionDispatchTests(CompletionDispatchTestsCases1, CompletionDispatchT
         self.assertTrue(blocker["accepted"])
         if legacy_collision:
             # 直接构造旧记录，避免旧 create_task 的自动 native 投影污染此模型碰撞用例。
-            with postgres_store.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"INSERT INTO {postgres_store.qualified('account_action_tasks')} "
-                    "(id, task_uuid, task_type, email_snapshot, trigger, status, queued_at) "
-                    "VALUES (%s, %s, 'codex_retry', 'different-legacy@example.test', 'manual', 'failed', %s)",
-                    (blocker["task_id"], "legacy-id-collision", "2026-11-15T00:00:00+00:00"),
-                )
+            account_runtime_facts.create_legacy_collision(blocker["task_id"])
             legacy = account_task_store.get_task(int(blocker["task_id"]))
             self.assertEqual("codex_retry", legacy["task_type"])
             self.assertEqual("failed", legacy["status"])

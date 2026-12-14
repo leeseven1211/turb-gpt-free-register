@@ -101,3 +101,11 @@ class JitObserver:
             connection.commit()
             after = connection.execute("SHOW jit").fetchone()["jit"]
             self._on_restored(before, after)
+
+
+@contextmanager
+def read_only_connection():
+    require_isolated()
+    with repository._connect() as connection:
+        connection.execute("SET TRANSACTION READ ONLY")
+        yield connection

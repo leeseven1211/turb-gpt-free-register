@@ -4,9 +4,9 @@ import os
 import uuid
 from unittest.mock import patch
 from cryptography.fernet import Fernet
-from core.storage import postgres as pg, registration
+from core.storage import registration
 from core.storage.registration import jobs
-from tests.storage_support import account_record_fixtures
+from tests.storage_support import account_record_fixtures, password_recovery_locks
 from tests.storage_support import password_recovery_store_password_recovery_store_cases3_scenario
 from tests.storage_support import password_recovery_store_password_recovery_store_cases3_observations1
 from tests.storage_support import password_recovery_store_password_recovery_store_cases3_nested_scenario
@@ -65,9 +65,7 @@ class Password_Recovery_StoreCases3:
 
     def test_database_failure_after_account_update_rolls_back_whole_transaction(self):
         cp = self._transition(self._prepare(), "started")
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"CREATE FUNCTION {pg.qualified('reject_recovery')}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '测试事务回滚'; END $$")
-            cur.execute(f"CREATE TRIGGER reject_recovery BEFORE UPDATE ON {pg.qualified('account_password_recoveries')} FOR EACH ROW EXECUTE FUNCTION {pg.qualified('reject_recovery')}()")
+        password_recovery_locks.install_recovery_rejection()
         try:
             with self.assertRaises(self.store.PasswordRecoveryError):
                 self._transition(cp, "confirmed", confirmation="candidate_login")

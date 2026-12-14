@@ -1,17 +1,15 @@
 """贩卖区与活跃账号共用查询范围的隔离回归。"""
 from __future__ import annotations
 
-from core.storage.accounts import query as query_compiler
 
 from core import db
 from core.accounts import query
 from core.sales import store as sales
-from core.storage import admin_repository as admin, postgres
-from core.storage.accounts import cleanup
+from core.storage import admin_repository as admin
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import record_fixtures
-from tests.storage_support import account_record_access
+from tests.storage_support import account_record_access, account_history_facts
 from tests.storage_support import account_sales_visibility_observations1
 
 
@@ -34,12 +32,8 @@ class AccountSalesVisibilityTests(PostgresTestCase):
         self.assertEqual(len(expected), admin.account_query_count(ACTIVE_SCOPE))
         for facets in (listed["facets"], admin.account_query_facets(ACTIVE_SCOPE)):
             self.assertEqual(len(expected), sum(row["count"] for row in facets.get("source", [])))
-        for where, params in (query_compiler.compile_query(ACTIVE_SCOPE),
-                              cleanup.scope_predicate("0", "non_plus", "non_team")):
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT a.id FROM {postgres.qualified('registered_accounts')} a "
-                            f"WHERE {where} ORDER BY a.id DESC", params)
-                self.assertEqual(expected, [row[0] for row in cur.fetchall()])
+        for selected in account_history_facts.active_scope_account_ids(ACTIVE_SCOPE):
+            self.assertEqual(expected, selected)
         return listed
 
     def test_all_unreleased_local_sales_states_leave_active_scope(self):

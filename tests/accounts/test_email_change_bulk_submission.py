@@ -1,5 +1,4 @@
 """邮箱换绑受理一次集合持久化，执行与远端响应边界保持领域原样。"""
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import logging
 import unittest
@@ -10,7 +9,7 @@ from flask import Flask
 from core.accounts.email_change import submission, worker
 from core.accounts.email_change import service
 from core.storage.operations import common, store as operations
-from tests.email.test_email_collection_reads import CursorCounter
+from tests.storage_support import account_collection_probe
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import account_record_access
@@ -35,14 +34,10 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
     def test_bulk_creates_specs_collectively_with_one_snapshot_and_stable_ordinals(self):
         ids = [self.row(number) for number in range(15)]
         queries = []
-        original = common._connect
-        @contextmanager
-        def counted():
-            with original() as conn:
-                yield CursorCounter(conn, queries)
+        capture_queries = account_collection_probe.OperationQueryCapture(queries)
         snapshot = service._config_snapshot()
         with patch.object(service, 'submit_email_change', side_effect=AssertionError('不循环单条提交')), \
-             patch.object(common, '_connect', side_effect=counted), \
+             patch.object(common, '_connect', side_effect=capture_queries.connection), \
              patch.object(worker, 'register_operation_handlers', side_effect=AssertionError('Web 不注册执行 handler')), \
              patch.object(submission, '_config_snapshot', return_value=snapshot) as capture, \
              patch.object(service.task_gateway, 'notify_dispatch') as notify:

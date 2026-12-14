@@ -11,6 +11,7 @@ from core.accounts import completion_dependencies as continuations
 from core.operations.diagnostics.adapters.aggregates import completion_observation, problem
 from core.storage.operations import common, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import account_history_facts
 from tests.support_settlement import install_native_settlement_fixture
 
 
@@ -45,9 +46,7 @@ class CompletionDependencyDiagnosticTests(PostgresTestCase):
         assert initial["diagnostic_revision"] == 1
         assert initial["diagnostic"]["aggregate"]["counts"] == {
             "total": 3, "succeeded": 2, "failed": 0, "pending": 1}
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {common._table('operation_settlement_receipts')} WHERE run_id=%s", (run_id,))
-            receipt = dict(cur.fetchone())
+        receipt = account_history_facts.settlement_receipt(run_id)
         assert receipt["actual_result"]["diagnostic_revision"] == 1
         store.finish_run(child_run, status="failed", result_summary={"cause_code": "network_dns_failed"},
                          diagnostic={"primary": problem("network_dns_failed", component="account")})
@@ -69,9 +68,6 @@ class CompletionDependencyDiagnosticTests(PostgresTestCase):
         assert saved["result_summary"]["completed_steps"] == ["password", "twofa"]
         assert saved["diagnostic"]["primary"]["reason_code"] == "network_dns_failed"
         assert saved["diagnostic"]["related_causes"][0]["run_id"] == str(child_run)
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_diagnostic_revisions')} WHERE run_id=%s",
-                        (run_id,))
-            assert cur.fetchone()["n"] == 1
-            cur.execute(f"SELECT * FROM {common._table('operation_settlement_receipts')} WHERE run_id=%s", (run_id,))
-            assert [dict(row) for row in cur.fetchall()] == [receipt]
+        revision_count, receipts = account_history_facts.diagnostic_revision_and_receipts(run_id)
+        assert revision_count == 1
+        assert receipts == [receipt]

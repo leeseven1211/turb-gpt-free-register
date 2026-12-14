@@ -2,7 +2,7 @@ from __future__ import annotations
 import threading
 from unittest.mock import patch
 from core import db
-from core.storage import records as rs
+from tests.storage_support import account_record_hooks
 
 """邮箱失效独立事实、关联范围与事务竞态回归。"""
 
@@ -15,10 +15,10 @@ class EmailInvalidStorageTestsCases2:
         account_id = self.account("old@example.test", email_source="outlook")
         paused, resume, changed = threading.Event(), threading.Event(), threading.Event()
         failures = []
-        original = rs.patch_row
+        original = account_record_hooks.original_patch()
 
         def pause_pool(spec, *args, **kwargs):
-            if spec is rs.ICLOUD_HIDE_POOL and threading.current_thread().name == "换绑标记线程":
+            if account_record_hooks.is_icloud_table(spec) and threading.current_thread().name == "换绑标记线程":
                 paused.set()
                 if not resume.wait(8):
                     raise RuntimeError("等待测试放行超时")
@@ -38,7 +38,7 @@ class EmailInvalidStorageTestsCases2:
             except BaseException as exc:
                 failures.append(exc)
 
-        with patch.object(rs, "patch_row", side_effect=pause_pool):
+        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=pause_pool):
             marker = threading.Thread(target=mark, name="换绑标记线程", daemon=True)
             writer = threading.Thread(target=change, daemon=True)
             marker.start()
@@ -61,10 +61,10 @@ class EmailInvalidStorageTestsCases2:
         self.pool()
         paused, resume, inserted = threading.Event(), threading.Event(), threading.Event()
         failures = []
-        original = rs.patch_row
+        original = account_record_hooks.original_patch()
 
         def pause_pool(spec, *args, **kwargs):
-            if spec is rs.ICLOUD_HIDE_POOL and threading.current_thread().name == "标记线程":
+            if account_record_hooks.is_icloud_table(spec) and threading.current_thread().name == "标记线程":
                 paused.set()
                 if not resume.wait(8):
                     raise RuntimeError("等待测试放行超时")
@@ -83,7 +83,7 @@ class EmailInvalidStorageTestsCases2:
             except BaseException as exc:
                 failures.append(exc)
 
-        with patch.object(rs, "patch_row", side_effect=pause_pool):
+        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=pause_pool):
             marker = threading.Thread(target=mark, name="标记线程", daemon=True)
             writer = threading.Thread(target=register, daemon=True)
             marker.start()

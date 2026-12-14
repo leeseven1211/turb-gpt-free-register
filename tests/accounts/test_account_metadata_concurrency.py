@@ -6,10 +6,10 @@ import threading
 from unittest.mock import patch
 
 from core import db
-from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import account_record_access, account_row_lock
+from tests.storage_support import account_record_hooks
 
 
 class AccountMetadataConcurrencyTests(PostgresTestCase):
@@ -98,14 +98,14 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
         email = "atomic-totp@example.test"
         account_id = record_fixtures.create_account({"email": email, "totp_secret": "synthetic-old"})
         pool_id = record_fixtures.create_outlook_mailbox({"email": email, "totp_secret": "synthetic-old"})
-        original = rs.patch_row
+        original = account_record_hooks.original_patch()
 
         def fail_pool(table, *args, **kwargs):
-            if table is rs.OUTLOOK_POOL:
+            if account_record_hooks.is_outlook_table(table):
                 raise RuntimeError("synthetic pool failure")
             return original(table, *args, **kwargs)
 
-        with patch.object(rs, "patch_row", side_effect=fail_pool), patch.object(db.compat_export, "schedule") as export:
+        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_pool), patch.object(db.compat_export, "schedule") as export:
             with self.assertRaisesRegex(RuntimeError, "synthetic pool failure"):
                 db.update_account_totp_secret(email, "synthetic-new", setup_pending=True)
         export.assert_not_called()
@@ -169,18 +169,18 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
         from core.accounts.plans import client as chatgpt_plan
 
         account_id = record_fixtures.create_account({"email": "metadata-token@example.test", "access_token": "synthetic-old"})
-        original_read = rs.get_row
+        original_read = account_record_hooks.original_read()
 
         def read_then_rotate(*args, **kwargs):
             stale = original_read(*args, **kwargs)
             record_fixtures.update_account(account_id, {"access_token": "synthetic-new", "token_expires_at": "new-expiry"})
             return stale
 
-        with patch.object(rs, "get_row", side_effect=read_then_rotate), patch.object(
+        with patch.object(account_record_hooks.patch_target(), "get_row", side_effect=read_then_rotate), patch.object(
             chatgpt_plan, "token_claims", return_value={"token_expires_at": "old-expiry", "token_expired": True},
         ), patch.object(db.compat_export, "schedule") as export:
             self.assertFalse(db.update_account_token_metadata(account_id, "synthetic-old"))
         export.assert_not_called()
-        saved = original_read(rs.ACCOUNTS, account_id)
+        saved = record_fixtures.snapshot_account(account_id)
         self.assertEqual(saved["access_token"], "synthetic-new")
         self.assertEqual(saved["token_expires_at"], "new-expiry")

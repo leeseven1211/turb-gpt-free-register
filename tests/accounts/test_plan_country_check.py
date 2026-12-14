@@ -240,7 +240,6 @@ class CountryPlanCheckTests(PostgresTestCase):
     def test_old_execution_cannot_overwrite_country_or_summary_after_owner_changes(self):
         from core.storage.operations import store as operation
         from core.storage.accounts import plan_countries
-        from core.storage import postgres as postgres_store
         operation.init()
         task = operation.create_runtime_task(task_type="plan_check", account_id=self.account_id, email="country-plan@example.test", trigger="test_fence")
         run_id = int(task["run"]["id"])

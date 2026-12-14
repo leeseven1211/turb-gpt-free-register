@@ -6,7 +6,7 @@ import json
 import zipfile
 from unittest.mock import patch
 
-from psycopg import Cursor
+from tests.storage_support import account_statement_capture
 
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
@@ -30,11 +30,11 @@ class AccountBulkReadTests(PostgresTestCase):
 
     def request_queries(self, path, body):
         queries = []
-        execute = Cursor.execute
+        execute = account_statement_capture.original_execute()
         def capture(cur, query, *args, **kwargs):
             queries.append(str(query))
             return execute(cur, query, *args, **kwargs)
-        with patch.object(Cursor, "execute", capture):
+        with patch.object(account_statement_capture.cursor_target(), "execute", capture):
             response = self.client.post(path, json=body, headers=self.headers)
         return response, [query for query in queries if query.lstrip().upper().startswith("SELECT")
                           and "registered_accounts" in query]

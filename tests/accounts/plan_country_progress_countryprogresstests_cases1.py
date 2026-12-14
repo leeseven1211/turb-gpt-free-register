@@ -1,3 +1,4 @@
+from tests.storage_support import account_runtime_facts
 from types import SimpleNamespace
 from unittest.mock import patch
 from core.accounts.plans import service as plan_check_service
@@ -119,11 +120,9 @@ class CountryProgressTestsCases1:
         self.assertEqual(["JP"], list(second["countries"]))
 
     def test_stale_execution_cannot_consume_budget_and_new_run_starts_independently(self):
-        from core.storage import postgres as postgres_store
         fence = self.fence()
         _, first = plan_countries.initialize_country_checks(self.account_id, ["JP"], fence=fence)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operation._table('operation_runs')} SET execution_id=%s WHERE id=%s", ("replacement", fence["run_id"]))
+        account_runtime_facts.replace_execution(fence["run_id"], "replacement")
         with self.assertRaises(plan_check_service.account_task_store.OperationLeaseLost):
             plan_countries.update_country_progress(self.account_id, "JP", first, action="http_start", fence=fence)
         unchanged = operation.get_run(fence["run_id"])["data"]["plan_country_progress"]

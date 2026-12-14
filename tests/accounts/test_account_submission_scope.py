@@ -1,7 +1,7 @@
 """账号受理只向业务层提供领域能力。"""
 from core.storage.accounts import bulk_submission
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import account_record_fixtures
+from tests.storage_support import account_record_fixtures, account_business_transaction, account_history_facts
 
 
 class AccountSubmissionScopeTests(PostgresTestCase):
@@ -27,25 +27,20 @@ class AccountSubmissionScopeTests(PostgresTestCase):
                 submit_accounts([7], operation="live")
         notify.assert_not_called()
         self.assertIsNone(account_record_fixtures.snapshot_account(7)["live_check_status"])
-        with common._connect() as conn, conn.cursor() as cur:
-            for table in ("operation_batches", "operation_tasks", "operation_runs"):
-                cur.execute(f"SELECT count(*) AS n FROM {common._table(table)}")
-                self.assertEqual(0, cur.fetchone()["n"], table)
+        for table, count in account_history_facts.submission_counts():
+            self.assertEqual(0, count, table)
 
     def test_device_capture_sql_failure_preserves_callers_previous_write(self):
         from unittest.mock import patch
         from core.accounts.device_capture import persist_captured_snapshot
-        from core.storage import records
         from core.storage.accounts import device_snapshots
 
         account_record_fixtures.seed_accounts([{"id": 8, "email": "snapshot@example.test"}])
-        def fail_snapshot(*args, conn, **kwargs):
-            conn.execute("SELECT nonexistent_snapshot_column")
-        with records.transaction() as conn:
-            records.patch_row(records.ACCOUNTS, 8, {"note": "before snapshot"}, conn=conn)
-            with patch.object(device_snapshots, "save_snapshot", side_effect=fail_snapshot):
-                result = persist_captured_snapshot(8, "snapshot@example.test", {"raw_payload": {}}, conn=conn)
+        with account_business_transaction.record_transaction() as transaction:
+            transaction.update_note(8, "before snapshot")
+            with patch.object(device_snapshots, "save_snapshot", side_effect=account_business_transaction.fail_snapshot_sql):
+                result = transaction.persist_captured_snapshot(8, "snapshot@example.test", {"raw_payload": {}})
             self.assertFalse(result["ok"])
-            self.assertEqual("before snapshot", records.get_row(records.ACCOUNTS, 8, conn=conn)["note"])
-            records.patch_row(records.ACCOUNTS, 8, {"note": "after snapshot"}, conn=conn)
+            self.assertEqual("before snapshot", transaction.account_snapshot(8)["note"])
+            transaction.update_note(8, "after snapshot")
         self.assertEqual("after snapshot", account_record_fixtures.snapshot_account(8)["note"])

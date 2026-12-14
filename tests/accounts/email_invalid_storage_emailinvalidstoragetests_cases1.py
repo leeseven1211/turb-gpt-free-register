@@ -3,8 +3,8 @@ from tests.storage_support import account_row_lock
 import threading
 from unittest.mock import patch
 from core import db
-from core.storage import records as rs
 from tests.storage_support import account_record_fixtures
+from tests.storage_support import account_record_hooks
 
 """邮箱失效独立事实、关联范围与事务竞态回归。"""
 
@@ -112,14 +112,14 @@ class EmailInvalidStorageTestsCases1:
         parent_id = self.pool()
         account_id = self.account("parent+child@example.test")
         binding_id = self.allocation(parent_id, account_id=account_id, state="used")
-        original = rs.patch_row
+        original = account_record_hooks.original_patch()
 
         def fail_pool(spec, *args, **kwargs):
-            if spec is rs.ICLOUD_HIDE_POOL:
+            if account_record_hooks.is_icloud_table(spec):
                 raise RuntimeError("模拟母邮箱写入失败")
             return original(spec, *args, **kwargs)
 
-        with patch.object(rs, "patch_row", side_effect=fail_pool):
+        with patch.object(account_record_hooks.patch_target(), "patch_row", side_effect=fail_pool):
             with self.assertRaisesRegex(RuntimeError, "模拟母邮箱"):
                 self.command(invalid=True, icloud_account_id="old-subaccount-4")
         self.assertIs(account_record_fixtures.snapshot_account(account_id)["email_invalid"], False)
@@ -174,13 +174,10 @@ class EmailInvalidStorageTestsCases1:
         self.assertEqual(account_record_fixtures.snapshot_domain_mailbox(pool_id)["status"], "used")
 
     def test_registered_material_import_inherits_parent_failure(self):
-        for source, spec, material in (
-            ("outlook", rs.OUTLOOK_POOL, {"password": "synthetic-password", "client_id": "synthetic-client", "refresh_token": "synthetic-refresh"}),
-            ("generic_api", rs.GENERIC_API_POOL, {"code_url": "https://example.test/inbox"}),
-        ):
+        for source, material in account_record_hooks.non_icloud_mailbox_cases():
             with self.subTest(source=source):
                 email = source + "-import@example.test"
-                self.seed(spec, [{"email": email, "status": "used", "email_invalid": True,
+                account_record_hooks.seed_invalid_parent(source, [{"email": email, "status": "used", "email_invalid": True,
                                   "email_invalid_reason": "母邮箱不可用", "email_invalid_source": "manual"}])
                 from tests.support_email_service_facts import confirmed_service_facts
                 with confirmed_service_facts() as acknowledge:

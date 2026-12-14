@@ -19,3 +19,16 @@ def force_account_identity(email, account_id):
         cursor.execute(
             f"UPDATE {records._qualified(records.ACCOUNTS)} SET id=%s WHERE email=%s", (account_id, email),
         )
+
+
+def create_legacy_collision(task_id):
+    require_isolated()
+    from core.storage import postgres
+
+    with postgres.connect() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {postgres.qualified('account_action_tasks')} "
+            "(id, task_uuid, task_type, email_snapshot, trigger, status, queued_at) "
+            "VALUES (%s, %s, 'codex_retry', 'different-legacy@example.test', 'manual', 'failed', %s)",
+            (task_id, "legacy-id-collision", "2026-11-15T00:00:00+00:00"),
+        )

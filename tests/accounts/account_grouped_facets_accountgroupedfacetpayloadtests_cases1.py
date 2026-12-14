@@ -1,5 +1,5 @@
 from __future__ import annotations
-from contextlib import contextmanager
+from tests.storage_support import account_read_probe, account_statement_capture
 from unittest.mock import patch
 from core.storage import admin_repository as admin
 from core.storage.accounts import listing, listing_facets, promotion_offers
@@ -29,17 +29,9 @@ _EMPTY_ROUTE_FILTERS = {
 
 class AccountGroupedFacetPayloadTestsCases1:
     def test_unfiltered_statistics_execute_in_read_only_transactions(self):
-        connect = admin._connect
-
-        @contextmanager
-        def read_only_connection():
-            with connect() as conn:
-                conn.execute("SET TRANSACTION READ ONLY")
-                yield conn
-
         # PostgreSQL itself rejects any write from either list query shape.
         # Seed writes happened in setUp and are outside these read transactions.
-        with patch.object(listing, "_connect", side_effect=read_only_connection):
+        with patch.object(listing, "_connect", side_effect=account_read_probe.read_only_connection):
             for archived, expected_total in (("0", 4), ("all", 5)):
                 with self.subTest(archived=archived):
                     request = admin.PageRequest(
@@ -164,10 +156,9 @@ class AccountGroupedFacetPayloadTestsCases1:
                 self.assertEqual(actual_json["search_terms"], [])
 
     def test_account_facet_cache_hits_and_invalidates_when_rows_change(self):
-        import psycopg
         admin.clear_account_facet_cache()
         facet_queries = 0
-        execute = psycopg.Cursor.execute
+        execute = account_statement_capture.original_execute()
 
         def trace(cursor, statement, params=None, **kwargs):
             nonlocal facet_queries
@@ -176,7 +167,7 @@ class AccountGroupedFacetPayloadTestsCases1:
             return execute(cursor, statement, params, **kwargs)
 
         request = admin.PageRequest(page=1, page_size=50, filters={})
-        with patch.object(psycopg.Cursor, "execute", trace):
+        with patch.object(account_statement_capture.cursor_target(), "execute", trace):
             first = admin.list_accounts(request, include_facets=True)
             second = admin.list_accounts(request, include_facets=True)
             self.assertEqual(facet_queries, 1)
