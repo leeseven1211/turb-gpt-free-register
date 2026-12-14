@@ -62,10 +62,10 @@ _ENGINE = create_engine(
 
 
 @contextmanager
-def orm_session(connection):
+def _session(connection, *, read_only=False):
     """在当前事务内加载和 flush；结果须在退出前转换为独立值。"""
     postgres._guard_production_schema()
-    if connection.autocommit:
+    if connection.autocommit and not read_only:
         raise ValueError('ORM 不支持 autocommit 连接，事务须由调用方持有')
     token = _BORROWED.set(connection)
     try:
@@ -87,3 +87,41 @@ def orm_session(connection):
         raise exc.orig from None
     finally:
         _BORROWED.reset(token)
+
+
+@contextmanager
+def orm_session(connection):
+    """写入会话仅绑定已有非 autocommit 事务。"""
+    with _session(connection) as session:
+        yield session
+
+
+class _ReadSession:
+    """只暴露映射 SELECT；没有 flush、连接访问或事务控制能力。"""
+    def __init__(self, session):
+        self.__session = session
+
+    def execute(self, statement):
+        from sqlalchemy.sql import visitors
+        from sqlalchemy.sql.elements import TextClause
+        subject = getattr(statement, '_propagate_attrs', {}).get('plugin_subject')
+        if (not getattr(statement, 'is_select', False) or subject is None
+                or getattr(statement, '_for_update_arg', None) is not None):
+            raise ValueError('只读 ORM 仅接受映射 SELECT')
+        for node in visitors.iterate(statement):
+            if isinstance(node, TextClause) or getattr(node, 'is_dml', False):
+                raise ValueError('只读 ORM 禁止文本 SQL 和写入语句')
+        return self.__session.execute(statement)
+
+    def scalar(self, statement):
+        return self.execute(statement).scalar()
+
+    def scalars(self, statement):
+        return self.execute(statement).scalars()
+
+
+@contextmanager
+def orm_read_session(connection):
+    """兼容原 autocommit 读取，不更改物理事务、连接选项或 SQL 次数。"""
+    with _session(connection, read_only=True) as session:
+        yield _ReadSession(session)
