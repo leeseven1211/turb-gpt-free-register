@@ -1,6 +1,7 @@
 """行级仓储的并发写入、导入和启动恢复回归。"""
 
 from __future__ import annotations
+from tests.storage_support import legacy_compatibility_probes as compat_probes
 
 import threading
 from unittest.mock import patch
@@ -37,7 +38,7 @@ class ConcurrentWriteTests(PostgresTestCase):
                 with lock:
                     errors.append(f"{index}: {exc}")
 
-        with patch.object(db.compat_export, "schedule"):
+        with compat_probes.observe_export_schedule():
             threads = [threading.Thread(target=insert, args=(index,)) for index in range(8)]
             for thread in threads:
                 thread.start()
@@ -92,7 +93,7 @@ class ConcurrentWriteTests(PostgresTestCase):
             threading.Thread(target=update_liveness),
             threading.Thread(target=update_proxy),
         ]
-        with patch.object(db.compat_export, "schedule"):
+        with compat_probes.observe_export_schedule():
             for thread in threads:
                 thread.start()
             for thread in threads:
@@ -114,7 +115,7 @@ class ConcurrentWriteTests(PostgresTestCase):
             patch.object(db, "_load_accounts", side_effect=AssertionError("hot path loaded accounts")),
             patch.object(db, "_load_jobs", side_effect=AssertionError("hot path loaded jobs")),
             patch.object(db, "_sync_table", side_effect=AssertionError("hot path synced snapshot")),
-            patch.object(db.compat_export, "schedule"),
+            compat_probes.observe_export_schedule(),
         ):
             job = db.create_job("outlook")
             self.assertTrue(db.update_account_note(account_id, "boundary-note"))

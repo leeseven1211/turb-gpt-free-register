@@ -1,3 +1,4 @@
+from tests.storage_support import postgres_contract_probes
 # -*- coding: utf-8 -*-
 import json
 import tempfile
@@ -18,7 +19,7 @@ class PostgresPrimaryStoreTests(unittest.TestCase):
             with patch.object(postgres_store, "enabled", return_value=True), patch.object(
                 postgres_store, "load_collection", return_value=(True, expected)
             ) as load:
-                self.assertEqual(db._read_json(path, []), expected)
+                self.assertEqual(postgres_contract_probes.read_legacy_account_collection(path), expected)
             load.assert_called_once_with("accounts.json")
 
     def test_write_commits_postgres_and_refreshes_compatibility_file(self):
@@ -28,7 +29,7 @@ class PostgresPrimaryStoreTests(unittest.TestCase):
             with patch.object(postgres_store, "enabled", return_value=True), patch.object(
                 postgres_store, "save_collection"
             ) as save:
-                db._write_json(path, payload)
+                postgres_contract_probes.write_legacy_job_collection(path, payload)
             save.assert_called_once_with("jobs.json", payload)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), payload)
 

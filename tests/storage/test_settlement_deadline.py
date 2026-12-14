@@ -1,4 +1,5 @@
 """Offline tests: no dotenv, sockets, PostgreSQL or pool creation."""
+from tests.storage_support import postgres_contract_probes
 import time
 import unittest
 from contextlib import contextmanager
@@ -21,7 +22,7 @@ class SettlementDeadlineTests(unittest.TestCase):
         with patch.object(postgres, '_pool_for', return_value=pool), \
                 self.assertLogs('core.postgres_store', level='WARNING') as captured:
             with self.assertRaises(PoolTimeout):
-                with postgres.connect('postgresql://unit.invalid/test_deadline'):
+                with postgres_contract_probes.deadline_checkout():
                     self.fail('超时后仍进入数据库上下文')
         message = captured.records[0].getMessage()
         self.assertRegex(message, r'\bdb_pool_checkout_timeout\b.*\bcheckout_ms=\d')
@@ -30,7 +31,7 @@ class SettlementDeadlineTests(unittest.TestCase):
     def test_expired_deadline_never_checks_out_or_creates_pool(self):
         with patch.object(postgres, '_pool_for') as factory, patch.object(postgres, '_guard_production_database'):
             with self.assertRaises(TimeoutError):
-                with postgres.connect('postgresql://unit.invalid/test_deadline', deadline=time.monotonic() - 1):
+                with postgres_contract_probes.deadline_checkout(deadline=time.monotonic() - 1):
                     self.fail('expired work entered connection')
             factory.assert_not_called()
 
@@ -40,7 +41,7 @@ class SettlementDeadlineTests(unittest.TestCase):
         pool.connection.return_value.__enter__.return_value = conn
         with patch.object(postgres, '_pool_for', return_value=pool) as factory, patch.object(postgres, '_guard_production_database'):
             for seconds in (2, 3):
-                with postgres.connect('postgresql://unit.invalid/test_deadline', deadline=time.monotonic() + seconds):
+                with postgres_contract_probes.deadline_checkout(deadline=time.monotonic() + seconds):
                     pass
             for call in factory.call_args_list:
                 self.assertNotIn('deadline', call.args[1])
@@ -59,6 +60,6 @@ class SettlementDeadlineTests(unittest.TestCase):
         with common.settlement_scope(domain,deadline=time.monotonic()-1), \
              patch.object(postgres,'_pool_for') as factory:
             with self.assertRaises(TimeoutError):
-                with postgres.connect():
+                with postgres_contract_probes.deadline_checkout(inherited=True):
                     self.fail('nested expired SQL entered checkout')
             factory.assert_not_called()
