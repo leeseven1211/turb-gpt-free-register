@@ -5,8 +5,13 @@ import re
 from typing import Any
 
 from core.sales.errors import _error
+from sqlalchemy import exists, func, select
+from sqlalchemy.dialects.postgresql import insert
+
 from core.storage import records
-from core.storage.sales.db import _json_value, _table, _tx, _validate_bool, init
+from core.storage.orm.session import orm_session
+from core.storage.orm.domain_entities import SalesItem, SalesSource, entity_dict
+from core.storage.sales.db import _json_value, _tx, _validate_bool, init
 
 
 _SOURCE_ID_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
@@ -22,9 +27,8 @@ def _public_source(row: dict[str, Any]) -> dict[str, Any]:
 
 def list_sources() -> list[dict]:
     init()
-    with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table('sales_sources')} ORDER BY id")
-        return [_public_source(row) for row in cur.fetchall()]
+    with records.transaction() as conn, orm_session(conn) as session:
+        return [_public_source(entity_dict(row)) for row in session.scalars(select(SalesSource).order_by(SalesSource.id))]
 
 
 def save_source(data: dict, *, conn=None) -> dict:
@@ -41,35 +45,25 @@ def save_source(data: dict, *, conn=None) -> dict:
         raise _error("invalid_field", f"不支持的来源字段: {sorted(unknown)[0]}")
     enabled = data.get("enabled", True)
     _validate_bool("enabled", enabled)
-    with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(
-            f"""
-            INSERT INTO {_table('sales_sources')}
-                (id, name, kind, base_url, auth_env, enabled, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, now())
-            ON CONFLICT (id) DO UPDATE SET
-                name=EXCLUDED.name, kind=EXCLUDED.kind, base_url=EXCLUDED.base_url,
-                auth_env=EXCLUDED.auth_env, enabled=EXCLUDED.enabled, updated_at=now()
-            RETURNING *
-            """,
-            (
-                source_id, str(data.get("name") or source_id), kind,
-                str(data.get("base_url") or ""), str(data.get("auth_env") or ""), enabled,
-            ),
-        )
-        return _public_source(cur.fetchone())
+    values = dict(id=source_id, name=str(data.get("name") or source_id), kind=kind,
+                  base_url=str(data.get("base_url") or ""), auth_env=str(data.get("auth_env") or ""),
+                  enabled=enabled, updated_at=func.now())
+    statement = insert(SalesSource).values(**values)
+    statement = statement.on_conflict_do_update(
+        index_elements=[SalesSource.id],
+        set_={name: getattr(statement.excluded, name) for name in values if name != "id"},
+    ).returning(SalesSource)
+    with _tx(conn) as tx, orm_session(tx) as session:
+        return _public_source(entity_dict(session.scalars(statement).one()))
 
 
 def get_source(source_id: str, *, conn=None) -> dict | None:
-    with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table('sales_sources')} WHERE id=%s", (source_id,))
-        row = cur.fetchone()
-        return _public_source(row) if row else None
+    with _tx(conn) as tx, orm_session(tx) as session:
+        row = session.scalars(select(SalesSource).where(SalesSource.id == source_id)).first()
+        return _public_source(entity_dict(row)) if row else None
 
 
 def has_source_items(source_id: str, *, conn=None) -> bool:
     """来源身份约束包含释放项，避免把历史改绑到另一部署。"""
-    with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(f"SELECT EXISTS(SELECT 1 FROM {_table('sales_items')} WHERE source_id=%s) AS found",
-                    (source_id,))
-        return bool(cur.fetchone()["found"])
+    with _tx(conn) as tx, orm_session(tx) as session:
+        return bool(session.scalar(select(exists().where(SalesItem.source_id == source_id))))

@@ -1,14 +1,19 @@
 """挂牌冻结、库存确认与归属校正。"""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from typing import Any
+
+from sqlalchemy import bindparam, case, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+
+from core.storage.orm.domain_entities import SalesItem, SalesProduct, SalesShop
+from core.storage.orm.session import orm_session
 
 from core.sales.errors import _error
 from core.sales.item_policy import require_unreleased, require_unsold
 from core.storage import records
-from core.storage.sales.db import _table, _tx, _validate_bool
+from core.storage.sales.db import _tx, _validate_bool
 from core.storage.sales.events import _insert_event
 from core.storage.sales.item_reads import _get_item_with_cursor, _public_row
 
@@ -50,11 +55,10 @@ def freeze_listing(
         if row is None:
             raise _error("item_not_found", f"条目不存在: {item_id}", 404)
         require_unreleased(row)
-        cur.execute(
-            f"SELECT id FROM {_table('sales_products')} WHERE id=%s AND shop_id=%s",
-            (product_id, shop_id),
-        )
-        if cur.fetchone() is None:
+        with orm_session(tx) as session:
+            product = session.scalar(select(SalesProduct.id).where(
+                SalesProduct.id == product_id, SalesProduct.shop_id == shop_id))
+        if product is None:
             raise _error("product_shop_mismatch", "商品不属于目标店铺")
         if row["status"] == "sold" and not historical:
             raise _error("sold_listing_immutable", "已售出条目不能再次上架")
@@ -81,25 +85,18 @@ def freeze_listing(
             else delivery_ciphertext
         )
         records.advisory_xact_lock(tx, f"sales-fingerprint:{fingerprint}")
-        cur.execute(
-            f"SELECT id FROM {_table('sales_items')} WHERE fingerprint=%s AND id<>%s FOR UPDATE",
-            (fingerprint, item_id),
-        )
-        if cur.fetchone() is not None:
-            raise _error("listing_fingerprint_conflict", "交付材料指纹已被其他条目占用")
-        cur.execute(
-            f"""
-            UPDATE {_table('sales_items')}
-            SET shop_id=%s, product_id=%s, fingerprint=%s, delivery_ciphertext=%s,
-                listing_binding=CASE WHEN listing_binding='{{}}'::jsonb THEN %s::jsonb ELSE listing_binding END,
-                sync_status='pending', error_code='', error_message='', updated_at=now()
-            WHERE id=%s
-            """,
-            (
-                shop_id, product_id, effective_fingerprint, effective_ciphertext,
-                json.dumps(binding or {}, ensure_ascii=False), item_id,
-            ),
-        )
+        with orm_session(tx) as session:
+            conflict = session.scalar(select(SalesItem.id).where(
+                SalesItem.fingerprint == fingerprint, SalesItem.id != item_id).with_for_update())
+            if conflict is not None:
+                raise _error("listing_fingerprint_conflict", "交付材料指纹已被其他条目占用")
+            session.execute(update(SalesItem).where(SalesItem.id == item_id).values(
+                shop_id=shop_id, product_id=product_id, fingerprint=effective_fingerprint,
+                delivery_ciphertext=effective_ciphertext,
+                listing_binding=case((SalesItem.listing_binding == {},
+                                      bindparam('binding', binding or {}, type_=JSONB)),
+                                     else_=SalesItem.listing_binding),
+                sync_status="pending", error_code="", error_message="", updated_at=func.now()))
         _insert_event(cur, item_id, "freeze_listing", {"shop_id": shop_id, "product_id": product_id})
         return _get_item_with_cursor(cur, item_id, private=False)
 
@@ -133,14 +130,11 @@ def reconcile_inventory_target(
             raise _error("listing_intent_active", "仅能校正已上架且同步空闲的条目", 409)
         if current["fingerprint"] != expected_fingerprint:
             raise _error("listing_intent_changed", "交付材料指纹与维护快照不一致", 409)
-        cur.execute(
-            f"""SELECT s.external_shop_id, p.external_product_id, p.goods_key
-            FROM {_table('sales_products')} p
-            JOIN {_table('sales_shops')} s ON s.id=p.shop_id
-            WHERE p.id=%s AND p.shop_id=%s FOR SHARE OF s, p""",
-            (product_id, current["shop_id"]),
-        )
-        target = cur.fetchone()
+        with orm_session(tx) as session:
+            target = session.execute(select(SalesShop.external_shop_id, SalesProduct.external_product_id,
+                SalesProduct.goods_key).select_from(SalesProduct).join(SalesShop, SalesShop.id == SalesProduct.shop_id).where(
+                SalesProduct.id == product_id, SalesProduct.shop_id == current["shop_id"]).with_for_update(
+                    read=True, of=(SalesShop, SalesProduct))).mappings().first()
         if target is None:
             raise _error("product_shop_mismatch", "目标商品不属于原店铺", 409)
         target_binding = {field: str(target[field] or "") for field in (
@@ -156,20 +150,15 @@ def reconcile_inventory_target(
                 or current["external_inventory_id"] != expected_inventory_id):
             raise _error("listing_intent_changed", "原商品或库存编号与维护快照不一致", 409)
         records.advisory_xact_lock(tx, f"sales-inventory:{current['shop_id']}:{external_inventory_id}")
-        cur.execute(
-            f"""SELECT id FROM {_table('sales_items')}
-            WHERE shop_id=%s AND external_inventory_id=%s AND id<>%s FOR UPDATE""",
-            (current["shop_id"], external_inventory_id, item_id),
-        )
-        if cur.fetchone() is not None:
-            raise _error("external_inventory_conflict", "目标外部库存已映射到其他条目", 409)
-        cur.execute(
-            f"""UPDATE {_table('sales_items')}
-            SET product_id=%s, external_inventory_id=%s, listing_binding=%s::jsonb,
-                error_code='', error_message='', updated_at=now()
-            WHERE id=%s""",
-            (product_id, external_inventory_id, json.dumps(target_binding, ensure_ascii=False), item_id),
-        )
+        with orm_session(tx) as session:
+            conflict = session.scalar(select(SalesItem.id).where(
+                SalesItem.shop_id == current["shop_id"], SalesItem.external_inventory_id == external_inventory_id,
+                SalesItem.id != item_id).with_for_update())
+            if conflict is not None:
+                raise _error("external_inventory_conflict", "目标外部库存已映射到其他条目", 409)
+            session.execute(update(SalesItem).where(SalesItem.id == item_id).values(
+                product_id=product_id, external_inventory_id=external_inventory_id, listing_binding=target_binding,
+                error_code="", error_message="", updated_at=func.now()))
         _insert_event(cur, item_id, "inventory_target_reconciled", {
             "from_product_id": current["product_id"],
             "from_external_inventory_id": current["external_inventory_id"],
@@ -214,35 +203,23 @@ def confirm_inventory(item_id: int, *, shop_id: int, product_id: int,
             records.advisory_xact_lock(
                 tx, f"sales-inventory:{shop_id}:{effective_inventory_id}"
             )
-        cur.execute(
-            f"""
-            SELECT id FROM {_table('sales_items')}
-            WHERE shop_id=%s AND external_inventory_id=%s AND external_inventory_id <> '' AND id<>%s
-            FOR UPDATE
-            """,
-            (shop_id, effective_inventory_id, item_id),
-        )
-        if cur.fetchone() is not None:
+        with orm_session(tx) as session:
+            conflict = session.scalar(select(SalesItem.id).where(
+                SalesItem.shop_id == shop_id, SalesItem.external_inventory_id == effective_inventory_id,
+                SalesItem.external_inventory_id != "", SalesItem.id != item_id).with_for_update())
+        if conflict is not None:
             raise _error("external_inventory_conflict", "外部库存已映射到其他条目")
         now = _now()
         new_status = "sold" if sold else ("sold" if row["status"] == "sold" else "listed")
         sold_at = row["sold_at"] or (now if sold else None)
         listed_at = row["listed_at"] or now
         archive_pending = bool(row["archive_pending"])
-        cur.execute(
-            f"""
-            UPDATE {_table('sales_items')}
-            SET status=%s, external_inventory_id=%s, order_ref=%s, order_amount=%s,
-                currency=%s, paid_at=COALESCE(%s, paid_at),
-                sold_at=%s, listed_at=%s, archive_pending=%s, sync_status='idle',
-                error_code='', error_message='', updated_at=now()
-            WHERE id=%s
-            """,
-            (
-                new_status, effective_inventory_id, effective_order_ref, effective_order_amount,
-                effective_currency, effective_paid_at, sold_at, listed_at, archive_pending, item_id,
-            ),
-        )
+        with orm_session(tx) as session:
+            session.execute(update(SalesItem).where(SalesItem.id == item_id).values(
+                status=new_status, external_inventory_id=effective_inventory_id, order_ref=effective_order_ref,
+                order_amount=effective_order_amount, currency=effective_currency,
+                paid_at=func.coalesce(bindparam("paid_at", effective_paid_at, type_=SalesItem.paid_at.type), SalesItem.paid_at), sold_at=sold_at, listed_at=listed_at,
+                archive_pending=archive_pending, sync_status="idle", error_code="", error_message="", updated_at=func.now()))
         _insert_event(cur, item_id, "confirm_inventory", {
             "external_inventory_id": external_inventory_id, "sold": sold, "archive": False,
         })

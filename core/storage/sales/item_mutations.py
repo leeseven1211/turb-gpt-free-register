@@ -1,10 +1,16 @@
 """销售条目的加入、字段更新与释放。"""
 from __future__ import annotations
 
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+
+from core.storage.orm.domain_entities import SalesEvent, SalesItem, SalesSource
+from core.storage.orm.session import orm_session
+
 from core.sales.errors import _error
 from core.sales.item_policy import require_unreleased, require_unsold
 from core.storage import records
-from core.storage.sales.db import _table, _tx, _validate_bool
+from core.storage.sales.db import _tx, _validate_bool
 from core.storage.sales.events import _insert_event
 from core.storage.sales.item_reads import _get_item_with_cursor, _public_row
 
@@ -20,51 +26,37 @@ _ITEM_FIELDS = {
 def add_item(*, source_id: str, account_id: int, email: str, plan: str = "",
              note: str = "", restore_released: bool = False, conn=None) -> dict:
     with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(f"SELECT 1 FROM {_table('sales_sources')} WHERE id=%s", (source_id,))
-        if cur.fetchone() is None:
+        with orm_session(tx) as session:
+            source = session.scalar(select(SalesSource.id).where(SalesSource.id == source_id))
+        if source is None:
             raise _error("source_not_found", f"来源不存在: {source_id}", 404)
         records.advisory_xact_lock(tx, f"sales-item-identity:{source_id}:{int(account_id)}")
-        cur.execute(
-            f"""
-            INSERT INTO {_table('sales_items')}
-                (source_id, account_id, email, plan, note, updated_at)
-            VALUES (%s, %s, %s, %s, %s, now())
-            ON CONFLICT (source_id, account_id) DO NOTHING
-            RETURNING id
-            """,
-            (source_id, int(account_id), str(email), str(plan), str(note)),
-        )
-        inserted = cur.fetchone()
+        with orm_session(tx) as session:
+            inserted = session.execute(insert(SalesItem).values(
+                source_id=source_id, account_id=int(account_id), email=str(email), plan=str(plan),
+                note=str(note), updated_at=func.now(),
+            ).on_conflict_do_nothing(index_elements=[SalesItem.source_id, SalesItem.account_id]).returning(SalesItem.id)).mappings().first()
         if inserted:
             item_id = inserted["id"]
         else:
-            cur.execute(
-                f"""
-                SELECT id, status, sync_status, shop_id, product_id, fingerprint,
-                    delivery_ciphertext, external_inventory_id, listing_binding,
-                    order_ref, order_amount, paid_at, order_status, sold_at, listed_at
-                FROM {_table('sales_items')}
-                WHERE source_id=%s AND account_id=%s
-                FOR UPDATE
-                """,
-                (source_id, int(account_id)),
-            )
-            existing = cur.fetchone()
+            fields = ("id", "status", "sync_status", "shop_id", "product_id", "fingerprint",
+                      "delivery_ciphertext", "external_inventory_id", "listing_binding", "order_ref", "order_amount",
+                      "paid_at", "order_status", "sold_at", "listed_at")
+            with orm_session(tx) as session:
+                existing = session.execute(select(*(getattr(SalesItem, name) for name in fields)).where(
+                    SalesItem.source_id == source_id, SalesItem.account_id == int(account_id)).with_for_update()).mappings().one()
             item_id = existing["id"]
             if restore_released and existing["sync_status"] == "released":
                 # 只有显式加入才能恢复纯待售条目，历史同步继续保留释放保护。
-                cur.execute(
-                    f"SELECT EXISTS(SELECT 1 FROM {_table('sales_item_events')} WHERE item_id=%s AND ("
-                    "event IN ('freeze_listing', 'confirm_inventory', 'inventory_target_reconciled', 'order_status') "
-                    "OR changes->>'status' IN ('listed', 'sold') "
-                    "OR NULLIF(changes->>'shop_id', '') IS NOT NULL "
-                    "OR NULLIF(changes->>'product_id', '') IS NOT NULL "
-                    "OR NULLIF(changes->>'external_inventory_id', '') IS NOT NULL "
-                    "OR NULLIF(changes->>'order_ref', '') IS NOT NULL "
-                    "OR changes->>'order_amount' IS NOT NULL)) AS has_history",
-                    (item_id,),
-                )
-                has_history = cur.fetchone()["has_history"]
+                history = ("shop_id", "product_id", "external_inventory_id", "order_ref")
+                with orm_session(tx) as session:
+                    has_history = bool(session.scalar(select(select(SalesEvent.id).where(
+                        SalesEvent.item_id == item_id,
+                        or_(SalesEvent.event.in_(("freeze_listing", "confirm_inventory", "inventory_target_reconciled", "order_status")),
+                            SalesEvent.changes["status"].astext.in_(("listed", "sold")),
+                            *(func.nullif(SalesEvent.changes[field].astext, "").is_not(None) for field in history),
+                            SalesEvent.changes["order_amount"].astext.is_not(None)),
+                    ).exists())))
                 if has_history or existing["status"] != "for_sale" or existing["order_amount"] is not None or any(
                     existing[field] for field in (
                         "shop_id", "product_id", "fingerprint", "delivery_ciphertext",
@@ -77,11 +69,9 @@ def add_item(*, source_id: str, account_id: int, email: str, plan: str = "",
                         "该条目保留历史上架、库存或订单记录，需先核对销售历史后再加入贩卖区",
                         409,
                     )
-                cur.execute(
-                    f"UPDATE {_table('sales_items')} SET sync_status='idle', "
-                    "error_code='', error_message='', updated_at=now() WHERE id=%s",
-                    (item_id,),
-                )
+                with orm_session(tx) as session:
+                    session.execute(update(SalesItem).where(SalesItem.id == item_id).values(
+                        sync_status="idle", error_code="", error_message="", updated_at=func.now()))
                 _insert_event(cur, item_id, "readded", {
                     "sync_status": "idle", "reason": "主动重新加入贩卖区",
                 })
@@ -92,14 +82,9 @@ def add_item(*, source_id: str, account_id: int, email: str, plan: str = "",
                 and not existing["fingerprint"]
                 and not existing["delivery_ciphertext"]
             ):
-                cur.execute(
-                    f"""
-                    UPDATE {_table('sales_items')}
-                    SET email=%s, plan=%s, note=%s, updated_at=now()
-                    WHERE id=%s
-                    """,
-                    (str(email), str(plan), str(note), item_id),
-                )
+                with orm_session(tx) as session:
+                    session.execute(update(SalesItem).where(SalesItem.id == item_id).values(
+                        email=str(email), plan=str(plan), note=str(note), updated_at=func.now()))
         return _get_item_with_cursor(cur, item_id, private=False)
 
 
@@ -113,14 +98,11 @@ def release_item(item_id: int, *, archived: bool, conn=None) -> dict:
         if current["sync_status"] == "released":
             return _public_row(current)
         require_unsold(current)
-        cur.execute(
-            f"""UPDATE {_table('sales_items')}
-            SET status='for_sale', shop_id=NULL, product_id=NULL, external_inventory_id='',
-                listing_binding='{{}}'::jsonb, delivery_ciphertext=NULL, sync_status='released',
-                archived=%s, archive_pending=FALSE, archive_owner_id='',
-                error_code='', error_message='', updated_at=now()
-            WHERE id=%s""", (archived, item_id),
-        )
+        with orm_session(tx) as session:
+            session.execute(update(SalesItem).where(SalesItem.id == item_id).values(
+                status="for_sale", shop_id=None, product_id=None, external_inventory_id="",
+                listing_binding={}, delivery_ciphertext=None, sync_status="released", archived=archived,
+                archive_pending=False, archive_owner_id="", error_code="", error_message="", updated_at=func.now()))
         _insert_event(cur, item_id, "released", {
             "shop_id": current["shop_id"], "product_id": current["product_id"],
             "external_inventory_id": current["external_inventory_id"], "archived": archived,
@@ -167,10 +149,7 @@ def patch_item(item_id: int, changes: dict, *, event: str = "", conn=None) -> di
             _validate_bool("archive_pending", changes["archive_pending"])
         if not changes:
             return _public_row(current)
-        sets = [f"{key}=%s" for key in changes]
-        params = list(changes.values())
-        sets.append("updated_at=now()")
-        params.append(item_id)
-        cur.execute(f"UPDATE {_table('sales_items')} SET {', '.join(sets)} WHERE id=%s", params)
+        with orm_session(tx) as session:
+            session.execute(update(SalesItem).where(SalesItem.id == item_id).values(**changes, updated_at=func.now()))
         _insert_event(cur, item_id, event, changes)
         return _get_item_with_cursor(cur, item_id, private=False)

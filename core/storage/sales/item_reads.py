@@ -3,10 +3,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import and_, any_, func, or_, select
+
 from core.sales.errors import _error
 from core.storage import records
-from core.storage.sales.db import _json_value, _table, _tx, init
-
+from core.storage.orm.domain_entities import SalesItem, SalesProduct, SalesShop
+from core.storage.orm.session import orm_session
+from core.storage.sales.db import _json_value, _tx, init
 
 _PUBLIC_ITEM_FIELDS = (
     "id", "source_id", "account_id", "email", "plan", "status", "shop_id",
@@ -27,51 +30,34 @@ def _public_row(row: dict[str, Any], *, private: bool = False) -> dict[str, Any]
     return result
 
 
-def _item_sql(*, private: bool = True) -> str:
-    columns = ", ".join(f"i.{field}" for field in (
-        "id", "source_id", "account_id", "email", "plan", "status", "shop_id",
-        "product_id", "external_inventory_id", "order_ref", "order_amount",
-        "currency", "channel", "price", "sold_at", "paid_at", "note", "listed_at",
-        "archived", "archive_pending", "sync_status", "error_code", "error_message",
-        "created_at", "updated_at", "fingerprint", "delivery_ciphertext", "order_status",
-        "archive_owner_id", "listing_binding",
-    ))
-    if not private:
-        columns = ", ".join(
-            f"i.{field}" for field in (
-                "id", "source_id", "account_id", "email", "plan", "status", "shop_id",
-                "product_id", "external_inventory_id", "order_ref", "order_amount",
-                "currency", "channel", "price", "sold_at", "paid_at", "note", "listed_at",
-                "archived", "archive_pending", "sync_status", "error_code",
-                "error_message", "created_at", "updated_at", "order_status",
-                "archive_owner_id", "listing_binding",
-            )
-        )
-    return (
-        f"SELECT {columns}, s.name AS shop_name, p.name AS product_name, "
-        "p.price AS product_price "
-        f"FROM {_table('sales_items')} i "
-        f"LEFT JOIN {_table('sales_shops')} s ON s.id=i.shop_id "
-        f"LEFT JOIN {_table('sales_products')} p ON p.id=i.product_id "
-    )
+def _join(statement):
+    return statement.select_from(SalesItem).outerjoin(SalesShop, SalesShop.id == SalesItem.shop_id).outerjoin(
+        SalesProduct, SalesProduct.id == SalesItem.product_id)
+
+
+def _item_select(*, private=False):
+    # 公共读取保留原有窄投影，避免读取交付密文和指纹。
+    excluded = set() if private else {"fingerprint", "delivery_ciphertext"}
+    columns = [getattr(SalesItem, column.key) for column in SalesItem.__table__.columns
+               if column.key not in excluded]
+    return _join(select(*columns, SalesShop.name.label("shop_name"),
+                        SalesProduct.name.label("product_name"), SalesProduct.price.label("product_price")))
+
+
+def _rows(session, statement, *, private=False):
+    return [_public_row(dict(row), private=private) for row in session.execute(statement).mappings()]
 
 
 def _get_item_with_cursor(cur, item_id: int, *, private: bool = False, for_update: bool = False):
-    sql = _item_sql(private=private) + "WHERE i.id=%s"
+    statement = _item_select(private=private).where(SalesItem.id == item_id)
     if for_update:
-        sql += " FOR UPDATE OF i"
-    cur.execute(sql, (item_id,))
-    row = cur.fetchone()
-    return _public_row(row, private=private) if row else None
+        statement = statement.with_for_update(of=SalesItem)
+    with orm_session(cur.connection) as session:
+        rows = _rows(session, statement, private=private)
+        return rows[0] if rows else None
 
 
-def get_item(
-    item_id: int,
-    *,
-    private: bool = False,
-    conn=None,
-    for_update: bool = False,
-) -> dict | None:
+def get_item(item_id: int, *, private: bool = False, conn=None, for_update: bool = False) -> dict | None:
     with _tx(conn) as tx, tx.cursor() as cur:
         return _get_item_with_cursor(cur, item_id, private=private, for_update=for_update)
 
@@ -79,10 +65,9 @@ def get_item(
 def get_items(item_ids: list[int], *, private: bool = False, conn=None) -> list[dict]:
     if not item_ids:
         return []
-    with _tx(conn) as tx, tx.cursor() as cur:
-        sql = _item_sql(private=private) + "WHERE i.id = ANY(%s) ORDER BY i.id"
-        cur.execute(sql, (item_ids,))
-        return [_public_row(row, private=private) for row in cur.fetchall()]
+    with _tx(conn) as tx, orm_session(tx) as session:
+        return _rows(session, _item_select(private=private).where(
+            SalesItem.id == any_(item_ids)).order_by(SalesItem.id), private=private)
 
 
 def list_items(*, page: int = 1, page_size: int = 20, status: str = "",
@@ -90,128 +75,74 @@ def list_items(*, page: int = 1, page_size: int = 20, status: str = "",
     init()
     page = max(1, int(page))
     page_size = min(200, max(1, int(page_size)))
-    clauses = ["i.sync_status <> 'released'"]
-    params: list[Any] = []
-    count_clauses = ["i.sync_status <> 'released'"]
-    count_params: list[Any] = []
+    conditions = [SalesItem.sync_status != "released"]
+    if shop_id is not None:
+        conditions.append(SalesItem.shop_id == int(shop_id))
+    if source_id:
+        conditions.append(SalesItem.source_id == source_id)
+    if q:
+        pattern = f"%{q}%"
+        conditions.append(or_(SalesItem.email.ilike(pattern), SalesItem.source_id.ilike(pattern),
+                              SalesItem.order_ref.ilike(pattern), func.coalesce(SalesShop.name, "").ilike(pattern),
+                              func.coalesce(SalesProduct.name, "").ilike(pattern)))
+    scoped = list(conditions)
     if status:
         if status not in {"for_sale", "listed", "sold"}:
             raise _error("invalid_status", f"未知销售状态: {status}")
-        clauses.append("i.status=%s")
-        params.append(status)
-    if shop_id is not None:
-        clauses.append("i.shop_id=%s")
-        params.append(int(shop_id))
-        count_clauses.append("i.shop_id=%s")
-        count_params.append(int(shop_id))
-    if source_id:
-        clauses.append("i.source_id=%s")
-        params.append(source_id)
-        count_clauses.append("i.source_id=%s")
-        count_params.append(source_id)
-    if q:
-        clauses.append("(i.email ILIKE %s OR i.source_id ILIKE %s OR i.order_ref ILIKE %s OR COALESCE(s.name,'') ILIKE %s OR COALESCE(p.name,'') ILIKE %s)")
-        pattern = f"%{q}%"
-        params.extend([pattern] * 5)
-        count_clauses.append(clauses[-1])
-        count_params.extend([pattern] * 5)
-    where = " AND ".join(clauses)
-    count_where = " AND ".join(count_clauses)
-    with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT count(*) AS n FROM {_table('sales_items')} i LEFT JOIN {_table('sales_shops')} s ON s.id=i.shop_id LEFT JOIN {_table('sales_products')} p ON p.id=i.product_id WHERE {where}", params)
-        total = int(cur.fetchone()["n"])
-        cur.execute(
-            f"SELECT i.status, count(*) AS n FROM {_table('sales_items')} i LEFT JOIN {_table('sales_shops')} s ON s.id=i.shop_id LEFT JOIN {_table('sales_products')} p ON p.id=i.product_id WHERE {count_where} GROUP BY i.status",
-            count_params,
-        )
+        scoped.append(SalesItem.status == status)
+    with records.transaction() as conn, orm_session(conn) as session:
+        total = int(session.scalar(_join(select(func.count())).where(*scoped)))
         counts = {"all": 0, "for_sale": 0, "listed": 0, "sold": 0}
-        for row in cur.fetchall():
-            counts[row["status"]] = int(row["n"])
-            counts["all"] += int(row["n"])
-        offset = (page - 1) * page_size
-        cur.execute(
-            _item_sql(private=False) + f"WHERE {where} ORDER BY i.id DESC LIMIT %s OFFSET %s",
-            [*params, page_size, offset],
-        )
-        items = [_public_row(row) for row in cur.fetchall()]
+        for state, count in session.execute(_join(select(SalesItem.status, func.count())).where(
+                *conditions).group_by(SalesItem.status)):
+            counts[state] = int(count)
+            counts["all"] += int(count)
+        items = _rows(session, _item_select().where(*scoped).order_by(SalesItem.id.desc()).limit(
+            page_size).offset((page - 1) * page_size))
     return {"items": items, "total": total, "page": page, "page_size": page_size, "counts": counts}
 
 
 def list_archive_pending(*, limit: int = 100, owner_id: str | None = None) -> list[dict]:
     init()
     limit = max(1, min(1000, int(limit)))
-    with records.transaction() as conn, conn.cursor() as cur:
-        owner_clause = ""
-        params: list[Any] = [limit]
-        if owner_id:
-            owner_clause = (
-                " AND ((i.shop_id IS NULL AND i.archive_owner_id=%s)"
-                " OR (i.shop_id IS NOT NULL AND s.owner_id=%s))"
-            )
-            params[0:0] = [owner_id, owner_id]
-        cur.execute(
-            _item_sql(private=False)
-            + f"WHERE i.archive_pending=TRUE{owner_clause} "
-              "ORDER BY i.updated_at, i.id LIMIT %s",
-            params,
-        )
-        return [_public_row(row) for row in cur.fetchall()]
+    statement = _item_select().where(SalesItem.archive_pending.is_(True))
+    if owner_id:
+        statement = statement.where(or_(
+            and_(SalesItem.shop_id.is_(None), SalesItem.archive_owner_id == owner_id),
+            and_(SalesItem.shop_id.is_not(None), SalesShop.owner_id == owner_id)))
+    with records.transaction() as conn, orm_session(conn) as session:
+        return _rows(session, statement.order_by(SalesItem.updated_at, SalesItem.id).limit(limit))
 
 
 def list_listing_pending(*, limit: int = 100, owner_id: str | None = None) -> list[dict]:
     init()
     limit = max(1, min(1000, int(limit)))
-    with records.transaction() as conn, conn.cursor() as cur:
-        owner_clause = ""
-        params: list[Any] = [limit]
-        if owner_id:
-            owner_clause = "AND s.owner_id=%s"
-            params.insert(0, owner_id)
-        cur.execute(
-            _item_sql(private=True)
-            + f"""
-            WHERE i.sync_status='pending'
-              AND i.shop_id IS NOT NULL AND i.product_id IS NOT NULL
-              AND s.archived_at IS NULL
-              AND NULLIF(i.fingerprint, '') IS NOT NULL
-              AND NULLIF(i.delivery_ciphertext, '') IS NOT NULL
-              AND i.status <> 'sold'
-              {owner_clause if owner_clause else 'AND TRUE'}
-            ORDER BY i.updated_at, i.id LIMIT %s
-            """,
-            params,
-        )
-        return [_public_row(row, private=True) for row in cur.fetchall()]
+    statement = _item_select(private=True).where(
+        SalesItem.sync_status == "pending", SalesItem.shop_id.is_not(None), SalesItem.product_id.is_not(None),
+        SalesShop.archived_at.is_(None), func.nullif(SalesItem.fingerprint, "").is_not(None),
+        func.nullif(SalesItem.delivery_ciphertext, "").is_not(None), SalesItem.status != "sold",
+    )
+    if owner_id:
+        statement = statement.where(SalesShop.owner_id == owner_id)
+    with records.transaction() as conn, orm_session(conn) as session:
+        return _rows(session, statement.order_by(SalesItem.updated_at, SalesItem.id).limit(limit), private=True)
 
 
-def find_inventory_items(
-    shop_id: int,
-    *,
-    inventory_ids: list[str] | None = None,
-    fingerprints: list[str] | None = None,
-    order_refs: list[str] | None = None,
-    conn=None,
-) -> list[dict]:
+def find_inventory_items(shop_id: int, *, inventory_ids: list[str] | None = None,
+                         fingerprints: list[str] | None = None, order_refs: list[str] | None = None,
+                         conn=None) -> list[dict]:
     """按外部回读材料批量查找条目，结果包含内部匹配所需私有字段。"""
     inventory_ids = [str(value) for value in (inventory_ids or []) if str(value)]
     fingerprints = [str(value) for value in (fingerprints or []) if str(value)]
     order_refs = [str(value) for value in (order_refs or []) if str(value)]
     if not inventory_ids and not fingerprints and not order_refs:
         return []
-    with _tx(conn) as tx, tx.cursor() as cur:
-        clauses: list[str] = []
-        params: list[Any] = []
-        if inventory_ids:
-            clauses.append("(i.shop_id=%s AND i.external_inventory_id = ANY(%s))")
-            params.extend([shop_id, inventory_ids])
-        if order_refs:
-            clauses.append("(i.shop_id=%s AND i.order_ref = ANY(%s))")
-            params.extend([shop_id, order_refs])
-        if fingerprints:
-            clauses.append("i.fingerprint = ANY(%s)")
-            params.append(fingerprints)
-        cur.execute(
-            _item_sql(private=True) + "WHERE " + " OR ".join(clauses) + " ORDER BY i.id",
-            params,
-        )
-        return [_public_row(row, private=True) for row in cur.fetchall()]
+    conditions = []
+    if inventory_ids:
+        conditions.append(and_(SalesItem.shop_id == shop_id, SalesItem.external_inventory_id == any_(inventory_ids)))
+    if order_refs:
+        conditions.append(and_(SalesItem.shop_id == shop_id, SalesItem.order_ref == any_(order_refs)))
+    if fingerprints:
+        conditions.append(SalesItem.fingerprint == any_(fingerprints))
+    with _tx(conn) as tx, orm_session(tx) as session:
+        return _rows(session, _item_select(private=True).where(or_(*conditions)).order_by(SalesItem.id), private=True)

@@ -3,8 +3,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import all_, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+
+from core.storage.orm.session import orm_session
+from core.storage.orm.domain_entities import SalesItem, SalesProduct, SalesShop, entity_dict
+
 from core.sales.errors import _error
-from core.storage.sales.db import _json_value, _table, _tx
+from core.storage.sales.db import _json_value, _tx
 
 
 def _public_product(row: dict[str, Any]) -> dict[str, Any]:
@@ -17,9 +23,8 @@ def _public_product(row: dict[str, Any]) -> dict[str, Any]:
 def replace_products(shop_id: int, products: list[dict], *, conn=None) -> list[dict]:
     if not isinstance(products, list):
         raise _error("invalid_field", "商品必须是列表")
-    with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(f"SELECT 1 FROM {_table('sales_shops')} WHERE id=%s", (shop_id,))
-        if cur.fetchone() is None:
+    with _tx(conn) as tx, orm_session(tx) as session:
+        if session.scalar(select(SalesShop.id).where(SalesShop.id == shop_id)) is None:
             raise _error("shop_not_found", f"店铺不存在: {shop_id}", 404)
         external_ids = []
         for data in products:
@@ -27,58 +32,38 @@ def replace_products(shop_id: int, products: list[dict], *, conn=None) -> list[d
             if not external_id:
                 raise _error("invalid_field", "商品 external_product_id 不能为空")
             external_ids.append(external_id)
-            cur.execute(
-                f"""
-                INSERT INTO {_table('sales_products')}
-                    (shop_id, external_product_id, goods_key, name, status, price, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, now())
-                ON CONFLICT (shop_id, external_product_id) DO UPDATE SET
-                    goods_key=EXCLUDED.goods_key, name=EXCLUDED.name, status=EXCLUDED.status,
-                    price=EXCLUDED.price, updated_at=now()
-                """,
-                (
-                    shop_id, external_id, str(data.get("goods_key") or ""),
-                    str(data.get("name") or ""), str(data.get("status") or "active"),
-                    data.get("price"),
-                ),
+            statement = insert(SalesProduct).values(
+                shop_id=shop_id, external_product_id=external_id,
+                goods_key=str(data.get("goods_key") or ""), name=str(data.get("name") or ""),
+                status=str(data.get("status") or "active"), price=data.get("price"), updated_at=func.now(),
             )
+            session.execute(statement.on_conflict_do_update(
+                index_elements=[SalesProduct.shop_id, SalesProduct.external_product_id],
+                set_={name: getattr(statement.excluded, name)
+                      for name in ("goods_key", "name", "status", "price", "updated_at")},
+            ))
+        condition = SalesProduct.shop_id == shop_id
         if external_ids:
-            cur.execute(
-                f"""
-                UPDATE {_table('sales_products')}
-                SET status='unavailable', updated_at=now()
-                WHERE shop_id=%s AND external_product_id <> ALL(%s)
-                """,
-                (shop_id, external_ids),
-            )
-        else:
-            cur.execute(
-                f"UPDATE {_table('sales_products')} SET status='unavailable', updated_at=now() WHERE shop_id=%s",
-                (shop_id,),
-            )
-        cur.execute(f"SELECT * FROM {_table('sales_products')} WHERE shop_id=%s ORDER BY id", (shop_id,))
-        return [_public_product(row) for row in cur.fetchall()]
+            condition &= SalesProduct.external_product_id != all_(external_ids)
+        session.execute(update(SalesProduct).where(condition).values(status="unavailable", updated_at=func.now()).execution_options(synchronize_session=False))
+        return [_public_product(entity_dict(row)) for row in session.scalars(
+            select(SalesProduct).where(SalesProduct.shop_id == shop_id).order_by(SalesProduct.id))]
 
 
 def list_products(shop_id: int, *, conn=None) -> list[dict]:
-    with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table('sales_products')} WHERE shop_id=%s ORDER BY id", (shop_id,))
-        return [_public_product(row) for row in cur.fetchall()]
+    with _tx(conn) as tx, orm_session(tx) as session:
+        return [_public_product(entity_dict(row)) for row in session.scalars(
+            select(SalesProduct).where(SalesProduct.shop_id == shop_id).order_by(SalesProduct.id))]
 
 
 def get_product(product_id: int, *, conn=None) -> dict | None:
-    with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table('sales_products')} WHERE id=%s", (product_id,))
-        row = cur.fetchone()
-        return _public_product(row) if row else None
+    with _tx(conn) as tx, orm_session(tx) as session:
+        row = session.scalars(select(SalesProduct).where(SalesProduct.id == product_id)).first()
+        return _public_product(entity_dict(row)) if row else None
 
 
 def bound_product_ids(shop_id: int, *, conn=None) -> set[int]:
     """读取本店已有销售条目关联的商品，不依赖当前回读的库存编号。"""
-    with _tx(conn) as tx, tx.cursor() as cur:
-        cur.execute(
-            f"SELECT DISTINCT product_id FROM {_table('sales_items')} "
-            "WHERE shop_id=%s AND product_id IS NOT NULL",
-            (shop_id,),
-        )
-        return {row["product_id"] for row in cur.fetchall()}
+    with _tx(conn) as tx, orm_session(tx) as session:
+        return set(session.scalars(select(SalesItem.product_id).distinct().where(
+            SalesItem.shop_id == shop_id, SalesItem.product_id.is_not(None))))

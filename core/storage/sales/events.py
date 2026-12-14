@@ -5,8 +5,12 @@ import json
 from datetime import date, datetime, timezone
 from typing import Any
 
+from sqlalchemy import insert, select
+
 from core.storage import records
-from core.storage.sales.db import _json_value, _table, init
+from core.storage.orm.session import orm_session
+from core.storage.orm.domain_entities import SalesEvent, entity_dict
+from core.storage.sales.db import _json_value, init
 
 
 def _iso(value: Any) -> str | None:
@@ -22,23 +26,15 @@ def _iso(value: Any) -> str | None:
 
 
 def _insert_event(cur, item_id: int, event: str, changes: dict) -> None:
-    cur.execute(
-        f"INSERT INTO {_table('sales_item_events')} (item_id, event, changes) VALUES (%s, %s, %s::jsonb)",
-        (item_id, event or "patch", json.dumps(changes, default=_json_value, ensure_ascii=False)),
-    )
+    changes = json.loads(json.dumps(changes, default=_json_value, ensure_ascii=False))
+    with orm_session(cur.connection) as session:
+        session.execute(insert(SalesEvent).values(item_id=item_id, event=event or "patch", changes=changes))
 
 
 def list_events(item_id: int) -> list[dict]:
     init()
-    with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, item_id, event, changes, created_at FROM {_table('sales_item_events')} WHERE item_id=%s ORDER BY id",
-            (item_id,),
-        )
+    with records.transaction() as conn, orm_session(conn) as session:
         return [
-            {
-                "id": row["id"], "item_id": row["item_id"], "event": row["event"],
-                "changes": row["changes"], "created_at": _iso(row["created_at"]),
-            }
-            for row in cur.fetchall()
+            {**entity_dict(row), "created_at": _iso(row.created_at)}
+            for row in session.scalars(select(SalesEvent).where(SalesEvent.item_id == item_id).order_by(SalesEvent.id))
         ]
