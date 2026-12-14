@@ -39,11 +39,19 @@ def function_choices(root, module):
     for _ in range(4):
         for name, node in functions.items():
             for call in ast.walk(node):
-                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or call.func.id not in functions:
+                if not isinstance(call, ast.Call):
                     continue
-                target = functions[call.func.id]
-                for parameter, argument in zip([*target.args.posonlyargs, *target.args.args], call.args):
+                target_name = call.func.id if isinstance(call.func, ast.Name) else call.func.attr if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.value.id in {"self", "cls"} else ""
+                if target_name not in functions:
+                    continue
+                target = functions[target_name]
+                parameters = [*target.args.posonlyargs, *target.args.args]
+                if isinstance(call.func, ast.Attribute):
+                    parameters = parameters[1:]
+                for parameter, argument in zip(parameters, call.args):
                     found = values(argument, result[name])
                     if found:
-                        result[call.func.id].setdefault(parameter.arg, set()).update(found)
+                        result[target_name].setdefault(parameter.arg, set()).update(found)
+                    elif isinstance(call.func, ast.Attribute):
+                        result[target_name].setdefault(parameter.arg, set()).add("<unknown>")
     return result

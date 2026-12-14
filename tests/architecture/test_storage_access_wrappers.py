@@ -174,3 +174,12 @@ def test_callback_registration_of_cache_reset_is_value_not_raw_callable(tmp_path
     assert scan(tmp_path) == []
     write(tmp_path, 'import psycopg\nself.addCleanup(psycopg.connect)\n', 'tests/test_subject.py')
     assert scan(tmp_path)
+
+
+def test_private_method_dispatch_checks_every_explicit_public_choice(tmp_path):
+    register(tmp_path)
+    source = 'from core.storage import sample\nclass Context:\n def _dispatch(self, name):\n  return getattr(sample, name)()\n def begin(self):\n  return self._dispatch("scope")\n'
+    path = write(tmp_path, source)
+    assert scan(tmp_path) == []
+    path.write_text(source + ' def dynamic(self, name):\n  return self._dispatch(name)\n')
+    assert any(item.rule == 'dynamic-db-access' for item in scan(tmp_path))
