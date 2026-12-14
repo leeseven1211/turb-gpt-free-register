@@ -1,4 +1,5 @@
 """直接收口父 Run 时，诊断与原状态在同一业务事务内可见。"""
+from tests.storage_support import internal_diagnostic_probes as probes
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -135,7 +136,7 @@ def test_unbound_parent_ignores_copied_legacy_reason_but_keeps_its_source_token(
     }
     run = {"id": 29, "task_id": 8, "run_uuid": "observed-run", "source_system": "registration_chains",
            "status": "partial_success", "error_code": "internal.storage"}
-    result = prepare_diagnostic_cur(
+    result = probes.prepare_diagnostic(
         cur, run=run, observation={"primary": {"reason_code": "task_failure_diagnostics_missing"}},
         legacy=run, include_legacy=False)
     assert result["primary"]["resolution"] == "missing"

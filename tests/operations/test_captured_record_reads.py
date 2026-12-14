@@ -1,4 +1,5 @@
 """Captured business reads use initialized tables despite an unrelated ready cache."""
+from tests.storage_support import internal_diagnostic_probes as probes
 from contextlib import nullcontext
 import os
 from unittest import TestCase
@@ -12,6 +13,7 @@ from core.storage.operations import common, legacy_task_store, registration_comp
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import operations_captured_reads as fixture
+from tests.storage_support import captured_orm_boundary as offline_orm
 
 
 def account_row():
@@ -48,9 +50,13 @@ class CapturedRecordReadUnitTests(TestCase):
     domain = SettlementDomain("postgresql://unit.invalid/not-contacted",
                               "test_captured_operation", "test_captured_business", "offline-domain")
 
+    def setUp(self):
+        self.enterContext(offline_orm.compiled_boundary())
+
     def test_lease_acquisition_uses_its_borrowed_cursor_without_record_initialization(self):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value
+        offline_orm.prepare(cur)
         cur.fetchone.side_effect = [
             {"status": "running", "account_id": 7, "resource_family": "registration_completion",
              "data": {"registration_completion": True, "steps": ["password"]}},
@@ -72,8 +78,9 @@ class CapturedRecordReadUnitTests(TestCase):
 
     def test_registration_reconcile_never_initializes_or_borrows_another_connection(self):
         cur = MagicMock()
+        offline_orm.prepare(cur)
         cur.fetchone.side_effect = [
-            parent_row(), {"id": 10, "status": "success", "data": {}}, {"last_run_id": 22},
+            parent_row(), {"id": 10, "status": "success", "data": {}}, {"id": 22}, {"last_run_id": 22},
             {"id": 33, "run_id": 34, "task_type": "password_setup", "status": "success",
              "completed_at": None, "error_message": None},
             account_row(), *terminal_diagnostic_rows(),
@@ -81,7 +88,7 @@ class CapturedRecordReadUnitTests(TestCase):
         with common.settlement_scope(self.domain), patch.object(records, "_READY_KEY", "another-domain"), patch.object(
             records, "init", side_effect=AssertionError("captured read attempted record migration"),
         ) as initialize, patch.object(common, "_connect") as connect, patch.object(postgres, "connect") as borrow:
-            result = registration_completion.reconcile(cur, 22)
+            result = probes.reconcile_registration(cur, 22)
         self.assertEqual({"parent_task_id": 11, "status": "success"}, result)
         initialize.assert_not_called()
         connect.assert_not_called()
@@ -92,6 +99,7 @@ class CapturedRecordReadUnitTests(TestCase):
 
     def test_registration_job_closeout_reads_and_writes_through_captured_cursor(self):
         cur = MagicMock()
+        offline_orm.prepare(cur)
         cur.rowcount = 1
         cur.fetchone.side_effect = [
             {
@@ -110,7 +118,7 @@ class CapturedRecordReadUnitTests(TestCase):
         ) as initialize, patch.object(common, "_connect") as connect, patch.object(
             postgres, "connect", side_effect=AssertionError("captured read borrowed another connection"),
         ) as borrow:
-            result = registration_completion.reconcile_parent_registration_job(
+            result = probes.reconcile_registration_job(
                 cur, 10, account_id=7,
             )
         self.assertTrue(result)
@@ -128,16 +136,17 @@ class CapturedRecordReadUnitTests(TestCase):
 
     def test_ordinary_registration_reconcile_keeps_the_record_owner_read_path(self):
         cur = MagicMock()
+        offline_orm.prepare(cur)
         cur.fetchone.side_effect = [
-            parent_row(), {"last_run_id": 22},
+            parent_row(), {"id": 22}, {"last_run_id": 22},
             {"id": 33, "run_id": 34, "task_type": "password_setup", "status": "success",
              "completed_at": None, "error_message": None},
             *terminal_diagnostic_rows(),
         ]
         with patch.object(records, "get_row", side_effect=[
-            {"id": 10, "status": "success"}, records.merge_row(records.ACCOUNTS, account_row()),
+            {"id": 10, "status": "success"}, probes.merged_account_fixture(account_row()),
         ]) as read:
-            result = registration_completion.reconcile(cur, 22)
+            result = probes.reconcile_registration(cur, 22)
         self.assertEqual("success", result["status"])
         self.assertEqual([records.JOBS, records.ACCOUNTS], [call.args[0] for call in read.call_args_list])
         self.assertTrue(all(call.kwargs["conn"] is cur.connection for call in read.call_args_list))

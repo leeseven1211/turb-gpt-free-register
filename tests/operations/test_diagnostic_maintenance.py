@@ -1,4 +1,5 @@
 """历史诊断预览、完整清单提交和旧批量框架的事务接缝。"""
+from tests.storage_support import internal_diagnostic_probes as probes
 from unittest import TestCase
 from unittest.mock import patch, MagicMock
 
@@ -82,9 +83,9 @@ class DiagnosticMaintenanceSourceTests(TestCase):
             cur.fetchone.return_value = ({"relation": None, "has_identity": False}
                                         if "to_regclass" in sql else run)
         cur.execute.side_effect = execute
-        result = storage.read_run_cur(cur, "12", lock=True)
+        result = probes.maintenance_run(cur, "12", lock=True)
         self.assertEqual(result, run)
-        self.assertTrue(any("FOR UPDATE OF r" in sql for sql in queries))
+        self.assertTrue(any(probes.locks_diagnostic_run(sql) for sql in queries))
         self.assertFalse(any("to_regclass" in sql for sql in queries))
 
     def test_missing_run_does_not_inspect_legacy_sources(self):
@@ -92,5 +93,5 @@ class DiagnosticMaintenanceSourceTests(TestCase):
 
         cur = MagicMock()
         cur.fetchone.return_value = None
-        self.assertIsNone(storage.read_run_cur(cur, "12"))
+        self.assertIsNone(probes.maintenance_run(cur, "12"))
         self.assertEqual(cur.execute.call_count, 1)

@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from tests.storage_support import internal_diagnostic_probes as probes
 from copy import deepcopy
 from unittest.mock import patch
 from core.storage.operations import bulk_common as common
@@ -19,7 +20,7 @@ class PartialCountsSqlTestsPart1:
                 return list(partials)
 
         with patch.object(common, "table", lambda name: '"test_partial"."' + name + '"'):
-            result = common.preserve_partial_counts_many(Cursor(), rows, by_round=by_round)
+            result = probes.preserve_partial_counts(Cursor(), rows, by_round=by_round)
         self.assertEqual(1, len(statements), "范围修正必须仍是单条集合查询")
         return result, *statements[0]
 

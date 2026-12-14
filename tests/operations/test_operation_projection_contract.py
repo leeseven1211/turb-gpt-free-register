@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.storage_support import internal_diagnostic_probes as probes
 
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -136,7 +137,7 @@ class OperationProjectionContractTests(TestCase):
     def test_batch_refresh_deduplicates_and_sorts_only_explicit_ids(self):
         cursor = Mock()
         with patch.object(projection_batches, "_refresh_batch") as refresh:
-            operation._refresh_batches(cursor, [7, 2, 7, None, 4])
+            probes.refresh_explicit_batches(cursor, [7, 2, 7, None, 4])
 
         self.assertEqual([(cursor, 2), (cursor, 4), (cursor, 7)], [call.args for call in refresh.call_args_list])
         cursor.execute.assert_not_called()

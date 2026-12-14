@@ -1,4 +1,5 @@
 """批量存储边界专属回归：能力、失效和历史注入接缝。"""
+from tests.storage_support.bulk_boundary_work import reject_sql_selection_override
 from unittest import TestCase
 from unittest.mock import MagicMock
 
@@ -40,7 +41,7 @@ class BulkBoundaryWorkTests(TestCase):
         repository.freeze_selection.assert_called_once_with(
             9, owner_id="owner", fence=2, preflight_policy="plan_check_db_v1")
         with self.assertRaises(TypeError):
-            freeze_account_selection(9, where_sql="TRUE")
+            reject_sql_selection_override(9)
         with self.assertRaises(TypeError):
             freeze_account_selection(9, params=())
 

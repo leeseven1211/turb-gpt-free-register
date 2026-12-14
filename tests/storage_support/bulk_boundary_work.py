@@ -1,5 +1,6 @@
 """批量边界的合成连接探针，业务测试只读取能力和失效事实。"""
 from unittest.mock import MagicMock, patch
+from tests.storage_support.offline_orm_statements import bind_cursor, compiled_boundary
 
 from core.storage.operations import bulk_mutations, bulk_work, bulk_control_work
 from core.storage.operations.bulk_fact_work import bulk_fact_work
@@ -17,7 +18,9 @@ def chunk_callback_boundary(*, fail=False):
             raise RuntimeError("callback failure")
         return [{"target": 7, "status": "updated"}]
 
-    with patch.object(bulk_mutations.common, "_connect") as connect, patch.object(
+    cursor = connection.cursor.return_value.__enter__.return_value
+    bind_cursor(cursor)
+    with compiled_boundary(), patch.object(bulk_mutations.common, "_connect") as connect, patch.object(
         bulk_mutations, "_chunk_command", return_value={"chunk": [7]}
     ), patch.object(bulk_mutations, "_execution_fence"):
         connect.return_value.__enter__.return_value = connection
@@ -92,3 +95,8 @@ def fallback_preflight_boundary(*, legacy=False):
     except RuntimeError:
         facts['expired'] = True
     return facts
+
+
+def reject_sql_selection_override(selection_id):
+    from core.storage.operations.bulk_selection_freeze import freeze_account_selection
+    return freeze_account_selection(selection_id, where_sql="TRUE")

@@ -1,4 +1,5 @@
 """批量命令结算时按固定回执聚合原因。"""
+from tests.storage_support import internal_diagnostic_probes as probes
 from types import SimpleNamespace
 
 import pytest
@@ -96,9 +97,9 @@ def test_selected_native_validity_uses_run_and_evidence_without_optional_source_
         def execute(self, *args):
             pytest.fail("原生执行读取诊断不应探测可选旧表")
 
-    sources = diagnostic_reads.selected_diagnostic_source_cur(
+    sources = probes.selected_source(
         NoSourceLookup(), run_alias="r", source_systems={"team_management", "native_operations"})
-    query = diagnostic_reads.diagnostic_validity_sql(run_alias="r", sources=sources)
+    query = probes.validity_observation(run_alias="r", sources=sources)
     assert "account_action_tasks" not in query and "diagnostic_registration_source" not in query
     assert "operation_events" in query and "operation_tasks" in query
     assert "source_token" in query and "run_uuid" in query
@@ -116,7 +117,7 @@ def test_registration_source_without_optional_account_table_keeps_available_job_
 
     monkeypatch.setattr("core.storage.operations.diagnostics.registration_run_source_sql",
                         lambda cur: "SELECT NULL AS job_id")
-    join, basis = diagnostic_reads.selected_diagnostic_source_cur(
+    join, basis = probes.selected_source(
         IsolatedSources(), run_alias="r", source_systems={"registration_jobs", "webui_runtime"})
     assert 'registration_job.id' in join and 'account_task.id' in join
     assert '"account_action_tasks"' not in join
@@ -139,6 +140,6 @@ def test_control_settlement_records_only_runs_that_reached_cancelled(monkeypatch
     ])
     cur = SimpleNamespace(execute=lambda *args: None, fetchall=lambda: next(rows))
     conn = SimpleNamespace(cursor=lambda: nullcontext(cur))
-    assert bulk_control_facts.cancel_owned_runs_many(conn, [1, 2], reason="操作员取消") == {1, 2}
+    assert probes.cancel_owned_runs(conn, [1, 2], reason="操作员取消") == {1, 2}
     assert list(saved) == [42]
     assert saved[42]["primary"]["reason_code"] == "user.interrupted"

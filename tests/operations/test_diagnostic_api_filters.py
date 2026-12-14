@@ -1,4 +1,5 @@
 """任务列表移除原因筛选，仍保留结果关键词和详情诊断接口。"""
+from tests.storage_support import internal_diagnostic_probes as probes
 import logging
 import unittest
 from unittest.mock import patch
@@ -60,7 +61,7 @@ class DiagnosticFilterApiTests(unittest.TestCase):
         self.assertIn("diagnostic_state", schemas["OperationRun"]["properties"])
 
     def test_visible_reason_label_is_a_sql_search_alternative(self):
-        where, params = _operation_task_where(result="历史激活未确认")
+        where, params = probes.operation_filter_observation(result="历史激活未确认")
         self.assertTrue(any("diagnostic_check" in expression for expression in where))
         self.assertIn(["twofa_prior_activation_unconfirmed"], params)
 

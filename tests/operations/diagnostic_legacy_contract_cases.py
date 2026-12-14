@@ -1,4 +1,5 @@
 """旧终态诊断的纯函数和游标替身契约。"""
+from tests.storage_support import internal_diagnostic_probes as probes
 from collections import Counter
 from contextlib import nullcontext
 from copy import deepcopy
@@ -116,7 +117,7 @@ def test_legacy_terminal_codes_match_pre_change_samples(task_type, status, error
 
     run = {"id": 2, "progress_stage": stage,
            "progress_steps": {event["stage"]: event["detail"]["step_state"] for event in events}}
-    stage_context = read_legacy_stage_context(_TerminalRead(events), run, summary)
+    stage_context = probes.legacy_stage(_TerminalRead(events), run, summary)
     (category, code, raw), patch_fields = legacy_terminal_error_fields(error, task_type, status, summary, stage_context)
     assert (category, code, patch_fields.get("failure_stage"), patch_fields.get("failure_event_id"),
             patch_fields.get("failure_evidence")) == expected

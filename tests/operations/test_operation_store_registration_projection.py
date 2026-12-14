@@ -1,4 +1,5 @@
 """注册与历史任务的兼容投影。"""
+from tests.storage_support import internal_diagnostic_probes as probes
 import json
 from core import account_task_store, db, operation_task_store
 from core.storage.operations import store as operation
@@ -134,7 +135,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
                 return {"id": 9}
 
         cur = RecordingCursor()
-        operation._lock_existing_projection_queue(cur, 9)
+        probes.lock_projection_queue(cur, 9)
 
         self.assertEqual(1, len(cur.calls))
         self.assertIn("operation_projection_queue", cur.calls[0][0])
