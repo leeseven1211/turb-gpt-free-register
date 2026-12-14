@@ -41,11 +41,14 @@ def main() -> int:
                 if PREFIX + "baseline.json" in paths:
                     previous = trusted / PREFIX / "baseline.json"
                     command.extend(["--trusted-baseline", str(previous)])
-                    if not (root / PREFIX / "baseline.json").exists() and json.loads(previous.read_text())["entries"] == []:
+                    if not (root / PREFIX / "baseline.json").exists():
                         command.append("--strict")
                 else:
                     command.append("--strict")
             else:
+                # 整批迁移已经清零时直接严格检查；没有任何历史宽限。
+                if not (root / PREFIX / "baseline.json").exists():
+                    return subprocess.run([sys.executable, "-B", str(root / ENTRY), "--root", str(root), "--strict"], check=False).returncode
                 # 仅限初次引入：用新检查器扫描 Git 对象中的旧版源码，绝不取工作树作基准。
                 sys.path.insert(0, str(root))
                 from tools.ci.storage_access import EXCLUDED, GENERATED, RUNTIME_ROOTS, SUFFIXES, scan

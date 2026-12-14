@@ -16,8 +16,8 @@ EXCLUDED = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cac
 RUNTIME_ROOTS = {"logs", "data", "backups", ".superpowers"}
 GENERATED = {"frontend/dist", "native/sentinel-rs/target"}
 SUFFIXES = {".py", ".sh", ".bash", ".sql", ".rs", ".yml", ".yaml"}
-PYTHON_HINT = re.compile(r"\b(?:storage|db|\w*_store|psycopg\w*|sqlite3|sqlalchemy|asyncpg|pg8000|conn|connection|cursor|cur|db_conn|where_sql|order_sql|column_sql|table_spec|table_name|__import__|importlib|SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|SAVEPOINT|ROLLBACK)\b|%s", re.I)
-FOREIGN = re.compile(r"\b(?:psycopg\w*|psycopg_pool|sqlite3|sqlalchemy|rusqlite|tokio_postgres)\b|core\.(?:storage|db|record_store|postgres)\b|\b(?:psql|pg_dump|pg_restore)\b")
+PYTHON_HINT = re.compile(r"\b(?:storage|storage_support|test_isolated|db|\w*_store|psycopg\w*|sqlite3|sqlalchemy|asyncpg|pg8000|conn|connection|cursor|cur|db_conn|where_sql|order_sql|column_sql|table_spec|table_name|__import__|importlib|SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|SAVEPOINT|ROLLBACK)\b|%s", re.I)
+FOREIGN = re.compile(r"\b(?:psycopg\w*|psycopg_pool|sqlite3|sqlalchemy|rusqlite|tokio_postgres)\b|core\.(?:storage|storage_support|test_isolated|db|record_store|postgres)\b|\b(?:psql|pg_dump|pg_restore)\b")
 
 
 def scan(root: Path) -> list[Finding]:

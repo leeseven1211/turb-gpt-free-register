@@ -6,11 +6,12 @@ import re
 
 from .contracts import COMPAT, GENERIC, RAW_METHODS, RAW_NAMES, SQL_NAMES, forbidden
 from .model import Finding, fingerprint
+from .flow import Flow
 
-SQL = re.compile(r"\b(?:SELECT\s+.+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|SCHEMA)|ALTER\s+TABLE|DROP\s+(?:TABLE|SCHEMA)|pg_advisory_\w+|SAVEPOINT\s+\w+|ROLLBACK\s+TO)\b|\b[A-Za-z_]\w*\s+(?:=|<>|>=|<=|LIKE|ILIKE)\s*%s", re.I | re.S)
+SQL = re.compile(r"^\s*SELECT\s+(?:[0-9]|true\b|false\b|current_)|\b(?:SELECT\s+.+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|SCHEMA)|ALTER\s+TABLE|DROP\s+(?:TABLE|SCHEMA)|pg_advisory_\w+|SAVEPOINT\s+\w+|ROLLBACK\s+TO)\b|\b[A-Za-z_]\w*\s+(?:=|<>|>=|<=|LIKE|ILIKE)\s*%s", re.I | re.S)
 
 
-class Scanner(ast.NodeVisitor):
+class Scanner(Flow, ast.NodeVisitor):
     def __init__(self, path: str, apis: dict):
         self.path, self.apis = path, apis
         self.aliases: dict[str, str] = {}
@@ -19,6 +20,7 @@ class Scanner(ast.NodeVisitor):
         self.seen: set[tuple] = set()
         self.statements: list[ast.stmt] = []
         self.safe_names: set[str] = set()
+        self.values: dict[str, ast.AST] = {}
 
     def visit(self, node):
         statement = isinstance(node, ast.stmt)
@@ -55,19 +57,23 @@ class Scanner(ast.NodeVisitor):
             if name in {"__import__", "importlib.import_module"} and node.args:
                 if isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                     return node.args[0].value
-                self.add(node, "dynamic-db-access")
+                return "__dynamic_module__"
             return name + "()"
         return ""
 
     def database(self, name: str) -> bool:
         if "()" in name:
             return forbidden(name.replace("()", ""))
-        return forbidden(name) or name.startswith("core.storage.") or any(
+        return name == "tools.test_isolated" or forbidden(name) or name.startswith("core.storage.") or any(
             name == item or name.startswith(item + ".") for item in COMPAT)
 
     def check_symbol(self, node: ast.AST, name: str):
         if "()" in name:
             return
+        test_support = name.startswith("tests.storage_support") or name == "tools.test_isolated._probe_database"
+        startup_probe = self.path == "tools/test_isolated.py" and name == "tests.storage_support.isolated_probe.probe_database"
+        if test_support and not self.path.startswith("tests/") and not startup_probe:
+            self.add(node, "test-storage-in-production")
         if forbidden(name):
             self.add(node, "database-internal")
         elif name.startswith("core.storage."):
@@ -83,7 +89,7 @@ class Scanner(ast.NodeVisitor):
             self.check_symbol(node, alias.name)
 
     def visit_ImportFrom(self, node):
-        module = node.module or ""
+        module = self.absolute_module(node)
         for alias in node.names:
             name = module + "." + alias.name
             self.aliases[alias.asname or alias.name] = name
@@ -95,6 +101,7 @@ class Scanner(ast.NodeVisitor):
         self.functions.append(node.name)
         saved = self.aliases.copy()
         saved_safe = self.safe_names.copy()
+        saved_values = self.values.copy()
         for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
             self.aliases.pop(arg.arg, None)
             if arg.annotation and any(isinstance(item, ast.Name) and item.id in {"dict", "list", "str", "int", "bool"}
@@ -105,6 +112,7 @@ class Scanner(ast.NodeVisitor):
         self.generic_visit(node)
         self.aliases = saved
         self.safe_names = saved_safe
+        self.values = saved_values
         self.functions.pop()
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -118,26 +126,21 @@ class Scanner(ast.NodeVisitor):
         saved = self.aliases.copy()
         for item in node.items:
             name = self.resolve(item.context_expr)
-            raw = forbidden(name.replace("()", "")) or any(
+            raw = self.raw_factory(name) or any(
                 part in RAW_NAMES for part in name.replace("()", "").split("."))
             if isinstance(item.optional_vars, ast.Name) and raw:
                 self.aliases[item.optional_vars.id] = "psycopg.raw_handle"
+                self.safe_names.discard(item.optional_vars.id)
         self.generic_visit(node)
         self.aliases = saved
 
     visit_AsyncWith = visit_With
 
     def visit_Assign(self, node):
-        resolved = self.resolve(node.value)
         for target in node.targets:
-            if isinstance(target, ast.Name):
-                plain = isinstance(node.value, (ast.Dict, ast.List, ast.Set, ast.Constant)) or resolved.rstrip("()") in {"dict", "list", "str", "int", "bool"}
-                if plain:
-                    self.safe_names.add(target.id)
-                raw = any(part in RAW_NAMES for part in resolved.replace("()", "").split("."))
-                self.aliases[target.id] = "psycopg.raw_handle" if raw else resolved
-                if target.id in SQL_NAMES:
-                    self.add(node, "sql-capability")
+            self.assigned(target, node.value)
+            if isinstance(target, ast.Name) and target.id in SQL_NAMES:
+                self.add(node, "sql-capability")
         self.generic_visit(node)
 
     def visit_Name(self, node):
@@ -148,7 +151,7 @@ class Scanner(ast.NodeVisitor):
 
     def visit_AnnAssign(self, node):
         if isinstance(node.target, ast.Name) and node.value is not None:
-            self.aliases[node.target.id] = self.resolve(node.value)
+            self.assigned(node.target, node.value)
         self.generic_visit(node)
 
     def visit_Attribute(self, node):
@@ -156,13 +159,19 @@ class Scanner(ast.NodeVisitor):
         self.check_symbol(node, name)
         if node.attr in RAW_METHODS:
             base = self.resolve(node.value)
-            if self.database(base) or any(part in RAW_NAMES for part in base.replace("()", "").split(".")):
+            if self.database(base) or "__dynamic_module__" in base or any(part in RAW_NAMES for part in base.replace("()", "").split(".")):
+                if isinstance(node.value, ast.Name) and node.value.id in self.safe_names:
+                    return
                 self.add(node, "raw-db-handle")
         self.generic_visit(node)
 
     def visit_Call(self, node):
         name = self.resolve(node.func)
         self.check_symbol(node, name)
+        if any(name.startswith(item + ".") for item in COMPAT):
+            self.add(node, "compatibility-api")
+        if "__dynamic_module__" in name and name.split(".")[-1] in {*RAW_METHODS, "connect", "Session", "Connection", "create_engine"}:
+            self.add(node, "dynamic-db-access")
         if name in {"__import__", "importlib.import_module"}:
             self.check_symbol(node, self.resolve(node))
         if name == "getattr" and node.args and self.database(self.resolve(node.args[0])):
@@ -170,28 +179,16 @@ class Scanner(ast.NodeVisitor):
         for keyword in node.keywords:
             if keyword.arg in SQL_NAMES or keyword.arg in {"where", "order_by", "columns", "table"} and self.database(name):
                 self.add(keyword.value, "sql-capability")
-            if keyword.arg in RAW_NAMES and not isinstance(keyword.value, (ast.Constant, ast.Dict, ast.List)) and not (
+            if keyword.arg in RAW_NAMES and (self.is_raw(keyword.value) or self.database(name)) and not isinstance(keyword.value, (ast.Constant, ast.Dict, ast.List)) and not (
                     isinstance(keyword.value, ast.Name) and keyword.value.id in self.safe_names):
                 self.add(keyword.value, "raw-db-handle")
         if name.split(".")[-1] in {"connect", "Connection", "Session", "create_engine", "sessionmaker"} and self.database(name):
             self.add(node, "raw-db-handle")
         if name not in {"dict", "list", "str", "int", "bool", "isinstance", "getattr", "hasattr", "len", "type"} and any(
-                isinstance(arg, ast.Name) and arg.id in RAW_NAMES and arg.id not in self.safe_names for arg in node.args):
+                self.is_raw(arg) for arg in node.args):
             self.add(node, "raw-db-handle")
         if name.split(".")[-1] in {"run", "Popen", "check_output", "check_call", "exec", "eval", "run_python", "_remote_python"}:
-            for argument in node.args:
-                for child_node in ast.walk(argument):
-                    if not isinstance(child_node, ast.Constant) or not isinstance(child_node.value, str):
-                        continue
-                    if re.search(r"(?:from|import)\s+(?:psycopg\w*|sqlite3|sqlalchemy|core\.storage\.(?:records|postgres))\b", child_node.value):
-                        self.add(child_node, "embedded-database")
-                    try:
-                        child = Scanner(self.path, self.apis)
-                        child.functions = [*self.functions, "<embedded>"]
-                        child.visit(ast.parse(child_node.value))
-                    except (SyntaxError, RecursionError):
-                        continue
-                    self.findings.extend(Finding(self.path, child_node.lineno, f.function, f.rule, f.fingerprint) for f in child.findings)
+            self.embed(node)
         self.generic_visit(node)
 
     def visit_Return(self, node):

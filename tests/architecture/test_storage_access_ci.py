@@ -77,7 +77,7 @@ def test_invalid_trusted_ref_and_missing_current_baseline_fail(tmp_path):
     root, base = repository(tmp_path)
     assert run(root, "0" * 40).returncode != 0
     (root / BASELINE).unlink()
-    assert run(root, base).returncode != 0
+    assert run(root, base).returncode == 1
 
 
 def test_final_empty_trusted_baseline_can_be_removed(tmp_path):

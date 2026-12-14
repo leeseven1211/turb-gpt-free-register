@@ -39,7 +39,7 @@ def write(root, text, name="core/service.py"):
     ("def callback(cursor):\n return cursor.execute('SELECT 1')", "raw-db-handle"),
     ("def run(conn):\n return repository.save('value', conn=conn)", "raw-db-handle"),
     ("import importlib as lib\nlib.import_module('psycopg').connect()", "database-internal"),
-    ("import importlib\nimportlib.import_module(selected)", "dynamic-db-access"),
+    ("import importlib\nimportlib.import_module(selected).connect()", "dynamic-db-access"),
     ("from core.storage import records\nf = records.list_rows\nf('accounts')", "generic-table-access"),
     ("from core.storage import records\ngetattr(records, selected)()", "dynamic-db-access"),
     ("from core.storage import records\ngetattr(records, 'list_rows')('accounts')", "generic-table-access"),

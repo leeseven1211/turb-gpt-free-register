@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.ci.storage_access import scan
+from tools.ci.storage_access.api_catalog import CatalogError
 from tools.ci.storage_access.model import compare, diagnostic, payload, read_baseline
 
 
@@ -41,6 +42,9 @@ def main() -> int:
             return 1
         print(f"存储边界通过：历史命中 {sum(Counter(item.key() for item in findings).values())} 条")
         return 0
+    except CatalogError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     except (OSError, ValueError, KeyError, TypeError, SyntaxError) as exc:
         print(f"存储边界失败：{type(exc).__name__}；请核对基线文件和版本", file=sys.stderr)
         return 2

@@ -34,7 +34,10 @@ jobs:
       - id: storage
         name: 无条件检查存储边界
         env:
-          TRUSTED_REF: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           python - <<'PYGUARD'
           import os
@@ -43,8 +46,12 @@ jobs:
           import sys
           import tempfile
 
+          event = os.environ["EVENT_NAME"]
+          candidate = os.environ.get("BASE_SHA", "") if event == "pull_request" else os.environ.get("BEFORE_SHA", "")
+          if event == "workflow_dispatch" or not candidate or set(candidate) == {"0"}:
+              candidate = "refs/remotes/origin/" + os.environ["DEFAULT_BRANCH"]
           ref = subprocess.run(
-              ["git", "rev-parse", "--verify", os.environ["TRUSTED_REF"] + "^{commit}"],
+              ["git", "rev-parse", "--verify", candidate + "^{commit}"],
               check=True, capture_output=True, text=True,
           ).stdout.strip()
           historical = subprocess.run(
