@@ -9,6 +9,9 @@ from tests.storage_support.isolation import require_isolated
 
 def create_runtime_task(**parameters):
     require_isolated()
+    allowed = {'task_type', 'account_id', 'email', 'source_system', 'source_id', 'data'}
+    if parameters.keys() - allowed:
+        raise TypeError('任务夹具不接受额外参数')
     return store.create_runtime_task(**parameters)
 
 
@@ -60,8 +63,10 @@ def recover_interrupted_live_checks(*, excluded_account_ids):
     return db.recover_interrupted_live_checks(excluded_account_ids=excluded_account_ids)
 
 
-def recover_interrupted_registration_jobs(**conditions):
+def recover_interrupted_registration_jobs(*, excluded_account_ids, excluded_source_ids):
     require_isolated()
     from core import db
     with patch.object(db, "_sync_operation_job"):
-        return db.recover_interrupted_registration_jobs(**conditions)
+        return db.recover_interrupted_registration_jobs(
+            excluded_account_ids=excluded_account_ids, excluded_source_ids=excluded_source_ids,
+        )

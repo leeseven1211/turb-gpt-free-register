@@ -11,6 +11,8 @@ class ConfigTransaction:
 
     def write_values(self, values, **options):
         require_isolated()
+        if options.keys() - {'activate', 'source'}:
+            raise TypeError('配置事务不接受额外参数')
         return store.write_values(values, conn=self.__connection, **options)
 
     def read_values(self, *, keys=None):
