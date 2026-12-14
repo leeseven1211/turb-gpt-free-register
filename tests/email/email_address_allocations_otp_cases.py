@@ -1,8 +1,10 @@
 """邮箱 Otp 用例；由原测试类组合以保持公开节点身份。"""
 from concurrent.futures import ThreadPoolExecutor
-from core.storage import records as record_store
+
 from core.storage.email import address_allocations as allocations
 
+
+from tests.storage_support import email_lifecycle
 
 class EmailOtpRequestOtpCases:
     def test_complete_address_isolation_and_cross_process_style_contention(self):
@@ -29,7 +31,7 @@ class EmailOtpRequestOtpCases:
         allocations.record_otp_candidate(original["id"], message_key="inbox:uidvalidity:123", evidence={"recipient_exact": True}, **credentials)
         allocations.record_otp_submission(original["id"], submission_state="result_unknown", **credentials)
         self.expire(original)
-        record_store.reset_ready()
+        email_lifecycle.reset_records()
         restored = self.acquire(challenge_id="original-session", new_generation=False)
         self.assertEqual(restored["id"], original["id"])
         self.assertGreater(restored["fence"], original["fence"])

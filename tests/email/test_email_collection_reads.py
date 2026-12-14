@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from flask import Flask
 
-from core.storage import records as store
+
 from tests.support_pg import PostgresTestCase
 from webui.routes.email_pool import create_email_pool_blueprint
 from tests.storage_support import other_records
@@ -13,9 +13,11 @@ from tests.storage_support import email_queries, email_secret_reads
 from tests.storage_support.email_secret_reads import _CursorCounter as CursorCounter
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailCollectionReadsTests(PostgresTestCase):
     def setUp(self):
-        store.init()
+        email_lifecycle.initialize_records()
         app = Flask(__name__)
         app.register_blueprint(create_email_pool_blueprint(SimpleNamespace(logger=logging.getLogger('test'))))
         self.client = app.test_client()

@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
-from core.storage import records as record_store
+
 from tests.support_pg import PostgresTestCase
 from tests.email.butler_manual_import_contract_cases import ButlerManualImportContractCases
 from tests.email.butler_manual_import_cancellation_cases import ButlerManualImportCancellationCases
@@ -17,6 +17,8 @@ from tests.email.butler_manual_import_recovery_cases import ButlerManualImportRe
 from tests.email.butler_manual_import_identity_cases import ButlerManualImportIdentityCases
 from tests.storage_support import email_import_fixtures
 
+
+from tests.storage_support import email_lifecycle
 
 class ButlerManualImportTests(ButlerManualImportContractCases, ButlerManualImportCancellationCases, ButlerManualImportRecoveryCases, ButlerManualImportIdentityCases, PostgresTestCase):
     def setUp(self):
@@ -33,7 +35,7 @@ class ButlerManualImportTests(ButlerManualImportContractCases, ButlerManualImpor
         policy = policy_values({})
         policy.update(GLOBAL_TASK_WORKERS=4, EMAIL_IMPORT_WORKERS=4)
         runtime_config.write_values({key: str(value) for key, value in policy.items()}, activate=True, source='test')
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.lock = threading.Lock()
         self.calls, self.intents = [], {}
         self.addresses = ['parent@icloud.com', 'parent+child@icloud.com']

@@ -2,7 +2,7 @@
 from unittest.mock import patch
 from config import email as cfg
 from core.email import derivation as service
-from core.storage import records as record_store
+
 from core.storage.email import address_allocations as store
 from tests.storage_support.legacy_email_derivation import allocate_legacy_outlook, forbid_outlook_profile
 from tests.storage_support.legacy_email_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
@@ -11,13 +11,15 @@ from tests.storage_support import email_queries
 from tests.storage_support import email_collection_transactions as transactions, email_import_fixtures
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailDerivationInventoryMigrationCases:
     def test_legacy_not_null_columns_are_migrated_without_touching_bound_rows(self):
         legacy = allocate_legacy_outlook(acquisition_id="legacy", owner_kind="registration_root",
             owner_id="legacy")
         transactions.make_old_allocation_columns_not_null()
-        record_store.reset_ready()
-        record_store.init()
+        email_lifecycle.reset_records()
+        email_lifecycle.initialize_records()
         self.assertEqual(len(self.seed_stock(1)), 1)
         self.assertEqual(store.find_allocation(acquisition_id="legacy")["id"], legacy["id"])
         self.assertEqual(store.find_allocation(acquisition_id="legacy")["state"], "reserved")

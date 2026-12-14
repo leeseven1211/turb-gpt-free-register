@@ -1,7 +1,7 @@
 """本地导入的 SQL 数量按分块增长，跨来源和原服务事实不可绕过。"""
 from unittest.mock import patch
 
-from core.storage import records as store
+
 from core.storage.email import local_imports
 from core.email.email_butler import service_facts
 from tests.support_pg import PostgresTestCase
@@ -11,9 +11,11 @@ from tests.storage_support import email_queries
 from tests.storage_support import email_collection_transactions as transactions
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailCollectionImportsTests(PostgresTestCase):
     def setUp(self):
-        store.init()
+        email_lifecycle.initialize_records()
         self.consumer = patch('core.email.email_butler.inventory_handoff._consumer_instance', return_value='fixture-instance')
         self.consumer.start()
         self.addCleanup(self.consumer.stop)

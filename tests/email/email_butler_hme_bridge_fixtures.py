@@ -9,7 +9,7 @@ from core.email.email_butler import client as butler
 from core.email import derivation as email_derivation, provider as email_provider
 from core.email import forward_imap as imap
 from core.email.icloud_hide import client as hme
-from core.storage import records as record_store
+
 from core.storage.email import address_allocations as allocations
 from tests.support_pg import PostgresTestCase
 

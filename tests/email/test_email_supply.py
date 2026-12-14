@@ -2,16 +2,18 @@
 from unittest.mock import patch
 
 from config import email as cfg
-from core.storage import records as record_store
+
 from core.email.supply import email_supply_summary
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import other_records
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailSupplyTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.app = create_app(auth_code='test-auth')
         self.client = self.app.test_client()
         self.client.environ_base['HTTP_X_AUTH_CODE'] = 'test-auth'

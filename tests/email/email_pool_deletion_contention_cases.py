@@ -4,12 +4,14 @@ import os
 from threading import Event
 from unittest.mock import patch
 from core.email.email_butler import service_facts as sync
-from core.storage import records as store
+
 from core.storage.email import local_imports
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 from tests.storage_support import email_collection_transactions as transactions
 
+
+from tests.storage_support import email_lock_observations
 
 class EmailPoolDeletionContentionCases:
     def test_pending_return_rechecks_late_usage_unknown_attempt_and_true_success(self):
@@ -57,22 +59,16 @@ class EmailPoolDeletionContentionCases:
     def test_delete_rechecks_success_committed_while_waiting_for_address_lock(self):
         row = self.row()
         success_ready, commit_success, delete_waiting = Event(), Event(), Event()
-        original_lock = store.advisory_xact_lock
 
         def save_success():
             transactions.commit_account_under_address_lock(
                 row['email'], success_ready, commit_success, self.assertTrue)
 
-        def observed_lock(conn, key):
-            if key == 'registered-account:' + row['email']:
-                delete_waiting.set()
-            return original_lock(conn, key)
-
         with ThreadPoolExecutor(2) as workers:
             success = workers.submit(save_success)
             try:
                 self.assertTrue(success_ready.wait(5))
-                with patch.object(store, 'advisory_xact_lock', side_effect=observed_lock):
+                with email_lock_observations.observed_delete_lock(row['email'], delete_waiting):
                     deletion = workers.submit(local_imports.delete_butler_email, row['email'])
                     self.assertTrue(delete_waiting.wait(5))
                     commit_success.set()

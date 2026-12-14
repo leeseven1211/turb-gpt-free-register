@@ -8,15 +8,17 @@ import tempfile
 from unittest.mock import patch
 
 from config import email as cfg
-from core import db
+
 from core.email import derivation as service, provider as email_provider
-from core.storage import records as record_store
+
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support.legacy_email_derivation import seed_legacy_inventory
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 
+
+from tests.storage_support import email_business_actions
 
 class EmailDerivationIntegrationTests(PostgresTestCase):
     def setUp(self):
@@ -63,7 +65,7 @@ class EmailDerivationIntegrationTests(PostgresTestCase):
                 service.generate_inventory("icloud_hide", 1, "integration-more")
         self.assertEqual(email_queries.count_email_address_allocations(), 3)
         self.assertEqual(self.acquire(1), first[0])
-        self.assertEqual(db.get_icloud_hide_email_by_email("parent@icloud.com")["status"], "used")
+        self.assertEqual(email_business_actions.get_icloud_hide_email_by_email("parent@icloud.com")["status"], "used")
 
     def test_disabled_generation_keeps_original_acquisition_and_recovery(self):
         address = self.acquire()
@@ -83,12 +85,12 @@ class EmailDerivationIntegrationTests(PostgresTestCase):
         email_provider.mark_email_permanently_unusable(address, source="icloud_hide")
         self.assertEqual(service.find_binding(address)["state"], "retired")
         self.assertEqual(service.find_binding(sibling)["state"], "reserved")
-        self.assertEqual(db.get_icloud_hide_email_by_email("parent@icloud.com")["status"], "used")
+        self.assertEqual(email_business_actions.get_icloud_hide_email_by_email("parent@icloud.com")["status"], "used")
 
     def test_account_writeback_updates_same_allocation(self):
         address = self.acquire()
-        account_id = db.insert_account(email=address, access_token="test-account-token", email_source="icloud_hide")
-        account = db.get_account_by_email(address)
+        account_id = email_business_actions.insert_account(email=address, access_token="test-account-token", email_source="icloud_hide")
+        account = email_business_actions.get_account_by_email(address)
         binding = service.find_binding(address)
         self.assertEqual(account["email_address_id"], binding["id"])
         self.assertEqual(binding["state"], "used")
@@ -99,13 +101,13 @@ class EmailDerivationIntegrationTests(PostgresTestCase):
         address = self.acquire()
         with patch.object(store, "mark_allocation_state", side_effect=RuntimeError("模拟绑定写回失败")):
             with self.assertRaisesRegex(RuntimeError, "模拟"):
-                db.insert_account(email=address, access_token="test-account-token", email_source="icloud_hide")
-        self.assertIsNone(db.get_account_by_email(address))
+                email_business_actions.insert_account(email=address, access_token="test-account-token", email_source="icloud_hide")
+        self.assertIsNone(email_business_actions.get_account_by_email(address))
         self.assertEqual(service.find_binding(address)["state"], "reserved")
 
     def test_parent_deletion_archives_credentials_without_removing_recovery(self):
         address = self.acquire()
-        self.assertTrue(db.delete_icloud_hide_email("parent@icloud.com"))
+        self.assertTrue(email_business_actions.delete_icloud_hide_email("parent@icloud.com"))
         parent = store.get_parent("icloud_hide", self.parent_id)
         self.assertTrue(parent["archived"])
         self.assertFalse(parent["derivation_policy"]["enabled"])
@@ -115,12 +117,12 @@ class EmailDerivationIntegrationTests(PostgresTestCase):
 
     def test_child_cannot_be_reimported_as_a_second_direct_resource(self):
         address = self.acquire()
-        self.assertEqual(db.import_outlook_accounts([{
+        self.assertEqual(email_business_actions.import_outlook_accounts([{
             "email": address, "password": "p", "client_id": "c", "refresh_token": "r",
         }]), (0, 1))
-        self.assertEqual(db.import_generic_api_emails([{"email": address, "code_url": "https://example.test/code"}]), (0, 1))
-        self.assertIsNone(db.get_outlook_by_email(address))
-        self.assertIsNone(db.get_generic_api_email_by_email(address))
+        self.assertEqual(email_business_actions.import_generic_api_emails([{"email": address, "code_url": "https://example.test/code"}]), (0, 1))
+        self.assertIsNone(email_business_actions.get_outlook_by_email(address))
+        self.assertIsNone(email_business_actions.get_generic_api_email_by_email(address))
 
     def test_child_uses_original_inbox_even_after_global_mailbox_changes(self):
         address = self.acquire()

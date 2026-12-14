@@ -6,7 +6,7 @@ from unittest.mock import patch
 import os
 import threading
 
-from core.storage import postgres as postgres_store, records as record_store
+
 from core.storage.email import address_allocations as allocations
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import email_inventory_fixtures
@@ -15,9 +15,13 @@ from tests.storage_support import other_records
 from tests.storage_support import email_queries
 
 
+from tests.storage_support import email_business_actions, email_lifecycle
+
+from tests.storage_support import email_lock_observations
+
 class EmailAddressAllocationTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.profile = allocations.create_inbox_profile(
             inbox_key="test-inbox", connector="forward_imap", credential_ref="env:TEST_PROFILE_PASSWORD",
             inbox_locator={"host": "imap.example.test", "username": "inbox@example.test"},
@@ -58,7 +62,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
         with ThreadPoolExecutor(max_workers=6) as executor:
             rows = list(executor.map(lambda _: self.allocate("same-root"), range(6)))
         self.assertEqual(len({row["id"] for row in rows}), 1)
-        record_store.reset_ready()
+        email_lifecycle.reset_records()
         self.assertEqual(self.allocate("same-root")["id"], rows[0]["id"])
         self.assertEqual(allocations.allocation_summary()["total"], 1)
 
@@ -127,13 +131,13 @@ class EmailAddressAllocationTests(PostgresTestCase):
         claims = email_queries.all_registration_batch_email_claims()
         self.assertEqual(claims[0]["email"], row["address"])
         from core import db
-        self.assertTrue(db.claim_registration_batch_email("test-batch", row["address"], job_id=job_id))
+        self.assertTrue(email_business_actions.claim_registration_batch_email("test-batch", row["address"], job_id=job_id))
         other_job = other_records.create_registration_job( {"job_uuid": "other-job", "batch_id": "test-batch", "status": "queued"})
-        self.assertFalse(db.claim_registration_batch_email("test-batch", row["address"], job_id=other_job))
+        self.assertFalse(email_business_actions.claim_registration_batch_email("test-batch", row["address"], job_id=other_job))
 
     def test_attempt_binding_uses_same_connection(self):
         from core.storage import registration
-        registration.init()
+        email_lifecycle.initialize_registration()
         job_id = other_records.create_registration_job( {"job_uuid": "attempt-job", "status": "queued"})
         attempt = registration.ensure_attempt_for_job(job_id)
         row = self.allocate("attempt-root", job_id=job_id, attempt_id=attempt["id"])
@@ -157,10 +161,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
     def test_profile_factory_is_lazy_and_uses_locked_parent(self):
         outlook_id = other_records.create_outlook_mailbox( {"email": "outlook@example.test", "status": "used", "client_id": "test-client", "refresh_token": "test-refresh"})
         invoked = []
-        def factory(parent, conn):
-            invoked.append(parent["id"])
-            return allocations.create_inbox_profile(inbox_key=f"outlook:{parent['id']}", connector="outlook",
-                credential_ref=f"pool:outlook:{parent['id']}", inbox_locator={"parent_id": parent["id"]}, conn=conn)
+        factory = email_lock_observations.outlook_profile_factory(invoked)
         row = allocations.allocate_address(source="outlook", acquisition_id="outlook-root", owner_kind="registration_root",
             owner_id="outlook-root", profile_factory=factory)
         self.assertEqual(invoked, [outlook_id])
@@ -183,20 +184,12 @@ class EmailAddressAllocationTests(PostgresTestCase):
     def test_deletion_and_first_derivation_cannot_leave_orphaned_child(self):
         from core import db
         before_delete, release_delete, allocation_done = threading.Event(), threading.Event(), threading.Event()
-        original_patch = record_store.patch_row
-        def paused_delete(spec, row_id, changes, **kwargs):
-            if spec is not record_store.ICLOUD_HIDE_POOL or row_id != self.parent_id or changes.get("status") != "tombstone":
-                return original_patch(spec, row_id, changes, **kwargs)
-            before_delete.set()
-            if not release_delete.wait(5):
-                raise RuntimeError("测试删除等待超时")
-            return original_patch(spec, row_id, changes, **kwargs)
         def allocate_while_deleting():
             try:
                 return self.allocate("racing-delete")
             finally:
                 allocation_done.set()
-        with patch.object(record_store, "patch_row", side_effect=paused_delete), ThreadPoolExecutor(max_workers=2) as executor:
+        with email_lock_observations.paused_icloud_delete(self.parent_id, before_delete, release_delete), ThreadPoolExecutor(max_workers=2) as executor:
             deleting = executor.submit(db.delete_icloud_hide_email, "parent@icloud.test")
             self.assertTrue(before_delete.wait(5))
             allocating = executor.submit(allocate_while_deleting)
@@ -216,7 +209,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
             "email": "PARENT@icloud.test", "status": "used", "account_id": "test-apple",
         })
         child = self.allocate("case-duplicate", parent_id=duplicate_id)
-        self.assertTrue(db.delete_icloud_hide_email("parent@icloud.test"))
+        self.assertTrue(email_business_actions.delete_icloud_hide_email("parent@icloud.test"))
         self.assertEqual(allocations.get_parent("icloud_hide", self.parent_id)["status"], "tombstone")
         self.assertTrue(allocations.get_parent("icloud_hide", self.parent_id)["pool_deleted_at"])
         preserved = allocations.get_parent("icloud_hide", duplicate_id)
@@ -237,7 +230,7 @@ class EmailAddressAllocationTests(PostgresTestCase):
 
 class EmailOtpRequestTests(EmailOtpRequestOtpCases, PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.address = "parent+abcdef@icloud.test"
 
     def acquire(self, owner="root-1", **kwargs):

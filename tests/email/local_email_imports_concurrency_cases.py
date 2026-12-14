@@ -4,42 +4,19 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, current_thread
 from unittest.mock import patch
 from core import db
-from core.storage import records as record_store
+
 from tests.storage_support import email_queries
 
 
+from tests.storage_support import email_lock_observations
+
 class LocalEmailImportsConcurrencyCases:
     def test_parallel_imports_cannot_create_two_local_resources_for_one_address(self):
-        first_locked, second_attempted, second_locked = Event(), Event(), Event()
-        first_keys, seen_threads = {}, set()
-        original_lock = record_store.advisory_xact_lock
-
-        def coordinated_lock(conn, key):
-            thread = current_thread().name
-            if not key.startswith('registered-account:') or thread in seen_threads:
-                return original_lock(conn, key)
-            seen_threads.add(thread)
-            if thread.startswith('import-outlook'):
-                first_keys['outlook'] = key
-                original_lock(conn, key)
-                first_locked.set()
-                if not second_attempted.wait(5):
-                    raise AssertionError('second importer did not request its first address')
-                if first_keys['generic'] != key and not second_locked.wait(5):
-                    raise AssertionError('second importer did not lock its different first address')
-                return
-            first_keys['generic'] = key
-            if not first_locked.wait(5):
-                raise AssertionError('first importer did not lock its first address')
-            second_attempted.set()
-            original_lock(conn, key)
-            second_locked.set()
-
         outlook = [{'email': email, 'password': 'p', 'client_id': 'c', 'refresh_token': 'r'}
                    for email in ('one@example.test', 'two@example.test')]
         generic = [{'email': email, 'code_url': 'https://code.example.test'}
                    for email in ('two@example.test', 'one@example.test')]
-        with patch.object(record_store, 'advisory_xact_lock', side_effect=coordinated_lock), ThreadPoolExecutor(
+        with email_lock_observations.parallel_import_address_locks(), ThreadPoolExecutor(
                 1, thread_name_prefix='import-outlook') as outlook_pool, ThreadPoolExecutor(
                 1, thread_name_prefix='import-generic') as generic_pool:
             first = outlook_pool.submit(db.import_outlook_accounts, outlook)
@@ -60,27 +37,9 @@ class LocalEmailImportsConcurrencyCases:
                 inventory.claim('email_butler', owner_kind='test', owner_id=operation,
                                 acquisition_id='locking:' + operation)
                 admin_has_row, outcome_needs_row = Event(), Event()
-                original_lock, original_get = record_store.advisory_xact_lock, record_store.get_row
-
-                def coordinated_lock(conn, key):
-                    if current_thread().name.startswith('inventory-admin') and key == 'registered-account:' + address:
-                        # The admin already owns the pool row. Let the outcome
-                        # reach that row before either operation proceeds.
-                        admin_has_row.set()
-                        if not outcome_needs_row.wait(5):
-                            raise AssertionError('outcome did not reach the pool row')
-                    return original_lock(conn, key)
-
-                def coordinated_get(table, row_id, **kwargs):
-                    if (current_thread().name.startswith('inventory-outcome')
-                            and table == record_store.EMAIL_BUTLER_POOL and kwargs.get('for_update')):
-                        outcome_needs_row.set()
-                    return original_get(table, row_id, **kwargs)
-
                 mutation = (lambda: local_email_imports.set_butler_status(address, status='failed')) if operation == 'status' else (
                     lambda: local_email_imports.delete_butler_email(address))
-                with patch.object(record_store, 'advisory_xact_lock', side_effect=coordinated_lock), patch.object(
-                        record_store, 'get_row', side_effect=coordinated_get), ThreadPoolExecutor(
+                with email_lock_observations.competing_admin_and_outcome(address, admin_has_row, outcome_needs_row), ThreadPoolExecutor(
                         1, thread_name_prefix='inventory-admin') as admin_pool, ThreadPoolExecutor(
                         1, thread_name_prefix='inventory-outcome') as outcome_pool:
                     admin = admin_pool.submit(mutation)

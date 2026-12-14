@@ -7,7 +7,7 @@ import threading
 from unittest.mock import patch
 
 from core.email.email_butler import lease_bindings as bindings, v2
-from core.storage import records
+
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import email_queries
 from tests.storage_support import email_import_fixtures
@@ -16,6 +16,8 @@ BASE = 'https://butler.example/v2'
 ADDRESS = 'parent+original@example.test'
 CLIENT = 'client-original'
 
+
+from tests.storage_support import email_lifecycle
 
 def lease(**changes):
     return {'id': 'lse_original', 'email': ADDRESS, 'service': 'openai', 'provider': 'icloud_hme',
@@ -26,7 +28,7 @@ def lease(**changes):
 class ButlerV2BindingsTests(PostgresTestCase):
     def setUp(self):
         super().setUp()
-        records.init()
+        email_lifecycle.initialize_records()
         self.remote = [lease()]
         self.client = CLIENT
         self.me = patch.object(v2, 'me', side_effect=lambda **_kwargs: {'client_id': self.client}).start()

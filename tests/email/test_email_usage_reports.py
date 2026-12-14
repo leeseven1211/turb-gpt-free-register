@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from core.email.email_butler import client as butler
-from core.storage import postgres as postgres_store, records as record_store
+
 from core.email.icloud_hide import client as hme
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
@@ -18,9 +18,11 @@ from tests.storage_support import email_queries
 ADDRESS = "usage-fixture@icloud.com"
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailUsageReportsTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.env = patch.dict(os.environ, {"USAGE_FIXTURE_KEY": "fixture-only"})
         self.env.start()
         self.addCleanup(self.env.stop)

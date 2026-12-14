@@ -1,14 +1,16 @@
 """本地删除保护的原因只描述现存账号，不受历史成功污染。"""
-from core.storage import records as store, registration
+
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records, email_protection_facts as protection_facts
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailOwnershipProtectionTests(PostgresTestCase):
     def setUp(self):
-        store.init()
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.initialize_records()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
 
     def test_history_does_not_turn_current_candidate_into_confirmed_account(self):
         address = "candidate-with-history@example.test"

@@ -2,15 +2,21 @@
 import uuid
 from unittest.mock import patch
 
-from core.storage import admin_repository as repo, postgres as pg, records as store, registration
+
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import email_ownership_listing_facts as db_facts
 
 
+from tests.storage_support import email_lifecycle
+
+from tests.storage_support import email_observations
+
+from tests.storage_support import email_admin_reads
+
 class EmailOwnershipListingTests(PostgresTestCase):
     def setUp(self):
-        store.init()
+        email_lifecycle.initialize_records()
 
     def pool(self, address, **fields):
         return other_records.create_outlook_mailbox( {
@@ -18,11 +24,11 @@ class EmailOwnershipListingTests(PostgresTestCase):
         })
 
     def listing(self, **filters):
-        return repo.list_email_pool(repo.PageRequest(page=1, page_size=50, filters=filters))
+        return email_admin_reads.list_pool(page=1, page_size=50, filters=filters)
 
     def facts(self):
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
 
     def attempt(self, email, snapshot, account_id=None, checkpoint="completed"):
         return db_facts.attempt_facts(account_id, checkpoint, email, snapshot)
@@ -134,22 +140,14 @@ class EmailOwnershipListingTests(PostgresTestCase):
         self.assertEqual([new], [r["email"] for r in self.listing(usage="account_deleted")["items"]])
 
     def test_page_size_does_not_add_per_address_queries(self):
-        from psycopg import Cursor
 
         self.facts()
         for number in range(20):
             self.pool(f"query-budget-{number}@example.test")
         counts = []
-        execute = Cursor.execute
         for page_size in (1, 20):
-            queries = []
-
-            def measured(cursor, query, params=None, **kwargs):
-                queries.append(str(query))
-                return execute(cursor, query, params, **kwargs)
-
-            with patch.object(Cursor, "execute", measured):
-                result = repo.list_email_pool(repo.PageRequest(page=1, page_size=page_size))
+            with email_observations.queries() as queries:
+                result = email_admin_reads.list_pool(page=1, page_size=page_size)
             self.assertEqual(page_size, len(result["items"]))
             self.assertLessEqual(len(queries), 5)
             counts.append(len(queries))

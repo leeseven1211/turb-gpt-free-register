@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 
-from core import db
-from core.storage import admin_repository, records as store, registration
+
 from core.storage.email import bulk_mutations, local_imports
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
@@ -14,11 +13,15 @@ from tests.storage_support import email_ownership_backend_facts as db_facts
 from tests.storage_support import email_queries, email_inventory_fixtures
 
 
+from tests.storage_support import email_business_actions, email_lifecycle
+
+from tests.storage_support import email_admin_reads
+
 class EmailOwnershipBackendTests(PostgresTestCase):
     def setUp(self):
-        store.init()
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.initialize_records()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
 
     def pool(self, email, *, source="outlook", status="used", **fields):
         row_id = email_inventory_fixtures.create_mailbox(source, {
@@ -36,9 +39,7 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         account_id = other_records.create_account( {"email": "other@example.test"})
         row = self.pool("owned@example.test", registered_account_id=account_id)
 
-        result = admin_repository.list_email_pool(
-            admin_repository.PageRequest(page=1, page_size=20, filters={"source": "outlook"})
-        )
+        result = email_admin_reads.list_pool(page=1, page_size=20, filters={"source": "outlook"})
         item = next(item for item in result["items"] if item["email"] == row["email"])
 
         self.assertIsNone(item["registered_account_id"])
@@ -54,9 +55,7 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         })
         self.attempt(email=new["email"], snapshot=old["email"], account_id=account_id, checkpoint="completed")
 
-        result = admin_repository.list_email_pool(
-            admin_repository.PageRequest(page=1, page_size=20, filters={"source": "outlook"})
-        )
+        result = email_admin_reads.list_pool(page=1, page_size=20, filters={"source": "outlook"})
         items = {item["email"]: item for item in result["items"]}
 
         self.assertEqual("used_unbound", items[old["email"]]["usage_state"])
@@ -69,8 +68,8 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         other_records.update_outlook_mailbox( candidate["id"], {"registered_account_id": candidate_account})
 
         self.assertFalse(local_imports.delete_butler_email(candidate["email"]))
-        self.assertFalse(db.delete_pool_emails("outlook", [candidate["email"]])["deleted"])
-        skipped = db.delete_pool_emails("outlook", [candidate["email"]])["skipped"]
+        self.assertFalse(email_business_actions.delete_pool_emails("outlook", [candidate["email"]])["deleted"])
+        skipped = email_business_actions.delete_pool_emails("outlook", [candidate["email"]])["skipped"]
         self.assertEqual("email_account_linked", skipped[0]["reason_code"])
         bulk = bulk_mutations.delete_many([f"outlook:{candidate['email']}"])
         self.assertEqual("email_account_linked", bulk[0].reason_code)
@@ -84,7 +83,7 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         })
         self.attempt(email=completed["email"], snapshot=completed["email"],
                      account_id=completed_account, checkpoint="completed")
-        self.assertTrue(db.delete_account(acc_id=completed_account))
+        self.assertTrue(email_business_actions.delete_account(acc_id=completed_account))
         self.assertTrue(local_imports.delete_butler_email(completed["email"]))
         self.assertEqual("tombstone", other_records.snapshot_butler_mailbox(
              completed["id"]

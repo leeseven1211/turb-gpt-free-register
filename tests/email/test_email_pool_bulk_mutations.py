@@ -8,13 +8,15 @@ import uuid
 from flask import Flask
 
 from core.operations.bulk_mutations import execute_chunked_bulk
-from core.storage import records as store, registration
+
 from tests.support_pg import PostgresTestCase
 from webui.routes import email_pool
 from tests.storage_support import other_records
 from tests.storage_support import email_queries, email_inventory_fixtures
 from tests.storage_support import email_collection_transactions as transactions
 
+
+from tests.storage_support import email_lifecycle
 
 def mutations():
     from core.storage.email import bulk_mutations
@@ -23,9 +25,9 @@ def mutations():
 
 class EmailPoolBulkMutationTests(PostgresTestCase):
     def setUp(self):
-        store.init()
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.initialize_records()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
 
     def row(self, source, email, **changes):
         payload = {'email': email, 'status': 'available', **changes}

@@ -2,13 +2,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from core import db
+
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 from tests.storage_support import email_import_fixtures
 
+
+from tests.storage_support import email_business_actions
+
+from tests.storage_support import email_lock_observations
 
 class ICloudHidePoolTests(PostgresTestCase):
     def setUp(self):
@@ -18,7 +22,7 @@ class ICloudHidePoolTests(PostgresTestCase):
         self.addCleanup(self.facts.__exit__, None, None, None)
 
     def sync_aliases(self, *args, **kwargs):
-        result = db.sync_icloud_hide_aliases(*args, **kwargs)
+        result = email_business_actions.sync_icloud_hide_aliases(*args, **kwargs)
         self.acknowledge()
         return result
 
@@ -37,51 +41,51 @@ class ICloudHidePoolTests(PostgresTestCase):
             {"email": "off@example.com", "anonymousId": "anon-2", "label": "Off", "active": False},
         ], "acc-1")
         self.assertEqual(result["inserted"], 2)
-        self.assertEqual(db.icloud_hide_email_pool_summary()["available"], 1)
-        self.assertEqual(db.icloud_hide_email_pool_summary()["disabled"], 1)
+        self.assertEqual(email_business_actions.icloud_hide_email_pool_summary()["available"], 1)
+        self.assertEqual(email_business_actions.icloud_hide_email_pool_summary()["disabled"], 1)
 
-        claimed = db.claim_next_icloud_hide_email("acc-1")
+        claimed = email_business_actions.claim_next_icloud_hide_email("acc-1")
         self.assertEqual(claimed["email"], "one@example.com")
         self.assertEqual(claimed["status"], "used")
         self.assertEqual(claimed["forward_to_email"], "owner@gmail.com")
-        self.assertTrue(db.release_unconsumed_icloud_hide_email("one@example.com", note="task stopped"))
-        self.assertEqual(db.get_icloud_hide_email_by_email("one@example.com")["status"], "available")
+        self.assertTrue(email_business_actions.release_unconsumed_icloud_hide_email("one@example.com", note="task stopped"))
+        self.assertEqual(email_business_actions.get_icloud_hide_email_by_email("one@example.com")["status"], "available")
 
     def test_claim_can_restrict_to_multiple_accounts(self):
         self.sync_aliases([{"email": "a@example.com", "active": True}], "acc-a")
         self.sync_aliases([{"email": "b@example.com", "active": True}], "acc-b")
 
-        claimed = db.claim_next_icloud_hide_email(account_ids=["acc-b"])
+        claimed = email_business_actions.claim_next_icloud_hide_email(account_ids=["acc-b"])
 
         self.assertEqual(claimed["email"], "b@example.com")
-        self.assertEqual(db.get_icloud_hide_email_by_email("a@example.com")["status"], "available")
+        self.assertEqual(email_business_actions.get_icloud_hide_email_by_email("a@example.com")["status"], "available")
 
     def test_claim_excludes_alias_already_seen_in_same_registration_batch(self):
         self.sync_aliases([
             {"email": "old@example.com", "active": True},
             {"email": "fresh@example.com", "active": True},
         ], "acc-a")
-        self.assertTrue(db.claim_registration_batch_email(
+        self.assertTrue(email_business_actions.claim_registration_batch_email(
             "batch-a", "old@example.com", job_id=1, email_source="icloud_hide"
         ))
 
-        claimed = db.claim_next_icloud_hide_email(
+        claimed = email_business_actions.claim_next_icloud_hide_email(
             account_ids=["acc-a"],
             batch_id="batch-a",
         )
 
         self.assertEqual(claimed["email"], "fresh@example.com")
-        self.assertEqual(db.get_icloud_hide_email_by_email("old@example.com")["status"], "available")
+        self.assertEqual(email_business_actions.get_icloud_hide_email_by_email("old@example.com")["status"], "available")
 
     def test_atomic_claim_excludes_pre_claim_table_registration_job(self):
         self.sync_aliases([
             {"email": "old@example.com", "active": True},
             {"email": "fresh@example.com", "active": True},
         ], "acc-a")
-        old_job = db.create_job("icloud_hide", batch_id="batch-a")
-        db.update_job(old_job["id"], email="old@example.com")
+        old_job = email_business_actions.create_job("icloud_hide", batch_id="batch-a")
+        email_business_actions.update_job(old_job["id"], email="old@example.com")
 
-        claimed = db.claim_next_icloud_hide_email(
+        claimed = email_business_actions.claim_next_icloud_hide_email(
             account_ids=["acc-a"],
             batch_id="batch-a",
             job_id=old_job["id"] + 1,
@@ -90,7 +94,7 @@ class ICloudHidePoolTests(PostgresTestCase):
 
         self.assertEqual(claimed["email"], "fresh@example.com")
         self.assertEqual(
-            db.get_icloud_hide_email_by_email("old@example.com")["status"],
+            email_business_actions.get_icloud_hide_email_by_email("old@example.com")["status"],
             "available",
         )
 
@@ -99,7 +103,7 @@ class ICloudHidePoolTests(PostgresTestCase):
             {"email": "one@example.com", "active": True},
         ], "acc-a")
 
-        claimed = db.claim_next_icloud_hide_email(
+        claimed = email_business_actions.claim_next_icloud_hide_email(
             account_ids=["acc-a"],
             batch_id="batch-a",
             job_id=17,
@@ -110,7 +114,7 @@ class ICloudHidePoolTests(PostgresTestCase):
         row = email_queries.registration_batch_email_claim_by_claim_key("batch-a\x1fone@example.com")
         self.assertIsNotNone(row)
         self.assertEqual(row["job_id"], 17)
-        self.assertTrue(db.claim_registration_batch_email(
+        self.assertTrue(email_business_actions.claim_registration_batch_email(
             "batch-a", "one@example.com", job_id=17, email_source="icloud_hide"
         ))
 
@@ -121,7 +125,7 @@ class ICloudHidePoolTests(PostgresTestCase):
 
         with patch.object(rs, "insert_row_if_absent", side_effect=RuntimeError("claim write failed")):
             with self.assertRaisesRegex(RuntimeError, "claim write failed"):
-                db.claim_next_icloud_hide_email(
+                email_business_actions.claim_next_icloud_hide_email(
                     account_ids=["acc-a"],
                     batch_id="batch-a",
                     job_id=17,
@@ -129,7 +133,7 @@ class ICloudHidePoolTests(PostgresTestCase):
                 )
 
         self.assertEqual(
-            db.get_icloud_hide_email_by_email("one@example.com")["status"],
+            email_business_actions.get_icloud_hide_email_by_email("one@example.com")["status"],
             "available",
         )
 
@@ -140,20 +144,12 @@ class ICloudHidePoolTests(PostgresTestCase):
             {"email": "one@example.com", "active": True},
         ], "acc-a")
 
-        claim_next_row = rs.claim_next_row
         attempts = []
 
-        def claim_with_deadlock(*args, **kwargs):
-            row = claim_next_row(*args, **kwargs)
-            attempts.append(row["email"] if row else None)
-            if len(attempts) == 1:
-                raise DeadlockDetected("模拟领取事务发生 deadlock")
-            return row
-
-        with patch.object(rs, "claim_next_row", side_effect=claim_with_deadlock), patch(
+        with email_lock_observations.deadlock_on_first_hme_claim(attempts), patch(
             "core.storage.email.pool_repository.time"
         ) as clock:
-            claimed = db.claim_next_icloud_hide_email(
+            claimed = email_business_actions.claim_next_icloud_hide_email(
                 account_ids=["acc-a"],
                 batch_id="batch-a",
                 job_id=17,
@@ -173,7 +169,7 @@ class ICloudHidePoolTests(PostgresTestCase):
         ], "acc-a")
 
         def claim(job_id):
-            return db.claim_next_icloud_hide_email(
+            return email_business_actions.claim_next_icloud_hide_email(
                 account_ids=["acc-a"],
                 batch_id="batch-a",
                 job_id=job_id,
@@ -196,9 +192,9 @@ class ICloudHidePoolTests(PostgresTestCase):
             {"email": "a2@example.com", "active": True},
         ], "acc-a")
         self.sync_aliases([{"email": "b1@example.com", "active": False}], "acc-b")
-        db.claim_next_icloud_hide_email("acc-a")
+        email_business_actions.claim_next_icloud_hide_email("acc-a")
 
-        grouped = {row["account_id"]: row for row in db.icloud_hide_email_pool_summary_by_account()}
+        grouped = {row["account_id"]: row for row in email_business_actions.icloud_hide_email_pool_summary_by_account()}
 
         self.assertEqual(grouped["acc-a"]["available"], 1)
         self.assertEqual(grouped["acc-a"]["used"], 1)
@@ -207,8 +203,8 @@ class ICloudHidePoolTests(PostgresTestCase):
     def test_registered_alias_is_not_released(self):
         other_records.create_account( {"email": "bound@example.com"})
         self.sync_aliases([{"email": "bound@example.com", "active": True}], "acc-1")
-        self.assertEqual(db.get_icloud_hide_email_by_email("bound@example.com")["status"], "used")
-        self.assertFalse(db.release_unconsumed_icloud_hide_email("bound@example.com"))
+        self.assertEqual(email_business_actions.get_icloud_hide_email_by_email("bound@example.com")["status"], "used")
+        self.assertFalse(email_business_actions.release_unconsumed_icloud_hide_email("bound@example.com"))
 
     def test_full_sync_disables_missing_alias_but_partial_sync_does_not(self):
         self.sync_aliases([
@@ -216,13 +212,13 @@ class ICloudHidePoolTests(PostgresTestCase):
             {"email": "missing@example.com", "active": True},
         ], "acc-1")
         self.sync_aliases([{"email": "new@example.com", "active": True}], "acc-1", full_snapshot=False)
-        self.assertEqual(db.get_icloud_hide_email_by_email("missing@example.com")["status"], "available")
+        self.assertEqual(email_business_actions.get_icloud_hide_email_by_email("missing@example.com")["status"], "available")
 
         self.sync_aliases([
             {"email": "keep@example.com", "active": True},
             {"email": "new@example.com", "active": True},
         ], "acc-1")
-        missing = db.get_icloud_hide_email_by_email("missing@example.com")
+        missing = email_business_actions.get_icloud_hide_email_by_email("missing@example.com")
         self.assertEqual(missing["status"], "disabled")
         self.assertEqual(missing["disabled_reason"], "remote_missing")
 
@@ -235,6 +231,6 @@ class ICloudHidePoolTests(PostgresTestCase):
         })
         self.sync_aliases([{"email": "relay@example.com", "active": True}], "acc-1")
 
-        saved_row = db.get_icloud_hide_email_by_email("relay@example.com")
+        saved_row = email_business_actions.get_icloud_hide_email_by_email("relay@example.com")
         self.assertEqual(saved_row["status"], "available")
         self.assertNotIn("disabled_reason", saved_row)

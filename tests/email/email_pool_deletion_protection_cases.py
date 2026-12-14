@@ -1,11 +1,13 @@
 """邮箱 Protection 用例；由原测试类组合以保持公开节点身份。"""
 import json
 from unittest.mock import patch
-from core import db
+
 from core.email.email_butler import service_facts as sync
 from core.storage.email import local_imports
 from tests.storage_support import other_records
 
+
+from tests.storage_support import email_business_actions
 
 class EmailPoolDeletionProtectionCases:
     def test_existing_candidate_account_keeps_local_inventory_protected(self):
@@ -169,7 +171,7 @@ class EmailPoolDeletionProtectionCases:
         account_id = other_records.create_account( {'email': row['email'], 'access_token': 'fixture-at'})
         attempt = self.attempt(row['email'], checkpoint='failed')
         self.persisted_event(attempt, row['email'])
-        self.assertTrue(db.delete_account(acc_id=account_id))
+        self.assertTrue(email_business_actions.delete_account(acc_id=account_id))
         self.assertIsNone(other_records.snapshot_account( account_id))
         with patch('core.email.email_butler.client.return_account') as release:
             self.assertTrue(local_imports.delete_butler_email(row['email']))
@@ -185,5 +187,5 @@ class EmailPoolDeletionProtectionCases:
     def test_other_source_direct_delete_cannot_bypass_confirmed_success(self):
         row_id = other_records.create_generic_api_mailbox( {'email': 'success@example.test', 'status': 'failed'})
         other_records.create_account( {'email': 'success@example.test', 'access_token': 'fixture'})
-        self.assertFalse(db.delete_generic_api_email('success@example.test'))
+        self.assertFalse(email_business_actions.delete_generic_api_email('success@example.test'))
         self.assertIsNotNone(other_records.snapshot_generic_api_mailbox( row_id))

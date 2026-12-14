@@ -3,14 +3,18 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from unittest.mock import patch
-from core import db
+
 from core.email import inventory
 from core.email.email_butler import service_facts as sync
-from core.storage import admin_repository, registration
+from core.storage import registration
 from core.storage.email import local_imports
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 
+
+from tests.storage_support import email_business_actions
+
+from tests.storage_support import email_admin_reads
 
 class EmailPoolDeletionReturnsCases:
     def test_bulk_delete_keeps_allowed_protected_missing_and_duplicate_targets_stable(self):
@@ -24,7 +28,7 @@ class EmailPoolDeletionReturnsCases:
         protected = other_records.snapshot_outlook_mailbox( protected_id)
         other_records.create_account( {'email': protected['email'], 'access_token': 'fixture-at'})
 
-        result = db.delete_pool_emails('outlook', [
+        result = email_business_actions.delete_pool_emails('outlook', [
             allowed['email'], allowed['email'].upper(), protected['email'], 'bulk-missing@example.test',
         ])
 
@@ -67,9 +71,9 @@ class EmailPoolDeletionReturnsCases:
         address = 'ordinary@example.test'
         row_id = other_records.create_generic_api_mailbox( {'email': address, 'status': 'used'})
         attempt = self.attempt(address)
-        self.assertTrue(db.delete_generic_api_email(address))
+        self.assertTrue(email_business_actions.delete_generic_api_email(address))
         self.assertEqual(other_records.snapshot_generic_api_mailbox( row_id)['status'], 'tombstone')
-        self.assertEqual(db.generic_api_email_pool_summary()['total'], 0)
+        self.assertEqual(email_business_actions.generic_api_email_pool_summary()['total'], 0)
         with self.assertRaisesRegex(ValueError, 'local_email_deleted'):
             registration.start_run(attempt)
 
@@ -79,7 +83,7 @@ class EmailPoolDeletionReturnsCases:
         self.assertTrue(local_imports.delete_butler_email(row['email']))
         self.assertTrue(local_imports.delete_butler_email(row['email']))
         for filters in ({}, {'source': 'all'}, {'source': 'email_butler'}, {'status': 'tombstone'}):
-            result = admin_repository.list_email_pool(admin_repository.PageRequest(filters=filters))
+            result = email_admin_reads.list_pool(filters=filters)
             self.assertEqual(result['total'], 0)
             self.assertEqual(result['items'], [])
             self.assertFalse(result['facets'].get('status'))

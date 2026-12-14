@@ -10,16 +10,18 @@ from config import email as cfg, env_loader
 from core.email import derivation as service
 from core.runtime import capabilities as feature_availability
 from core.email import forward_imap as forward
-from core.storage import records as record_store
+
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support.legacy_email_derivation import seed_legacy_inventory
 from tests.storage_support import other_records
 
 
+from tests.storage_support import email_lifecycle
+
 class ButlerInboxProfileTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.root = tempfile.TemporaryDirectory()
         self.addCleanup(self.root.cleanup)
         self.env_file = patch.object(env_loader, "_ENV_PATH", Path(self.root.name) / ".env")

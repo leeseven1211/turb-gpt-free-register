@@ -2,13 +2,15 @@
 import unittest
 from unittest.mock import patch
 
-from core.storage import records as record_store
+
 from core.storage.email import local_imports as local_email_imports
 from tests.support_pg import PostgresTestCase
 from webui.routes.email_pool import _parse_email_pool_import
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 
+
+from tests.storage_support import email_business_actions, email_lifecycle
 
 class EmailResourceLifetimeParsingTests(unittest.TestCase):
     def test_optional_third_field_is_canonical_utc_expiry(self):
@@ -61,7 +63,7 @@ class HistoricalRemailRestoreTests(unittest.TestCase):
 class EmailResourceLifetimeStoreTests(PostgresTestCase):
     def setUp(self):
         super().setUp()
-        record_store.init()
+        email_lifecycle.initialize_records()
 
     def test_import_retains_expiry_and_rejects_already_expired_resources(self):
         self.assertEqual(local_email_imports.import_resources([{
@@ -137,4 +139,4 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
                 'email': address, 'code_url': 'https://fixture.example.test/code', 'expires_at': expiry,
             }], source='generic_api')
             expected = address + '----https://fixture.example.test/code' + ('----' + expiry if expiry else '')
-            self.assertEqual(db.email_pool_secret('generic_api', address, 'copy_line'), expected)
+            self.assertEqual(email_business_actions.email_pool_secret('generic_api', address, 'copy_line'), expected)

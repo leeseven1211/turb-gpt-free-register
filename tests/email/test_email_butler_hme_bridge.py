@@ -11,7 +11,7 @@ from core.email.email_butler import client as butler
 from core.email import derivation as email_derivation, provider as email_provider
 from core.email import forward_imap as imap
 from core.email.icloud_hide import client as hme
-from core.storage import records as record_store
+
 from core.storage.email import address_allocations as allocations
 from tests.support_pg import PostgresTestCase
 from tests.email.email_butler_hme_bridge_provider_cases import ButlerHMEProviderProviderCases
@@ -21,9 +21,11 @@ from tests.storage_support import other_records
 from tests.storage_support import email_import_fixtures
 
 
+from tests.storage_support import email_lifecycle
+
 class ButlerHMEProviderTests(ButlerHMEProviderProviderCases, PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.environment = patch.dict(os.environ)
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -66,7 +68,7 @@ class ButlerHMEProviderTests(ButlerHMEProviderProviderCases, PostgresTestCase):
 
 class HistoricalHMEBridgeTests(HistoricalHMEBridgeHistoricalCases, PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.environment = patch.dict(os.environ)
         self.environment.start()
         self.addCleanup(self.environment.stop)

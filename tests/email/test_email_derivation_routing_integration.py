@@ -10,15 +10,17 @@ from core.email import forward_imap as forward
 from core.email.icloud_hide import client as hme
 from core.email.outlook import client as outlook
 from core.email.cloudflare_domain import client as qq
-from core.storage import records as record_store
+
 from core.storage.email import address_allocations as allocations
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailDerivationRoutingIntegrationTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.parent_address = "parent@icloud.com"
         self.profile = allocations.create_inbox_profile(
             inbox_key="imap:historical-inbox", connector="forward_imap",

@@ -2,7 +2,7 @@
 from unittest.mock import patch
 
 from core.email.email_butler import service_facts
-from core.storage import records as store, registration
+
 from core.storage.email import bulk_mutations, collections
 from tests.storage_support.email_secret_reads import _CursorCounter as CursorCounter
 from tests.support_pg import PostgresTestCase
@@ -11,11 +11,13 @@ from tests.storage_support import email_queries
 from tests.storage_support import email_collection_transactions as transactions
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailReturnCollectionTests(PostgresTestCase):
     def setUp(self):
-        store.init()
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.initialize_records()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
         self.profile = other_records.create_email_inbox_profile( {
             'inbox_key': 'collection-return', 'revision': 1, 'connector': 'forward_butler',
             'state': 'active', 'credential_ref': 'TEST_ONLY',

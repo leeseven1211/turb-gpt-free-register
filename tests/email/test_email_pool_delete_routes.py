@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from flask import Flask
 
-from core.storage import records as store, registration
+
 from core.storage.email import bulk_mutations
 from tests.support_pg import PostgresTestCase
 from webui import runtime
@@ -14,13 +14,15 @@ from tests.storage_support import email_queries
 from tests.storage_support import email_inventory_fixtures
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailPoolDeleteRoutesTests(PostgresTestCase):
     SOURCES = ('outlook', 'generic_api', 'cloudflare_domain', 'icloud_hide', 'email_butler')
 
     def setUp(self):
-        store.init()
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.initialize_records()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
         app = Flask('email-pool-delete-routes')
         context = runtime.WebUIContext(app, logging.getLogger('email-pool-delete-routes'))
         app.register_blueprint(email_pool.create_email_pool_blueprint(context))

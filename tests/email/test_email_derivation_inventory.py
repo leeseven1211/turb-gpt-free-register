@@ -6,7 +6,7 @@ import time
 
 from config import email as cfg
 from core.email import derivation as service
-from core.storage import records as record_store, postgres as postgres_store
+
 from core.storage.email import address_allocations as store
 from tests.storage_support.legacy_email_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
 from tests.support_pg import PostgresTestCase
@@ -15,9 +15,11 @@ from tests.storage_support import other_records
 from tests.storage_support import email_queries
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailDerivationInventoryTests(EmailDerivationInventoryMigrationCases, PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        email_lifecycle.initialize_records()
         self.scope = patch.multiple(cfg, EMAIL_DERIVATION_ENABLED=True,
             EMAIL_DERIVATION_SOURCES="icloud_hide,outlook", EMAIL_DERIVATION_MAX_CHILDREN=3,
             EMAIL_DERIVATION_TAG_LENGTH=6, ICLOUD_HME_ACCOUNT_ID="")
@@ -125,7 +127,7 @@ class EmailDerivationInventoryTests(EmailDerivationInventoryMigrationCases, Post
 
     def test_same_acquisition_concurrent_recovery_keeps_one_binding_and_job_attempt(self):
         from core.storage import registration
-        registration.init()
+        email_lifecycle.initialize_registration()
         self.seed_stock()
         address = self.claim_legacy_stock("same-intent")
         job_id = other_records.create_registration_job( {"job_uuid": "inventory-job", "batch_id": "inventory-batch", "status": "queued"})

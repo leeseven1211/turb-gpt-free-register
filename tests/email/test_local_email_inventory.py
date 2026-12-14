@@ -3,7 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from core.storage import records as record_store
+
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import email_inventory_fixtures
 from tests.email.local_email_inventory_claims_cases import LocalEmailInventoryClaimsCases
@@ -11,10 +11,12 @@ from tests.email.local_email_inventory_recovery_cases import LocalEmailInventory
 from tests.storage_support import other_records
 
 
+from tests.storage_support import email_lifecycle
+
 class LocalEmailInventoryTests(LocalEmailInventoryClaimsCases, LocalEmailInventoryRecoveryCases, PostgresTestCase):
     def setUp(self):
         super().setUp()
-        record_store.init()
+        email_lifecycle.initialize_records()
         from core.email.email_butler import client as butler
         self.environment = patch.dict(os.environ, {'LOCAL_TEST_BUTLER_SECRET': 'test-value'})
         self.environment.start()

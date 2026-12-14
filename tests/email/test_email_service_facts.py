@@ -5,10 +5,10 @@ import os
 from threading import Event, current_thread
 from unittest.mock import patch
 
-from core import db
+
 from core.email import inventory
 from core.email.email_butler import client, service_facts as sync
-from core.storage import records as store
+
 from core.storage.email import local_imports
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
@@ -17,9 +17,15 @@ from tests.storage_support import email_queries
 from tests.storage_support import email_collection_transactions as transactions
 
 
+from tests.storage_support import email_business_actions, email_lifecycle
+
+from tests.storage_support import email_admin_reads
+
+from tests.storage_support import email_lock_observations
+
 class EmailServiceFactsTests(PostgresTestCase):
     def setUp(self):
-        store.init()
+        email_lifecycle.initialize_records()
         self.fixture_key = 'SERVICE_FACT_TEST_KEY'
         for mocked in (
             patch.dict(os.environ, {self.fixture_key: 'fixture-secret'}),
@@ -116,7 +122,7 @@ class EmailServiceFactsTests(PostgresTestCase):
         address = 'existing@example.test'
         pool_id = other_records.create_generic_api_mailbox( {'email': address, 'status': 'used',
             'email_invalid': True, 'email_invalid_reason': '母邮箱不可用', 'email_invalid_source': 'manual'})
-        self.assertEqual(db.import_registered_email_accounts([{'email': address, 'code_url': 'https://fixed.test'}], 'generic_api'), (1, 0))
+        self.assertEqual(email_business_actions.import_registered_email_accounts([{'email': address, 'code_url': 'https://fixed.test'}], 'generic_api'), (1, 0))
         account = email_queries.account_by_email(address)
         self.assertEqual(other_records.snapshot_generic_api_mailbox( pool_id)['status'], 'used')
         self.assertIs(account['email_invalid'], True)
@@ -126,13 +132,13 @@ class EmailServiceFactsTests(PostgresTestCase):
 
     def test_new_registered_material_is_not_exposed_as_unregistered_stock(self):
         address = 'registered@example.test'
-        self.assertEqual(db.import_registered_email_accounts([{'email': address, 'password': 'p', 'client_id': 'c',
+        self.assertEqual(email_business_actions.import_registered_email_accounts([{'email': address, 'password': 'p', 'client_id': 'c',
             'refresh_token': 'r', 'access_token': 'a', 'user_id': 'fixture-user', 'user_name': '测试账号',
             'plan_type': 'plus', 'expires_at': '2000-01-01T00:00:00Z', 'device_id': 'fixture-device',
             'proxy_used': 'http://fixture:secret@synthetic.test:80',
             'codex_status': 'pending', 'codex_error': 'fixture-error'}], 'outlook'), (1, 0))
         from core.storage import admin_repository
-        listing = admin_repository.list_email_pool(admin_repository.PageRequest(page=1, page_size=50, filters={'source': 'outlook'}))
+        listing = email_admin_reads.list_pool(page=1, page_size=50, filters={'source': 'outlook'})
         self.assertNotIn('fixture:secret', str(listing))
         self.assertEqual(email_queries.outlook_mailbox_by_email(address)['status'], 'used')
         self.assertEqual(email_queries.account_by_email(address)['access_token'], 'a')
@@ -159,7 +165,7 @@ class EmailServiceFactsTests(PostgresTestCase):
 
     def test_deleted_local_import_keeps_evidence_without_resurrecting_address(self):
         row = self.stage()
-        self.assertTrue(db.delete_generic_api_email(row['email']))
+        self.assertTrue(email_business_actions.delete_generic_api_email(row['email']))
         self.assertEqual(other_records.snapshot_generic_api_mailbox( row['id'])['status'], 'tombstone')
         self.assertEqual(local_imports.import_resources([{'email': row['email'], 'code_url': 'https://fixture.test'}], source='generic_api'), (0, 1))
         self.assertEqual(self.events()[0]['state'], 'local_only')
@@ -257,21 +263,7 @@ class EmailServiceFactsTests(PostgresTestCase):
         local_imports.delete_butler_email(row['email'])
         event = sync._claim_next()
         admin_locked, sender_needs_pool = Event(), Event()
-        original_get_by, original_get = store.get_row_by, store.get_row
-
-        def admin_get(table, *args, **kwargs):
-            result = original_get_by(table, *args, **kwargs)
-            if current_thread().name.startswith('return-admin') and table == store.EMAIL_BUTLER_POOL:
-                admin_locked.set()
-                self.assertTrue(sender_needs_pool.wait(5))
-            return result
-
-        def sender_get(table, *args, **kwargs):
-            if current_thread().name.startswith('return-finish') and table == store.EMAIL_BUTLER_POOL:
-                sender_needs_pool.set()
-            return original_get(table, *args, **kwargs)
-
-        with patch.object(store, 'get_row_by', side_effect=admin_get), patch.object(store, 'get_row', side_effect=sender_get), \
+        with email_lock_observations.return_completion_lock_order(admin_locked, sender_needs_pool, self.assertTrue), \
              ThreadPoolExecutor(1, thread_name_prefix='return-admin') as admins, \
              ThreadPoolExecutor(1, thread_name_prefix='return-finish') as senders:
             deletion = admins.submit(local_imports.delete_butler_email, row['email'])

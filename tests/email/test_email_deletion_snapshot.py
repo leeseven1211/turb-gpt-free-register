@@ -5,17 +5,21 @@ import importlib.util
 import json
 from unittest.mock import patch
 
-from core.storage import records as store, registration
+
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 from tests.storage_support import email_deletion_snapshot_facts as db_facts
 
 
+from tests.storage_support import email_lifecycle
+
+from tests.storage_support import email_observations
+
 class EmailDeletionSnapshotTests(PostgresTestCase):
     def setUp(self):
-        store.init()
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.initialize_records()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
 
     def load(self, targets, *, unused_inventory=True, include_legacy=False):
         name = 'core.storage.email.deletion_snapshot'
@@ -185,22 +189,16 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
             expected=[(True, True, 'registration_confirmed'), (True, False, 'registration_result_unverified')])
 
     def test_twenty_targets_use_same_sql_budget_as_one_without_per_item_reads(self):
-        from psycopg import Cursor
         rows = [self.pool(f'budget-{number}@example.test') for number in range(20)]
         counts = []
-        original = Cursor.execute
         for subset in (rows[:1], rows):
-            queries = []
-            def measured(cursor, query, params=None, **kwargs):
-                queries.append(str(query))
-                return original(cursor, query, params, **kwargs)
-            with patch.object(Cursor, 'execute', measured):
+            with email_observations.queries() as queries:
                 snapshot = self.load(subset)
                 for row in subset:
                     self.assertFalse(snapshot.confirmed(row))
                     self.assertFalse(snapshot.active(row))
                     self.assertEqual(snapshot.return_block_reason(row, unused_inventory=True), '')
             counts.append(len(queries))
-            self.assertFalse(any('FOR UPDATE' in query.upper() for query in queries))
+            self.assertFalse(queries.has_for_update)
             self.assertLessEqual(len(queries), 8)
         self.assertEqual(counts[0], counts[1])

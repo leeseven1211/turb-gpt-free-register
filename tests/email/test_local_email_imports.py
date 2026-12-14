@@ -8,9 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from core.storage import admin_repository
-from core import db
-from core.storage import records as record_store
+
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import email_inventory_fixtures
 from webui.app import create_app
@@ -19,6 +17,8 @@ from tests.email.local_email_imports_concurrency_cases import LocalEmailImportsC
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 
+
+from tests.storage_support import email_business_actions, email_lifecycle
 
 class LocalEmailImportParsingTests(unittest.TestCase):
     def test_butler_text_import_keeps_complete_addresses_from_all_providers(self):
@@ -33,8 +33,8 @@ class LocalEmailImportParsingTests(unittest.TestCase):
 
 class LocalEmailImportsTests(LocalEmailImportsConcurrencyCases, PostgresTestCase):
     def setUp(self):
-        record_store.reset_ready()
-        record_store.init()
+        email_lifecycle.reset_records()
+        email_lifecycle.initialize_records()
         self.client = create_app(auth_code='test-auth').test_client()
         self.headers = {'X-Auth-Code': 'test-auth'}
         self.directory = tempfile.TemporaryDirectory()
@@ -129,9 +129,9 @@ class LocalEmailImportsTests(LocalEmailImportsConcurrencyCases, PostgresTestCase
         self.assertEqual(preview['new'], 1)
         imported = self.post('/api/outlook/import', {'source': 'email_butler', 'text': text}).get_json()
         self.assertEqual((imported['inserted'], imported['skipped']), (1, 3))
-        self.assertEqual(db.import_outlook_accounts([{'email': 'unknown@icloud.com', 'password': 'p', 'client_id': 'c', 'refresh_token': 'r'}]), (0, 1))
-        self.assertEqual(db.import_generic_api_emails([{'email': 'used@icloud.com', 'code_url': 'https://code.example.test'}]), (0, 1))
-        self.assertEqual(db.import_generic_api_emails([{'email': 'registered@icloud.com', 'code_url': 'https://code.example.test'}]), (0, 1))
+        self.assertEqual(email_business_actions.import_outlook_accounts([{'email': 'unknown@icloud.com', 'password': 'p', 'client_id': 'c', 'refresh_token': 'r'}]), (0, 1))
+        self.assertEqual(email_business_actions.import_generic_api_emails([{'email': 'used@icloud.com', 'code_url': 'https://code.example.test'}]), (0, 1))
+        self.assertEqual(email_business_actions.import_generic_api_emails([{'email': 'registered@icloud.com', 'code_url': 'https://code.example.test'}]), (0, 1))
 
     def test_missing_fixed_api_key_fails_without_importing(self):
         with patch('config.email.EMAIL_BUTLER_API_KEY', ''):
@@ -172,14 +172,14 @@ class LocalEmailImportsTests(LocalEmailImportsConcurrencyCases, PostgresTestCase
 
     def test_manual_status_routes_reset_historical_states_for_every_source(self):
         cases = (
-            ('outlook', record_store.OUTLOOK_POOL, 'used', '2026-11-01T00:00:00'),
-            ('generic_api', record_store.GENERIC_API_POOL, 'failed', '2026-11-01T00:00:00'),
-            ('cloudflare_domain', record_store.DOMAIN_POOL, 'reserved', None),
-            ('icloud_hide', record_store.ICLOUD_HIDE_POOL, 'request_unknown', None),
-            ('email_butler', record_store.EMAIL_BUTLER_POOL, 'request_unknown', '2026-11-01T00:00:00'),
+            ('outlook', 'used', '2026-11-01T00:00:00'),
+            ('generic_api', 'failed', '2026-11-01T00:00:00'),
+            ('cloudflare_domain', 'reserved', None),
+            ('icloud_hide', 'request_unknown', None),
+            ('email_butler', 'request_unknown', '2026-11-01T00:00:00'),
         )
         for bulk in (False, True):
-            for source, table, status, used_at in cases:
+            for source, status, used_at in cases:
                 with self.subTest(bulk=bulk, source=source, status=status):
                     address = f'manual-{int(bulk)}-{source}@example.test'
                     row_id = email_inventory_fixtures.create_mailbox(source, {'email': address, 'status': status, 'used_at': used_at})
@@ -237,11 +237,11 @@ class LocalEmailImportsTests(LocalEmailImportsConcurrencyCases, PostgresTestCase
 
     def test_manual_status_routes_still_reject_replaced_for_every_source(self):
         cases = (
-            ('outlook', record_store.OUTLOOK_POOL), ('generic_api', record_store.GENERIC_API_POOL),
-            ('cloudflare_domain', record_store.DOMAIN_POOL), ('icloud_hide', record_store.ICLOUD_HIDE_POOL),
-            ('email_butler', record_store.EMAIL_BUTLER_POOL),
+            'outlook', 'generic_api',
+            'cloudflare_domain', 'icloud_hide',
+            'email_butler',
         )
-        for source, table in cases:
+        for source in cases:
             with self.subTest(source=source):
                 address = f'replaced-{source}@example.test'
                 row_id = email_inventory_fixtures.create_mailbox(source, {'email': address, 'status': 'replaced'})

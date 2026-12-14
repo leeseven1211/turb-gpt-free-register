@@ -3,9 +3,9 @@ from datetime import datetime, timedelta, timezone
 import os
 from unittest.mock import patch
 
-from core import db
+
 from core.email.email_butler import client, service_facts, usage_reports
-from core.storage import records as store
+
 from core.storage.email import local_imports
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
@@ -13,9 +13,11 @@ from tests.storage_support import email_queries
 from tests.storage_support import email_collection_transactions as transactions
 
 
+from tests.storage_support import email_business_actions, email_lifecycle
+
 class V2ServiceFactTests(PostgresTestCase):
     def setUp(self):
-        store.init()
+        email_lifecycle.initialize_records()
         consumer = patch('core.email.email_butler.inventory_handoff._consumer_instance', return_value='fixture-v2')
         consumer.start()
         self.addCleanup(consumer.stop)
@@ -55,7 +57,7 @@ class V2ServiceFactTests(PostgresTestCase):
         self.assertFalse(service_facts.dispatch_once())
 
     def test_registered_import_completes_in_same_local_transaction(self):
-        self.assertEqual(db.import_registered_email_accounts([
+        self.assertEqual(email_business_actions.import_registered_email_accounts([
             {'email': 'registered@example.test', 'code_url': 'https://codes.example.test',
              'access_token': 'fixture-token', 'user_name': '测试账号'}], 'generic_api'), (1, 0))
         account = email_queries.account_by_email('registered@example.test')
@@ -180,7 +182,7 @@ class V2ServiceFactTests(PostgresTestCase):
 
 class V2UsageEvidenceTests(PostgresTestCase):
     def setUp(self):
-        store.init()
+        email_lifecycle.initialize_records()
         self.profile_id = other_records.create_email_inbox_profile( {
             'inbox_key': 'usage-v2', 'revision': 1, 'connector': 'forward_butler', 'state': 'active',
             'credential_ref': 'UNAVAILABLE_ORIGINAL_KEY',

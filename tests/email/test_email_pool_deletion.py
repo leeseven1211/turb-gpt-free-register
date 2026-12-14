@@ -7,10 +7,10 @@ from threading import Event
 import uuid
 from unittest.mock import patch
 
-from core import db
+
 from core.email import inventory
 from core.email.email_butler import service_facts as sync
-from core.storage import admin_repository, records as store, registration
+
 from core.storage.email import local_imports
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import email_pool_deletion_facts as deletion_facts
@@ -20,11 +20,13 @@ from tests.email.email_pool_deletion_contention_cases import EmailPoolDeletionCo
 from tests.storage_support import other_records
 
 
+from tests.storage_support import email_lifecycle
+
 class EmailPoolDeletionTests(EmailPoolDeletionProtectionCases, EmailPoolDeletionReturnsCases, EmailPoolDeletionContentionCases, PostgresTestCase):
     def setUp(self):
-        store.init()
-        registration.reset_ready()
-        registration.init()
+        email_lifecycle.initialize_records()
+        email_lifecycle.reset_registration()
+        email_lifecycle.initialize_registration()
 
     def row(self, address='failed+tag@icloud.test', **data):
         profile = other_records.create_email_inbox_profile( {
