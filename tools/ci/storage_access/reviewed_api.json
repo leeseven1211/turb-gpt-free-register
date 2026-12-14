@@ -526,8 +526,7 @@
       "process_batch",
       "project_pending",
       "request_control",
-      "reset_ready",
-      "settle_control"
+      "reset_ready"
     ],
     "core.storage.operations.bulk_common": [
       "BulkError",
@@ -547,7 +546,6 @@
     ],
     "core.storage.operations.bulk_mutations": [
       "create_inline_retry_command",
-      "execute_chunk",
       "find_command_by_request_key_hash",
       "finish_inline_task_retry",
       "get_command",
