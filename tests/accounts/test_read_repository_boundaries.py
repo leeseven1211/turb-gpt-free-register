@@ -32,20 +32,18 @@ class ReadRepositoryBoundaryTests(unittest.TestCase):
             self.assertEqual(([9, 10],), read.call_args.kwargs["params"])
 
     def test_plan_claims_keep_conditional_update_and_the_submission_transaction(self):
-        from unittest.mock import patch
         from core.accounts.plans import submission
-        from core.storage.accounts import plan_claims
+        from tests.storage_support.repository_boundary_observation import observe_plan_claim
 
-        conn = object()
-        with patch.object(plan_claims.records, "patch_rows_where_returning", return_value=[{"id": 9}]) as update:
-            result = submission.claim_many(conn, [9, 10], queued_at="synthetic", retry=True)
-        self.assertEqual(({9}, "plan_check_busy", {}), result)
-        update.assert_called_once()
-        self.assertIs(conn, update.call_args.kwargs["conn"])
-        self.assertEqual([9, 10], update.call_args.kwargs["params"][0])
-        self.assertIn("AND", update.call_args.kwargs["where"])
-        self.assertIsNone(update.call_args.kwargs["changes"]["plan_check_http_status"])
-        self.assertNotIn("patch_rows", inspect.getsource(submission.claim_many))
+        facts = observe_plan_claim()
+        self.assertEqual(({9}, "plan_check_busy", {}), facts['result'])
+        self.assertEqual(1, facts['call_count'])
+        self.assertTrue(facts['same_connection'])
+        self.assertEqual([9, 10], facts['account_ids'])
+        self.assertTrue(facts['has_conjunction'])
+        self.assertIsNone(facts['http_status'])
+        for name in ('claim_many', 'claim_retry_fallback', 'restore_retry_marker'):
+            self.assertFalse(hasattr(submission, name))
 
     def test_business_query_and_projection_modules_do_not_export_sql(self):
         from core.accounts import query

@@ -175,7 +175,7 @@ def main() -> None:
 
         if bootstrap.mode == "web":
             # 列表请求仅读取已部署的表，业务存储在监听前准备好。
-            from core.operations.task_gateway import init as init_operation_storage
+            from core.operation_task_store import init as init_operation_storage
             from core.storage import registration
             from core.sales import store as sales_store
 

@@ -46,7 +46,7 @@ def _refresh_previous_batches(cur, batch_ids: set[int]) -> None:
 def _default_stage_claim(operation_key: str):
     """兼容旧调用，按任务类型委托领域的集合领取规则。"""
     if operation_key == "plan_check":
-        from core.accounts.plans.submission import claim_many
+        from core.storage.accounts.plan_submission import claim_many
     elif operation_key == "token_refresh":
         from core.storage.accounts.liveness_submission import claim_many
     else:

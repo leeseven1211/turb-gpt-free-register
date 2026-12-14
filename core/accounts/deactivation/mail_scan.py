@@ -26,7 +26,7 @@ from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
 from core.storage import accounts as db
 from core.storage.accounts import deactivation_mail as mail_store
-from core.storage.operations import bulk_submission, runtime as operation_runtime_store  # noqa: F401
+from core.storage.operations import runtime as operation_runtime_store  # noqa: F401
 
 
 _SCHEDULER = PeriodicThread("deactivation-mail-scheduler")

@@ -41,7 +41,8 @@ def validate_candidate(item: dict, *, mailbox: str) -> dict:
 def handoff_selected(candidate: dict, profile: dict, *, ownership: dict, client_id: str,
                      connection: dict | None = None) -> dict:
     """按旧冻结地址和 acquisition 恢复，不调用随机租用。"""
-    from core.storage.email.local_imports import _existing_v2_handoff, butler_forward_address
+    from core.storage.email.local_imports import butler_forward_address
+    from core.storage.email.local_import_bindings import restore_import_handoff
     if profile.get('state') != 'active' or profile.get('connector') != 'forward_butler':
         raise ValueError('fixed_route_unavailable: 原固定收件配置不可用')
     if (not isinstance(candidate, dict) or not isinstance(ownership, dict)
@@ -49,8 +50,8 @@ def handoff_selected(candidate: dict, profile: dict, *, ownership: dict, client_
             or not all(ownership.get(key) for key in ('owner_id', 'acquisition_id'))):
         raise ValueError('handoff_identity_mismatch: 原完整身份与归属缺失')
     address = butler_forward_address(candidate.get('email'))
-    receipt = _existing_v2_handoff(address, profile, client_id=client_id,
-        acquisition_id=ownership['acquisition_id'], connection=connection)
+    receipt = restore_import_handoff(address, profile, client_id=client_id,
+        acquisition_id=ownership['acquisition_id'], credentials=connection)
     if candidate.get('provider') and receipt['provider'] != candidate['provider']:
         raise ValueError('handoff_identity_mismatch: 原邮箱来源不一致')
     return {**receipt, **{key: ownership[key] for key in ('owner_kind', 'owner_id', 'acquisition_id')}}
@@ -109,7 +110,8 @@ def _consumer_instance() -> str:
 
 def handoff_for_import(email: str, profile: dict, *, conn=None) -> dict:
     """粘贴完整地址只恢复本人已有长期租约，不调用退役交接接口。"""
-    from core.storage.email.local_imports import _existing_v2_handoff, butler_forward_address
+    from core.storage.email.local_imports import butler_forward_address
+    from core.storage.email.local_import_bindings import restore_import_handoff
     if profile.get('state') != 'active' or profile.get('connector') != 'forward_butler':
         raise ValueError('fixed_route_unavailable: 原固定 Butler 配置不可用')
-    return _existing_v2_handoff(butler_forward_address(email), profile, conn=conn)
+    return restore_import_handoff(butler_forward_address(email), profile, binding_work=conn)

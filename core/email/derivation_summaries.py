@@ -103,7 +103,7 @@ def list_allocations(source: str | None = None, parent_id: int | None = None, pa
                      q: str = "", parent_q: str = "", state: str = "", related_q: str = "",
                      created_from: str = "", created_to: str = "") -> dict:
     page, page_size = max(1, int(page)), max(1, min(100, int(page_size)))
-    if state and state not in store._STATES:
+    if state and state not in store.ALLOCATION_STATES:
         raise EmailDerivationError("email_derivation_request_conflict", "未知的子地址库存状态")
     if created_from or created_to:
         from datetime import date

@@ -9,6 +9,7 @@ from core.runtime import capabilities as feature_availability
 from core.storage import records as record_store
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support.legacy_email_derivation import allocate_legacy_outlook
 from tests.storage_support.legacy_email_derivation import seed_legacy_inventory
 from tests.storage_support import other_records
 
@@ -135,10 +136,9 @@ class EmailDerivationAvailabilityTests(PostgresTestCase):
             "email": "outlook@example.test", "status": "replaced", "client_id": "test-client", "refresh_token": "test-refresh",
         })
         other_records.create_outlook_mailbox( {"email": "empty@example.test", "status": "used"})
-        child = store.allocate_address(source="outlook", acquisition_id="outlook:test", owner_kind="registration_root", owner_id=1,
-                                      profile_factory=service._outlook_profile)
+        child = allocate_legacy_outlook(acquisition_id="outlook:test", owner_kind="registration_root", owner_id=1)
         self.assertTrue(child["address"].startswith("outlook+"))
-        seed_legacy_inventory("outlook", 2, "outlook-remaining", profile_factory=service._outlook_profile)
+        seed_legacy_inventory("outlook", 2, "outlook-remaining")
         self.assertEqual(service.capacity_summary("outlook")["remaining"], 2)
         self.assertFalse(feature_availability.email_source_availability()["outlook"]["enabled"])
 
@@ -166,8 +166,8 @@ class EmailDerivationAvailabilityTests(PostgresTestCase):
         capacity = service.generation_capacity_summary("outlook")
         self.assertEqual(capacity["remaining"], 3)
         self.assertEqual(capacity["parent_count"], 1)
-        child = store.allocate_address(source="outlook", acquisition_id="outlook:legacy", owner_kind="registration_root",
-            owner_id=1, profile_factory=service._outlook_profile)
+        child = allocate_legacy_outlook(acquisition_id="outlook:legacy", owner_kind="registration_root",
+            owner_id=1)
         self.assertIsNotNone(child)
         self.assertEqual(child["parent_id"], legacy_id)
         self.assertEqual(service.generation_capacity_summary("outlook")["remaining"], 2)

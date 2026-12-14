@@ -1,6 +1,8 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
+from core.storage.email.butler_bindings import LeaseBindingWork
+
 
 
 def butler_forward_address(value) -> str:
@@ -84,3 +86,13 @@ def _v2_handoff_payload(email, handoff):
             'lease_id': handoff['lease_id'], 'service': 'openai',
             'identity_type': 'plus_alias' if '+' in email.partition('@')[0] else 'primary',
             'service_sync_state': 'local_only', 'service_fact_permanent': False, 'service_fact_scope': 'local'}
+
+
+def restore_import_handoff(email: str, profile: dict, *, binding_work: LeaseBindingWork | None = None,
+                           client_id: str = '', acquisition_id: str = '',
+                           credentials: dict | None = None) -> dict:
+    """恢复原租约的已加载交接回执；存储反调只携带有限租约工作单元。"""
+    from core.storage.email import local_imports
+
+    return local_imports._existing_v2_handoff(email, profile, conn=binding_work, client_id=client_id,
+        acquisition_id=acquisition_id, connection=credentials)

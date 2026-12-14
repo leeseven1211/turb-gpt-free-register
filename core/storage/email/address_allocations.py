@@ -110,3 +110,7 @@ def _parent_table(source: str):
         return _PARENT_TABLES[str(source)]
     except KeyError:
         raise ValueError(f"邮箱来源不支持持久母资源：{source}") from None
+
+
+# 分配状态为业务值集合，不携带数据表或查询能力。
+ALLOCATION_STATES = frozenset(_STATES)

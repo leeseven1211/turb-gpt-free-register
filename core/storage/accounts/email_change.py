@@ -156,7 +156,7 @@ def finish_account_email_change(
             })
         if material_line is not None:
             changes["email_change_material_line"] = str(material_line or "")
-        from core.email.derivation import mark_registered
+        from core.storage.email.allocation_registration import mark_registered
         from core.storage.email import address_allocations as email_address_allocations
 
         target_binding_id = mark_registered(target, int(acc_id), conn=conn)

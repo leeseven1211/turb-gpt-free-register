@@ -8,7 +8,6 @@ import threading
 from core.storage.email.usage_work import usage_scope, initialize, has_success as has_success
 from core.storage.email import butler_usage_queue as queue
 from core.storage.email.butler_usage_queue import (
-    _address,
     claim_next as _claim_next,
     finish_event as _finish,
 )
@@ -19,6 +18,10 @@ _SUCCESS = {"used", "success", "succeeded", "registered"}
 _worker_lock = threading.Lock()
 _worker: threading.Thread | None = None
 _stop = threading.Event()
+
+
+def _address(value):
+    return str(value or '').strip().lower()
 
 
 def _route(address, source, row, cursor):

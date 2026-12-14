@@ -89,3 +89,8 @@ def read_address_bindings(base, address, *, conn=None):
     if isinstance(conn, LeaseBindingWork):
         return conn.address_bindings(base, address)
     return identity_reads.address_bindings(base, address, conn=conn)
+
+
+def acquisition_refs(row: dict | None, *, verified: bool = False) -> set[str]:
+    """只读取已加载映射的操作引用，不返回连接或延迟读取能力。"""
+    return _refs(row, verified=verified)

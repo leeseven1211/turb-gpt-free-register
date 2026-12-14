@@ -187,3 +187,13 @@ def has_claim(address: str, *, conn=None) -> bool:
     with _connection(conn) as current:
         return record_store.get_row_by(record_store.LOCAL_EMAIL_CLAIMS, 'address_norm',
             str(address or '').strip().lower(), conn=current) is not None
+
+
+def sources() -> tuple[str, ...]:
+    """有序来源名供业务选择，不返回表定义。"""
+    return tuple(TABLES)
+
+
+def validate_source(source: str) -> None:
+    """只验证来源；SQL 与表定义留在本模块。"""
+    table_for_source(source)

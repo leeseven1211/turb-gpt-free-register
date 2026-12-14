@@ -5,10 +5,7 @@ from collections.abc import Mapping
 
 from core.storage.accounts.liveness_submission import (
     STAGE_BUSY_REASON as STAGE_BUSY_REASON,
-    claim_many as claim_many,
-    claim_retry_fallback as claim_retry_fallback,
     queued_changes as queued_changes,
-    restore_retry_marker as restore_retry_marker,
 )
 
 

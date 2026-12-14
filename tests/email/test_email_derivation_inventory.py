@@ -27,8 +27,7 @@ class EmailDerivationInventoryTests(EmailDerivationInventoryMigrationCases, Post
             "email": "parent@example.test", "status": "used", "client_id": "client", "refresh_token": "refresh"})
 
     def seed_stock(self, count=3, request_id="legacy-stock", **kwargs):
-        return seed_legacy_inventory("outlook", count, request_id,
-            profile_factory=service._outlook_profile, **kwargs)
+        return seed_legacy_inventory("outlook", count, request_id, **kwargs)
 
     def claim_legacy_stock(self, intent="root-1", **kwargs):
         """模拟迁移前仓储事实；生产 acquire_address 仅用于恢复已存在的意图。"""

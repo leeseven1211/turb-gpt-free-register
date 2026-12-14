@@ -119,7 +119,7 @@ def insert_account(
                 record_store.ACCOUNTS, row_id, changes, conn=conn,
             )
 
-        from core.email.derivation import mark_registered
+        from core.storage.email.allocation_registration import mark_registered
 
         address_id = mark_registered(normalized_email, row_id, conn=conn)
         if address_id is not None:

@@ -268,3 +268,7 @@ __all__ = [
     "operation_run_id_for_account_action_task",
     "reset_ready",
 ]
+
+
+# 业务仅据字段名提取已加载身份，不暴露认证表或会话。
+STABLE_PROFILE_FIELDS = _STABLE_PROFILE_FIELDS

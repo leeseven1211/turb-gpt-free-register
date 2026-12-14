@@ -7,10 +7,7 @@ from collections.abc import Mapping, Sequence
 
 from . import settings
 from core.storage.accounts.plan_submission import (
-    claim_many as claim_many,
-    claim_retry_fallback as claim_retry_fallback,
     queued_changes as queued_changes,
-    restore_retry_marker as restore_retry_marker,
 )
 
 

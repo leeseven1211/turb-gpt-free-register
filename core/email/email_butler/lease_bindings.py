@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from core.email.email_butler import v2
-from core.storage.email.butler_bindings import _refs, read_address_bindings
+from core.storage.email.butler_bindings import acquisition_refs, read_address_bindings
 from core.storage.email import butler_identity_reads as identity_reads
 
 
@@ -64,18 +64,18 @@ def resolve(email, *, api_base, api_key, credential_ref='', acquisition_id='', l
     rows = [row for row in saved if row['client_id'] == owner]
     foreign = [row for row in saved if row['client_id'] != owner]
     if foreign and (not rows or any(
-            acquisition_id and acquisition_id in _refs(row)
+            acquisition_id and acquisition_id in acquisition_refs(row)
             or lease_id and lease_id == row['lease_id'] for row in foreign)):
         raise v2.ButlerV2Error('lease_client_mismatch', '固定原租约属于其他客户端，不能改用当前 Key 恢复')
     if lease_id and str(lease_id).startswith('lse_'):
         pinned_rows = [row for row in rows if row['lease_id'] == lease_id]
     else:
-        pinned_rows = [row for row in rows if acquisition_id and acquisition_id in _refs(row)]
+        pinned_rows = [row for row in rows if acquisition_id and acquisition_id in acquisition_refs(row)]
     if len(pinned_rows) > 1:
         raise v2.ButlerV2Error('lease_mapping_ambiguous', '原操作存在多个本地租约映射，不能任取最新记录')
     pinned = pinned_rows[0] if pinned_rows else None
     known_id = lease_id if str(lease_id).startswith('lse_') else (pinned or {}).get('lease_id')
-    verified = bool(acquisition_id and acquisition_id in _refs(pinned, verified=True))
+    verified = bool(acquisition_id and acquisition_id in acquisition_refs(pinned, verified=True))
     if known_id:
         lease = v2.get_lease(known_id, **connection)
         verified = (verified or bool(acquisition_id and lease.get('external_ref') == acquisition_id)

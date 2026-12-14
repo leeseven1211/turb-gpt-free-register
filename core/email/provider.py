@@ -258,7 +258,8 @@ def resolve_email_source(email: str, *, fallback: bool = True) -> str | None:
         return "generic_api"
     if db.get_outlook_by_email(email):
         return "outlook"
-    if db._find_domain_email(db._load_domain_pool(), email):  # 内部轻量查询，仅本项目使用
+    from core.storage.email.provider_inventory import contains_domain_email
+    if contains_domain_email(email):
         return "cloudflare_domain"
     # 兜底：如果域名匹配 EMAIL_DOMAIN，则按域名邮箱处理
     try:

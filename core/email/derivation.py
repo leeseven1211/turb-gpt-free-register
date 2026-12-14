@@ -253,7 +253,3 @@ def fetch_bound_otp(address: str, *, after_ts: float, **kwargs) -> str:
 
 
 from core.storage.email.allocation_reads import parent_has_allocations as parent_has_allocations
-from core.storage.email.allocation_registration import (
-    mark_registered as mark_registered,
-    outlook_profile as _outlook_profile,
-)

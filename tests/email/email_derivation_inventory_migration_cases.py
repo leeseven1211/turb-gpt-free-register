@@ -4,6 +4,7 @@ from config import email as cfg
 from core.email import derivation as service
 from core.storage import records as record_store
 from core.storage.email import address_allocations as store
+from tests.storage_support.legacy_email_derivation import allocate_legacy_outlook, forbid_outlook_profile
 from tests.storage_support.legacy_email_derivation import seed_legacy_generation_receipt, seed_legacy_inventory
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
@@ -12,8 +13,8 @@ from tests.storage_support import email_collection_transactions as transactions,
 
 class EmailDerivationInventoryMigrationCases:
     def test_legacy_not_null_columns_are_migrated_without_touching_bound_rows(self):
-        legacy = store.allocate_address(source="outlook", acquisition_id="legacy", owner_kind="registration_root",
-            owner_id="legacy", profile_factory=service._outlook_profile)
+        legacy = allocate_legacy_outlook(acquisition_id="legacy", owner_kind="registration_root",
+            owner_id="legacy")
         transactions.make_old_allocation_columns_not_null()
         record_store.reset_ready()
         record_store.init()
@@ -50,9 +51,7 @@ class EmailDerivationInventoryMigrationCases:
             for mode, bridge in (("forward_butler", False), ("forward_imap", True), ("forward_imap", False)):
                 with self.subTest(source=source, mode=mode, bridge=bridge), patch.multiple(cfg,
                     ICLOUD_HME_INBOX_MODE=mode, ICLOUD_HME_BUTLER_BRIDGE_ENABLED=bridge
-                ), patch.object(service, "_forward_profile", side_effect=AssertionError("不能创建本机收件配置")), patch.object(
-                    service, "_outlook_profile", side_effect=AssertionError("不能创建Outlook路由")
-                ), patch("core.email.icloud_hide.client.sync_aliases", side_effect=AssertionError("不能同步 Apple")):
+                ), patch.object(service, "_forward_profile", side_effect=AssertionError("不能创建本机收件配置")), forbid_outlook_profile(), patch("core.email.icloud_hide.client.sync_aliases", side_effect=AssertionError("不能同步 Apple")):
                     with self.assertRaises(service.EmailDerivationError) as caught:
                         service.generate_inventory(source, 1, f"blocked-{source}-{mode}-{bridge}")
                     self.assertEqual(caught.exception.code, "email_derivation_source_disabled")

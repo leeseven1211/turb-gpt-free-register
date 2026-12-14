@@ -184,3 +184,7 @@ __all__ = [
     "mark_checkpoint", "record_checkpoint", "persist_account_core", "recover_interrupted_runs",
     "backfill", "verify",
 ]
+
+
+# 纯授权判定的公开业务名；旧私有名称保留供存储内部及历史替换。
+route_preauth_authorized = _route_preauth_authorized
