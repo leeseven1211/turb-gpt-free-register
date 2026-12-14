@@ -751,7 +751,8 @@ def _bootstrap_role_fixture(tmp_path, runtime_values=None):
     source = Path(__file__).resolve().parents[2]
     (config / "runtime.py").write_text((source / "config/runtime.py").read_text()
                                       + f"\ndef load_values(**kwargs): return {runtime_values!r}\n")
-    shutil.copyfile(source / "config/env_loader.py", config / "env_loader.py")
+    for name in ("env_loader.py", "env_file.py", "env_values.py"):
+        shutil.copyfile(source / "config" / name, config / name)
     bootstrap = tmp_path / "bootstrap.env"
     bootstrap.write_text("PGHOST=old-database.example\nPGPORT=5544\n"
                          "OPERATION_TASK_DB_SCHEMA=ignored_file_value\nTURB_ALLOW_PRODUCTION_DB=1\n")

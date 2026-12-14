@@ -1,6 +1,7 @@
 """公开任务直接读取已保存诊断，证据核验由写入和显式维护负责。"""
 
 from copy import deepcopy
+from unittest.mock import Mock, sentinel
 
 from core.operations.progress import build_progress_snapshot
 from core.operations.query_service import public_operation_record
@@ -51,10 +52,21 @@ def test_stale_record_preserves_raw_message_without_reasserting_old_cause():
     assert run == original
 
 
-def test_compatibility_sync_exports_account_projection():
-    from core.storage.operations import projection_account, store
+def test_compatibility_sync_resolves_current_account_projection(monkeypatch):
+    from core.storage.operations import projection, store
 
-    assert store.sync_account_task is projection_account.sync_account_task
+    initial = Mock(return_value=sentinel.initial_result)
+    monkeypatch.setattr(projection, 'sync_account_task', initial)
+    assert store.sync_account_task(17) is sentinel.initial_result
+    initial.assert_called_once_with(17, diagnostic=None)
+
+    current = Mock(return_value=sentinel.current_result)
+    diagnostic = {'primary': {'reason_code': 'internal.storage'}}
+    monkeypatch.setattr(projection, 'sync_account_task', current)
+    assert store.sync_account_task(19, diagnostic=diagnostic) is sentinel.current_result
+    current.assert_called_once_with(19, diagnostic=diagnostic)
+    assert current.call_args.kwargs['diagnostic'] is diagnostic
+    initial.assert_called_once()
 
 
 def test_saved_progress_diagnostic_skips_legacy_failure_inference(monkeypatch):

@@ -138,6 +138,8 @@ class HttpServerTests(unittest.TestCase):
                             self.assertEqual((response.status, response.read()), (200, b''))
                         finally:
                             conn.close()
+                # 响应可先于 worker 的 finally 日志到达，在线程退出后再结束捕获。
+                self.assertTrue(self.server.stop(timeout=2))
         messages = [record.getMessage() for record in observed.records]
         self.assertEqual(len(messages), len(cases))
         for message, label in zip(messages, cases.values()):
