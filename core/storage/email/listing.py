@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import func, select, union_all
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
+from core.storage.email import listing_entities
 
 from core.storage import records as record_store
 from core.storage.query_support import PageRequest, _connect, _facet_dict, _q, _revision, _text
@@ -41,18 +45,17 @@ def email_pool_existing_emails(source: str, emails: list[str] | set[str]) -> set
     normalized = sorted({str(email or "").strip().lower() for email in emails if str(email or "").strip()})
     if not normalized:
         return set()
-    parts = [f"SELECT lower(email) AS email FROM {_q(table)}" for table in _POOL_SPECS.values()]
-    parts += [f"SELECT lower(email) AS email FROM {_q(record_store.ACCOUNTS)}",
-              f"SELECT address_norm AS email FROM {_q(record_store.EMAIL_ADDRESS_ALLOCATIONS)}",
-              f"SELECT address_norm AS email FROM {_q(record_store.LOCAL_EMAIL_CLAIMS)}",
-              f"SELECT lower(COALESCE(address_norm, data->'mailbox'->>'email', '')) AS email "
-              f"FROM {_q(record_store.EMAIL_BUTLER_CLAIM_INTENTS)} WHERE status NOT IN ('prepared','rejected')"]
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT DISTINCT email FROM ({' UNION ALL '.join(parts)}) known WHERE email = ANY(%s)",
-            (normalized,),
-        )
-        return {str(row["email"]).lower() for row in cur.fetchall()}
+    parts = []
+    for table in (*_POOL_SPECS.values(), record_store.ACCOUNTS):
+        parts.append(select(func.lower(record_model(table).email).label('email')))
+    for table in (record_store.EMAIL_ADDRESS_ALLOCATIONS, record_store.LOCAL_EMAIL_CLAIMS):
+        parts.append(select(record_model(table).address_norm.label('email')))
+    model = record_model(record_store.EMAIL_BUTLER_CLAIM_INTENTS)
+    parts.append(select(func.lower(func.coalesce(model.address_norm, model.data['mailbox']['email'].astext, '')).label('email')).where(
+        model.status.not_in(('prepared', 'rejected'))))
+    known = union_all(*parts).subquery('known')
+    with _connect() as conn, orm_session(conn) as session:
+        return {str(email).lower() for email in session.scalars(select(known.c.email).distinct().where(known.c.email.in_(normalized)))}
 
 
 def _compute_email_usage_state(
@@ -152,16 +155,8 @@ def list_email_pool(request: PageRequest) -> dict:
             raw_rows = cur.fetchall()
         else:
             # 快路径：先对邮箱池分页，再仅按当页地址集合查账号与历史归属，避免全表扫描与 Nested Loop。
-            cur.execute(f"SELECT COUNT(*) AS total, MAX(p.updated_at) AS latest FROM ({scoped_pool}) p{clause}", params)
-            aggregate = cur.fetchone()
-            cur.execute(
-                f"SELECT p.source, p.id, p.email, p.created_at, p.updated_at, p.status, p.used_at, "
-                f"NULL::bigint AS registered_account_id, ({safe_pool_data}) AS data, "
-                f"(NULLIF(BTRIM(p.data->>'access_token'), '') IS NOT NULL) AS has_pool_access_token "
-                f"FROM ({scoped_pool}) p{clause} {order_sql}",
-                (*params, request.limit, request.offset),
-            )
-            raw_rows = [dict(row) for row in cur.fetchall()]
+            selected_specs = {source: _POOL_SPECS[source]} if source in _POOL_SPECS else _POOL_SPECS
+            aggregate, raw_rows = listing_entities.page(conn, selected_specs, where, params, safe_pool_data, request)
             if raw_rows:
                 ownership = lookup_address_ownership(
                     conn, [str(row.get("email") or "").strip().lower() for row in raw_rows],
@@ -175,14 +170,7 @@ def list_email_pool(request: PageRequest) -> dict:
                     row["computed_usage_state"] = _compute_email_usage_state(
                         row.get("status"), has_pool_token, own,
                     )
-        cur.execute(
-            f"""
-            SELECT 'source' AS facet, p.source AS value, COUNT(*) AS count FROM ({pool}) p WHERE {visible} GROUP BY p.source
-            UNION ALL
-            SELECT 'status', LOWER(COALESCE(p.status, '')), COUNT(*) FROM ({pool}) p WHERE {visible} GROUP BY 2
-            """
-        )
-        facets = _facet_dict(cur.fetchall())
+        facets = _facet_dict(listing_entities.facets(conn, _POOL_SPECS, visible))
     sensitive = {
         "password", "client_id", "refresh_token", "access_token", "totp_secret", "proxy_used",
         "code_url", "copy_line", "account_copy_line", "original_line",

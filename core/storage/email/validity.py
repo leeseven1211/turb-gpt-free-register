@@ -5,6 +5,10 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 
 from core.storage import postgres as postgres_store, records as record_store
+from sqlalchemy import select
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 
 _POOLS = {
@@ -31,12 +35,12 @@ def lock_email_validity(conn, *, shared: bool = False) -> None:
 
 
 def _rows(spec, where: str, params, *, conn, locked: bool = False) -> list[dict]:
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {postgres_store.qualified(spec.name)} WHERE {where} ORDER BY id"
-            + (" FOR UPDATE" if locked else ""), params,
-        )
-        return [record_store.merge_row(spec, row) for row in cur.fetchall()]
+    model = record_model(spec)
+    statement = select(model).where(trusted_clause(where, params)).order_by(model.id)
+    if locked:
+        statement = statement.with_for_update()
+    with orm_session(conn) as session:
+        return [record_store.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)]
 
 
 def _facts(invalid: bool, email: str, reason: str, source: str, at: str) -> dict:

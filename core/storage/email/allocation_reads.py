@@ -2,6 +2,11 @@
 from __future__ import annotations
 
 from psycopg.rows import dict_row
+from sqlalchemy import BigInteger, cast, func, select
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.email import address_allocations as store
@@ -19,19 +24,23 @@ def read_inventory_capacity(selected: str, *, account_id: str, profile_usable) -
         cur.execute("SELECT to_regclass(%s) AS parents, to_regclass(%s) AS ledger, to_regclass(%s) AS profiles", (parents, ledger, profiles))
         if not all(cur.fetchone().values()):
             return None
-        cur.execute(f"""SELECT profile.id, profile.state, profile.connector, profile.credential_ref, profile.data,
-                   count(*) AS stock, array_agg(DISTINCT a.parent_id) AS parent_ids
-            FROM {ledger} a JOIN {parents} p ON p.id = a.parent_id
-            JOIN {profiles} profile ON profile.id = a.inbox_profile_id
-            WHERE {' AND '.join(conditions)} GROUP BY profile.id""", values)
+        allocation = aliased(record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS), name='a')
+        parent = aliased(record_model(table), name='p')
+        profile = aliased(record_model(record_store.EMAIL_INBOX_PROFILES), name='profile')
+        statement = select(profile.id, profile.state, profile.connector, profile.credential_ref, profile.data,
+            func.count().label('stock'), func.array_agg(allocation.parent_id.distinct()).label('parent_ids')).select_from(
+                allocation).join(parent, parent.id == allocation.parent_id).join(profile, profile.id == allocation.inbox_profile_id).where(
+                    trusted_clause(' AND '.join(conditions), values)).group_by(profile.id)
+        with orm_session(conn) as session:
+            rows = [dict(row) for row in session.execute(statement).mappings()]
         eligible_parents, secret_cache, remaining = set(), {}, 0
-        for row in cur.fetchall():
+        for row in rows:
             profile = {**dict(row.get("data") or {}), **dict(row)}
             if profile_usable(profile, selected, secret_cache=secret_cache):
                 remaining += int(row["stock"])
                 eligible_parents.update(row["parent_ids"])
-        cur.execute(f"SELECT count(*) AS issued FROM {ledger} WHERE source = %s", (selected,))
-        issued = int(cur.fetchone()["issued"])
+        with orm_session(conn) as session:
+            issued = int(session.scalar(select(func.count()).select_from(allocation).where(allocation.source == selected)))
     parent_count = len(eligible_parents)
     return {"remaining": remaining, "parent_count": parent_count,
             "remaining_parent_count": parent_count, "issued": issued}
@@ -69,22 +78,22 @@ def read_generation_capacity(selected: str, *, account_id: str, max_children: in
         relations = cur.fetchone()
         if not all(relations.values()):
             return None
-        cur.execute(f"""
-            WITH issued AS (
-                SELECT parent_id, count(*) AS amount FROM {ledger_table}
-                WHERE source = %s GROUP BY parent_id
-            ), eligible AS (
-                SELECT COALESCE(issued.amount, 0) AS issued,
-                       GREATEST(0, COALESCE((p.data->'derivation_policy'->>'max_children')::bigint, %s)) AS ceiling
-                FROM {parent_table} p LEFT JOIN issued ON issued.parent_id = p.id
-                LEFT JOIN {profiles_table} profile ON profile.id = (p.data->'derivation_policy'->>'inbox_profile_id')::bigint
-                WHERE {' AND '.join(conditions)}
-            )
-            SELECT count(*) AS parent_count, count(*) FILTER (WHERE ceiling > issued) AS remaining_parent_count,
-                   COALESCE(sum(GREATEST(0, ceiling - issued)), 0) AS remaining,
-                   COALESCE(sum(issued), 0) AS issued FROM eligible
-        """, values)
-        return {key: int(value) for key, value in cur.fetchone().items()}
+        allocation = record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS)
+        parent = aliased(record_model(table), name='p')
+        profile = aliased(record_model(record_store.EMAIL_INBOX_PROFILES), name='profile')
+        issued = select(allocation.parent_id, func.count().label('amount')).where(allocation.source == selected).group_by(
+            allocation.parent_id).cte('issued')
+        policy = parent.data['derivation_policy']
+        eligible = select(func.coalesce(issued.c.amount, 0).label('issued'),
+            func.greatest(0, func.coalesce(cast(policy['max_children'].astext, BigInteger), max_children)).label('ceiling')).select_from(
+                parent).outerjoin(issued, issued.c.parent_id == parent.id).outerjoin(profile,
+                    profile.id == cast(policy['inbox_profile_id'].astext, BigInteger)).where(
+                        trusted_clause(' AND '.join(conditions), values[2:])).cte('eligible')
+        statement = select(func.count().label('parent_count'), func.count().filter(eligible.c.ceiling > eligible.c.issued).label(
+            'remaining_parent_count'), func.coalesce(func.sum(func.greatest(0, eligible.c.ceiling - eligible.c.issued)), 0).label(
+                'remaining'), func.coalesce(func.sum(eligible.c.issued), 0).label('issued')).select_from(eligible)
+        with orm_session(conn) as session:
+            return {key: int(value) for key, value in session.execute(statement).mappings().one().items()}
 
 
 def read_parent_allocation_counts(source: str) -> tuple[list[dict], dict]:
@@ -97,8 +106,12 @@ def read_parent_allocation_counts(source: str) -> tuple[list[dict], dict]:
             spec = tables.get(parent_source)
             ids = [int(row["parent_id"]) for row in groups if row["source"] == parent_source]
             if spec and ids:
-                cur.execute(f"SELECT id, email, data->'derivation_policy' AS policy, COALESCE(data->>'email_invalid', 'false') = 'true' AS email_invalid FROM {postgres_store.qualified(spec.name)} WHERE id = ANY(%s)", (ids,))
-                parent_rows.update({(parent_source, int(row["id"])): row for row in cur.fetchall()})
+                model = record_model(spec)
+                statement = select(model.id, model.email, model.data['derivation_policy'].label('policy'),
+                    (func.coalesce(model.data['email_invalid'].astext, 'false') == 'true').label('email_invalid')).where(
+                        model.id.in_(ids))
+                with orm_session(conn) as session:
+                    parent_rows.update({(parent_source, int(row['id'])): dict(row) for row in session.execute(statement).mappings()})
     return groups, parent_rows
 
 

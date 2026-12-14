@@ -5,7 +5,11 @@ from core.storage.email.service_fact_work import publication_work
 
 from collections import defaultdict
 from contextlib import contextmanager
-import json
+from sqlalchemy import BigInteger, Text, bindparam, case, column, func, literal_column, select, update, values as row_values
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 from core.operations.contracts import BulkItemResult
 from core.storage import postgres as pg, records as store
@@ -59,11 +63,11 @@ def _load_targets(conn, targets):
     result = defaultdict(list)
     for source in sorted(grouped):
         spec = _TABLES[source]
-        with conn.cursor() as cur:
-            cur.execute(f'SELECT * FROM {pg.qualified(spec.name)} WHERE lower(email)=ANY(%s) ORDER BY id FOR UPDATE',
-                (sorted(grouped[source]),))
-            for raw in cur.fetchall():
-                row = store.merge_row(spec, raw)
+        model = record_model(spec)
+        statement = select(model).where(func.lower(model.email).in_(sorted(grouped[source]))).order_by(model.id).with_for_update()
+        with orm_session(conn) as session:
+            for raw in session.scalars(statement):
+                row = store.merge_row(spec, entity_row(spec, raw))
                 result[f"{source}:{str(row['email']).lower()}"].append(row)
     from core.storage.email.collections import lock_keys
     lock_keys(conn, ['registered-account:' + key.split(':', 1)[1] for key in targets])
@@ -77,16 +81,16 @@ def _patch_many(conn, spec, changes):
     table = pg.qualified(spec.name)
     patches = [{**value, 'updated_at': store._now()} for value in changes.values()]
     fields = sorted(set(spec.promoted) & set().union(*(patch.keys() for patch in patches)))
-    assignments = [f'{pg.quote_identifier(field)}=CASE WHEN v.patch ? %s THEN x.{pg.quote_identifier(field)} ELSE p.{pg.quote_identifier(field)} END'
-        for field in fields]
-    assignments.append('data=COALESCE(p.data,\'{}\'::jsonb) || (v.patch - %s::text[])')
-    params = [*fields, list(spec.promoted)]
-    values = ','.join('(%s::bigint,%s::jsonb)' for _ in changes)
-    for row_id, patch in zip(changes, patches):
-        params.extend((row_id, json.dumps(patch, ensure_ascii=False)))
-    with conn.cursor() as cur:
-        cur.execute(f'UPDATE {table} p SET {", ".join(assignments)} FROM (VALUES {values}) v(id,patch) '
-            f'CROSS JOIN LATERAL jsonb_populate_record(NULL::{table},v.patch) x WHERE p.id=v.id', params)
+    model = aliased(record_model(spec), name='p')
+    incoming = row_values(column('id', BigInteger), column('patch', JSONB), name='v').data(list(zip(changes, patches)))
+    projected = func.jsonb_populate_record(literal_column(f'NULL::{table}'), incoming.c.patch).table_valued(
+        *(column(name, model.__table__.c[name].type) for name in fields), joins_implicitly=True).lateral('x')
+    updates = {name: case((incoming.c.patch.has_key(name), projected.c[name]), else_=getattr(model, name)) for name in fields}
+    updates['data'] = func.coalesce(model.data, bindparam('empty', {}, type_=JSONB)).op('||')(
+        incoming.c.patch.op('-')(bindparam('promoted', list(spec.promoted), type_=ARRAY(Text))))
+    statement = update(model).where(model.id == incoming.c.id).values(**updates).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
 
 
 def _result(key, reason_code='', reason='', **data):
@@ -147,11 +151,11 @@ def delete_many(items, *, conn=None):
             where='event_key=ANY(%s)', params=(return_keys,), conn=current)} if return_keys else {}
         # 已存在子地址的母资源保留历史恢复资料，并停止新增分配。
         parent_ids = defaultdict(set)
-        with current.cursor() as cur:
-            cur.execute(f'SELECT DISTINCT source,parent_id FROM {pg.qualified(store.EMAIL_ADDRESS_ALLOCATIONS.name)} '
-                'WHERE source=ANY(%s) AND parent_id=ANY(%s)',
-                (list(_TABLES), [row['id'] for parents in rows.values() for row in parents]))
-            for row in cur.fetchall():
+        model = record_model(store.EMAIL_ADDRESS_ALLOCATIONS)
+        statement = select(model.source, model.parent_id).distinct().where(model.source.in_(list(_TABLES)),
+            model.parent_id.in_([row['id'] for parents in rows.values() for row in parents]))
+        with orm_session(current) as session:
+            for row in session.execute(statement).mappings():
                 parent_ids[row['source']].add(row['parent_id'])
         snapshot = load_snapshot([row for parents in rows.values() for row in parents
                                   if row.get('status') != 'tombstone'], conn=current)
@@ -219,10 +223,12 @@ def update_derivation_status_many(ids, state, *, conn=None):
     targets = tuple(dict.fromkeys(int(value) for value in ids))
     if not targets:
         return ()
-    with _connection(conn) as current, current.cursor() as cur:
+    with _connection(conn) as current:
         spec = store.EMAIL_ADDRESS_ALLOCATIONS
-        cur.execute(f'SELECT * FROM {pg.qualified(spec.name)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE', (list(targets),))
-        rows = {raw['id']: store.merge_row(spec, raw) for raw in cur.fetchall()}
+        model = record_model(spec)
+        statement = select(model).where(model.id.in_(list(targets))).order_by(model.id).with_for_update()
+        with orm_session(current) as session:
+            rows = {raw.id: store.merge_row(spec, entity_row(spec, raw)) for raw in session.scalars(statement)}
         changes, results = {}, []
         for key in targets:
             row = rows.get(key)

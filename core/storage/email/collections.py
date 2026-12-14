@@ -1,6 +1,9 @@
 """邮箱本地事实共用的集合 SQL；不接触网络或运行控制。"""
 from collections import defaultdict
-import json
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import promoted_values
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as pg, records as store
 
@@ -25,19 +28,17 @@ def insert_many(conn, spec, payloads, *, conflict_key=None):
         value = {**promoted, 'data': rest}
         groups[tuple(sorted(value))].append(value)
     result = []
+    model = record_model(spec)
     for fields, values in groups.items():
-        columns = ','.join(pg.quote_identifier(field) for field in fields)
-        projection = ','.join('x.' + pg.quote_identifier(field) for field in fields)
-        conflict = (f' ON CONFLICT ({pg.quote_identifier(conflict_key)}) WHERE '
-            f'{pg.quote_identifier(conflict_key)} IS NOT NULL DO NOTHING' if conflict_key else '')
         # 500行一块只限制 SQL 体积，调用方拥有整体事务边界。
         for offset in range(0, len(values), 500):
-            with conn.cursor() as cur:
-                cur.execute(f'INSERT INTO {pg.qualified(spec.name)} ({columns}) SELECT {projection} '
-                    f'FROM jsonb_populate_recordset(NULL::{pg.qualified(spec.name)},%s::jsonb) x'
-                    + conflict + ' RETURNING *',
-                    (json.dumps(values[offset:offset + 500], ensure_ascii=False, default=str),))
-                result.extend(store.merge_row(spec, row) for row in cur.fetchall())
+            rows = [promoted_values(spec, row) for row in values[offset:offset + 500]]
+            statement = insert(model).values(rows)
+            if conflict_key:
+                key = getattr(model, conflict_key)
+                statement = statement.on_conflict_do_nothing(index_elements=[key], index_where=key.is_not(None))
+            with orm_session(conn) as session:
+                result.extend(store.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement.returning(model)))
     return result
 
 

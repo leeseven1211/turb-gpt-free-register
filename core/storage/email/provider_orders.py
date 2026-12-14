@@ -3,12 +3,16 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import hashlib
-import json
 import os
 import uuid
 import threading
 
 from psycopg.rows import dict_row
+from sqlalchemy import bindparam, func, select, update as update_statement
+from sqlalchemy.dialects.postgresql import insert, JSONB
+from core.storage.email.order_entities import MailProviderOrder
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as postgres_store
 
@@ -114,21 +118,21 @@ def order_lock(provider: str, identity: str):
 
 def get_by_owner(provider: str, owner_kind: str, owner_id: str):
     init()
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table()} WHERE provider=%s AND owner_kind=%s AND owner_id=%s",
-                    (provider, str(owner_kind), str(owner_id)))
-        return cur.fetchone()
+    model = MailProviderOrder
+    statement = select(model).where(model.provider == provider, model.owner_kind == str(owner_kind), model.owner_id == str(owner_id))
+    with _connect() as conn, orm_session(conn) as session:
+        row = session.scalar(statement)
+        return entity_dict(row) if row is not None else None
 
 
 def get_by_email(provider: str, email: str, *, identity: str | None = None):
     init()
-    clauses, params = ["provider=%s", "lower(email)=%s"], [provider, str(email).strip().lower()]
+    model = MailProviderOrder
+    statement = select(model).where(model.provider == provider, func.lower(model.email) == str(email).strip().lower())
     if identity:
-        clauses.append("supplier_ref=%s")
-        params.append(identity)
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table()} WHERE {' AND '.join(clauses)} LIMIT 2", tuple(params))
-        rows = cur.fetchall()
+        statement = statement.where(model.supplier_ref == identity)
+    with _connect() as conn, orm_session(conn) as session:
+        rows = [entity_dict(row) for row in session.scalars(statement.limit(2))]
     if len(rows) > 1:
         raise RuntimeError("同一邮箱存在多个供应商身份，必须恢复原订单身份")
     return rows[0] if rows else None
@@ -136,9 +140,9 @@ def get_by_email(provider: str, email: str, *, identity: str | None = None):
 
 def find_source(email: str):
     init()
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT DISTINCT provider FROM {_table()} WHERE lower(email)=%s", (str(email).strip().lower(),))
-        providers = [row["provider"] for row in cur.fetchall()]
+    model = MailProviderOrder
+    with _connect() as conn, orm_session(conn) as session:
+        providers = session.scalars(select(model.provider).distinct().where(func.lower(model.email) == str(email).strip().lower())).all()
     return providers[0] if len(providers) == 1 else None
 
 
@@ -148,18 +152,16 @@ def prepare(*, provider: str, owner_kind: str, owner_id: str, acquisition_id: st
     if provider not in _PROVIDERS or not owner_kind or not str(owner_id):
         raise ValueError("付费邮箱领取缺少稳定的 provider/owner")
     stable_id = str(acquisition_id or f"{provider}:{owner_kind}:{owner_id}")
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""INSERT INTO {_table()}
-            (provider,owner_kind,owner_id,acquisition_id,supplier_ref,idempotency_key,request_json)
-            VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb)
-            ON CONFLICT (provider,owner_kind,owner_id) DO NOTHING RETURNING *""",
-            (provider, str(owner_kind), str(owner_id), stable_id, identity,
-             f"turb-{provider}-{uuid.uuid4().hex}", json.dumps(request)))
-        row = cur.fetchone()
-        if row is None:
-            cur.execute(f"SELECT * FROM {_table()} WHERE provider=%s AND owner_kind=%s AND owner_id=%s",
-                        (provider, str(owner_kind), str(owner_id)))
-            row = cur.fetchone()
+    model = MailProviderOrder
+    statement = insert(model).values(provider=provider, owner_kind=str(owner_kind), owner_id=str(owner_id),
+        acquisition_id=stable_id, supplier_ref=identity, idempotency_key=f'turb-{provider}-{uuid.uuid4().hex}',
+        request_json=request).on_conflict_do_nothing(index_elements=[model.provider, model.owner_kind, model.owner_id]).returning(model)
+    with _connect() as conn, orm_session(conn) as session:
+        entity = session.scalar(statement)
+        if entity is None:
+            entity = session.scalar(select(model).where(model.provider == provider, model.owner_kind == str(owner_kind),
+                model.owner_id == str(owner_id)))
+        row = entity_dict(entity) if entity is not None else None
     if not row or row["supplier_ref"] != identity or row["acquisition_id"] != stable_id:
         raise RuntimeError("原付费邮箱订单身份与当前任务或供应商配置不匹配，请恢复原配置重跑")
     # 原请求是恢复事实；任务重跑不因当前商品配置变化而改购其他邮箱。
@@ -169,15 +171,15 @@ def prepare(*, provider: str, owner_kind: str, owner_id: str, acquisition_id: st
 def update(order_pk: int, *, status: str | None = None, email: str | None = None,
            order_id: str | None = None, private: dict | None = None):
     init()
-    sets, params = ["updated_at=now()"], []
+    model = MailProviderOrder
+    values = {'updated_at': func.now()}
     for column, value in (("status", status), ("email", email), ("order_id", order_id)):
         if value is not None:
-            sets.append(f"{column}=%s")
-            params.append(value)
+            values[column] = value
     if private is not None:
-        sets.append("private_json=private_json || %s::jsonb")
-        params.append(json.dumps(private))
-    params.append(int(order_pk))
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"UPDATE {_table()} SET {', '.join(sets)} WHERE id=%s RETURNING *", tuple(params))
-        return cur.fetchone()
+        values['private_json'] = model.private_json.op('||')(bindparam('private', private, type_=JSONB))
+    statement = update_statement(model).where(model.id == int(order_pk)).values(**values).returning(model).execution_options(
+        synchronize_session=False)
+    with _connect() as conn, orm_session(conn) as session:
+        row = session.scalar(statement)
+        return entity_dict(row) if row is not None else None

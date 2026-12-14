@@ -6,6 +6,11 @@ from contextlib import contextmanager
 from core.email.inventory_errors import LocalEmailInventoryError
 from core.storage.email.resource_lifetime import eligibility_sql
 from core.storage import postgres as postgres_store, records as record_store
+from sqlalchemy import func, literal_column, select
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 TABLES = {
     'outlook': record_store.OUTLOOK_POOL,
@@ -57,10 +62,11 @@ def import_conflict(address: str, *, conn=None) -> str:
             return 'local_email_claimed'
         if record_store.get_row_by(record_store.EMAIL_SERVICE_SYNC, 'address_norm', address, conn=current):
             return 'local_email_imported_before'
-        table = postgres_store.qualified(record_store.EMAIL_BUTLER_CLAIM_INTENTS.name)
-        with current.cursor() as cursor:
-            cursor.execute(f"SELECT 1 FROM {table} WHERE lower(COALESCE(address_norm, data->'mailbox'->>'email', '')) = %s AND status NOT IN ('prepared', 'rejected') LIMIT 1", (address,))
-            if cursor.fetchone():
+        model = record_model(record_store.EMAIL_BUTLER_CLAIM_INTENTS)
+        statement = select(model.id).where(func.lower(func.coalesce(model.address_norm,
+            model.data['mailbox']['email'].astext, '')) == address, model.status.not_in(('prepared', 'rejected'))).limit(1)
+        with orm_session(current) as session:
+            if session.scalar(statement) is not None:
                 return 'email_remote_claimed'
     return ''
 
@@ -141,15 +147,12 @@ def availability(source: str | None = None, *, conn=None) -> bool | dict[str, bo
     """只读检查本地库存是否存在一行可领取邮箱，不读取汇总计数。"""
     selected = [source] if source is not None else list(TABLES)
     result: dict[str, bool] = {}
-    with _connection(conn) as current, current.cursor() as cursor:
+    with _connection(conn) as current, orm_session(current) as session:
         for item in selected:
-            table = postgres_store.qualified(table_for_source(item).name)
+            model = aliased(record_model(table_for_source(item)), name='p')
             eligible, params = inventory_eligibility(item)
-            cursor.execute(
-                f"SELECT EXISTS (SELECT 1 FROM {table} p WHERE {eligible}) AS available",
-                params,
-            )
-            result[item] = bool(cursor.fetchone()["available"])
+            candidate = select(model.id).where(trusted_clause(eligible, params)).exists()
+            result[item] = bool(session.scalar(select(candidate)))
     return result[source] if source is not None else result
 
 
@@ -158,22 +161,29 @@ def summary(source: str | None = None, *, include_next_expiry: bool = False) -> 
     selected = [source] if source is not None else list(TABLES)
     rows = []
     expiries = []
-    with _connection() as conn, conn.cursor() as cursor:
+    with _connection() as conn, orm_session(conn) as session:
         for item in selected:
-            table = postgres_store.qualified(table_for_source(item).name)
+            model = aliased(record_model(table_for_source(item)), name='p')
             eligible, params = inventory_eligibility(item)
             expiry_column = ""
             if include_next_expiry:
                 # 展示缓存不能跨过可用库存的绝对有效期；畸形字段不参与数值转换。
                 epoch = "p.data->>'expires_at_epoch'"
                 expiry_column = (
-                    f", MIN(CASE WHEN p.status='available' AND {epoch} ~ '^[0-9]+([.][0-9]+)?$' "
+                    f"MIN(CASE WHEN p.status='available' AND {epoch} ~ '^[0-9]+([.][0-9]+)?$' "
                     f"THEN CASE WHEN ({epoch})::numeric > EXTRACT(EPOCH FROM statement_timestamp()) "
                     f"AND ({epoch})::numeric <= 253402300799.999999 THEN ({epoch})::double precision "
-                    "END END) AS next_expiry_epoch"
+                    "END END)"
                 )
-            cursor.execute(f"SELECT count(*) AS total, count(*) FILTER (WHERE {eligible}) AS available, count(*) FILTER (WHERE p.status IN ('used','reserved','registered','request_unknown','unknown','replaced')) AS used, count(*) FILTER (WHERE p.status = 'failed') AS failed, count(*) FILTER (WHERE p.status = 'disabled') AS disabled{expiry_column} FROM {table} p WHERE COALESCE(p.status,'')<>'tombstone' AND COALESCE(p.data->>'pool_deleted_at','')=''", params)
-            counts = cursor.fetchone()
+            columns = [func.count().label('total'), func.count().filter(trusted_clause(eligible, params)).label('available'),
+                func.count().filter(model.status.in_(('used', 'reserved', 'registered', 'request_unknown', 'unknown', 'replaced'))).label('used'),
+                func.count().filter(model.status == 'failed').label('failed'),
+                func.count().filter(model.status == 'disabled').label('disabled')]
+            if expiry_column:
+                columns.append(literal_column(expiry_column).label('next_expiry_epoch'))
+            statement = select(*columns).select_from(model).where(func.coalesce(model.status, '') != 'tombstone',
+                func.coalesce(model.data['pool_deleted_at'].astext, '') == '')
+            counts = session.execute(statement).mappings().one()
             rows.append({'source': item, **{field: int(counts[field] or 0) for field in _COUNT_FIELDS}})
             if include_next_expiry and counts.get('next_expiry_epoch') is not None:
                 expiries.append(float(counts['next_expiry_epoch']))

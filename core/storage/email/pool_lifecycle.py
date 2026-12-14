@@ -1,5 +1,8 @@
 """各邮箱池共用的状态读取、退还和删除事务。"""
 from __future__ import annotations
+from sqlalchemy import func, select
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 from core.storage.email.service_fact_work import publication_work
 
@@ -73,13 +76,11 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
     skipped: list[dict] = []
     changed = False
     with record_store.transaction() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT * FROM {postgres_store.qualified(spec.name)} "
-                "WHERE lower(email) = ANY(%s) ORDER BY lower(email), id FOR UPDATE",
-                ([item.lower() for item in normalized],),
-            )
-            rows = [record_store.merge_row(spec, row) for row in cur.fetchall()]
+        model = record_model(spec)
+        statement = select(model).where(func.lower(model.email).in_([item.lower() for item in normalized])).order_by(
+            func.lower(model.email), model.id).with_for_update()
+        with orm_session(conn) as session:
+            rows = [record_store.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)]
         by_email: dict[str, list[dict]] = {}
         for row in rows:
             by_email.setdefault(str(row.get("email") or "").lower(), []).append(row)
@@ -141,13 +142,11 @@ def _delete_pool_email(spec, email: str) -> bool:
     # 历史大小写重复行仍按完整邮箱一起处理，逐行保留被子地址引用的恢复资料。
     changed = False
     with record_store.transaction() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT * FROM {postgres_store.qualified(spec.name)} "
-                "WHERE lower(email) = lower(%s) ORDER BY id FOR UPDATE",
-                (str(email or "").strip(),),
-            )
-            parents = [record_store.merge_row(spec, row) for row in cur.fetchall()]
+        model = record_model(spec)
+        statement = select(model).where(func.lower(model.email) == func.lower(str(email or '').strip())).order_by(
+            model.id).with_for_update()
+        with orm_session(conn) as session:
+            parents = [record_store.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)]
         for parent in parents:
             from core.storage.email.local_imports import pool_mutation_protected
 
@@ -184,18 +183,20 @@ def _delete_pool_email(spec, email: str) -> bool:
 
 def _pool_summary(spec, statuses: tuple[str, ...]) -> dict:
     from psycopg.rows import dict_row
+    from sqlalchemy import func, select
+    from core.storage.orm.record_entities import record_model
+    from core.storage.orm.session import orm_session
 
     result = {status: 0 for status in statuses}
-    table = postgres_store.qualified(spec.name)
+    model = record_model(spec)
     record_store.init()
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT COALESCE(status, 'available') AS status, COUNT(*) AS count, "
-            "COUNT(*) FILTER (WHERE data->>'email_invalid' = 'true') AS invalid_count "
-            f"FROM {table} WHERE COALESCE(status,'')<>'tombstone' "
-            "AND COALESCE(data->>'pool_deleted_at','')='' GROUP BY 1"
-        )
-        rows = cur.fetchall()
+    status = func.coalesce(model.status, 'available')
+    statement = select(status.label('status'), func.count().label('count'),
+        func.count().filter(model.data['email_invalid'].astext == 'true').label('invalid_count')).where(
+            func.coalesce(model.status, '') != 'tombstone',
+            func.coalesce(model.data['pool_deleted_at'].astext, '') == '').group_by(status)
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        rows = session.execute(statement).mappings().all()
     for row in rows:
         result[str(row["status"])] = int(row["count"]) - (int(row["invalid_count"]) if row["status"] == "available" else 0)
     result["total"] = sum(int(row["count"]) for row in rows)

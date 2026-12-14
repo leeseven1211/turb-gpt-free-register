@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import func, select
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 
 from core.storage import (
     postgres as postgres_store,
@@ -51,27 +54,18 @@ def icloud_hide_email_pool_summary_by_account(account_ids: list[str] | None = No
         if not normalized_ids:
             return []
 
-    table = postgres_store.qualified(record_store.ICLOUD_HIDE_POOL.name)
+    model = record_model(record_store.ICLOUD_HIDE_POOL)
     from psycopg.rows import dict_row
 
-    where = ""
-    params: tuple[Any, ...] = ()
-    if normalized_ids is not None:
-        where = ' WHERE "account_id" = ANY(%s)'
-        params = (normalized_ids,)
     record_store.init()
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f'''SELECT COALESCE("account_id", '') AS account_id,
-                       COALESCE(status, 'available') AS status,
-                       COUNT(*) AS count,
-                       COUNT(*) FILTER (WHERE data->>'email_invalid' = 'true') AS invalid_count
-                  FROM {table}{where}
-                 GROUP BY 1, 2
-                 ORDER BY 1, 2''',
-            params,
-        )
-        rows = cur.fetchall()
+    account, status = func.coalesce(model.account_id, ''), func.coalesce(model.status, 'available')
+    statement = select(account.label('account_id'), status.label('status'), func.count().label('count'),
+        func.count().filter(model.data['email_invalid'].astext == 'true').label('invalid_count')).group_by(
+            account, status).order_by(account, status)
+    if normalized_ids is not None:
+        statement = statement.where(model.account_id.in_(normalized_ids))
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        rows = session.execute(statement).mappings().all()
 
     statuses = ("available", "used", "failed", "disabled")
     grouped: dict[str, dict[str, Any]] = {}

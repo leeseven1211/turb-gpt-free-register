@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import func, select
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as postgres_store
 from core.storage import records as record_store
@@ -90,10 +94,13 @@ def allocation_filters(*, source="", parent_id=None, owner_kind="", owner_id="",
 def allocation_summary(*, source: str = "", conn=None) -> dict:
     from core.storage.email import address_allocations as legacy
 
-    with legacy._connection(conn) as current, current.cursor() as cur:
-        where = " WHERE source = %s" if source else ""
-        cur.execute(f"SELECT state, count(*) AS n FROM {postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)}{where} GROUP BY state", (source,) if source else ())
-        counts = {row["state"]: int(row["n"]) for row in cur.fetchall()}
+    model = record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS)
+    statement = select(model.state, func.count().label('n')).group_by(model.state)
+    if source:
+        statement = statement.where(model.source == source)
+    with legacy._connection(conn) as current:
+        with orm_session(current) as session:
+            counts = {state: int(amount) for state, amount in session.execute(statement)}
         parents = parent_allocation_counts(source=source, conn=current)
         return {"total": sum(counts.values()), "parent_count": len(parents),
                 **{state: counts.get(state, 0) for state in sorted(legacy._STATES)}}
@@ -110,18 +117,15 @@ def parent_allocation_counts(*, source: str = "", parent_ids: list[int] | None =
     if parent_ids is not None:
         clauses.append("parent_id = ANY(%s)")
         values.append([int(item) for item in parent_ids])
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    with legacy._connection(conn) as current, current.cursor() as cur:
-        cur.execute(f"""SELECT source, parent_id, count(*) AS issued,
-                        count(*) FILTER (WHERE state = 'available') AS available,
-                        count(*) FILTER (WHERE state = 'disabled') AS disabled,
-                        count(*) FILTER (WHERE state = 'reserved') AS reserved,
-                        count(*) FILTER (WHERE state = 'used') AS used,
-                        count(*) FILTER (WHERE state = 'replaced') AS replaced,
-                        count(*) FILTER (WHERE state = 'retired') AS retired
-                        FROM {postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)}{where}
-                        GROUP BY source, parent_id ORDER BY source, parent_id""", values)
-        return [dict(row) for row in cur.fetchall()]
+    model = record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS)
+    columns = [model.source, model.parent_id, func.count().label('issued')]
+    columns.extend(func.count().filter(model.state == state).label(state) for state in
+        ('available', 'disabled', 'reserved', 'used', 'replaced', 'retired'))
+    statement = select(*columns).group_by(model.source, model.parent_id).order_by(model.source, model.parent_id)
+    if clauses:
+        statement = statement.where(trusted_clause(' AND '.join(clauses), values))
+    with legacy._connection(conn) as current, orm_session(current) as session:
+        return [dict(row) for row in session.execute(statement).mappings()]
 
 
 def mark_allocation_state(allocation_id: int, state: str, *, account_id: int | None = None,

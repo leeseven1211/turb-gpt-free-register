@@ -13,6 +13,11 @@ import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
+from sqlalchemy import bindparam, func, select, update
+from sqlalchemy.dialects.postgresql import insert, JSONB
+from core.storage.email.order_entities import RemailOrderIntent
+from core.storage.orm.domain_entities import entity_dict
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as postgres_store
 
@@ -137,16 +142,17 @@ def _row(row: dict | None, *, private: bool = False) -> dict | None:
 
 def get_intent(acquisition_id: str, *, private: bool = False) -> dict | None:
     init()
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table()} WHERE acquisition_id=%s", (str(acquisition_id),))
-        return _row(cur.fetchone(), private=private)
+    with _connect() as conn, orm_session(conn) as session:
+        row = session.scalar(select(RemailOrderIntent).where(RemailOrderIntent.acquisition_id == str(acquisition_id)))
+        return _row(entity_dict(row) if row is not None else None, private=private)
 
 
 def get_by_owner(owner_kind: str, owner_id: str, *, private: bool = False) -> dict | None:
     init()
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table()} WHERE owner_kind=%s AND owner_id=%s", (str(owner_kind), str(owner_id)))
-        return _row(cur.fetchone(), private=private)
+    model = RemailOrderIntent
+    with _connect() as conn, orm_session(conn) as session:
+        row = session.scalar(select(model).where(model.owner_kind == str(owner_kind), model.owner_id == str(owner_id)))
+        return _row(entity_dict(row) if row is not None else None, private=private)
 
 
 def create_intent(*, acquisition_id: str, owner_kind: str, owner_id: str,
@@ -163,37 +169,34 @@ def create_intent(*, acquisition_id: str, owner_kind: str, owner_id: str,
         acquisition_id, owner_kind, owner_id, str(supplier_identity_ref or ""), int(project_id),
         str(email_suffix).strip().lstrip("@"), str(service_mode).strip().lower(),
         str(supply_policy).strip().lower(), parameter_fingerprint(project_id=int(project_id), email_suffix=email_suffix, service_mode=service_mode, supply_policy=supply_policy),
-        str(idempotency_key or "").strip() or f"turb-remail-{uuid.uuid4().hex}", _json(request_json or {}),
+        str(idempotency_key or "").strip() or f"turb-remail-{uuid.uuid4().hex}", request_json or {},
     )
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            INSERT INTO {_table()}(acquisition_id,owner_kind,owner_id,supplier_identity_ref,project_id,email_suffix,service_mode,supply_policy,parameter_fingerprint,idempotency_key,request_json)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-            ON CONFLICT (owner_kind, owner_id) DO NOTHING
-            RETURNING *
-            """, values,
-        )
-        row = cur.fetchone()
-        if row is None:
-            cur.execute(f"SELECT * FROM {_table()} WHERE owner_kind=%s AND owner_id=%s FOR UPDATE", (owner_kind, owner_id))
-            row = cur.fetchone()
-            if row is None:
+    model = RemailOrderIntent
+    fields = ('acquisition_id', 'owner_kind', 'owner_id', 'supplier_identity_ref', 'project_id', 'email_suffix',
+        'service_mode', 'supply_policy', 'parameter_fingerprint', 'idempotency_key', 'request_json')
+    statement = insert(model).values(**dict(zip(fields, values))).on_conflict_do_nothing(
+        index_elements=[model.owner_kind, model.owner_id]).returning(model)
+    with _connect() as conn, orm_session(conn) as session:
+        entity = session.scalar(statement)
+        if entity is None:
+            entity = session.scalar(select(model).where(model.owner_kind == owner_kind, model.owner_id == owner_id).with_for_update())
+            if entity is None:
                 raise RuntimeError("Remail 领取意图创建失败")
-            if str(row["acquisition_id"]) != acquisition_id:
+            if str(entity.acquisition_id) != acquisition_id:
                 raise RuntimeError("该 owner 已绑定其他 Remail 领取意图")
-        return _row(row, private=True) or {}
+        return _row(entity_dict(entity), private=True) or {}
 
 
 def claim_submitting(acquisition_id: str, execution_token: str) -> dict | None:
     """prepared 只能由一个执行令牌推进为 submitting；其他状态绝不重发。"""
     init()
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""UPDATE {_table()} SET status='submitting', execution_token=%s, submitted_at=COALESCE(submitted_at,now()), updated_at=now()
-                WHERE acquisition_id=%s AND status='prepared' RETURNING *""", (str(execution_token), str(acquisition_id)),
-        )
-        return _row(cur.fetchone(), private=True)
+    model = RemailOrderIntent
+    statement = update(model).where(model.acquisition_id == str(acquisition_id), model.status == 'prepared').values(
+        status='submitting', execution_token=str(execution_token), submitted_at=func.coalesce(model.submitted_at, func.now()),
+        updated_at=func.now()).returning(model).execution_options(synchronize_session=False)
+    with _connect() as conn, orm_session(conn) as session:
+        row = session.scalar(statement)
+        return _row(entity_dict(row) if row is not None else None, private=True)
 
 
 def mark_status(acquisition_id: str, status: str, *, safe_details: dict | None = None,
@@ -204,39 +207,37 @@ def mark_status(acquisition_id: str, status: str, *, safe_details: dict | None =
     status = str(status or "").strip().lower()
     if status not in _STATUSES:
         raise ValueError(f"未知 Remail 订单状态: {status}")
-    sets = ["status=%s", "updated_at=now()"]
-    params: list[Any] = [status]
+    model = RemailOrderIntent
+    values = {'status': status, 'updated_at': func.now()}
     if status in {"order_created", "delivered", "request_unknown", "rejected", "read_blocked"}:
-        sets.append("response_at=COALESCE(response_at,now())")
+        values['response_at'] = func.coalesce(model.response_at, func.now())
     if status == "delivered":
-        sets.append("verified_at=now()")
+        values['verified_at'] = func.now()
     if order_no:
-        sets += ["order_no=COALESCE(order_no,%s)", "order_created_at=COALESCE(order_created_at,now())"]
-        params.append(str(order_no))
+        values.update(order_no=func.coalesce(model.order_no, str(order_no)), order_created_at=func.coalesce(model.order_created_at, func.now()))
     if safe_details is not None:
-        sets += ["safe_details=%s::jsonb", "cause_code=%s", "unknown_scope=%s", "operation_phase=%s", "http_status=%s"]
-        params.extend((_json(safe_details), safe_details.get("cause_code"), safe_details.get("unknown_scope"), safe_details.get("operation_phase"), safe_details.get("http_status")))
+        values['safe_details'] = safe_details
+        values.update({key: safe_details.get(key) for key in ('cause_code', 'unknown_scope', 'operation_phase', 'http_status')})
     if private_json is not None:
-        sets.append("private_json=private_json || %s::jsonb")
-        params.append(_json(private_json))
-    where = ["acquisition_id=%s"]
-    params.append(str(acquisition_id))
+        values['private_json'] = model.private_json.op('||')(bindparam('private', private_json, type_=JSONB))
+    statement = update(model).where(model.acquisition_id == str(acquisition_id))
     if expected_statuses:
-        where.append("status = ANY(%s)")
-        params.append(list(expected_statuses))
+        statement = statement.where(model.status.in_(list(expected_statuses)))
     if execution_token is not None:
-        where.append("execution_token=%s")
-        params.append(str(execution_token))
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"UPDATE {_table()} SET {', '.join(sets)} WHERE {' AND '.join(where)} RETURNING *", tuple(params))
-        return _row(cur.fetchone(), private=True)
+        statement = statement.where(model.execution_token == str(execution_token))
+    statement = statement.values(**values).returning(model).execution_options(synchronize_session=False)
+    with _connect() as conn, orm_session(conn) as session:
+        row = session.scalar(statement)
+        return _row(entity_dict(row) if row is not None else None, private=True)
 
 
 def list_reconciliation(*, limit: int = 100) -> list[dict]:
     init()
-    with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table()} WHERE status IN ('submitting','request_unknown','order_created','read_blocked') ORDER BY updated_at LIMIT %s", (max(1, min(int(limit), 1000)),))
-        return [_public(row) for row in cur.fetchall()]
+    model = RemailOrderIntent
+    statement = select(model).where(model.status.in_(('submitting', 'request_unknown', 'order_created', 'read_blocked'))).order_by(
+        model.updated_at).limit(max(1, min(int(limit), 1000)))
+    with _connect() as conn, orm_session(conn) as session:
+        return [_public(entity_dict(row)) for row in session.scalars(statement)]
 
 
 def public_summary(intent: dict | None) -> dict:

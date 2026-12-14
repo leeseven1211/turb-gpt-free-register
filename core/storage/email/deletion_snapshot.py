@@ -4,6 +4,11 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from sqlalchemy import false, func, or_, select, union_all
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.registration_entities import RegistrationFact, RegistrationRun
+from core.storage.orm.session import orm_session
 from core.storage import postgres as pg, records as store
 from core.storage.email.ownership import account_registration_confirmed, normalize_address
 from core.storage.email.ownership_queries import listing_ctes
@@ -85,14 +90,15 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
         return snapshot
     addresses = sorted({_address(row) for row in targets})
     with conn.cursor() as cur:
-        cur.execute(f"""SELECT id,lower(email) AS address,
-            lower(btrim(split_part(split_part(COALESCE(data->>'original_email_line',''),'----',1),'====',1))) AS original_address,
-            data,account_has_access_token
-            FROM {pg.qualified(store.ACCOUNTS.name)}
-            WHERE lower(btrim(coalesce(email,'')))=ANY(%s)
-               OR lower(btrim(split_part(split_part(coalesce(data->>'original_email_line',''),'----',1),'====',1)))=ANY(%s)""",
-            (addresses, addresses))
-        for row in cur.fetchall():
+        model = record_model(store.ACCOUNTS)
+        original = func.lower(func.btrim(func.split_part(func.split_part(func.coalesce(
+            model.data['original_email_line'].astext, ''), '----', 1), '====', 1)))
+        statement = select(model.id, func.lower(model.email).label('address'), original.label('original_address'),
+            model.data, model.account_has_access_token).where(or_(func.lower(func.btrim(func.coalesce(model.email, ''))).in_(addresses),
+                original.in_(addresses)))
+        with orm_session(conn) as session:
+            rows = session.execute(statement).mappings().all()
+        for row in rows:
             identities = {normalize_address(row['address']), normalize_address(row['original_address'])} - {''}
             snapshot.account_addresses.update(identities)
             snapshot.account_ids.add(int(row['id']))
@@ -117,13 +123,24 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
             (store.EMAIL_BUTLER_CLAIM_INTENTS,
              "lower(COALESCE(NULLIF(address_norm,''),data->'mailbox'->>'email',''))", 'FALSE', ()),
         )
-        statements, parameters = [], []
-        for table, address, active, active_params in histories:
-            statements.append(f"""SELECT {address} AS address,{active} AS active
-                FROM {pg.qualified(table.name)} WHERE {address}=ANY(%s)""")
-            parameters.extend((*active_params, addresses))
-        cur.execute(' UNION ALL '.join(statements), parameters)
-        for row in cur.fetchall():
+        statements = []
+        for table, _address_sql, _active_sql, active_params in histories:
+            model = record_model(table)
+            if table == store.EMAIL_BUTLER_CLAIM_INTENTS:
+                address = func.lower(func.coalesce(func.nullif(model.address_norm, ''), model.data['mailbox']['email'].astext, ''))
+            else:
+                field = 'email' if table in (store.JOBS, store.REGISTRATION_BATCH_EMAIL_CLAIMS) else (
+                    'address_key' if table == store.EMAIL_OTP_REQUESTS else 'address_norm')
+                address = func.lower(getattr(model, field))
+            active = false()
+            if table == store.JOBS:
+                active = model.status.in_(('pending', 'queued', 'running', 'stopping', 'cancelling'))
+            elif table == store.EMAIL_OTP_REQUESTS:
+                active = (model.state == 'active') & (model.lease_expires_at > active_params[0])
+            statements.append(select(address.label('address'), active.label('active')).where(address.in_(addresses)))
+        with orm_session(conn) as session:
+            rows = session.execute(union_all(*statements)).mappings().all()
+        for row in rows:
             snapshot.used_addresses.add(row['address'])
             if row['active']:
                 snapshot.active_addresses.add(row['address'])
@@ -134,15 +151,15 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
             FROM unnest(%s::text[]) AS names(name)""", (list(optional.values()),))
         present = {row['name'] for row in cur.fetchall() if row['present']}
         if optional['registration_attempts'] in present:
-            active = (f"""EXISTS (SELECT 1 FROM {optional['registration_runs']} r
-                WHERE r.attempt_id=a.id AND r.status IN ('queued','running'))"""
-                if optional['registration_runs'] in present else 'FALSE')
-            cur.execute(f"""SELECT lower(btrim(a.email)) AS address,
-                lower(btrim(a.email_snapshot)) AS snapshot_address,{active} AS active
-                FROM {optional['registration_attempts']} a
-                WHERE lower(btrim(a.email))=ANY(%s) OR lower(btrim(a.email_snapshot))=ANY(%s)""",
-                (addresses, addresses))
-            for row in cur.fetchall():
+            attempt, run = RegistrationFact, RegistrationRun
+            active = select(run.id).where(run.attempt_id == attempt.id, run.status.in_(('queued', 'running'))).exists(
+                ) if optional['registration_runs'] in present else false()
+            address, snapshot_address = func.lower(func.btrim(attempt.email)), func.lower(func.btrim(attempt.email_snapshot))
+            statement = select(address.label('address'), snapshot_address.label('snapshot_address'), active.label('active')).where(
+                or_(address.in_(addresses), snapshot_address.in_(addresses)))
+            with orm_session(conn) as session:
+                rows = session.execute(statement).mappings().all()
+            for row in rows:
                 address = normalize_address(row['address'])
                 snapshot_address = normalize_address(row['snapshot_address'])
                 identities = {address, snapshot_address} - {''}
@@ -151,10 +168,13 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
                     snapshot.active_addresses.update(identities)
 
         from core.storage.email.local_inventory import TABLES
-        statements = [f"""SELECT lower(email) AS address,status,used_at,registered_account_id
-            FROM {pg.qualified(table.name)} WHERE lower(email)=ANY(%s)"""
-            for table in TABLES.values()]
-        cur.execute(' UNION ALL '.join(statements), tuple(addresses for _ in statements))
-        for row in cur.fetchall():
+        statements = []
+        for spec in TABLES.values():
+            model = record_model(spec)
+            statements.append(select(func.lower(model.email).label('address'), model.status, model.used_at,
+                model.registered_account_id).where(func.lower(model.email).in_(addresses)))
+        with orm_session(conn) as session:
+            rows = session.execute(union_all(*statements)).mappings().all()
+        for row in rows:
             snapshot.pools[row['address']].append(dict(row))
     return snapshot

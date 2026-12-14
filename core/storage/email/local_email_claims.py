@@ -1,8 +1,14 @@
 """本地邮箱领取、注册关联和结果持久化，均使用调用方事务。"""
 from __future__ import annotations
 
-import json
 from datetime import datetime
+from sqlalchemy import bindparam, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.registration_entities import RegistrationFact
+from core.storage.orm.session import orm_session
 
 from core.email.inventory_errors import LocalEmailInventoryError
 from core.storage import postgres as postgres_store, records as record_store
@@ -27,17 +33,19 @@ def lock_available_pool_row(source: str, *, batch: str, conn) -> tuple[int, dict
     spec = table_for_source(source)
     table = postgres_store.qualified(spec.name)
     eligible, params = inventory_eligibility(source, batch_id=batch)
+    model = aliased(record_model(spec), name='p')
     while True:
-        with conn.cursor() as cursor:
-            cursor.execute(f'SELECT p.id, p.email FROM {table} p WHERE {eligible} ORDER BY p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED', params)
-            candidate = cursor.fetchone()
+        statement = select(model.id, model.email).where(trusted_clause(eligible, params)).order_by(model.id).limit(
+            1).with_for_update(of=model, skip_locked=True)
+        with orm_session(conn) as session:
+            candidate = session.execute(statement).mappings().first()
         if not candidate:
             return None
         address = str(candidate['email']).strip().lower()
         record_store.advisory_xact_lock(conn, 'registered-account:' + address)
-        with conn.cursor() as cursor:
-            cursor.execute(f'SELECT p.id FROM {table} p WHERE p.id = %s AND {eligible}', [candidate['id'], *params])
-            if not cursor.fetchone():
+        statement = select(model.id).where(model.id == candidate['id'], trusted_clause(eligible, params))
+        with orm_session(conn) as session:
+            if session.scalar(statement) is None:
                 continue
         return candidate['id'], record_store.get_row(spec, candidate['id'], conn=conn), address
 
@@ -81,8 +89,13 @@ def bind_job(conn, row: dict, source: str, claim_id: int, batch_id: str, job_id:
         with conn.cursor() as cursor:
             cursor.execute('SELECT to_regclass(%s) AS relation', (attempts,))
             if cursor.fetchone()['relation']:
-                cursor.execute(f'UPDATE {attempts} SET email = %s, email_snapshot = %s, email_source = %s, data = data || %s::jsonb, updated_at = now() WHERE root_job_id = %s',
-                               (row['email'], row['email'], source, json.dumps(changes), root_id))
+                model = RegistrationFact
+                statement = update(model).where(model.root_job_id == root_id).values(email=row['email'],
+                    email_snapshot=row['email'], email_source=source,
+                    data=model.data.op('||')(bindparam('local_claim_changes', changes, type_=JSONB)),
+                    updated_at=func.now()).execution_options(synchronize_session=False)
+                with orm_session(conn) as session:
+                    session.execute(statement)
         batch_id = batch_id or str(job.get('batch_id') or '')
     if batch_id:
         key = batch_id + '\x1f' + str(row['email']).lower()

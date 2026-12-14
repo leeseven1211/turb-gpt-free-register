@@ -2,6 +2,12 @@
 from __future__ import annotations
 
 from core.storage import postgres as pg, records as store
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.registration_entities import RegistrationFact, RegistrationRun
+from core.storage.orm.session import orm_session
 
 
 def _exists(cur, name):
@@ -48,11 +54,11 @@ def lease_return_block_reason(address, *, conn, pool=None, account_id=None, unus
     with conn.cursor() as cur:
         from core.storage.email.ownership import account_identity_sql
         identity = account_identity_sql("a", "%s")
-        cur.execute(
-            f'''SELECT 1 FROM {pg.qualified(store.ACCOUNTS.name)} a
-                WHERE {identity} LIMIT 1''',
-            (address, address))
-        if cur.fetchone():
+        account = aliased(record_model(store.ACCOUNTS), name='a')
+        statement = select(account.id).where(trusted_clause(identity, (address, address))).limit(1)
+        with orm_session(conn) as session:
+            found = session.scalar(statement)
+        if found is not None:
             return 'registration_result_unverified'
         for table, field in ((store.LOCAL_EMAIL_CLAIMS, 'address_norm'),
                              (store.REGISTRATION_BATCH_EMAIL_CLAIMS, 'email'),
@@ -60,26 +66,35 @@ def lease_return_block_reason(address, *, conn, pool=None, account_id=None, unus
                              (store.EMAIL_USAGE_REPORTS, 'address_norm'),
                              (store.EMAIL_OTP_REQUESTS, 'address_key'),
                              (store.EMAIL_ADDRESS_ALLOCATIONS, 'address_norm')):
-            cur.execute(f'SELECT 1 FROM {pg.qualified(table.name)} WHERE lower({field})=%s LIMIT 1', (address,))
-            if cur.fetchone():
+            model = record_model(table)
+            statement = select(model.id).where(func.lower(getattr(model, field)) == address).limit(1)
+            with orm_session(conn) as session:
+                found = session.scalar(statement)
+            if found is not None:
                 return 'registration_result_unverified'
-        cur.execute(f'''SELECT 1 FROM {pg.qualified(store.EMAIL_BUTLER_CLAIM_INTENTS.name)}
-            WHERE lower(COALESCE(NULLIF(address_norm,''),data->'mailbox'->>'email',''))=%s LIMIT 1''', (address,))
-        if cur.fetchone():
+        model = record_model(store.EMAIL_BUTLER_CLAIM_INTENTS)
+        statement = select(model.id).where(func.lower(func.coalesce(func.nullif(model.address_norm, ''),
+            model.data['mailbox']['email'].astext, '')) == address).limit(1)
+        with orm_session(conn) as session:
+            found = session.scalar(statement)
+        if found is not None:
             return 'registration_result_unverified'
         if _exists(cur, 'registration_attempts'):
-            cur.execute(f'''SELECT 1 FROM {pg.qualified('registration_attempts')}
-                WHERE lower(email)=%s OR lower(email_snapshot)=%s LIMIT 1''',
-                (address, address))
-            if cur.fetchone():
+            statement = select(RegistrationFact.id).where(or_(func.lower(RegistrationFact.email) == address,
+                func.lower(RegistrationFact.email_snapshot) == address)).limit(1)
+            with orm_session(conn) as session:
+                found = session.scalar(statement)
+            if found is not None:
                 return 'registration_result_unverified'
         # 跨来源重复库存也可能保留旧领取记录，不替它释放共享的原租约。
         from core.storage.email.local_inventory import TABLES
         matches = 0
         for table in TABLES.values():
-            cur.execute(f'''SELECT status,used_at,registered_account_id
-                FROM {pg.qualified(table.name)} WHERE lower(email)=%s''', (address,))
-            for row in cur.fetchall():
+            model = record_model(table)
+            statement = select(model.status, model.used_at, model.registered_account_id).where(func.lower(model.email) == address)
+            with orm_session(conn) as session:
+                rows = session.execute(statement).mappings().all()
+            for row in rows:
                 matches += 1
                 if row['status'] not in {'available', 'tombstone'} or row['used_at'] or row['registered_account_id']:
                     return 'registration_result_unverified'
@@ -92,31 +107,35 @@ def registration_active(address, *, conn):
     """本地可先移除；活跃执行结束前不提前退还它仍在读取的租约。"""
     address = str(address or '').strip().lower()
     with conn.cursor() as cur:
-        cur.execute(f'''SELECT 1 FROM {pg.qualified(store.JOBS.name)} WHERE lower(email)=%s
-            AND status IN ('pending','queued','running','stopping','cancelling') LIMIT 1''', (address,))
-        if cur.fetchone():
-            return True
-        cur.execute(f'''SELECT 1 FROM {pg.qualified(store.EMAIL_OTP_REQUESTS.name)} WHERE lower(address_key)=%s
-            AND state='active' AND lease_expires_at>%s LIMIT 1''', (address, store._now()))
-        if cur.fetchone():
-            return True
+        model = record_model(store.JOBS)
+        statement = select(model.id).where(func.lower(model.email) == address,
+            model.status.in_(('pending', 'queued', 'running', 'stopping', 'cancelling'))).limit(1)
+        with orm_session(conn) as session:
+            if session.scalar(statement) is not None:
+                return True
+        model = record_model(store.EMAIL_OTP_REQUESTS)
+        statement = select(model.id).where(func.lower(model.address_key) == address,
+            model.state == 'active', model.lease_expires_at > store._now()).limit(1)
+        with orm_session(conn) as session:
+            if session.scalar(statement) is not None:
+                return True
         if _exists(cur, 'registration_attempts') and _exists(cur, 'registration_runs'):
-            cur.execute(f'''SELECT 1 FROM {pg.qualified('registration_runs')} r
-                JOIN {pg.qualified('registration_attempts')} a ON a.id=r.attempt_id
-                WHERE (lower(a.email)=%s OR lower(a.email_snapshot)=%s)
-                AND r.status IN ('queued','running') LIMIT 1''', (address, address))
-            return bool(cur.fetchone())
+            statement = select(RegistrationRun.id).join(RegistrationFact, RegistrationFact.id == RegistrationRun.attempt_id).where(
+                or_(func.lower(RegistrationFact.email) == address, func.lower(RegistrationFact.email_snapshot) == address),
+                RegistrationRun.status.in_(('queued', 'running'))).limit(1)
+            with orm_session(conn) as session:
+                return session.scalar(statement) is not None
     return False
 
 
 def pool_deleted(address, *, conn):
     from core.storage.email.local_inventory import TABLES
 
-    with conn.cursor() as cur:
+    with orm_session(conn) as session:
         for spec in TABLES.values():
-            cur.execute(f'''SELECT 1 FROM {pg.qualified(spec.name)} WHERE lower(email)=%s
-                AND (status='tombstone' OR COALESCE(data->>'pool_deleted_at','')<>'') LIMIT 1''',
-                (str(address or '').strip().lower(),))
-            if cur.fetchone():
+            model = record_model(spec)
+            statement = select(model.id).where(func.lower(model.email) == str(address or '').strip().lower(),
+                or_(model.status == 'tombstone', func.coalesce(model.data['pool_deleted_at'].astext, '') != '')).limit(1)
+            if session.scalar(statement) is not None:
                 return True
     return False

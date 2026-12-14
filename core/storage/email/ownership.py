@@ -10,6 +10,9 @@ import json
 from collections.abc import Mapping
 
 from core.storage import postgres as pg, records as store
+from sqlalchemy import func, or_, select
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 
 def normalize_address(value) -> str:
@@ -80,22 +83,14 @@ def fetch_accounts_for_addresses(addresses, *, conn) -> dict[str, list[dict]]:
     result: dict[str, list[dict]] = {address: [] for address in normalized}
     if not normalized:
         return result
-    original = (
-        "LOWER(BTRIM(SPLIT_PART("
-        "SPLIT_PART(COALESCE(a.data->>'original_email_line', ''), '----', 1), "
-        "'====', 1)))"
-    )
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT a.*
-                FROM {pg.qualified(store.ACCOUNTS.name)} a
-                WHERE LOWER(BTRIM(COALESCE(a.email, ''))) = ANY(%s)
-                   OR {original} = ANY(%s)
-                ORDER BY a.id""",
-            (normalized, normalized),
-        )
-        for raw in cur.fetchall():
-            account = store.merge_row(store.ACCOUNTS, raw)
+    model = record_model(store.ACCOUNTS)
+    original = func.lower(func.btrim(func.split_part(func.split_part(func.coalesce(
+        model.data['original_email_line'].astext, ''), '----', 1), '====', 1)))
+    statement = select(model).where(or_(func.lower(func.btrim(func.coalesce(model.email, ''))).in_(normalized),
+        original.in_(normalized))).order_by(model.id)
+    with orm_session(conn) as session:
+        for raw in session.scalars(statement):
+            account = store.merge_row(store.ACCOUNTS, entity_row(store.ACCOUNTS, raw))
             for address in account_addresses(account):
                 if address in result:
                     result[address].append(account)

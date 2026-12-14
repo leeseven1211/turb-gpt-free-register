@@ -1,8 +1,12 @@
 """子地址生成、库存原子领取及业务归属绑定。"""
 from __future__ import annotations
 
-import json
 from typing import Any, Callable
+from sqlalchemy import BigInteger, cast, func, select
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as postgres_store
 from core.storage import records as record_store
@@ -13,41 +17,7 @@ from core.storage.email.allocation_contracts import (
 )
 
 
-def _bind_business(allocation: dict, *, job_id=None, attempt_id=None, root_task_id=None, conn):
-    """外部传入连接时，地址与原 job、Attempt 的绑定同提交同回滚。"""
-    from core.storage.email import address_allocations as legacy
-
-    changes = {"email": allocation["address"], "email_source": allocation["source"],
-               "email_address_id": allocation["id"], "email_lease_id": f"allocation:{allocation['id']}"}
-    job = record_store.get_row(record_store.JOBS, int(job_id), conn=conn, for_update=True) if job_id else None
-    if job_id:
-        if not job:
-            raise ValueError("注册任务不存在")
-        record_store.patch_row(record_store.JOBS, int(job_id), changes, conn=conn)
-        attempt_id = attempt_id or job.get("attempt_id")
-    with conn.cursor() as cur:
-        attempts = postgres_store.qualified("registration_attempts")
-        cur.execute("SELECT to_regclass(%s) AS relation", (attempts,))
-        if cur.fetchone()["relation"]:
-            where = "id = %s" if attempt_id else "root_job_id = %s"
-            lookup = attempt_id or (job.get("root_job_id") or job_id if job else None)
-            if lookup:
-                cur.execute(f"UPDATE {attempts} SET email = %s, email_snapshot = %s, email_source = %s, data = data || %s::jsonb, updated_at = now() WHERE {where}",
-                            (allocation["address"], allocation["address"], allocation["source"], json.dumps(changes), int(lookup)))
-                if attempt_id and cur.rowcount != 1:
-                    raise ValueError("注册 Attempt 不存在")
-        if root_task_id:
-            tasks = postgres_store.qualified("operation_tasks")
-            cur.execute("SELECT to_regclass(%s) AS relation", (tasks,))
-            if cur.fetchone()["relation"]:
-                cur.execute(f"UPDATE {tasks} SET data = data || %s::jsonb, updated_at = now() WHERE id = %s", (json.dumps(changes), int(root_task_id)))
-    batch_id = str(job.get("batch_id") or "").strip() if job else ""
-    if batch_id:
-        claim_key = f"{batch_id}\x1f{allocation['address_norm']}"
-        record_store.upsert_row_by(record_store.REGISTRATION_BATCH_EMAIL_CLAIMS, "claim_key", {
-            "claim_key": claim_key, "batch_id": batch_id, "email": allocation["address"], "job_id": int(job_id),
-            "email_source": allocation["source"], "claimed_at": legacy._now(),
-        }, conn=conn)
+from core.storage.email.allocation_binding import _bind_business
 
 
 def allocate_address(*, source: str, acquisition_id: str, owner_kind: str, owner_id: Any,
@@ -107,26 +77,24 @@ def allocate_address(*, source: str, acquisition_id: str, owner_kind: str, owner
             args.append([str(item) for item in account_ids])
         if failure is not None:
             # 在取额前区分“没有健康母资源”和“母资源仍健康但历史额度耗尽”。
-            with current.cursor() as cur:
-                cur.execute(f"SELECT count(*) AS n FROM {postgres_store.qualified(table.name)} p WHERE {' AND '.join(conditions)}", args)
-                healthy = int(cur.fetchone()["n"])
+            model = aliased(record_model(table), name='p')
+            statement = select(func.count()).select_from(model).where(trusted_clause(' AND '.join(conditions), args))
+            with orm_session(current) as session:
+                healthy = int(session.scalar(statement))
             failure.update({"reason_code": "email_derivation_capacity_exhausted" if healthy else "email_derivation_parent_unavailable",
                 "reason": "合格母资源的累计生成额度已用完，请提高额度后发起新的生成请求" if healthy else "没有符合当前范围且健康可用的母邮箱，请检查母资源状态和来源范围"})
         last_id = 0
         while True:
-            with current.cursor() as cur:
-                cur.execute(f"""
-                    SELECT p.id FROM {postgres_store.qualified(table.name)} p
-                    LEFT JOIN (
-                        SELECT parent_id, count(*) AS issued
-                        FROM {postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)}
-                        WHERE source = %s GROUP BY parent_id
-                    ) issued ON issued.parent_id = p.id
-                    WHERE {' AND '.join(conditions)} AND p.id > %s
-                      AND COALESCE(issued.issued, 0) < COALESCE((p.data->'derivation_policy'->>'max_children')::bigint, %s)
-                    ORDER BY p.id LIMIT 1 FOR UPDATE OF p
-                """, [source, *args, last_id, int(max_children)])
-                selected = cur.fetchone()
+            parent = aliased(record_model(table), name='p')
+            allocation = record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS)
+            issued = select(allocation.parent_id, func.count().label('issued')).where(allocation.source == source).group_by(
+                allocation.parent_id).subquery('issued')
+            ceiling = func.coalesce(cast(parent.data['derivation_policy']['max_children'].astext, BigInteger), int(max_children))
+            statement = select(parent.id).outerjoin(issued, issued.c.parent_id == parent.id).where(
+                trusted_clause(' AND '.join(conditions), args), parent.id > last_id,
+                func.coalesce(issued.c.issued, 0) < ceiling).order_by(parent.id).limit(1).with_for_update(of=parent)
+            with orm_session(current) as session:
+                selected = session.execute(statement).mappings().first()
             if not selected:
                 break
             candidate_id = last_id = int(selected["id"])
@@ -229,12 +197,18 @@ def claim_address(*, source: str, acquisition_id: str, owner_kind: str, owner_id
         conditions, values = legacy.inventory_eligibility(source, account_ids=account_ids)
         joins = f"FROM {postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)} a JOIN {postgres_store.qualified(table.name)} p ON p.id = a.parent_id JOIN {postgres_store.qualified(record_store.EMAIL_INBOX_PROFILES.name)} profile ON profile.id = a.inbox_profile_id"
         last_id = 0
+        allocation = aliased(record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS), name='a')
+        parent = aliased(record_model(table), name='p')
+        profile = aliased(record_model(record_store.EMAIL_INBOX_PROFILES), name='profile')
         while True:
             with current.cursor() as cur:
                 # 候选校验失败时撤销本轮行锁，不能持有多个母资源锁继续扫描。
                 cur.execute("SAVEPOINT email_inventory_candidate")
-                cur.execute(f"SELECT a.id, a.parent_id {joins} WHERE {' AND '.join(conditions)} AND a.id > %s ORDER BY a.id LIMIT 1 FOR UPDATE OF a SKIP LOCKED", [*values, last_id])
-                selected = cur.fetchone()
+            statement = select(allocation.id, allocation.parent_id).join(parent, parent.id == allocation.parent_id).join(profile,
+                profile.id == allocation.inbox_profile_id).where(trusted_clause(' AND '.join(conditions), values),
+                    allocation.id > last_id).order_by(allocation.id).limit(1).with_for_update(of=allocation, skip_locked=True)
+            with orm_session(current) as session:
+                selected = session.execute(statement).mappings().first()
             if not selected:
                 with current.cursor() as cur:
                     cur.execute("RELEASE SAVEPOINT email_inventory_candidate")
@@ -242,9 +216,13 @@ def claim_address(*, source: str, acquisition_id: str, owner_kind: str, owner_id
             last_id = int(selected["id"])
             # 母资源更新、删除也锁同一父行，取锁后重读，避免等待期间健康状态变化。
             record_store.get_row(table, int(selected["parent_id"]), conn=current, for_update=True)
-            with current.cursor() as cur:
-                cur.execute(f"SELECT a.id {joins} WHERE {' AND '.join(conditions)} AND a.id = %s", [*values, last_id])
-                eligible = bool(cur.fetchone())
+            allocation = aliased(record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS), name='a')
+            parent = aliased(record_model(table), name='p')
+            profile = aliased(record_model(record_store.EMAIL_INBOX_PROFILES), name='profile')
+            statement = select(allocation.id).join(parent, parent.id == allocation.parent_id).join(profile,
+                profile.id == allocation.inbox_profile_id).where(trusted_clause(' AND '.join(conditions), values), allocation.id == last_id)
+            with orm_session(current) as session:
+                eligible = session.scalar(statement) is not None
             if eligible and profile_validator is not None:
                 allocation = legacy.get_allocation(last_id, conn=current)
                 eligible = profile_validator(legacy.get_inbox_profile(int(allocation["inbox_profile_id"]), conn=current))
@@ -272,9 +250,10 @@ def update_inventory_status(ids: list[int], state: str, *, conn=None) -> dict:
     results = []
     with legacy._connection(conn) as current:
         # 多个批量操作先按统一顺序取锁，避免选择顺序相反时互相等待。
-        with current.cursor() as cur:
-            cur.execute(f"SELECT id FROM {postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)} WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (list(dict.fromkeys(ids)),))
-            cur.fetchall()
+        model = record_model(record_store.EMAIL_ADDRESS_ALLOCATIONS)
+        statement = select(model.id).where(model.id.in_(list(dict.fromkeys(ids)))).order_by(model.id).with_for_update()
+        with orm_session(current) as session:
+            session.scalars(statement).all()
         for allocation_id in dict.fromkeys(ids):
             row = record_store.get_row(record_store.EMAIL_ADDRESS_ALLOCATIONS, int(allocation_id), conn=current, for_update=True)
             reason_code, reason = "", ""

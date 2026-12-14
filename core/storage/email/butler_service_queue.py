@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from sqlalchemy import and_, distinct, func, or_, select
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 from core.storage import postgres as pg, records as store
 from core.storage.email.collections import insert_many, patch_many
@@ -59,19 +62,20 @@ def list_events(limit):
 
 def summary():
     counts = {state: 0 for state in ('pending', 'sending', 'delivered', 'blocked', 'local_only')}
-    with store.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f'SELECT state,count(*) AS n FROM {pg.qualified(_TABLE.name)} GROUP BY state')
-        for row in cur.fetchall():
-            if row['state'] in counts:
-                counts[row['state']] = int(row['n'])
+    model = record_model(_TABLE)
+    with store.transaction() as conn, orm_session(conn) as session:
+        for state, amount in session.execute(select(model.state, func.count()).group_by(model.state)):
+            if state in counts:
+                counts[state] = int(amount)
     return counts
 
 
 def pending_count(source, addresses, *, cur):
-    cur.execute(f"SELECT count(DISTINCT address_norm) AS n FROM {pg.qualified(_TABLE.name)} "
-                "WHERE source=%s AND kind='import' AND state NOT IN ('delivered','local_only') AND address_norm=ANY(%s)",
-                (source, addresses))
-    return int(cur.fetchone()['n'])
+    model = record_model(_TABLE)
+    statement = select(func.count(distinct(model.address_norm))).where(model.source == source, model.kind == 'import',
+        model.state.not_in(('delivered', 'local_only')), model.address_norm.in_(addresses))
+    with orm_session(cur.connection) as session:
+        return int(session.scalar(statement))
 
 
 def retry_event(source, address, kind):
@@ -109,12 +113,15 @@ def _update_pool(event, state, error, *, conn):
 
 
 def claim_next():
-    with store.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {pg.qualified(_TABLE.name)} WHERE "
-            "(kind='import' AND state IN ('pending','blocked')) "
-            "OR (state='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=now())) "
-            "OR (state='sending' AND lease_until<=now()) ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1")
-        row = store.merge_row(_TABLE, cur.fetchone())
+    model = record_model(_TABLE)
+    eligible = or_(and_(model.kind == 'import', model.state.in_(('pending', 'blocked'))),
+        and_(model.state == 'pending', or_(model.next_attempt_at.is_(None), model.next_attempt_at <= func.now())),
+        and_(model.state == 'sending', model.lease_until <= func.now()))
+    statement = select(model).where(eligible).order_by(model.id).limit(1).with_for_update(skip_locked=True)
+    with store.transaction() as conn:
+        with orm_session(conn) as session:
+            entity = session.scalar(statement)
+            row = store.merge_row(_TABLE, entity_row(_TABLE, entity)) if entity is not None else None
         if not row:
             return None
         changes = {'state': 'sending', 'lease_owner': uuid.uuid4().hex,
@@ -131,9 +138,11 @@ def lock_finish_target(event, *, conn, cur):
     row = store.get_row(TABLES[event['source']], event['pool_id'], conn=conn, for_update=True)
     if event.get('as_registered'):
         store.advisory_xact_lock(conn, 'registered-account:' + event['address_norm'])
-    cur.execute(f"SELECT id FROM {pg.qualified(_TABLE.name)} WHERE id=%s AND state='sending' AND lease_owner=%s FOR UPDATE",
-                (event['id'], event['lease_owner']))
-    return bool(cur.fetchone()), row
+    model = record_model(_TABLE)
+    statement = select(model.id).where(model.id == event['id'], model.state == 'sending',
+        model.lease_owner == event['lease_owner']).with_for_update()
+    with orm_session(conn) as session:
+        return session.scalar(statement) is not None, row
 
 
 def finish_event(event, state, error, status_code, *, delivered, conn):

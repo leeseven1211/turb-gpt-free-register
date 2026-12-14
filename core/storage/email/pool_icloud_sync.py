@@ -15,6 +15,9 @@ from core.storage._common import (
     _locked_row_by_email,
     _now,
 )
+from sqlalchemy import select
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 
 
 def sync_icloud_hide_aliases(aliases: list[dict], account_id: str, *, full_snapshot: bool = True) -> dict:
@@ -29,16 +32,13 @@ def sync_icloud_hide_aliases(aliases: list[dict], account_id: str, *, full_snaps
 
         lock_email_validity(conn, shared=True)
         group_scope_key = f"icloud_account:{account_key}"
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT data->'email_invalid_scopes'->%s AS scope "
-                f"FROM {postgres_store.qualified(record_store.ICLOUD_HIDE_POOL.name)} "
-                "WHERE account_id=%s AND data->>'email_invalid'='true' "
-                "AND data->'email_invalid_scopes' ? %s ORDER BY updated_at DESC, id DESC LIMIT 1",
-                (group_scope_key, account_key, group_scope_key),
-            )
-            group_row = cur.fetchone()
-        group_scope = (group_row or {}).get("scope")
+        model = record_model(record_store.ICLOUD_HIDE_POOL)
+        scopes = model.data['email_invalid_scopes']
+        statement = select(scopes[group_scope_key]).where(model.account_id == account_key,
+            model.data['email_invalid'].astext == 'true', scopes.has_key(group_scope_key)).order_by(
+                model.updated_at.desc(), model.id.desc()).limit(1)
+        with orm_session(conn) as session:
+            group_scope = session.scalar(statement)
         for raw in aliases or []:
             email = str(raw.get("email") or "").strip()
             if not email or "@" not in email:

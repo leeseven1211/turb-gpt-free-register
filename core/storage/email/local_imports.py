@@ -9,6 +9,9 @@ from contextlib import nullcontext
 import hashlib
 import logging
 import re
+from sqlalchemy import func, literal, select, union_all
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 from core.storage import records as record_store
 
@@ -22,10 +25,11 @@ def _import_snapshot(conn, source, addresses, *, registered=False, exclude_item_
     from core.storage.email.local_inventory import TABLES
     from core.storage import postgres as pg
     if registered:
-        with conn.cursor() as cur:
-            cur.execute(f'SELECT * FROM {pg.qualified(TABLES[source].name)} '
-                'WHERE lower(email)=ANY(%s) ORDER BY id FOR UPDATE', (addresses,))
-            existing = {row['email'].lower(): record_store.merge_row(TABLES[source], row) for row in cur.fetchall()}
+        spec = TABLES[source]
+        model = record_model(spec)
+        statement = select(model).where(func.lower(model.email).in_(addresses)).order_by(model.id).with_for_update()
+        with orm_session(conn) as session:
+            existing = {row.email.lower(): record_store.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)}
     else:
         existing = {}
     from core.storage.email.collections import lock_keys
@@ -37,18 +41,20 @@ def _import_snapshot(conn, source, addresses, *, registered=False, exclude_item_
         (record_store.LOCAL_EMAIL_CLAIMS, 'address_norm', 'claim'),
         (record_store.EMAIL_SERVICE_SYNC, 'address_norm', 'sync')]
     for spec, field, kind in tables:
-        branches.append(f"SELECT lower({field}) AS address,'{kind}' AS kind FROM {pg.qualified(spec.name)}")
-    branches.append(f"SELECT lower(COALESCE(address_norm,data->'mailbox'->>'email','')) AS address,'remote' AS kind "
-        f"FROM {pg.qualified(record_store.EMAIL_BUTLER_CLAIM_INTENTS.name)} WHERE status NOT IN ('prepared','rejected')")
+        model = record_model(spec)
+        branches.append(select(func.lower(getattr(model, field)).label('address'), literal(kind).label('kind')))
+    model = record_model(record_store.EMAIL_BUTLER_CLAIM_INTENTS)
+    branches.append(select(func.lower(func.coalesce(model.address_norm, model.data['mailbox']['email'].astext, '')).label('address'),
+        literal('remote').label('kind')).where(model.status.not_in(('prepared', 'rejected'))))
     occupied = {}
-    with conn.cursor() as cur:
-        cur.execute('SELECT DISTINCT address,kind FROM (' + ' UNION ALL '.join(branches) + ') all_history WHERE address=ANY(%s)', (addresses,))
-        for row in cur.fetchall():
+    history = union_all(*branches).subquery('all_history')
+    with orm_session(conn) as session:
+        for row in session.execute(select(history.c.address, history.c.kind).distinct().where(history.c.address.in_(addresses))).mappings():
             occupied.setdefault(row['address'], set()).add(row['kind'])
-        cur.execute(f'SELECT address_norm,id FROM {pg.qualified(record_store.EMAIL_BUTLER_IMPORT_ITEMS.name)} '
-            "WHERE address_norm=ANY(%s) AND status <> 'skipped' AND NOT (id=ANY(%s))",
-            (addresses, list(exclude_item_ids)))
-        for row in cur.fetchall():
+        model = record_model(record_store.EMAIL_BUTLER_IMPORT_ITEMS)
+        statement = select(model.address_norm, model.id).where(model.address_norm.in_(addresses), model.status != 'skipped',
+            model.id.not_in(list(exclude_item_ids)))
+        for row in session.execute(statement).mappings():
             occupied.setdefault(row['address_norm'], set()).add('manual')
     return existing, occupied
 
