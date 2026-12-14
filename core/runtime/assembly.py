@@ -195,7 +195,7 @@ def _close_executors(timeout):
 def install(bootstrap: RuntimeBootstrap, *, logger=None):
     """Install once before Flask routes or Worker execution can be entered."""
     from .process import install_runtime, install_lifecycle
-    from core.storage import postgres
+    from core.storage import lifecycle as storage_lifecycle
     from core.sms import provider
     from core.maintenance import sentinel
     context = RuntimeContext(bootstrap.mode, logger or logging.getLogger('core.runtime'))
@@ -220,8 +220,7 @@ def install(bootstrap: RuntimeBootstrap, *, logger=None):
         on_resume=resume,
     ) if bootstrap.mode == 'worker' else {}
     owner = ExecutionOwner(mode=bootstrap.mode, instance_id=bootstrap.instance_id,
-        schema=postgres.schema_name(), stable_dir=bootstrap.runtime_dir,
-        connect_dedicated=postgres.connect_dedicated,
+        schema=storage_lifecycle.domain_identity(), stable_dir=bootstrap.runtime_dir,
         on_lost=lambda: context.admission.block('owner_lost'), **pause_hooks) if context.executes else None
     components = build_components()
     if context.executes:
@@ -252,7 +251,7 @@ def install(bootstrap: RuntimeBootstrap, *, logger=None):
     def finalize():
         return compat_export.finish_runtime(timeout=60.0)
     def close_connections():
-        postgres.close_pools()
+        storage_lifecycle.close()
         return True
     manager = ManagedRuntime(controller=controller, heartbeat=heartbeat,
         producer_names=_PRODUCERS if context.executes else (),

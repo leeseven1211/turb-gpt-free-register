@@ -17,7 +17,7 @@ from typing import Any
 
 from flask import jsonify
 
-from core.storage import postgres as postgres_store
+from core.storage import readiness as storage_readiness
 from core.storage.runtime_workers import settlement_error_code
 from webui import runtime
 from webui.blueprint import LegacyEndpointBlueprint
@@ -36,18 +36,8 @@ def _utc_now() -> str:
 
 
 def _database_check() -> dict[str, Any]:
-    """Run a cheap read-only PostgreSQL probe without returning connection data."""
-    try:
-        if not postgres_store.database_url():
-            return {"ok": False, "status": "unconfigured", "error": "database_url_missing"}
-        with postgres_store.connect() as connection, connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            row = cursor.fetchone()
-        if row != (1,):
-            return {"ok": False, "status": "failed", "error": "database_probe_invalid"}
-        return {"ok": True, "status": "ok"}
-    except Exception as exc:  # pragma: no cover - exact driver errors vary by platform
-        return {"ok": False, "status": "failed", "error": f"{type(exc).__name__}"}
+    """查询数据层就绪结果。"""
+    return storage_readiness.probe()
 
 
 def _component_check(name: str, value: object, *, required: bool) -> dict[str, Any]:

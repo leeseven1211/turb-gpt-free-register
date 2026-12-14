@@ -70,7 +70,7 @@ def main() -> None:
     from core.runtime.bootstrap import RuntimeBootstrap
     bootstrap = RuntimeBootstrap.from_environment(project_root=Path(__file__).resolve().parent)
     bootstrap.prepare_log_environment()
-    from core.storage import postgres
+    from core.storage import lifecycle as storage_lifecycle
     from core.runtime.assembly import install
     from core.runtime.process import execution_owner_lost, start_runtime, stop_runtime
     logger = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ def main() -> None:
             stopped.set()
         for name in ('SIGTERM', 'SIGINT'):
             signal.signal(getattr(signal, name), request_stop)
-        postgres.require_ready()
+        storage_lifecycle.require_ready()
         install_attempted = True
         runtime = install(bootstrap)
         start_runtime()

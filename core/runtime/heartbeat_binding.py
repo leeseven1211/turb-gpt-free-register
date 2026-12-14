@@ -31,16 +31,13 @@ class _HeartbeatBinding:
         self.reporter.request_refresh()
 
     def start(self):
-        from core.storage import postgres, runtime_workers
+        from core.storage import runtime_heartbeat
         from .worker_heartbeat import WorkerHeartbeat
         self.owner.require_owner()
         identity = asdict(self.owner.status().identity)
         identity.update(mode=self.context.mode.value, release=self.bootstrap.release)
-        with postgres.connect() as conn:
-            runtime_workers.ensure_tables(conn)
-            self.owner.require_owner()
-            self.generation = runtime_workers.begin_generation(self.bootstrap.instance_id,
-                identity['nonce'], identity, conn=conn)
+        self.generation = runtime_heartbeat.begin_generation(self.bootstrap.instance_id,
+            identity['nonce'], identity, require_owner=self.owner.require_owner)
         def collect():
             with self._epoch_lock:
                 epoch = self._pause_epoch
@@ -57,7 +54,9 @@ class _HeartbeatBinding:
             observe_recovery = (self.context.mode == RuntimeMode.WORKER
                                 and status.get('_settlement_only_blocked') is True
                                 and status.get('ready') is False)
-            with postgres.connect() as conn:
+            def prepare(current):
+                nonlocal observe_recovery
+                status = current
                 # Pool checkout can outlive an ownership pause. Recheck here,
                 # then use the same single writer and generation CAS as usual.
                 try:
@@ -71,7 +70,8 @@ class _HeartbeatBinding:
                     if status.get('_owner_pause_epoch') != self._pause_epoch:
                         status = {**status, 'ready': False}
                         observe_recovery = False
-                accepted = runtime_workers.heartbeat(self.generation, status, conn=conn)
+                return status
+            accepted = runtime_heartbeat.write(self.generation, status, prepare=prepare)
             if accepted and observe_recovery:
                 # 事务提交后订阅。即使采样与提交之间已放行，也能及时补发。
                 self.context.admission.notify_once_when_unblocked('settlement', self._settlement_unblocked)

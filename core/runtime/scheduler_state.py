@@ -8,10 +8,8 @@ from datetime import datetime, timedelta
 
 from core.runtime.periodic import execution_allowed
 from core.storage.scheduler_state import (
-    _lock_key as _lock_key,
     last_run_at as last_run_at,
     mark_ran as mark_ran,
-    postgres_store as postgres_store,
     reset as reset,
 )
 

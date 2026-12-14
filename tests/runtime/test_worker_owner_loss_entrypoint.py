@@ -105,7 +105,7 @@ def _exercise(*, owner=True, owner_paused=False, runtime_clean=True, stop_failur
             write_exit_receipt=receipt,
         ),
         "core.storage": _module(
-            "core.storage", postgres=SimpleNamespace(require_ready=lambda: None),
+            "core.storage", lifecycle=SimpleNamespace(require_ready=lambda: None),
         ),
     }
     logger = SimpleNamespace(error=error, exception=error)

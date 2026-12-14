@@ -52,9 +52,9 @@ def require_standalone_owner(*, bootstrap=None, schema=None, connect_dedicated=N
             from .instance_owner import ExecutionOwner
             if not explicit:
                 from .bootstrap import RuntimeBootstrap
-                from core.storage import postgres
+                from core.storage import lifecycle as storage_lifecycle
                 bootstrap = RuntimeBootstrap.from_environment(project_root=Path(__file__).resolve().parents[2])
-                schema, connect_dedicated = postgres.schema_name(), postgres.connect_dedicated
+                schema = storage_lifecycle.domain_identity()
             if bootstrap.mode == 'web':
                 raise RuntimeError('web_execution_forbidden')
             owner = ExecutionOwner(mode='combined',instance_id=bootstrap.instance_id,

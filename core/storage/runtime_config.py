@@ -185,39 +185,7 @@ def transaction():
             _CURRENT_CONNECTION.reset(token)
 
 
-def ensure_tables(conn) -> None:
-    """仅显式写入/迁移入口建表；正常读取不会触发 DDL。"""
-    _require_transaction(conn)
-    postgres_store._guard_production_schema()
-    with _database_errors(), conn.cursor() as cur:
-        cur.execute(f"CREATE SCHEMA IF NOT EXISTS {postgres_store.quote_identifier(postgres_store.schema_name())}")
-        cur.execute(f"""
-            CREATE TABLE IF NOT EXISTS {postgres_store.qualified('runtime_config_meta')} (
-                id SMALLINT PRIMARY KEY CHECK (id = 1),
-                active BOOLEAN NOT NULL DEFAULT FALSE,
-                revision BIGINT NOT NULL DEFAULT 0 CHECK (revision >= 0)
-            )
-        """)
-        cur.execute(f"""
-            CREATE TABLE IF NOT EXISTS {postgres_store.qualified('runtime_config_values')} (
-                key TEXT PRIMARY KEY,
-                value_encrypted TEXT NOT NULL,
-                updated_revision BIGINT NOT NULL,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-            )
-        """)
-        cur.execute(f"""
-            CREATE TABLE IF NOT EXISTS {postgres_store.qualified('runtime_config_history')} (
-                revision BIGINT NOT NULL,
-                key TEXT NOT NULL,
-                old_value_encrypted TEXT,
-                new_value_encrypted TEXT NOT NULL,
-                source TEXT NOT NULL,
-                changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                PRIMARY KEY (revision, key)
-            )
-        """)
-        cur.execute(f"INSERT INTO {postgres_store.qualified('runtime_config_meta')} (id) VALUES (1) ON CONFLICT DO NOTHING")
+from core.storage.runtime_config_schema import ensure_tables
 
 
 def write_values(updates, *, conn=None, activate=False, source="webui") -> list[str]:
@@ -281,3 +249,41 @@ def write_values(updates, *, conn=None, activate=False, source="webui") -> list[
                 (bool(activate), revision),
             )
             return changed
+
+
+class ConfigurationBatch:
+    """当前配置事务的版本回执能力；不暴露连接或通用执行入口。"""
+    def __init__(self, connection, reader=None):
+        self.__connection = connection
+        self.__reader = reader or current_revision
+        self.__active = True
+
+    def current_revision(self) -> int:
+        if not self.__active:
+            raise RuntimeConfigStoreError('transaction_closed')
+        return self.__reader(conn=self.__connection)
+
+    def _finish(self):
+        self.__active = False
+        self.__connection = None
+
+
+@contextmanager
+def submission_scope(*, repository=None):
+    """旧仓储注入也在数据层适配成受限能力。"""
+    scope = repository.transaction if repository is not None else transaction
+    reader = repository.current_revision if repository is not None else None
+    with scope() as connection:
+        batch = ConfigurationBatch(connection, reader)
+        try:
+            yield batch
+        finally:
+            batch._finish()
+
+
+def revision_receipt(batch, *, repository=None) -> int:
+    """兼容旧事务替身的回执也在存储边界内读取。"""
+    reader = getattr(batch, 'current_revision', None)
+    if callable(reader):
+        return reader()
+    return repository.current_revision(conn=batch)

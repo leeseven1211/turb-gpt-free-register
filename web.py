@@ -166,8 +166,8 @@ def main() -> None:
             publish_managed_identity(bootstrap)
 
         # PostgreSQL 是唯一主存储；连接失败同样需要归还端口锁。
-        from core.storage import postgres as postgres_store
-        postgres_store.require_ready()
+        from core.storage import lifecycle as storage_lifecycle
+        storage_lifecycle.require_ready()
 
         # install 可能在登记部分生命周期资源之后失败，仍须尝试收尾。
         runtime_install_attempted = True

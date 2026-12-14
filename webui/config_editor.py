@@ -131,7 +131,7 @@ def update_config(updates: dict) -> dict:
             # load_env 遵守 PYTHON_DOTENV_DISABLED，隔离测试不会被工作区 dotenv 污染。
             load_env(override=True)
             environment_expected = dict(os.environ)
-            with config_package.deferred_publication() as publication, runtime.persistence_transaction() as persistence_conn:
+            with config_package.deferred_publication() as publication, runtime.persistence_transaction() as persistence_batch:
                 # 等待跨进程配置锁期间可能有其他进程提交，校验必须使用锁内最新值。
                 load_env(override=True)
                 environment_expected = dict(os.environ)
@@ -171,7 +171,7 @@ def update_config(updates: dict) -> dict:
                 if database_active:
                     # Read the receipt inside this writer transaction. A later
                     # writer must not change which revision this save reports.
-                    persisted_db_revision = runtime._repository().current_revision(conn=persistence_conn)
+                    persisted_db_revision = runtime.persistence_revision(persistence_batch)
                     publication["db_revision"] = persisted_db_revision
         except BaseException:
             # 恢复精确的单个 .env 文件；不会触碰其他目录或运行时数据。

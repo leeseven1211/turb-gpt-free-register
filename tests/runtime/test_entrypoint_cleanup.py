@@ -19,7 +19,6 @@ LOGGER = logging.getLogger("entrypoint-cleanup-test")
 LOGGER.addHandler(logging.NullHandler())
 LOGGER.propagate = False
 
-
 def _entrypoint(relative, namespace):
     """Run the saved main body while replacing its external process resources."""
     path = ROOT / relative
@@ -102,10 +101,11 @@ class WebEntrypointCleanupTests(unittest.TestCase):
             "core.runtime.assembly": _module("core.runtime.assembly", install=install),
             "core.runtime.process": _module("core.runtime.process",
                 start_runtime=start, stop_runtime=stop),
+            "core.sales": _module("core.sales", store=SimpleNamespace(init=lambda: None)),
             "core.operation_task_store": _module(
                 "core.operation_task_store", init=lambda: fail_at("operation-storage")),
             "core.storage": _module("core.storage",
-                postgres=SimpleNamespace(require_ready=lambda: fail_at("db")),
+                lifecycle=SimpleNamespace(require_ready=lambda: fail_at("db")),
                 registration=SimpleNamespace(init=lambda: fail_at("registration-storage"))),
             "webui": _module("webui"),
             "webui.app": _module("webui.app", create_app=create_app),
@@ -277,7 +277,7 @@ class WorkerEntrypointCleanupTests(unittest.TestCase):
                         execution_owner_lost=unexpected_owner_check,
                         start_runtime=start, stop_runtime=stop),
                     "core.storage": _module("core.storage",
-                        postgres=SimpleNamespace(require_ready=lambda: None)),
+                        lifecycle=SimpleNamespace(require_ready=lambda: None)),
                 }
                 spec = importlib.util.spec_from_file_location("worker_cleanup_entry", ROOT / "worker.py")
                 entry = importlib.util.module_from_spec(spec)

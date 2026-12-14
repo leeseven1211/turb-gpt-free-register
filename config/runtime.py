@@ -67,7 +67,8 @@ def _repository():
 
 def _automatic_database_allowed() -> bool:
     from config.env_loader import dotenv_loading_disabled
-    return not dotenv_loading_disabled() and bool(os.getenv("DATABASE_URL"))
+    from core.storage.configuration_identity import configured
+    return not dotenv_loading_disabled() and configured()
 
 
 def reset_cache() -> None:
@@ -110,8 +111,8 @@ def load_values(*, force: bool = False) -> dict[str, str] | None:
     if not _automatic_database_allowed():
         return None
     from config.env_loader import env_path
-    key = (os.getenv("DATABASE_URL"), os.getenv("TURB_DB_SCHEMA"),
-           os.getenv("TURB_CONFIG_ENCRYPTION_KEY"), str(env_path()))
+    from core.storage.configuration_identity import cache_identity
+    key = (cache_identity(), str(env_path()))
     with _LOCK:
         if _IN_TRANSACTION.get():
             # 未提交值只属于当前保存操作，不能放入跨线程共享的读取缓存。
@@ -157,10 +158,11 @@ def persistence_transaction():
     with _LOCK:
         if database_enabled():
             try:
-                with _repository().transaction() as conn:
+                from core.storage.runtime_config import submission_scope
+                with submission_scope(repository=_repository()) as batch:
                     token = _IN_TRANSACTION.set(True)
                     try:
-                        yield conn
+                        yield batch
                     finally:
                         _IN_TRANSACTION.reset(token)
             finally:
@@ -202,3 +204,9 @@ def restore_state(state) -> None:
     global _CACHE_KEY, _CACHE_VALUES, _CACHE_AT, _PROJECTED_KEYS
     with _LOCK:
         _CACHE_KEY, _CACHE_VALUES, _CACHE_AT, _PROJECTED_KEYS = state
+
+
+def persistence_revision(batch) -> int:
+    """回读当前保存事务的版本，兼容旧仓储替身的事务注入。"""
+    from core.storage.runtime_config import revision_receipt
+    return revision_receipt(batch, repository=_repository())
