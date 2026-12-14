@@ -526,7 +526,8 @@
       "process_batch",
       "project_pending",
       "request_control",
-      "reset_ready"
+      "reset_ready",
+      "submit_targets"
     ],
     "core.storage.operations.bulk_common": [
       "BulkError",
