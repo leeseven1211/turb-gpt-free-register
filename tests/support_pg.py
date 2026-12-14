@@ -26,7 +26,8 @@ import uuid
 from contextlib import ExitStack
 from unittest.mock import patch
 
-from core.storage import postgres as postgres_store
+from tests.storage_support import isolation
+from tests.storage_support.isolation import drop_schema, truncate_schema
 
 
 def database_available() -> bool:
@@ -46,41 +47,6 @@ def database_available() -> bool:
 def temporary_schema_name(prefix: str) -> str:
     safe = "".join(ch if ch.isalnum() else "_" for ch in prefix).strip("_").lower()
     return f"test_{safe[:24]}_{uuid.uuid4().hex[:8]}"
-
-
-def drop_schema(name: str) -> None:
-    """删除临时 schema。只接受本模块生成的 test_ 前缀名，避免误删。"""
-    if not name.startswith("test_"):
-        raise ValueError(f"拒绝删除非测试 schema: {name!r}")
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        cur.execute(f"DROP SCHEMA IF EXISTS {postgres_store.quote_identifier(name)} CASCADE")
-
-
-def truncate_schema(name: str) -> None:
-    """清空临时 schema 里的所有表，恢复到空库状态。
-
-    对应改造前"每个用例一个 tempfile.TemporaryDirectory"的隔离粒度：schema 建在
-    类级别，但用例之间必须互相看不到对方写的行，否则计数类断言会累加。
-    `RESTART IDENTITY` 一并复位 id 序列，让断言 id 的用例保持稳定。
-    """
-    if not name.startswith("test_"):
-        raise ValueError(f"拒绝清空非测试 schema: {name!r}")
-    # Match record_store.init() before taking any relation locks. A background
-    # initializer may otherwise hold an earlier table while TRUNCATE holds a
-    # later table, creating an AccessExclusiveLock cycle during test isolation.
-    from core.storage.records import advisory_xact_lock
-
-    with postgres_store.connect() as conn, conn.cursor() as cur:
-        advisory_xact_lock(conn, f"record-store-schema:{name}")
-        cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = %s ORDER BY tablename", (name,))
-        tables = [row[0] for row in cur.fetchall()]
-        if not tables:
-            return
-        joined = ", ".join(
-            f"{postgres_store.quote_identifier(name)}.{postgres_store.quote_identifier(t)}"
-            for t in tables
-        )
-        cur.execute(f"TRUNCATE {joined} RESTART IDENTITY CASCADE")
 
 
 class PostgresTestCase(unittest.TestCase):
@@ -113,8 +79,8 @@ class PostgresTestCase(unittest.TestCase):
         # 去抖本身由 tests/storage/test_compat_export.py 专门覆盖。
         cls._previous_export_mode = os.environ.get("COMPAT_EXPORT_MODE")
         os.environ["COMPAT_EXPORT_MODE"] = "sync"
-        postgres_store.reset_cache()
-        postgres_store.ensure_schema()
+        isolation.reset_cache()
+        isolation.create_schema()
 
     def seed(self, spec, records: list[dict]) -> list[int]:
         """往行级表里写测试数据。
@@ -122,10 +88,7 @@ class PostgresTestCase(unittest.TestCase):
         取代改造前"往临时 JSON 文件里塞一段 payload"的做法——那时 db 从文件读，
         现在 db 从表读。
         """
-        from core.storage import records as record_store
-        record_store.reset_ready()
-        record_store.init()
-        return [record_store.insert_row(spec, dict(r)) for r in records]
+        return isolation.seed_legacy_records(spec, records)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -144,7 +107,7 @@ class PostgresTestCase(unittest.TestCase):
                 os.environ.pop("COMPAT_EXPORT_MODE", None)
             else:
                 os.environ["COMPAT_EXPORT_MODE"] = cls._previous_export_mode
-            postgres_store.reset_cache()
+            isolation.reset_cache()
             super().tearDownClass()
 
     def run(self, result=None):
@@ -155,7 +118,7 @@ class PostgresTestCase(unittest.TestCase):
         # super().setUp()。集合读缓存有 1 秒 TTL，同类内相邻用例会互相看到脏数据。
         if self.schema:
             truncate_schema(self.schema)
-        postgres_store.reset_cache()
+        isolation.reset_cache()
 
         from core import db
         from core.storage import records as record_store

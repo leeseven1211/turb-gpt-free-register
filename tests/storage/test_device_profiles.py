@@ -5,9 +5,10 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
-from core.storage import postgres as pg, records
 from core.storage.accounts import device_profiles, protocol_sessions
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support.device_profiles import encrypted_device_payload
 
 
 class DeviceProfileStoreTests(PostgresTestCase):
@@ -18,7 +19,7 @@ class DeviceProfileStoreTests(PostgresTestCase):
         key.start()
         self.addCleanup(key.stop)
         self.email = "device-profile@example.test"
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": self.email,
             "access_token": "at",
             "created_at": "2026-11-20T10:00:00",
@@ -57,12 +58,7 @@ class DeviceProfileStoreTests(PostgresTestCase):
             self.account_id, self.email,
             {"device_id": "device-abc", "browser_profile": self.profile},
         )
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT encrypted_payload FROM {pg.qualified('account_device_profiles')} WHERE account_id=%s",
-                (self.account_id,),
-            )
-            raw = cur.fetchone()[0]
+        raw = encrypted_device_payload(self.account_id)
         self.assertNotIn("device-abc", raw)
         self.assertNotIn("Windows NT", raw)
 
@@ -84,7 +80,7 @@ class DeviceProfileStoreTests(PostgresTestCase):
             {"device_id": "device-abc", "browser_profile": self.profile}))
         device_profiles.save_profile(
             self.account_id, self.email, {"device_id": "device-abc", "browser_profile": self.profile})
-        records.patch_row(records.ACCOUNTS, self.account_id, {"email": "renamed@example.test"})
+        record_fixtures.update_account(self.account_id, {"email": "renamed@example.test"})
         self.assertIsNone(device_profiles.load_profile(self.account_id, self.email))
         self.assertIsNone(device_profiles.load_profile(self.account_id, "renamed@example.test"))
 
