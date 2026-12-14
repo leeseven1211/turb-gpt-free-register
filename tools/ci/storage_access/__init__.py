@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import gc
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,17 @@ FOREIGN = re.compile(r"\b(?:psycopg\w*|psycopg_pool|sqlite3|sqlalchemy|rusqlite|
 
 
 def scan(root: Path) -> list[Finding]:
+    # 分析仅创建标准库AST/容器，不执行项目对象；避免已缓存的大语法树被逐次全代遍历。
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        return _scan(root)
+    finally:
+        if enabled:
+            gc.enable()
+
+
+def _scan(root: Path) -> list[Finding]:
     root = root.resolve()
     clear_caches()
     from .effects import pure_storage_symbol

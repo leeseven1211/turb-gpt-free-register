@@ -154,3 +154,22 @@ def test_fake_class_cannot_proxy_a_real_driver(tmp_path):
 def test_mock_side_effect_cannot_delegate_to_real_database(tmp_path):
     write(tmp_path, "from unittest.mock import Mock\nimport psycopg\nproxy = Mock(side_effect=psycopg.connect)\nproxy()\n", "tests/test_effect.py")
     assert any(row.rule == "raw-db-handle" for row in scan(tmp_path))
+
+
+def test_scanner_preserves_gc_policy_on_success_and_catalog_error(tmp_path):
+    import gc
+    enabled = gc.isenabled()
+    try:
+        gc.disable()
+        write(tmp_path, 'import psycopg\n')
+        assert scan(tmp_path)
+        assert not gc.isenabled()
+        gc.enable()
+        folder = tmp_path / 'tools/ci/storage_access'
+        folder.mkdir(parents=True)
+        (folder / 'public_api.json').write_text('{"modules": {"invalid": []}}')
+        with pytest.raises(CatalogError):
+            scan(tmp_path)
+        assert gc.isenabled()
+    finally:
+        gc.enable() if enabled else gc.disable()
