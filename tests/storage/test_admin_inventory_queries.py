@@ -6,6 +6,7 @@ from core import db
 from core.storage import admin_repository as repo
 from core.storage import records as rs
 from tests.storage.admin_repository_support import AdminRepositoryFixture
+from tests.storage_support import admin_inventory_queries_row_facts1
 
 
 class AdminInventoryQueryTests(AdminRepositoryFixture):
@@ -18,41 +19,48 @@ class AdminInventoryQueryTests(AdminRepositoryFixture):
             self.assertNotIn("code_url", row)
 
     def test_email_pool_exposes_usage_and_resource_metadata_without_account_token(self):
-        rs.insert_row(rs.OUTLOOK_POOL, {
-            "email": "user0@example.test",
-            "status": "used",
-            "password": "mail-password",
-            "client_id": "client-id",
-            "refresh_token": "refresh-secret",
-        })
+        admin_inventory_queries_row_facts1.email_pool_exposes_usage_and_resource_metadata_without_account_token_insert_row_1(
+            {
+                "email": "user0@example.test",
+                "status": "used",
+                "password": "mail-password",
+                "client_id": "client-id",
+                "refresh_token": "refresh-secret",
+            }
+        )
 
         result = repo.list_email_pool(repo.PageRequest(page=1, page_size=20, filters={"source": "outlook"}))
         item = next(row for row in result["items"] if row["email"] == "user0@example.test")
 
         self.assertEqual(item["usage_state"], "bound")
         self.assertEqual(item["registered_account_id"], self.account_ids[0])
-        self.assertEqual(item["resource_meta"], {
-            "password": True,
-            "client_id": True,
-            "refresh_token": True,
-            "code_url": False,
-        })
+        self.assertEqual(
+            item["resource_meta"],
+            {
+                "password": True,
+                "client_id": True,
+                "refresh_token": True,
+                "code_url": False,
+            },
+        )
         self.assertEqual(item["linked_account_status"], "active")
         self.assertNotIn("has_access_token", item)
         self.assertNotIn("refresh_token", item)
         self.assertNotIn("account_copy_line", item)
 
     def test_email_pool_bound_filter_follows_account_identity_in_any_pool_status(self):
-        rs.insert_row(rs.OUTLOOK_POOL, {
-            "email": "history-available@example.test",
-            "status": "available",
-        })
-        rs.insert_row(rs.ACCOUNTS, {"email": "history-available@example.test"})
-        rs.insert_row(rs.OUTLOOK_POOL, {
-            "email": "bound-filter@example.test",
-            "status": "used",
-        })
-        rs.insert_row(rs.ACCOUNTS, {"email": "bound-filter@example.test"})
+        admin_inventory_queries_row_facts1.email_pool_bound_filter_follows_account_identity_in_any_pool_status_insert_row_2(
+            {"email": "history-available@example.test", "status": "available"}
+        )
+        admin_inventory_queries_row_facts1.email_pool_bound_filter_follows_account_identity_in_any_pool_status_insert_row_3(
+            {"email": "history-available@example.test"}
+        )
+        admin_inventory_queries_row_facts1.email_pool_bound_filter_follows_account_identity_in_any_pool_status_insert_row_4(
+            {"email": "bound-filter@example.test", "status": "used"}
+        )
+        admin_inventory_queries_row_facts1.email_pool_bound_filter_follows_account_identity_in_any_pool_status_insert_row_5(
+            {"email": "bound-filter@example.test"}
+        )
 
         result = repo.list_email_pool(
             repo.PageRequest(
@@ -68,11 +76,9 @@ class AdminInventoryQueryTests(AdminRepositoryFixture):
         )
 
     def test_email_pool_can_filter_replaced_mailboxes(self):
-        rs.insert_row(rs.OUTLOOK_POOL, {
-            "email": "changed@example.test",
-            "status": "replaced",
-            "note": "邮箱已换绑，原邮箱不再使用",
-        })
+        admin_inventory_queries_row_facts1.email_pool_can_filter_replaced_mailboxes_insert_row_6(
+            {"email": "changed@example.test", "status": "replaced", "note": "邮箱已换绑，原邮箱不再使用"}
+        )
 
         result = repo.list_email_pool(
             repo.PageRequest(
@@ -95,11 +101,15 @@ class AdminInventoryQueryTests(AdminRepositoryFixture):
         self.assertEqual(result["accounts"][0]["access_token_preview"], "已保存")
 
     def test_codex_list_shows_deactivated_account_over_token_expiry(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
-            "email": "dead-list@example.test",
-            "account_status": "deactivated",
-            "account_status_reason": "account_deactivated",
-        })
+        account_id = (
+            admin_inventory_queries_row_facts1.codex_list_shows_deactivated_account_over_token_expiry_insert_row_7(
+                {
+                    "email": "dead-list@example.test",
+                    "account_status": "deactivated",
+                    "account_status_reason": "account_deactivated",
+                }
+            )
+        )
         db.save_codex_credential_record(
             "codex-dead-list@example.test-free.json",
             {
@@ -111,9 +121,7 @@ class AdminInventoryQueryTests(AdminRepositoryFixture):
             },
         )
 
-        result = repo.list_codex(
-            repo.PageRequest(page=1, page_size=20, filters={"archived": "0"})
-        )
+        result = repo.list_codex(repo.PageRequest(page=1, page_size=20, filters={"archived": "0"}))
 
         item = next(row for row in result["accounts"] if row["email"] == "dead-list@example.test")
         self.assertEqual("deactivated", item["oauth_status"])
@@ -124,20 +132,14 @@ class AdminInventoryQueryTests(AdminRepositoryFixture):
             "codex-user2.json",
             {"email": "user2@example.test", "type": "codex", "access_token": "secret-token-2"},
         )
-        rs.patch_row(
-            rs.ACCOUNTS,
-            self.account_ids[1],
-            {"extra_json": json.dumps({"sub2api_account_id": 77})},
+        admin_inventory_queries_row_facts1.codex_list_exposes_and_filters_sub2api_id_from_account_metadata_patch_row_8(
+            self.account_ids[1], {"extra_json": json.dumps({"sub2api_account_id": 77})}
         )
-        rs.patch_row(
-            rs.ACCOUNTS,
-            self.account_ids[2],
-            {"extra_json": json.dumps({"sub2api_account_id": 145})},
+        admin_inventory_queries_row_facts1.codex_list_exposes_and_filters_sub2api_id_from_account_metadata_patch_row_9(
+            self.account_ids[2], {"extra_json": json.dumps({"sub2api_account_id": 145})}
         )
 
-        listing = repo.list_codex(
-            repo.PageRequest(page=1, page_size=20, filters={"archived": "0", "sub2api_id": "77"})
-        )
+        listing = repo.list_codex(repo.PageRequest(page=1, page_size=20, filters={"archived": "0", "sub2api_id": "77"}))
 
         self.assertEqual(listing["total"], 1)
         self.assertEqual(listing["accounts"][0]["sub2api_account_id"], 77)
@@ -148,10 +150,8 @@ class AdminInventoryQueryTests(AdminRepositoryFixture):
             filename,
             {"email": "user3@example.test", "type": "codex", "access_token": "secret-token-3"},
         )
-        rs.patch_row(
-            rs.ACCOUNTS,
-            self.account_ids[3],
-            {"extra_json": json.dumps({"sub2api_account_id": 207})},
+        admin_inventory_queries_row_facts1.codex_list_treats_sub2api_link_as_exported_without_local_download_patch_row_10(
+            self.account_ids[3], {"extra_json": json.dumps({"sub2api_account_id": 207})}
         )
 
         exported = repo.list_codex(
@@ -177,10 +177,8 @@ class AdminInventoryQueryTests(AdminRepositoryFixture):
             "codex-user4.json",
             {"email": "user4@example.test", "type": "codex", "access_token": "secret-token-4"},
         )
-        rs.patch_row(
-            rs.ACCOUNTS,
-            self.account_ids[4],
-            {"extra_json": json.dumps({"sub2api_account_id": 308})},
+        admin_inventory_queries_row_facts1.dashboard_codex_summary_counts_sub2api_link_as_exported_patch_row_11(
+            self.account_ids[4], {"extra_json": json.dumps({"sub2api_account_id": 308})}
         )
 
         result = repo.dashboard_aggregates()

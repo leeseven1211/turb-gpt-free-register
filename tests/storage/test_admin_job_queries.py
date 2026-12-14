@@ -5,6 +5,7 @@ import json
 from core.storage import admin_repository as repo
 from core.storage import records as rs
 from tests.storage.admin_repository_support import AdminRepositoryFixture, _QueryCounter
+from tests.storage_support import admin_job_queries_row_facts1
 
 
 class AdminJobQueryTests(AdminRepositoryFixture):
@@ -38,13 +39,14 @@ class AdminJobQueryTests(AdminRepositoryFixture):
         self.assertEqual(older["kind"], "registration")
 
     def test_job_batch_view_skips_table_and_facets_but_counts_global_active_jobs(self):
-        rs.insert_row(rs.JOBS, {
-            "job_uuid": "active-other-batch", "status": "running", "batch_id": "other-batch",
-        })
+        admin_job_queries_row_facts1.job_batch_view_skips_table_and_facets_but_counts_global_active_jobs_insert_row_1(
+            {"job_uuid": "active-other-batch", "status": "running", "batch_id": "other-batch"}
+        )
         with _QueryCounter() as counter:
             result = repo.list_jobs(
                 repo.PageRequest(filters={"status": "success"}),
-                progress_batch_id="older-batch", view="batch",
+                progress_batch_id="older-batch",
+                view="batch",
             )
 
         self.assertEqual([], result["items"])
@@ -67,39 +69,45 @@ class AdminJobQueryTests(AdminRepositoryFixture):
         self.assertFalse(any("SELECT j.*" in query for query in counter.queries))
 
     def test_job_table_view_projects_narrow_data_without_losing_retry_step_states(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
-            "email": "skipped-codex-table@example.test",
-            "access_token": "tok-1",
-            "extra_json": json.dumps({"account_password": "pwd-1", "account_password_state": "confirmed"}),
-            "totp_secret": "",
-            "plan_check_status": "success",
-            "codex_status": "failed",
-        })
-        job_id = rs.insert_row(rs.JOBS, {
-            "job_uuid": "narrow-table-job",
-            "email": "skipped-codex-table@example.test",
-            "account_id": account_id,
-            "status": "partial_success",
-            "batch_id": "narrow-table-batch",
-            "data": {
-                "config_snapshot": {
-                    "password_enabled": True,
-                    "plan_check_enabled": True,
-                    "twofa_enabled": True,
-                    "codex_enabled": False,
+        account_id = admin_job_queries_row_facts1.job_table_view_projects_narrow_data_without_losing_retry_step_states_insert_row_2(
+            {
+                "email": "skipped-codex-table@example.test",
+                "access_token": "tok-1",
+                "extra_json": json.dumps({"account_password": "pwd-1", "account_password_state": "confirmed"}),
+                "totp_secret": "",
+                "plan_check_status": "success",
+                "codex_status": "failed",
+            }
+        )
+        job_id = admin_job_queries_row_facts1.job_table_view_projects_narrow_data_without_losing_retry_step_states_insert_row_3(
+            {
+                "job_uuid": "narrow-table-job",
+                "email": "skipped-codex-table@example.test",
+                "account_id": account_id,
+                "status": "partial_success",
+                "batch_id": "narrow-table-batch",
+                "data": {
+                    "config_snapshot": {
+                        "password_enabled": True,
+                        "plan_check_enabled": True,
+                        "twofa_enabled": True,
+                        "codex_enabled": False,
+                    },
+                    "progress_steps": {
+                        "submit_email": {"state": "success", "detail": "x" * 4096},
+                        "codex": {"state": "skipped"},
+                        "twofa": {"state": "failed", "detail": "2FA 失败"},
+                    },
+                    "route_attempts": [{"attempt": 1, "detail": "y" * 2048}],
+                    "occurrences": [{"id": 1}],
+                    "plan_check_result_json": {"huge": "z" * 2048},
                 },
-                "progress_steps": {
-                    "submit_email": {"state": "success", "detail": "x" * 4096},
-                    "codex": {"state": "skipped"},
-                    "twofa": {"state": "failed", "detail": "2FA 失败"},
-                },
-                "route_attempts": [{"attempt": 1, "detail": "y" * 2048}],
-                "occurrences": [{"id": 1}],
-                "plan_check_result_json": {"huge": "z" * 2048},
-            },
-        })
+            }
+        )
         table_result = repo.list_jobs(
-            repo.PageRequest(filters={"id": str(job_id)}), view="table", public_status=True,
+            repo.PageRequest(filters={"id": str(job_id)}),
+            view="table",
+            public_status=True,
         )
         item = table_result["items"][0]
         self.assertNotIn("route_attempts", item)
@@ -114,17 +122,23 @@ class AdminJobQueryTests(AdminRepositoryFixture):
         self.assertIn("submit_email", legacy_result["items"][0]["progress_steps"])
 
     def test_job_table_aggregates_status_and_email_source_from_same_candidates(self):
-        for index, (status, source) in enumerate((
-            ("success", "OUTLOOK"),
-            ("request_unknown", "outlook"),
-            ("request_unknown", "icloud_hide"),
-            ("success", ""),
-        )):
-            rs.insert_row(rs.JOBS, {
-                "job_uuid": f"facet-sample-{index}", "status": status,
-                "email": f"facet-sample-{index}@example.test", "email_source": source,
-                "requested_status": "partial_success" if index == 2 else "",
-            })
+        for index, (status, source) in enumerate(
+            (
+                ("success", "OUTLOOK"),
+                ("request_unknown", "outlook"),
+                ("request_unknown", "icloud_hide"),
+                ("success", ""),
+            )
+        ):
+            admin_job_queries_row_facts1.job_table_aggregates_status_and_email_source_from_same_candidates_insert_row_4(
+                {
+                    "job_uuid": f"facet-sample-{index}",
+                    "status": status,
+                    "email": f"facet-sample-{index}@example.test",
+                    "email_source": source,
+                    "requested_status": "partial_success" if index == 2 else "",
+                }
+            )
         request = repo.PageRequest(filters={"email": "facet-sample", "status": "failed"})
         with _QueryCounter() as counter:
             result = repo.list_jobs(request, view="table", public_status=True)
@@ -140,13 +154,19 @@ class AdminJobQueryTests(AdminRepositoryFixture):
         self.assertEqual(1, facet_queries[0].count('."registration_jobs" j'))
 
     def test_job_batch_summary_uses_latest_retry_even_when_older_slot_is_active(self):
-        root_id = rs.insert_row(rs.JOBS, {
-            "job_uuid": "active-slot-root", "batch_id": "active-slot", "status": "running",
-        })
-        retry_id = rs.insert_row(rs.JOBS, {
-            "job_uuid": "active-slot-retry", "batch_id": "legacy-retry", "status": "failed",
-            "parent_job_id": root_id, "root_job_id": root_id, "retry_attempt": 1,
-        })
+        root_id = admin_job_queries_row_facts1.job_batch_summary_uses_latest_retry_even_when_older_slot_is_active_insert_row_5(
+            {"job_uuid": "active-slot-root", "batch_id": "active-slot", "status": "running"}
+        )
+        retry_id = admin_job_queries_row_facts1.job_batch_summary_uses_latest_retry_even_when_older_slot_is_active_insert_row_6(
+            {
+                "job_uuid": "active-slot-retry",
+                "batch_id": "legacy-retry",
+                "status": "failed",
+                "parent_job_id": root_id,
+                "root_job_id": root_id,
+                "retry_attempt": 1,
+            }
+        )
         result = repo.list_jobs(repo.PageRequest(), progress_batch_id="active-slot", view="batch")
         batch = next(batch for batch in result["progress_batches"] if batch["batch_id"] == "active-slot")
 
@@ -158,10 +178,16 @@ class AdminJobQueryTests(AdminRepositoryFixture):
 
     def test_job_batch_candidates_preserve_legacy_root_batch_rules_and_order(self):
         def add(key, batch, index, root=None, explicit_id=None):
-            return rs.insert_row(rs.JOBS, {
-                "id": explicit_id, "job_uuid": key, "status": "success",
-                "batch_id": batch, "batch_index": index, "root_job_id": root,
-            })
+            return admin_job_queries_row_facts1.job_batch_candidates_preserve_legacy_root_batch_rules_and_order_insert_row_7(
+                {
+                    "id": explicit_id,
+                    "job_uuid": key,
+                    "status": "success",
+                    "batch_id": batch,
+                    "batch_index": index,
+                    "root_job_id": root,
+                }
+            )
 
         root_id = add("candidate-root", "candidate", 3)
         retry_id = add("candidate-retry", "other", 3, root=root_id)
@@ -177,8 +203,13 @@ class AdminJobQueryTests(AdminRepositoryFixture):
         latest_child = add("latest-child-uses-root-batch", "other", 1, root=root_id, explicit_id=30001)
 
         expected = [
-            missing_root_child, latest_child, null_root_child, implicit_root_id,
-            root_id, retry_id, self_root_id,
+            missing_root_child,
+            latest_child,
+            null_root_child,
+            implicit_root_id,
+            root_id,
+            retry_id,
+            self_root_id,
         ]
         for selection in ("candidate", ""):
             with self.subTest(selection=selection):
@@ -192,22 +223,34 @@ class AdminJobQueryTests(AdminRepositoryFixture):
                 self.assertNotIn("WHERE COALESCE(root.batch_id, j.batch_id) =", query)
 
     def test_job_batch_catalog_limits_effective_batches_before_slot_counts(self):
-        root_id = rs.insert_row(rs.JOBS, {
-            "job_uuid": "catalog-root", "status": "failed", "batch_id": "catalog-retry",
-        })
+        root_id = (
+            admin_job_queries_row_facts1.job_batch_catalog_limits_effective_batches_before_slot_counts_insert_row_8(
+                {"job_uuid": "catalog-root", "status": "failed", "batch_id": "catalog-retry"}
+            )
+        )
         for index in range(31):
-            rs.insert_row(rs.JOBS, {
-                "job_uuid": f"catalog-{index}", "status": "success", "batch_id": f"catalog-{index}",
-            })
-        retry_id = rs.insert_row(rs.JOBS, {
-            "job_uuid": "catalog-late-retry", "status": "running", "batch_id": "catalog-child-batch",
-            "parent_job_id": root_id, "root_job_id": root_id, "retry_attempt": 1,
-        })
+            admin_job_queries_row_facts1.job_batch_catalog_limits_effective_batches_before_slot_counts_insert_row_10(
+                {"job_uuid": f"catalog-{index}", "status": "success", "batch_id": f"catalog-{index}"}
+            )
+        retry_id = (
+            admin_job_queries_row_facts1.job_batch_catalog_limits_effective_batches_before_slot_counts_insert_row_9(
+                {
+                    "job_uuid": "catalog-late-retry",
+                    "status": "running",
+                    "batch_id": "catalog-child-batch",
+                    "parent_job_id": root_id,
+                    "root_job_id": root_id,
+                    "retry_attempt": 1,
+                }
+            )
+        )
         result = repo.list_jobs(repo.PageRequest(), progress_batch_id="catalog-0", view="batch", public_status=True)
 
         catalog = result["progress_batches"]
-        self.assertEqual(["catalog-retry", *(f"catalog-{index}" for index in range(30, 1, -1))],
-                         [item["batch_id"] for item in catalog])
+        self.assertEqual(
+            ["catalog-retry", *(f"catalog-{index}" for index in range(30, 1, -1))],
+            [item["batch_id"] for item in catalog],
+        )
         self.assertEqual(retry_id, catalog[0]["latest_job_id"])
         self.assertTrue(catalog[0]["has_retries"])
         self.assertEqual(1, catalog[0]["total"])
@@ -218,7 +261,12 @@ class AdminJobQueryTests(AdminRepositoryFixture):
     def test_job_batch_view_returns_empty_for_missing_or_empty_batch(self):
         missing = repo.list_jobs(repo.PageRequest(), progress_batch_id="missing", view="batch")
         self.assertEqual([], missing["progress_rows"])
-        rs.delete_rows(rs.JOBS, [row["id"] for row in rs.list_rows(rs.JOBS)])
+        admin_job_queries_row_facts1.remove_all_batch_jobs(
+            [
+                row["id"]
+                for row in admin_job_queries_row_facts1.job_batch_view_returns_empty_for_missing_or_empty_batch_list_rows_11()
+            ]
+        )
         empty = repo.list_jobs(repo.PageRequest(), view="batch")
         self.assertEqual([], empty["progress_rows"])
         self.assertEqual([], empty["progress_batches"])
