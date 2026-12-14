@@ -28,20 +28,29 @@ def forbidden(module: str) -> bool:
         (module.startswith("core.storage.") or nested_compat) and bool(set(parts[2:]) & LOW_PARTS))
 
 
-def load_apis(root: Path | None = None) -> dict[str, list[str]]:
+def load_apis(root: Path | None = None, *, require_catalog: bool = False) -> dict[str, list[str]]:
     local = root / "tools/ci/storage_access/public_api.json" if root else None
-    path = local if local and local.is_file() else Path(__file__).with_name("public_api.json")
-    modules = json.loads(path.read_text())["modules"]
-    if local and path == local:
-        reviewed = local.with_name("reviewed_api.json")
-        if reviewed.is_file():
-            from .api_catalog import CatalogError, generate
-            expected, _ = generate(root, json.loads(reviewed.read_text())["modules"])
-            if modules != expected:
-                raise CatalogError("公开 API 产物与已审查目录不一致，请重新生成")
-        else:
-            validate_apis(root, modules)
-    return modules
+    reviewed = local.with_name("reviewed_api.json") if local else None
+    project = root and any((root / name).exists() for name in (
+        ".git", "AGENTS.md", "pyproject.toml", "tools/ci/check_storage_access.py"))
+    strict = require_catalog or project or reviewed and reviewed.is_file()
+    if strict:
+        from .api_catalog import CatalogError, generate
+        for candidate in (reviewed, local):
+            if candidate is None or not candidate.is_file():
+                name = candidate.name if candidate else "reviewed_api.json/public_api.json"
+                raise CatalogError(f"工作树缺少公开 API 目录：{name}")
+        modules = json.loads(local.read_text())["modules"]
+        expected, _ = generate(root, json.loads(reviewed.read_text())["modules"])
+        if modules != expected:
+            raise CatalogError("公开 API 产物与已审查目录不一致，请重新生成")
+        return modules
+    # 仅无项目标识的离线 AST 夹具可省略审查目录；CLI 始终显式要求双目录。
+    if local and local.is_file():
+        modules = json.loads(local.read_text())["modules"]
+        validate_apis(root, modules)
+        return modules
+    return json.loads(Path(__file__).with_name("public_api.json").read_text())["modules"]
 
 
 def validate_apis(root: Path, modules: dict):

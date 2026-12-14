@@ -271,7 +271,8 @@ class Scanner(Flow, ast.NodeVisitor):
             self.check_symbol(node, self.resolve(node))
         if "__dynamic_module__" in name and name.split(".")[-1] in RAW_METHODS | {"connect", "Session", "Connection", "create_engine"}:
             self.add(node, "dynamic-db-access")
-        if name.split(".")[-1] in {"run", "Popen", "check_output", "check_call", "exec", "eval", "run_python", "_remote_python"}:
+        from .processes import PROCESS_CALLS
+        if name in PROCESS_CALLS or name.split(".")[-1] in {"run", "Popen", "check_output", "check_call", "exec", "eval", "run_python", "_remote_python"}:
             self.embed(node)
         self.generic_visit(node)
 

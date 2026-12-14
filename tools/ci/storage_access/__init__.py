@@ -18,22 +18,22 @@ EXCLUDED = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cac
 RUNTIME_ROOTS = {"logs", "data", "backups", ".superpowers"}
 GENERATED = {"frontend/dist", "native/sentinel-rs/target"}
 SUFFIXES = {".py", ".sh", ".bash", ".sql", ".rs", ".yml", ".yaml"}
-PYTHON_HINT = re.compile(r"\b(?:storage|storage_support|test_isolated|db|\w*_store|psycopg\w*|sqlite3|sqlalchemy|asyncpg|pg8000|conn|connection|cursor|cur|db_conn|where_sql|order_sql|column_sql|table_spec|table_name|__import__|importlib|SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|SAVEPOINT|ROLLBACK)\b|%s", re.I)
+PYTHON_HINT = re.compile(r"\b(?:storage|storage_support|test_isolated|db|\w*_store|psycopg\w*|sqlite3|sqlalchemy|asyncpg|pg8000|conn|connection|cursor|cur|db_conn|where_sql|order_sql|column_sql|table_spec|table_name|__import__|importlib|subprocess|asyncio|os|psql|pg_dump|pg_dumpall|pg_restore|createdb|dropdb|createuser|dropuser|vacuumdb|reindexdb|clusterdb|SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|SAVEPOINT|ROLLBACK)\b|%s", re.I)
 FOREIGN = re.compile(r"\b(?:psycopg\w*|psycopg_pool|sqlite3|sqlalchemy|rusqlite|tokio_postgres)\b|core\.(?:storage|storage_support|test_isolated|db|record_store|postgres)\b|\b(?:psql|pg_dump|pg_restore)\b")
 
 
-def scan(root: Path) -> list[Finding]:
+def scan(root: Path, *, require_catalog: bool = False) -> list[Finding]:
     # 分析仅创建标准库AST/容器，不执行项目对象；避免已缓存的大语法树被逐次全代遍历。
     enabled = gc.isenabled()
     gc.disable()
     try:
-        return _scan(root)
+        return _scan(root, require_catalog=require_catalog)
     finally:
         if enabled:
             gc.enable()
 
 
-def _scan(root: Path) -> list[Finding]:
+def _scan(root: Path, *, require_catalog: bool = False) -> list[Finding]:
     root = root.resolve()
     clear_caches()
     from .effects import pure_storage_symbol
@@ -50,7 +50,7 @@ def _scan(root: Path) -> list[Finding]:
     from .offline import offline_class
     for cached in (finite_member, finite_parameter, finite_type, unit_adapter, unit_factory, offline_class):
         cached.cache_clear()
-    apis = load_apis(root)
+    apis = load_apis(root, require_catalog=require_catalog)
     public = PublicSymbols(root, apis)
     findings = []
     for directory, dirs, files in os.walk(root, followlinks=False):

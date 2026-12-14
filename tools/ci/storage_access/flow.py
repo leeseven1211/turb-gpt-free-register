@@ -88,6 +88,9 @@ class Flow:
             self.aliases[target.id] = self.resolve(value)
 
     def embed(self, node):
+        from .processes import database_process
+        if database_process(self, node):
+            self.add(node, "external-database")
         visited, pending = set(), [*node.args, *(item.value for item in node.keywords)]
         while pending:
             argument = pending.pop()

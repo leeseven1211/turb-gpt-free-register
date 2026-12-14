@@ -94,6 +94,10 @@ def invoke(root, *args):
 
 
 def test_cli_is_strict_without_historical_files(tmp_path):
+    registry = tmp_path / "tools/ci/storage_access"
+    registry.mkdir(parents=True)
+    for name in ("reviewed_api.json", "public_api.json"):
+        (registry / name).write_text(json.dumps({"version": 1, "modules": {}}))
     assert invoke(tmp_path).returncode == 0
     write(tmp_path, "import psycopg\n")
     result = invoke(tmp_path)

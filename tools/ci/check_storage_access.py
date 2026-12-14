@@ -17,7 +17,7 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true", help="显式零命中模式（也是默认模式）")
     args = parser.parse_args()
     try:
-        findings = scan(args.root)
+        findings = scan(args.root, require_catalog=True)
         for finding in findings:
             print(diagnostic(finding))
         if findings:
