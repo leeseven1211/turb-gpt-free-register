@@ -2,17 +2,38 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
 PREFIX = "tools/ci/storage_access/"
 ENTRY = "tools/ci/check_storage_access.py"
+REGISTRY = PREFIX + "special_sql_operations.json"
+NEXT_REGISTRY = PREFIX + "next_registry.sha256"
 
 
 def git(root: Path, *args: str) -> bytes:
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True).stdout
+
+
+def install_reviewed_registry(root: Path, ref: str, paths: list[str], trusted: Path) -> None:
+    """只接受可信基准预审的精确登记迁移，检查器仍使用可信旧版源码。"""
+    existing = (trusted / REGISTRY).read_bytes()
+    candidate = (root / REGISTRY).read_bytes()
+    if candidate == existing:
+        return
+    if NEXT_REGISTRY not in paths:
+        raise ValueError("登记变更缺少可信基准的独立预审")
+    approval = git(root, "show", f"{ref}:{NEXT_REGISTRY}").decode("ascii")
+    match = re.fullmatch(r"([0-9a-f]{64}) ([0-9a-f]{64})\n?", approval)
+    if match is None or match.groups() != (
+        hashlib.sha256(existing).hexdigest(), hashlib.sha256(candidate).hexdigest(),
+    ):
+        raise ValueError("登记变更与可信预审的前后摘要不一致")
+    (trusted / REGISTRY).write_bytes(candidate)
 
 
 def main() -> int:
@@ -33,6 +54,7 @@ def main() -> int:
                     target = trusted / name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(git(root, "show", f"{ref}:{name}"))
+                install_reviewed_registry(root, ref, paths, trusted)
                 entry = trusted / ENTRY
             else:
                 # 首次引入也必须是当前完整工作区零命中，不生成宽限。
