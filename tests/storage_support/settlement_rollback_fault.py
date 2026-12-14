@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 from core.storage.operations import common
 from tests.storage_support.isolation import require_isolated
+from tests.storage_support.settlement_fault_matchers import targets
 
 
 @contextmanager
@@ -22,7 +23,7 @@ def fail_after_run_update():
             return self.cursor.__exit__(*args)
         def execute(self, query, params=None, **kwargs):
             sql = " ".join(str(query).split())
-            if not observed and sql.startswith("UPDATE") and '"operation_tasks"' in sql:
+            if not observed and targets(sql, "update", "operation_tasks"):
                 # The prior native Run UPDATE is already visible inside
                 # this transaction. Abort through a real PostgreSQL SQL
                 # error before the Task projection can be applied.

@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 from core.storage.operations import common
 from tests.storage_support.isolation import require_isolated
+from tests.storage_support.settlement_fault_matchers import targets
 
 
 @contextmanager
@@ -30,12 +31,9 @@ def native_connection_fault(*, boundary):
         def execute(self,query,params=None,**kwargs):
             normalized=' '.join(str(query).split())
             should_fail=(
-                boundary=='first_write' and normalized.startswith('UPDATE')
-                    and '"operation_runs"' in normalized
-                or boundary=='projection' and normalized.startswith('UPDATE')
-                    and '"operation_tasks"' in normalized
-                or boundary=='final_delete' and normalized.startswith('DELETE')
-                    and '"account_operation_leases"' in normalized
+                boundary=='first_write' and targets(normalized, 'update', 'operation_runs')
+                or boundary=='projection' and targets(normalized, 'update', 'operation_tasks')
+                or boundary=='final_delete' and targets(normalized, 'delete', 'account_operation_leases')
             )
             if should_fail and not fired:
                 fired.append(boundary)
