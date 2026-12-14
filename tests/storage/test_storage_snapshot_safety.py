@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """行级仓储的快照冲突与初始化回归。"""
+
 from __future__ import annotations
 
 import unittest
@@ -7,9 +8,11 @@ from core import db
 from core.storage import records as rs
 from core.storage.db_legacy import SnapshotConflictError
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import storage_regression_hooks as hooks
 from tests.storage_support import record_fixtures
 from tests.storage_support import storage_snapshot_safety_scenario
 from tests.storage_support import record_reads
+from tests.storage_support import storage_snapshot_safety_row_facts1
 
 
 class FreshSchemaCreateTests(PostgresTestCase):
@@ -42,7 +45,7 @@ class FreshSchemaAccountTests(PostgresTestCase):
 class SnapshotConflictTests(PostgresTestCase):
     def setUp(self):
         rs.reset_ready()
-        rs.init()
+        storage_snapshot_safety_row_facts1.setUp_init_1()
 
     def test_versioned_stale_snapshot_raises_and_does_not_report_success(self):
         job_id = record_fixtures.create_registration_job({"job_uuid": "snapshot-versioned", "status": "queued"})
@@ -50,7 +53,7 @@ class SnapshotConflictTests(PostgresTestCase):
         record_fixtures.update_registration_job(job_id, {"status": "running"})
 
         with self.assertRaises(SnapshotConflictError):
-            db._sync_table(rs.JOBS, [stale])
+            hooks.apply_registration_job_snapshots([stale])
 
         self.assertEqual(record_fixtures.snapshot_registration_job(job_id)["status"], "running")
 
@@ -60,7 +63,7 @@ class SnapshotConflictTests(PostgresTestCase):
         record_fixtures.update_registration_job(job_id, {"status": "running", "worker_pid": 123})
 
         with self.assertRaises(SnapshotConflictError):
-            db._sync_table(rs.JOBS, [stale])
+            hooks.apply_registration_job_snapshots([stale])
 
         row = record_fixtures.snapshot_registration_job(job_id)
         self.assertEqual(row["status"], "running")
@@ -71,27 +74,29 @@ class SnapshotConflictTests(PostgresTestCase):
         second_id = record_fixtures.create_registration_job({"job_uuid": "kept-2", "status": "failed"})
 
         payload = {"job_uuid": "compat-new", "status": "queued"}
-        db._sync_table(rs.JOBS, [payload])
+        hooks.apply_registration_job_snapshots([payload])
 
         self.assertIsNotNone(record_fixtures.snapshot_registration_job(first_id))
         self.assertIsNotNone(record_fixtures.snapshot_registration_job(second_id))
         self.assertEqual(record_reads.count_registration_jobs(), 3)
 
     def test_nested_data_filters_reserved_and_promoted_keys(self):
-        account_id = record_fixtures.create_account({
-            "email": "nested-data@example.test",
-            "plan_check_status": "success",
-            "data": {
-                "email": "nested-email-must-not-win",
-                "plan_check_status": "nested-status-must-not-win",
-                "deactivated": True,
-                "account_has_access_token": True,
-                "copy_line": "derived-metadata",
-                "account_copy_line": "derived-account-metadata",
-                "__record_version": "stale-version",
-                "keep_nested_value": {"kind": "business"},
-            },
-        })
+        account_id = record_fixtures.create_account(
+            {
+                "email": "nested-data@example.test",
+                "plan_check_status": "success",
+                "data": {
+                    "email": "nested-email-must-not-win",
+                    "plan_check_status": "nested-status-must-not-win",
+                    "deactivated": True,
+                    "account_has_access_token": True,
+                    "copy_line": "derived-metadata",
+                    "account_copy_line": "derived-account-metadata",
+                    "__record_version": "stale-version",
+                    "keep_nested_value": {"kind": "business"},
+                },
+            }
+        )
 
         row = record_fixtures.snapshot_account(account_id)
         self.assertEqual(row["email"], "nested-data@example.test")
@@ -107,33 +112,42 @@ class SnapshotConflictTests(PostgresTestCase):
         self.assertEqual(data, {"keep_nested_value": {"kind": "business"}})
 
     def test_nested_data_survives_partial_patch_with_shallow_jsonb_merge(self):
-        job_id = record_fixtures.create_registration_job({
-            "job_uuid": "nested-data-patch",
-            "status": "queued",
-            "data": {
-                "config_snapshot": {"plan_check_enabled": True},
-                "opaque_payload": {"version": 1},
-            },
-        })
+        job_id = record_fixtures.create_registration_job(
+            {
+                "job_uuid": "nested-data-patch",
+                "status": "queued",
+                "data": {
+                    "config_snapshot": {"plan_check_enabled": True},
+                    "opaque_payload": {"version": 1},
+                },
+            }
+        )
 
-        record_fixtures.update_registration_job(job_id, {
-            "status": "running",
-            "data": {
-                "opaque_payload": {"version": 2},
-                "status": "nested-status-must-not-win",
-                "copy_line": "derived-metadata",
+        record_fixtures.update_registration_job(
+            job_id,
+            {
+                "status": "running",
+                "data": {
+                    "opaque_payload": {"version": 2},
+                    "status": "nested-status-must-not-win",
+                    "copy_line": "derived-metadata",
+                },
             },
-        })
+        )
 
         row = record_fixtures.snapshot_registration_job(job_id)
         self.assertEqual(row["status"], "running")
         self.assertEqual(row["config_snapshot"], {"plan_check_enabled": True})
         self.assertEqual(row["opaque_payload"], {"version": 2})
         self.assertNotIn("copy_line", row)
-        observed_1 = storage_snapshot_safety_scenario.nested_data_survives_partial_patch_with_shallow_jsonb_merge_database_8(job_id)
-        self.assertEqual(observed_1, {'config_snapshot': {'plan_check_enabled': True}, 'opaque_payload': {'version': 2}})
-
-
+        observed_1 = (
+            storage_snapshot_safety_scenario.nested_data_survives_partial_patch_with_shallow_jsonb_merge_database_8(
+                job_id
+            )
+        )
+        self.assertEqual(
+            observed_1, {"config_snapshot": {"plan_check_enabled": True}, "opaque_payload": {"version": 2}}
+        )
 
 
 if __name__ == "__main__":

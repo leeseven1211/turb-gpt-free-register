@@ -10,12 +10,13 @@ from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import record_reads
+from tests.storage_support import storage_concurrent_writes_row_facts1
 
 
 class ConcurrentWriteTests(PostgresTestCase):
     def setUp(self):
         rs.reset_ready()
-        rs.init()
+        storage_concurrent_writes_row_facts1.setUp_init_1()
 
     def test_concurrent_create_jobs_use_database_generated_ids(self):
         barrier = threading.Barrier(8)
@@ -64,19 +65,25 @@ class ConcurrentWriteTests(PostgresTestCase):
         def update_liveness() -> None:
             try:
                 barrier.wait(timeout=10)
-                self.assertTrue(db.update_account_liveness(
-                    account_id,
-                    {"ok": True, "status": "live", "http_status": 200},
-                ))
+                self.assertTrue(
+                    db.update_account_liveness(
+                        account_id,
+                        {"ok": True, "status": "live", "http_status": 200},
+                    )
+                )
             except Exception as exc:  # pragma: no cover - failure detail is asserted below
                 errors.append(f"liveness: {exc}")
 
         def update_proxy() -> None:
             try:
                 barrier.wait(timeout=10)
-                self.assertTrue(db.update_account_registration_proxy(
-                    account_id, provider="provider-test", region="us",
-                ))
+                self.assertTrue(
+                    db.update_account_registration_proxy(
+                        account_id,
+                        provider="provider-test",
+                        region="us",
+                    )
+                )
             except Exception as exc:  # pragma: no cover - failure detail is asserted below
                 errors.append(f"proxy: {exc}")
 
@@ -111,12 +118,19 @@ class ConcurrentWriteTests(PostgresTestCase):
         ):
             job = db.create_job("outlook")
             self.assertTrue(db.update_account_note(account_id, "boundary-note"))
-            self.assertTrue(db.update_account_liveness(
-                account_id, {"ok": True, "status": "success"},
-            ))
-            self.assertTrue(db.update_account_registration_proxy(
-                account_id, provider="boundary-provider", region="ca",
-            ))
+            self.assertTrue(
+                db.update_account_liveness(
+                    account_id,
+                    {"ok": True, "status": "success"},
+                )
+            )
+            self.assertTrue(
+                db.update_account_registration_proxy(
+                    account_id,
+                    provider="boundary-provider",
+                    region="ca",
+                )
+            )
 
         self.assertIsNotNone(record_fixtures.snapshot_registration_job(job["id"]))
         account = record_fixtures.snapshot_account(account_id)
@@ -158,7 +172,9 @@ class ConcurrentWriteTests(PostgresTestCase):
         self.assertEqual(sum(1 for _row, created in results if created), 1)
         self.assertEqual(len({int(row["id"]) for row, _created in results}), 1)
         self.assertEqual(
-            rs.count_rows(rs.JOBS, where='"root_job_id" = %s', params=(source["id"],)),
+            storage_concurrent_writes_row_facts1.duplicate_retry_creation_returns_one_shared_child_count_rows_2(
+                (source["id"],)
+            ),
             1,
         )
 
@@ -188,17 +204,21 @@ class ConcurrentWriteTests(PostgresTestCase):
 
     def test_startup_recovery_only_changes_rows_and_never_deletes(self):
         job_ids = [
-            record_fixtures.create_registration_job({
-                "job_uuid": f"recovery-{status}",
-                "status": status,
-            })
+            record_fixtures.create_registration_job(
+                {
+                    "job_uuid": f"recovery-{status}",
+                    "status": status,
+                }
+            )
             for status in ("success", "running", "queued")
         ]
         account_ids = [
-            record_fixtures.create_account({
-                "email": f"recovery-{index}@example.test",
-                "live_check_status": status,
-            })
+            record_fixtures.create_account(
+                {
+                    "email": f"recovery-{index}@example.test",
+                    "live_check_status": status,
+                }
+            )
             for index, status in enumerate(("success", "running"))
         ]
         before_jobs = record_reads.count_registration_jobs()

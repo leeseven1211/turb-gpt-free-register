@@ -8,12 +8,13 @@ from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import record_fixtures
 from tests.storage_support import record_reads
+from tests.storage_support import admin_crud_row_facts1
 
 
 class AdminCrudTests(PostgresTestCase):
     def setUp(self):
         record_store.reset_ready()
-        record_store.init()
+        admin_crud_row_facts1.setUp_init_1()
 
     def test_account_bulk_mutations_touch_only_selected_rows(self):
         first = record_fixtures.create_account({"email": "a@example.test"})
@@ -34,11 +35,13 @@ class AdminCrudTests(PostgresTestCase):
         self.assertIsNotNone(db.get_account(second))
 
     def test_pool_claim_is_atomic_across_workers(self):
-        record_fixtures.create_outlook_mailbox({
-            "email": "only@example.test",
-            "status": "available",
-            "password": "secret",
-        })
+        record_fixtures.create_outlook_mailbox(
+            {
+                "email": "only@example.test",
+                "status": "available",
+                "password": "secret",
+            }
+        )
         with ThreadPoolExecutor(max_workers=6) as executor:
             results = list(executor.map(lambda _index: db.claim_next_outlook(), range(6)))
         claimed = [row for row in results if row]
@@ -46,13 +49,15 @@ class AdminCrudTests(PostgresTestCase):
         self.assertEqual(claimed[0]["email"], "only@example.test")
 
     def test_email_list_is_compact_and_secret_endpoint_is_explicit(self):
-        record_fixtures.create_outlook_mailbox({
-            "email": "pool@example.test",
-            "status": "available",
-            "password": "mail-password",
-            "client_id": "client-id",
-            "refresh_token": "refresh-secret",
-        })
+        record_fixtures.create_outlook_mailbox(
+            {
+                "email": "pool@example.test",
+                "status": "available",
+                "password": "mail-password",
+                "client_id": "client-id",
+                "refresh_token": "refresh-secret",
+            }
+        )
         listing = admin_repository.list_email_pool(
             admin_repository.PageRequest(page=1, page_size=20, filters={"source": "outlook"})
         )
@@ -81,11 +86,13 @@ class AdminCrudTests(PostgresTestCase):
         )
 
     def test_replaced_email_cannot_be_restored_to_available(self):
-        record_fixtures.create_outlook_mailbox({
-            "email": "replaced@example.test",
-            "status": "replaced",
-            "note": "邮箱已换绑，原邮箱不再使用",
-        })
+        record_fixtures.create_outlook_mailbox(
+            {
+                "email": "replaced@example.test",
+                "status": "replaced",
+                "note": "邮箱已换绑，原邮箱不再使用",
+            }
+        )
         app = create_app(auth_code="test-auth")
         response = app.test_client().post(
             "/api/outlook/status",
@@ -100,7 +107,6 @@ class AdminCrudTests(PostgresTestCase):
         self.assertEqual(
             "replaced",
             record_reads.find_outlook_mailbox_by_email(
-
                 "replaced@example.test",
                 lower=True,
             )["status"],
@@ -109,12 +115,14 @@ class AdminCrudTests(PostgresTestCase):
     def test_email_import_preview_is_resource_only_and_reports_duplicates(self):
         record_fixtures.create_outlook_mailbox({"email": "existing@example.test", "status": "available"})
         app = create_app(auth_code="test-auth")
-        text = "\n".join([
-            "new@example.test----password----client-id----refresh-token",
-            "new@example.test====password-2====client-id-2====refresh-token-2",
-            "existing@example.test----password----client-id----refresh-token",
-            "not-an-email",
-        ])
+        text = "\n".join(
+            [
+                "new@example.test----password----client-id----refresh-token",
+                "new@example.test====password-2====client-id-2====refresh-token-2",
+                "existing@example.test----password----client-id----refresh-token",
+                "not-an-email",
+            ]
+        )
 
         preview = app.test_client().post(
             "/api/outlook/import-preview",
@@ -184,18 +192,19 @@ class AdminCrudTests(PostgresTestCase):
         old_row = record_reads.find_codex_credential_by_filename(old_filename)
 
         new_filename = "codex-user@example.test-free.json"
-        db.save_codex_credential_record(new_filename, {
-            **old_content,
-            "email": "user@example.test",
-            "access_token": "new-access",
-            "refresh_token": "new-refresh",
-            "expired": "2099-01-01T00:00:00Z",
-        })
+        db.save_codex_credential_record(
+            new_filename,
+            {
+                **old_content,
+                "email": "user@example.test",
+                "access_token": "new-access",
+                "refresh_token": "new-refresh",
+                "expired": "2099-01-01T00:00:00Z",
+            },
+        )
 
-        rows = record_store.list_rows(
-            record_store.CODEX_CREDENTIALS,
-            where="account_id = %s",
-            params=("acct-case-merge",),
+        rows = admin_crud_row_facts1.codex_save_merges_email_case_variant_for_same_account_list_rows_2(
+            ("acct-case-merge",)
         )
         self.assertEqual(1, len(rows))
         self.assertEqual(old_row["id"], rows[0]["id"])
@@ -205,14 +214,18 @@ class AdminCrudTests(PostgresTestCase):
         self.assertEqual("new-refresh", rows[0]["content"]["refresh_token"])
 
     def test_job_batch_delete_has_atomic_running_guard(self):
-        terminal = record_fixtures.create_registration_job({
-            "job_uuid": "terminal-job",
-            "status": "failed",
-        })
-        running = record_fixtures.create_registration_job({
-            "job_uuid": "running-job",
-            "status": "running",
-        })
+        terminal = record_fixtures.create_registration_job(
+            {
+                "job_uuid": "terminal-job",
+                "status": "failed",
+            }
+        )
+        running = record_fixtures.create_registration_job(
+            {
+                "job_uuid": "running-job",
+                "status": "running",
+            }
+        )
         deleted, skipped = db.delete_jobs([terminal, running, 99999], delete_log=False)
         self.assertEqual([int(row["id"]) for row in deleted], [terminal])
         self.assertEqual({item["reason"] for item in skipped}, {"运行中，不能删除", "任务不存在"})
@@ -221,4 +234,5 @@ class AdminCrudTests(PostgresTestCase):
 
 if __name__ == "__main__":
     import unittest
+
     unittest.main()
