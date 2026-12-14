@@ -12,6 +12,15 @@ import pytest
     "join_receipts",
     "join_requests",
     "join_snapshots",
+    "work_unit",
+    "unit_reads",
+    "unit_writes",
+    "unit_tasks",
+    "snapshots",
+    "errors",
+    "schema_tables",
+    "schema_workflow",
+    "schema_indexes",
 ])
 def test_join_storage_can_be_imported_first(module):
     command = (

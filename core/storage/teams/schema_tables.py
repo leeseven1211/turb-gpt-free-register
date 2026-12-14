@@ -13,7 +13,6 @@ def apply(cur):
     workspaces = _table("team_workspaces")
     members = _table("team_members")
     invitations = _table("team_invitations")
-    requests = _table("team_join_requests")
     cur.execute(
         f"""
         CREATE TABLE IF NOT EXISTS {workspaces} (

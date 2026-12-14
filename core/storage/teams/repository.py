@@ -70,7 +70,7 @@ def _connection(conn=None):
 
 @contextmanager
 def transaction():
-    """业务事务的唯一持久提交边界；调用方可以同时写入原生 Task/Run。"""
+    """存储内部及历史测试的兼容事务；生产业务使用 write_scope。"""
     init()
     with _connection() as conn:
         yield conn
@@ -145,3 +145,11 @@ from core.storage.teams.reads import (  # noqa: E402, F401
     list_members,
     list_teams,
 )
+
+
+@contextmanager
+def write_scope():
+    """事务生命周期留在仓储，业务只持有有限领域能力。"""
+    from core.storage.teams.work_unit import _scope
+    with transaction() as connection, _scope(connection) as capability:
+        yield capability

@@ -11,7 +11,6 @@ def _table(name):
 def apply(cur):
     account_table = _table(records.ACCOUNTS.name)
     workspaces = _table("team_workspaces")
-    members = _table("team_members")
     invitations = _table("team_invitations")
     requests = _table("team_join_requests")
     cur.execute(

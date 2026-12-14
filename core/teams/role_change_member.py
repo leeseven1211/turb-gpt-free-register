@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.phase_reporting import report_phase
 from core.operations.runtime import OperationCancelled
@@ -11,7 +12,7 @@ from core.teams.errors import TeamError
 
 
 def _fixed_team(data, *, conn=None, for_update=False):
-    team = execution._store().get_team(int(data["team_id"]), conn=conn, for_update=for_update)
+    team = unit(conn).get_team(int(data["team_id"]), for_update=for_update)
     execution._required(team, "team_not_found", "Team 不存在")
     if (str(team["workspace_id"]) != str(data["workspace_id"])
             or int(team["manager_account_id"]) != int(data["manager_account_id"])
@@ -128,27 +129,27 @@ def _execute_member(context):
 
 def _persist_member_receipt(context, data, fixed, result):
     store = execution._store()
-    with store.transaction() as conn:
+    with store.write_scope() as conn:
         execution._validate_gateway_fence(context, conn)
-        store.save_execution_receipt(
+        unit(conn).save_execution_receipt(
             int(data["team_id"]), request_key=f"member-role:{context.run_id}:{context.execution_id}",
             workspace_id=data["workspace_id"], manager_account_id=int(data["manager_account_id"]),
             manager_revision=int(data["manager_revision"]), execution_fence=context.run_id,
             kind="member_role", facts={**result, "member_id": fixed["member_id"],
                                        "observed_at": result["checked_at"],
-                                       "run_id": context.run_id, "execution_id": context.execution_id}, conn=conn,
+                                       "run_id": context.run_id, "execution_id": context.execution_id},
         )
-    with store.transaction() as conn:
+    with store.write_scope() as conn:
         execution._validate_gateway_fence(context, conn)
         team = _fixed_team(data, conn=conn, for_update=True)
-        _eligible_member(team, store.get_member(int(data["team_id"]), int(fixed["member_id"]),
-                                               conn=conn, for_update=True),
+        _eligible_member(team, unit(conn).get_member(int(data["team_id"]), int(fixed["member_id"]),
+                                                for_update=True),
                          role=data["role"], fixed_remote_id=fixed["remote_user_id"])
-        saved = store.apply_member_role_receipt(
+        saved = unit(conn).apply_member_role_receipt(
             int(data["team_id"]), int(fixed["member_id"]), remote_user_id=fixed["remote_user_id"],
             role=data["role"], manager_account_id=int(data["manager_account_id"]),
             manager_revision=int(data["manager_revision"]), workspace_id=data["workspace_id"],
-            checked_at=result["checked_at"], task_id=context.task_id, run_id=context.run_id, conn=conn,
+            checked_at=result["checked_at"], task_id=context.task_id, run_id=context.run_id,
         )
         if saved.get("role") != data["role"] or saved.get("remote_user_id") != fixed["remote_user_id"]:
             raise TeamError("team_save_failed", "角色事实本地读回尚未确认，可重跑继续核验。", retryable=True)

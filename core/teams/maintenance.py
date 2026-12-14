@@ -1,7 +1,6 @@
 """Worker 内独立的 Team 维护。只核对本地状态并投递持久任务。"""
 from __future__ import annotations
 
-from contextlib import closing
 import logging
 import threading
 import time
@@ -119,9 +118,8 @@ def _loop() -> None:
                 stop_event.wait(timeout)
                 continue
             try:
-                with closing(connection.notifies(timeout=timeout, stop_after=1)) as notices:
-                    if next(notices, None) is not None:
-                        next_check = 0.0
+                if notifications.wait_for_change(connection, timeout=timeout):
+                    next_check = 0.0
             except Exception as exc:
                 _disconnect(connection)
                 connection = None

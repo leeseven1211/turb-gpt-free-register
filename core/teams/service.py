@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+from core.storage.teams.work_unit import unit
 from core.teams import domain
 from core.teams.errors import TeamError
 
@@ -46,13 +47,13 @@ def _write(path, payload, key, status, action):
     fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
                                            separators=(",", ":")).encode()).hexdigest()
     repo = _repo()
-    with repo.transaction() as conn:
-        receipt = repo.request_receipt(key, path=path, fingerprint=fingerprint, conn=conn)
+    with repo.write_scope() as conn:
+        receipt = unit(conn).request_receipt(key, path=path, fingerprint=fingerprint)
         if receipt:
             return receipt["response_json"]
         result = _plain(action(conn))
-        repo.save_request_receipt(key, path=path, fingerprint=fingerprint,
-                                  response=result, status_code=status, conn=conn)
+        unit(conn).save_request_receipt(key, path=path, fingerprint=fingerprint,
+                                  response=result, status_code=status)
     from core.operations.task_gateway import notify_dispatch
     notify_dispatch()
     return result
@@ -60,9 +61,9 @@ def _write(path, payload, key, status, action):
 
 def start_probe(payload, key):
     def action(conn):
-        row = _repo().create_probe(manager_account_id=int(payload["manager_account_id"]),
+        row = unit(conn).create_probe(manager_account_id=int(payload["manager_account_id"]),
                                   target_workspace_id=payload.get("target_workspace_id"),
-                                  task_factory=_enqueue, conn=conn)
+                                  task_factory=_enqueue)
         return {"probe_id": _id(row["id"]), "status": row["status"],
                 "task_id": _id(row.get("task_id")), "run_id": _id(row.get("run_id"))}
     return _write("/api/teams/binding-probes", payload, key, 202, action)
@@ -76,10 +77,10 @@ def _action_receipt(team_id, refs, *, reused=False):
 
 def create_team(payload, key):
     def action(conn):
-        result = _repo().bind_team(**{
+        result = unit(conn).bind_team(**{
             name: payload[name] for name in ("manager_account_id", "workspace_id", "probe_id", "probe_revision")
         }, display_name=payload.get("display_name"), planned_member_limit=payload.get("planned_member_limit"),
-            task_factory=_enqueue, conn=conn)
+            task_factory=_enqueue)
         row = result["team"]
         fresh = _team_or_error(row["id"], conn=conn)
         refs = result.get("task") or result.get("sync") or (result.get("outbox") or {}).get("payload") or {}
@@ -91,15 +92,15 @@ def update_team(team_id, payload, key):
     def action(conn):
         changes = {name: payload[name] for name in ("display_name", "planned_member_limit", "manager_account_id")
                    if name in payload}
-        _repo().patch_team(team_id, expected_revision=payload["expected_revision"], changes=changes,
-                           probe_id=payload.get("probe_id"), probe_revision=payload.get("probe_revision"), conn=conn)
+        unit(conn).patch_team(team_id, expected_revision=payload["expected_revision"], changes=changes,
+                           probe_id=payload.get("probe_id"), probe_revision=payload.get("probe_revision"))
         return {"team": _team(_team_or_error(team_id, conn=conn))}
     return _write(f"/api/teams/{team_id}", payload, key, 200, action)
 
 
 def delete_team(team_id, payload, key):
     def action(conn):
-        _repo().delete_team(team_id, expected_revision=payload["expected_revision"], conn=conn)
+        unit(conn).delete_team(team_id, expected_revision=payload["expected_revision"])
         return {"team_id": _id(team_id), "deleted": True}
     return _write(f"DELETE /api/teams/{team_id}", payload, key, 200, action)
 
@@ -109,11 +110,11 @@ def _sync(team_id, kind, conn):
     _team_or_error(team_id, conn=conn, for_update=True)
     refs = enqueue_team_action(conn, kind, int(team_id))
     if kind == "team_sync":
-        _repo().update_team_observation(
+        unit(conn).update_team_observation(
             team_id, latest_sync_task={
                 "task_id": _id(refs.get("task_id")), "run_id": _id(refs.get("run_id")),
                 "status": refs.get("status") or "queued",
-            }, conn=conn,
+            },
         )
     return _action_receipt(team_id, refs, reused=bool(refs.get("reused")))
 
@@ -135,7 +136,7 @@ def sync_bulk(payload, key):
         batch = enqueue_sync_batch(conn, unique)
         items = []
         for team_id in unique:
-            if _repo().get_team(team_id, for_update=True, conn=conn) is None:
+            if unit(conn).get_team(team_id, for_update=True) is None:
                 items.append({"team_id": team_id, "task_id": None, "run_id": None,
                               "acceptance_status": "skipped", "execution_status": "none",
                               "reason_code": "team_not_found"})
@@ -200,20 +201,20 @@ def invite_external(team_id, payload, key):
     """仅持久受理外部邮箱；后台由母号发送邀请，对方自行接受。"""
     def action(conn):
         _team_or_error(team_id, conn=conn, for_update=True)
-        invitation = _repo().prepare_external_invitation(team_id, payload["email"], conn=conn)
+        invitation = unit(conn).prepare_external_invitation(team_id, payload["email"])
         current_capacity = domain.capacity(
-            _repo().get_capacity(team_id, conn=conn),
+            unit(conn).get_capacity(team_id),
             additional_required=0 if invitation["invitation_state"] == "pending"
             or invitation["membership_state"] == "joined" else 1,
             eligible_count=1,
         )
-        request = _repo().create_join_request(
+        request = unit(conn).create_join_request(
             team_id, operation="join",
             targets=[{"account_id": None, "email_snapshot": invitation["email_snapshot"],
                       "input_invitation_id": invitation["id"]}],
-            requested_count=1, capacity=current_capacity, task_factory=_enqueue, conn=conn,
+            requested_count=1, capacity=current_capacity, task_factory=_enqueue,
         )
-        return _request(_repo().get_join_request(team_id, request["id"], conn=conn))
+        return _request(unit(conn).get_join_request(team_id, request["id"]))
     return _write(f"/api/teams/{team_id}/invitations/external", payload, key, 202, action)
 
 
@@ -224,17 +225,17 @@ def submit_join(team_id, payload, key):
             raise TeamError("team_limit_required", "请先配置含母号的计划人数上限。")
         targets = _targets(team_id, payload, consume=True, conn=conn)
         unique = list(dict.fromkeys(targets["account_ids"]))
-        states = _repo().get_account_states(team_id, unique, conn=conn)
+        states = unit(conn).get_account_states(team_id, unique)
         expected = targets["expected_emails"]
         fixed = [{"account_id": account_id,
                   "email_snapshot": expected[account_id] if account_id in expected else
                   (states.get(int(account_id)) or {}).get("email")} for account_id in unique]
-        preview = domain.preview(targets["account_ids"], states, _repo().get_capacity(team_id, conn=conn), expected)
-        request = _repo().create_join_request(
+        preview = domain.preview(targets["account_ids"], states, unit(conn).get_capacity(team_id), expected)
+        request = unit(conn).create_join_request(
             team_id, targets=fixed, requested_count=len(targets["account_ids"]),
             selection_id=targets["selection_id"], selection_revision=targets["selection_revision"],
-            capacity=preview["capacity"], task_factory=_enqueue, conn=conn)
-        return _request(_repo().get_join_request(team_id, request["id"], conn=conn))
+            capacity=preview["capacity"], task_factory=_enqueue)
+        return _request(unit(conn).get_join_request(team_id, request["id"]))
     return _write(f"/api/teams/{team_id}/join", payload, key, 202, action)
 
 
@@ -247,7 +248,7 @@ def invitation_action(team_id, action, payload, key, invitation_id=None, *, _pat
         targets = []
         seen_accounts = set()
         for value in dict.fromkeys(ids):
-            row = _repo().get_invitation(team_id, value, conn=conn)
+            row = unit(conn).get_invitation(team_id, value)
             if invitation_id is not None and row is None:
                 raise TeamError("invitation_not_found", "邀请不存在。", status=404)
             account_id = row.get("account_id") if row else None
@@ -257,12 +258,12 @@ def invitation_action(team_id, action, payload, key, invitation_id=None, *, _pat
                 seen_accounts.add(account_id)
             targets.append({"account_id": account_id, "email_snapshot": row.get("email_snapshot") if row else None,
                             "input_invitation_id": value})
-        current_capacity = domain.capacity(_repo().get_capacity(team_id, conn=conn),
+        current_capacity = domain.capacity(unit(conn).get_capacity(team_id),
                                            additional_required=None, eligible_count=len(targets))
-        request = _repo().create_join_request(team_id, operation=action, targets=targets,
+        request = unit(conn).create_join_request(team_id, operation=action, targets=targets,
                                              requested_count=len(ids), capacity=current_capacity,
-                                             task_factory=_enqueue, conn=conn)
-        return _request(_repo().get_join_request(team_id, request["id"], conn=conn))
+                                             task_factory=_enqueue)
+        return _request(unit(conn).get_join_request(team_id, request["id"]))
     return _write(path, payload, key, 202, accept)
 
 

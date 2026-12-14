@@ -1,8 +1,8 @@
 """Team 任务的重跑、取消与终止命令。"""
 from __future__ import annotations
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
-from core.storage.teams import execution_tasks as task_storage
 from core.teams.errors import TeamError
 from core.teams import execution_common, submission
 
@@ -39,26 +39,25 @@ def retry_task(task, *, request_key=None):
     def action(conn):
         if task_type != "team_probe":
             service._team_or_error(task.get("team_id") or data["team_id"], conn=conn, for_update=True)
-        run = task_storage.get_current_run_with_task_lock(conn, task_id)
+        run = unit(conn).get_current_run_with_task_lock(task_id)
         if run["status"] in execution_common._ACTIVE:
             return {"accepted": True, "reused": True, "task_id": task_id,
                     "run_id": int(run["id"]), "status": run["status"]}
         if task_type == "team_join_request":
             request_id = int(data.get("request_id") or data["join_request_id"])
-            request = execution_common._store().create_retry_join_request(
-                int(data["team_id"]), request_id, task_factory=submission.enqueue_operation, conn=conn,
+            request = unit(conn).create_retry_join_request(
+                int(data["team_id"]), request_id, task_factory=submission.enqueue_operation,
             )
-            return service._request(execution_common._store().get_join_request(int(data["team_id"]), request["id"], conn=conn))
-        retried = execution_common._operations().retry_runtime_task(
+            return service._request(unit(conn).get_join_request(int(data["team_id"]), request["id"]))
+        retried = unit(conn).retry_runtime_task(
             task_id, trigger="manual_retry", expected_previous_run_id=int(run["id"]),
             data={"retry_action": "manual_retry", "identity_task_id": None, "identity_run_id": None},
-            conn=conn,
         )
         if task_type == "team_probe":
-            execution_common._store().update_probe(int(data["probe_id"]), status="queued", stage="queued",
-                                  task_id=task_id, run_id=int(retried["id"]), conn=conn)
+            unit(conn).update_probe(int(data["probe_id"]), status="queued", stage="queued",
+                                  task_id=task_id, run_id=int(retried["id"]))
         elif task_type == "team_sync":
-            execution_common._store().update_team_runtime(int(data["team_id"]), changes={"last_sync_status": "queued"}, conn=conn)
+            unit(conn).update_team_runtime(int(data["team_id"]), changes={"last_sync_status": "queued"})
         return {"accepted": True, "reused": False, "task_id": task_id,
                 "run_id": int(retried["id"]), "status": "queued"}
 
@@ -68,35 +67,34 @@ def retry_task(task, *, request_key=None):
 
 
 def _cancel_descendants(task_id, *, conn):
-    rows = task_storage.read_cancellation_family(conn, task_id, execution_common.SOURCE_SYSTEM)
+    rows = unit(conn).read_cancellation_family(task_id, execution_common.SOURCE_SYSTEM)
     for row in rows:
         if row["status"] in execution_common._ACTIVE:
-            cancelled = execution_common._operations().request_run_cancel(
-                int(row["last_run_id"]), reason="用户停止 Team 任务", conn=conn,
-            )
+            cancelled = unit(conn).request_run_cancel(
+                int(row["last_run_id"]), reason="用户停止 Team 任务")
             data = dict(row.get("data") or {})
             status = "cancelled" if cancelled["status"] == "cancelled" else "cancelling"
             if row["task_type"] == "team_join" and data.get("invitation_id"):
-                invitation = execution_common._store().get_invitation(int(data["team_id"]), int(data["invitation_id"]), conn=conn)
+                invitation = unit(conn).get_invitation(int(data["team_id"]), int(data["invitation_id"]))
                 if invitation and int(invitation.get("last_run_id") or 0) == int(row["last_run_id"]):
-                    execution_common._store().update_invitation(int(data["team_id"]), int(data["invitation_id"]), changes={
+                    unit(conn).update_invitation(int(data["team_id"]), int(data["invitation_id"]), changes={
                         "execution_status": status, "active": status != "cancelled",
                         "waiting_reason_code": None,
-                    }, conn=conn)
+                    })
             elif row["task_type"] == "team_probe":
-                execution_common._store().update_probe(int(data["probe_id"]), status="cancelled", conn=conn)
+                unit(conn).update_probe(int(data["probe_id"]), status="cancelled")
             elif row["task_type"] == "team_sync":
-                execution_common._store().update_team_runtime(int(data["team_id"]),
-                                             changes={"last_sync_status": "interrupted"}, conn=conn)
+                unit(conn).update_team_runtime(int(data["team_id"]),
+                                             changes={"last_sync_status": "interrupted"})
             elif row["task_type"] == "team_join_request":
                 request_id = int(data.get("request_id") or data["join_request_id"])
-                execution_common._store().update_join_request(int(data["team_id"]), request_id,
-                                             changes={"status": "cancelled"}, conn=conn)
+                unit(conn).update_join_request(int(data["team_id"]), request_id,
+                                             changes={"status": "cancelled"})
     return rows
 
 
 def cancel_task(task):
-    with execution_common._store().transaction() as conn:
+    with execution_common._store().write_scope() as conn:
         rows = _cancel_descendants(int(task["id"]), conn=conn)
     gateway.notify_dispatch()
     return {"ok": True, "state": "cancelling", "running": any(row["status"] == "running" for row in rows),

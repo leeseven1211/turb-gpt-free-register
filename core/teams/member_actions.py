@@ -1,6 +1,6 @@
 """固定成员名单的分页保存与重跑受理。"""
 
-from core.storage.teams.execution_tasks import get_current_run_with_task_lock
+from core.storage.teams.work_unit import unit
 from core.teams import execution_common as execution
 
 
@@ -16,12 +16,12 @@ def retry_member_action(task, *, request_key, reset_data):
 
     def action(conn):
         service._team_or_error(task.get("team_id") or task["data"]["team_id"], conn=conn, for_update=True)
-        run = get_current_run_with_task_lock(conn, task_id)
+        run = unit(conn).get_current_run_with_task_lock(task_id)
         if run["status"] in execution._ACTIVE:
             return {"accepted": True, "reused": True, "task_id": task_id,
                     "run_id": int(run["id"]), "status": run["status"]}
-        retried = execution._operations().retry_runtime_task(
-            task_id, trigger="manual_retry", expected_previous_run_id=int(run["id"]), data=reset_data, conn=conn,
+        retried = unit(conn).retry_runtime_task(
+            task_id, trigger="manual_retry", expected_previous_run_id=int(run["id"]), data=reset_data,
         )
         return {"accepted": True, "reused": False, "task_id": task_id,
                 "run_id": int(retried["id"]), "status": "queued"}

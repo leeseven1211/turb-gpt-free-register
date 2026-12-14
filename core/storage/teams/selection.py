@@ -1,6 +1,8 @@
 """Team 固定名单的持锁读取和消费记录。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from psycopg.rows import dict_row
 
 from core.storage import records
@@ -39,3 +41,10 @@ def get_fixed_accounts(conn, selection_id):
         SELECT target_id,display_snapshot FROM {bulk_common.table('operation_selection_targets')}
         WHERE selection_id=%s AND target_kind='account' ORDER BY ordinal
     """, (selection_id,))
+
+
+@contextmanager
+def read_scope():
+    from core.storage.teams.work_unit import _scope
+    with bulk_common.connect() as connection, _scope(connection, read_only=True) as capability:
+        yield capability

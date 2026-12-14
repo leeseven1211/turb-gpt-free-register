@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from core.storage.teams.work_unit import unit
 from core.teams.errors import TeamError
 from core.teams import execution_common
 
@@ -24,9 +25,9 @@ def _snapshot(context, team, *, adapter=None):
         kwargs["purchased_seats"] = result["purchased_seats"]
     if workspace.get("name") is not None:
         kwargs["name"] = workspace["name"]
-    with store.transaction() as conn:
+    with store.write_scope() as conn:
         execution_common._validate_gateway_fence(context, conn)
-        store.save_execution_receipt(
+        unit(conn).save_execution_receipt(
             team["id"], request_key=f"snapshot:{context.run_id}:{context.execution_id}",
             workspace_id=team["workspace_id"], manager_account_id=context.account_id,
             manager_revision=team["manager_revision"], execution_fence=context.run_id, kind="sync",
@@ -36,15 +37,15 @@ def _snapshot(context, team, *, adapter=None):
                    "purchased_seats": result.get("purchased_seats"),
                    "workspace": result.get("workspace"),
                    "observed_at": requested_at.isoformat(),
-                   "run_id": context.run_id, "execution_id": context.execution_id}, conn=conn,
+                   "run_id": context.run_id, "execution_id": context.execution_id},
         )
-        saved = store.apply_sync_snapshot(
+        saved = unit(conn).apply_sync_snapshot(
             team["id"], workspace_id=team["workspace_id"], manager_account_id=context.account_id,
             manager_revision=team["manager_revision"], members=result.get("members"),
             invitations=result.get("invitations"), members_complete=result.get("members_complete") is True,
             invitations_complete=result.get("invitations_complete") is True,
             observed_at=requested_at,
-            task_id=context.task_id, run_id=context.run_id, conn=conn, **kwargs,
+            task_id=context.task_id, run_id=context.run_id, **kwargs,
         )
     return {**saved, "_snapshot_result": result}
 
@@ -70,9 +71,9 @@ def _save_sync_observation(context, team, *, status, snapshot=None, error=None, 
         if isinstance(error, TeamError):
             info["message"] = error.message
     context.checkpoint()
-    with store.transaction() as conn:
+    with store.write_scope() as conn:
         execution_common._validate_gateway_fence(context, conn)
-        return store.update_team_observation(
+        return unit(conn).update_team_observation(
             team["id"], availability=availability, last_sync_error=info,
-            latest_sync_task=task, manager_revision=team["manager_revision"], conn=conn,
+            latest_sync_task=task, manager_revision=team["manager_revision"],
         )

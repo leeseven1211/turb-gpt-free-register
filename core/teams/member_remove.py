@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from datetime import datetime
 
+from core.storage.teams.work_unit import unit
 from core.auth.state_machine import CancellationRequested
 from core.operations import task_gateway as gateway
 from core.operations.phase_reporting import report_phase
@@ -14,7 +15,7 @@ from core.teams.member_remove_remote import remove_member
 
 
 def _team(data, *, conn=None, for_update=False, fixed_manager=False):
-    team = execution._store().get_team(int(data["team_id"]), conn=conn, for_update=for_update)
+    team = unit(conn).get_team(int(data["team_id"]), for_update=for_update)
     execution._required(team, "team_not_found", "Team 不存在")
     if str(team["workspace_id"]) != str(data["workspace_id"]):
         raise TeamError("team_workspace_mismatch", "移出任务的工作区身份已变化。", retryable=True)
@@ -73,15 +74,15 @@ def _validate_receipt(data, fixed, result):
 
 
 def _save_receipt(context, data, fixed, result):
-    with execution._store().transaction() as conn:
+    with execution._store().write_scope() as conn:
         execution._validate_gateway_fence(context, conn)
-        execution._store().save_execution_receipt(
+        unit(conn).save_execution_receipt(
             int(data["team_id"]), request_key=f"member-remove:{context.run_id}:{context.execution_id}",
             workspace_id=data["workspace_id"], manager_account_id=int(data["manager_account_id"]),
             manager_revision=int(data["manager_revision"]), execution_fence=context.run_id,
             kind="member_remove", facts={**result, "account_id": fixed.get("account_id"),
                 "member_id": fixed["member_id"], "observed_at": result["checked_at"],
-                "run_id": context.run_id, "execution_id": context.execution_id}, conn=conn,
+                "run_id": context.run_id, "execution_id": context.execution_id},
         )
 
 
@@ -152,12 +153,12 @@ def _execute_member(context, data):
                 request_id=request_id, detail={"remote_result_confirmed": True})
             stage = "persist"
             report_phase(context.report, non_interrupting=True, stage=stage, state="running", message="正在保存移出结果并核对本地归属")
-            with store.transaction() as conn:
+            with store.write_scope() as conn:
                 execution._validate_gateway_fence(context, conn)
-                saved = store.apply_member_remove_receipt(int(data["team_id"]), int(fixed["member_id"]),
+                saved = unit(conn).apply_member_remove_receipt(int(data["team_id"]), int(fixed["member_id"]),
                     account_id=fixed.get("account_id"), remote_user_id=fixed["remote_user_id"],
                     workspace_id=data["workspace_id"], checked_at=result["checked_at"],
-                    task_id=context.task_id, run_id=context.run_id, conn=conn)
+                    task_id=context.task_id, run_id=context.run_id)
             if saved["member"]["membership_state"] != "left" or saved.get("superseded"):
                 raise TeamError("team_member_remove_newer_evidence", "存在更新的成员关系证据，请重新核验当前名单。")
             released, reason = saved["local_binding_released"] is True, saved.get("reason_code")

@@ -1,9 +1,9 @@
 """Team 本地快照、连接范围和响应投影。"""
 from __future__ import annotations
 
-from contextlib import contextmanager
 from datetime import date, datetime, timezone
 
+from core.storage.teams.work_unit import unit
 from core.teams import domain
 from core.teams.errors import TeamError
 
@@ -27,18 +27,13 @@ def _id(value):
     return str(value) if value is not None else None
 
 
-@contextmanager
 def _read():
-    from core.storage import postgres
-    from core.storage.task_query_context import task_query
-    from psycopg.rows import dict_row
-    with task_query(), postgres.connect(row_factory=dict_row) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        yield conn
+    from core.storage.teams.snapshots import read_snapshot
+    return read_snapshot()
 
 
 def _team_or_error(team_id, *, conn=None, for_update=False):
-    row = _repo().get_team(team_id, for_update=for_update, conn=conn)
+    row = unit(conn).get_team(team_id, for_update=for_update)
     if row is None:
         raise TeamError("team_not_found", "Team 不存在。", status=404)
     return row
@@ -150,7 +145,7 @@ def _page(raw, transform):
 
 def list_teams(query):
     with _read() as conn:
-        return _page(_repo().list_teams(query, conn=conn), _team)
+        return _page(unit(conn).list_teams(query), _team)
 
 
 def get_team(team_id):
@@ -171,13 +166,12 @@ def get_team(team_id):
 
 def get_probe(probe_id):
     with _read() as conn:
-        row = _repo().get_probe(probe_id, conn=conn)
+        row = unit(conn).get_probe(probe_id)
         if row is None:
             raise TeamError("probe_not_found", "探测不存在。", status=404)
         account = _account(row, "manager_account")
         if account is None:
-            from core.teams.queries import account_refs
-            account = account_refs([row["manager_account_id"]], conn=conn).get(row["manager_account_id"])
+            account = unit(conn).account_refs([row["manager_account_id"]]).get(row["manager_account_id"])
         return _plain({
             "id": _id(row["id"]), "manager_account": account,
             **{name: row.get(name) for name in ("revision", "status", "stage", "workspaces",
@@ -189,19 +183,19 @@ def get_probe(probe_id):
 def list_members(team_id, query):
     with _read() as conn:
         _team_or_error(team_id, conn=conn)
-        return _page(_repo().list_members(team_id, query, conn=conn), _member)
+        return _page(unit(conn).list_members(team_id, query), _member)
 
 
 def list_invitations(team_id, query):
     with _read() as conn:
         _team_or_error(team_id, conn=conn)
-        return _page(_repo().list_invitations(team_id, query, conn=conn), _invitation)
+        return _page(unit(conn).list_invitations(team_id, query), _invitation)
 
 
 def get_invitation(team_id, invitation_id):
     with _read() as conn:
         _team_or_error(team_id, conn=conn)
-        row = _repo().get_invitation(team_id, invitation_id, conn=conn)
+        row = unit(conn).get_invitation(team_id, invitation_id)
         if row is None:
             raise TeamError("invitation_not_found", "邀请不存在。", status=404)
         return {"invitation": _invitation(row)}
@@ -231,11 +225,10 @@ def _targets(team_id, payload, *, consume=False, conn=None):
 
 
 def _preview_join(team_id, payload, *, conn):
-    from core.storage.teams.preview import snapshot
     if "selection_id" in payload:
         _team_or_error(team_id, conn=conn)
     targets = _targets(team_id, payload, conn=conn)
-    evaluated = snapshot(team_id, targets["account_ids"], targets["expected_emails"], conn=conn)
+    evaluated = unit(conn).snapshot(team_id, targets["account_ids"], targets["expected_emails"])
     row, facts = evaluated["team"], evaluated["facts"]
     additional = evaluated["additional_required"]
     result = {
@@ -270,10 +263,10 @@ def _request(row):
 def get_join_request(team_id, request_id, query):
     with _read() as conn:
         _team_or_error(team_id, conn=conn)
-        row = _repo().get_join_request(team_id, request_id, conn=conn)
+        row = unit(conn).get_join_request(team_id, request_id)
         if row is None:
             raise TeamError("join_request_not_found", "加入请求不存在。", status=404)
-        raw = _repo().list_join_items(team_id, request_id, query, conn=conn)
+        raw = unit(conn).list_join_items(team_id, request_id, query)
         def item(value):
             return {**value, **{name: _id(value.get(name)) for name in
                                ("account_id", "invitation_id", "task_id", "run_id")}}

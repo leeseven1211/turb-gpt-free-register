@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
-from core.storage.teams import execution_tasks as task_storage
 from core.teams import diagnostics
 from core.teams.errors import TeamError
 
@@ -48,13 +48,13 @@ def _required(row, code, message):
 
 
 def _team(team_id, *, conn=None):
-    return _required(_store().get_team(int(team_id), conn=conn),
+    return _required(unit(conn).get_team(int(team_id)),
                      "team_not_found", "Team 不存在")
 
 
 def _lock_parent_chain(conn, task_id):
     """创建后续任务与停止请求按同一父链 Run 行锁串行。"""
-    parents = task_storage.lock_parent_runs(conn, task_id)
+    parents = unit(conn).lock_parent_runs(task_id)
     if any(row["cancel_requested_at"] is not None or row["status"] in {"cancelled", "stopped"}
            for row in parents):
         raise OperationCancelled("Team 父任务已停止，后续子动作未创建")
@@ -66,15 +66,9 @@ def _public_execution_status(status):
 
 def _error_info(exc, stage):
     from core.operations.error_labels import label_for_code
-    from core.storage.runtime_config import RuntimeConfigStoreError
-    import psycopg
+    from core.storage.teams.errors import execution_error_code
 
-    if isinstance(exc, RuntimeConfigStoreError):
-        code = "team_save_failed"
-    elif isinstance(exc, psycopg.Error):
-        code = "team_store_unavailable"
-    else:
-        code = str(getattr(exc, "code", "") or "team_execution_failed")
+    code = execution_error_code(exc) or str(getattr(exc, "code", "") or "team_execution_failed")
     message = label_for_code("code", code) or f"Team {stage} 阶段未完成（{type(exc).__name__}）"
     info = {"code": code, "message": message[:1000], "stage": stage,
             "retryable": bool(getattr(exc, "retryable", True))}
@@ -136,22 +130,22 @@ def _success(summary, *, message, stage=None, action_fact=None):
 
 
 def _validate_gateway_fence(context, conn):
-    task_storage.validate_gateway_fence(context, conn)
+    unit(conn).validate_gateway_fence(context)
 
 
 def _retry_child_after_interrupt(child):
-    from psycopg.errors import UniqueViolation
+    from core.storage.teams.errors import is_active_account_conflict
     try:
         task = _operations().get_task(int(child["task_id"])) or {}
-        with _store().transaction() as conn:
+        with _store().write_scope() as conn:
             if task.get("parent_task_id"):
                 _lock_parent_chain(conn, int(task["parent_task_id"]))
-            return _operations().retry_runtime_task(
+            return unit(conn).retry_runtime_task(
                 int(child["task_id"]), trigger="startup_recovery",
-                expected_previous_run_id=int(child["id"]), conn=conn,
+                expected_previous_run_id=int(child["id"]),
             )
-    except UniqueViolation as exc:
-        if str(getattr(exc.diag, "constraint_name", "")) == "uq_operation_runs_active_account_family":
+    except Exception as exc:
+        if is_active_account_conflict(exc):
             return None
         raise
 

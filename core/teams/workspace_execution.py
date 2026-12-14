@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
 from core.operations.phase_reporting import report_phase
@@ -129,22 +130,22 @@ def _reverify(context):
             context.checkpoint()
             report_phase(context.report, stage="manager_verify", state="success", message="当前管理身份已返回目标工作区权限证据")
             report_phase(context.report, stage="persist", state="running", message="正在保存工作区管理权限证据")
-            with execution_common._store().transaction() as conn:
+            with execution_common._store().write_scope() as conn:
                 execution_common._validate_gateway_fence(context, conn)
-                execution_common._store().save_execution_receipt(
+                unit(conn).save_execution_receipt(
                     team["id"], request_key=f"reverify:{context.run_id}:{context.execution_id}",
                     workspace_id=team["workspace_id"], manager_account_id=context.account_id,
                     manager_revision=int(data["manager_revision"]), execution_fence=context.run_id,
                     kind="reverify", facts={"role": workspace.get("role", "unknown"),
                                            "can_manage": workspace.get("can_manage"),
-                                           "capabilities": workspace.get("capabilities") or {}}, conn=conn,
+                                           "capabilities": workspace.get("capabilities") or {}},
                 )
-                saved = execution_common._store().update_team_runtime(
+                saved = unit(conn).update_team_runtime(
                     team["id"], changes={"role": workspace.get("role", "unknown"),
                                          "permissions": {"can_manage": workspace.get("can_manage"),
                                                          "capabilities": workspace.get("capabilities") or {}},
                                          "permission_verified_at": datetime.now(timezone.utc)},
-                    manager_revision=int(data.get("manager_revision") or team["manager_revision"]), conn=conn,
+                    manager_revision=int(data.get("manager_revision") or team["manager_revision"]),
                 )
             if (int(saved["manager_account_id"]) != context.account_id
                     or int(saved["manager_revision"]) != int(team["manager_revision"])):

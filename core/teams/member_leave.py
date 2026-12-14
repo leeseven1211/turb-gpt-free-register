@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from datetime import datetime
 
+from core.storage.teams.work_unit import unit
 from core.auth.state_machine import CancellationRequested
 from core.operations import task_gateway as gateway
 from core.operations.phase_reporting import report_phase
@@ -13,7 +14,7 @@ from core.teams.errors import TeamError
 
 
 def _team(data, *, conn=None, for_update=False):
-    team = execution._store().get_team(int(data["team_id"]), conn=conn, for_update=for_update)
+    team = unit(conn).get_team(int(data["team_id"]), for_update=for_update)
     execution._required(team, "team_not_found", "Team 不存在")
     if str(team["workspace_id"]) != str(data["workspace_id"]):
         raise TeamError("team_workspace_mismatch", "退出任务的工作区身份已变化。", retryable=True)
@@ -74,10 +75,10 @@ def _execute_member(context, data):
                     raise TeamError("team_member_leave_actor_unavailable", "退出账号不可用且缺少可复用的确认回执。",
                                     retryable=True)
                 stage = "state_check"
-                with store.transaction() as conn:
-                    store._lock_account(conn, int(fixed["account_id"]))
+                with store.write_scope() as conn:
+                    unit(conn).lock_account(int(fixed["account_id"]))
                     current = _team(data, conn=conn, for_update=True)
-                    _member(current, store.get_member(team["id"], int(fixed["member_id"]), conn=conn),
+                    _member(current, unit(conn).get_member(team["id"], int(fixed["member_id"])),
                             fixed=fixed, check_manager=True)
                 stage = "member_auth"
                 context.report(stage=stage, state="running", message="正在恢复成员账号认证")
@@ -136,12 +137,12 @@ def _execute_member(context, data):
             stage = "persist"
             report_phase(context.report, non_interrupting=True, stage=stage, state="running",
                          message="正在保存退出结果并核对本地归属释放")
-            with store.transaction() as conn:
+            with store.write_scope() as conn:
                 execution._validate_gateway_fence(context, conn)
-                saved = store.apply_member_leave_receipt(
+                saved = unit(conn).apply_member_leave_receipt(
                     int(data["team_id"]), int(fixed["member_id"]), account_id=int(fixed["account_id"]),
                     remote_user_id=fixed["remote_user_id"], workspace_id=data["workspace_id"],
-                    checked_at=result["checked_at"], task_id=context.task_id, run_id=context.run_id, conn=conn,
+                    checked_at=result["checked_at"], task_id=context.task_id, run_id=context.run_id,
                 )
             released = saved["local_binding_released"] is True
             reason = saved.get("reason_code")
@@ -213,13 +214,13 @@ def _validate_receipt(data, fixed, result):
 
 
 def _save_receipt(context, data, fixed, result):
-    with execution._store().transaction() as conn:
+    with execution._store().write_scope() as conn:
         execution._validate_gateway_fence(context, conn)
-        execution._store().save_execution_receipt(
+        unit(conn).save_execution_receipt(
             int(data["team_id"]), request_key=f"member-leave:{context.run_id}:{context.execution_id}",
             workspace_id=data["workspace_id"], manager_account_id=int(data["manager_account_id"]),
             manager_revision=int(data["manager_revision"]), execution_fence=context.run_id,
             kind="member_leave", facts={**result, "actor_account_id": fixed["account_id"],
                                         "member_id": fixed["member_id"], "observed_at": result["checked_at"],
-                                        "run_id": context.run_id, "execution_id": context.execution_id}, conn=conn,
+                                        "run_id": context.run_id, "execution_id": context.execution_id},
         )

@@ -5,6 +5,7 @@ import logging
 from collections.abc import Mapping
 from contextvars import ContextVar
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
 from core.operations.phase_reporting import report_phase
@@ -21,23 +22,22 @@ _OUTBOX_ROUND = ContextVar("team_outbox_round_diagnostic", default=None)
 
 
 def _attach_outbox_result(kind: str, payload: Mapping, submitted: Mapping, *, conn):
-    store = execution_common._store()
     task_id, run_id = int(submitted["task_id"]), int(submitted["run_id"])
     if kind == "team_probe":
-        probe = store.get_probe(int(payload["probe_id"]), conn=conn)
+        probe = unit(conn).get_probe(int(payload["probe_id"]))
         if probe and not probe.get("task_id"):
-            store.update_probe(probe["id"], status="queued", task_id=task_id, run_id=run_id, conn=conn)
+            unit(conn).update_probe(probe["id"], status="queued", task_id=task_id, run_id=run_id)
     elif kind == "team_join_request":
         request_id = payload.get("request_id") or payload.get("join_request_id")
         if request_id:
-            store.update_join_request(int(payload["team_id"]), int(request_id),
-                                      changes={"task_id": task_id, "run_id": run_id}, conn=conn)
+            unit(conn).update_join_request(int(payload["team_id"]), int(request_id),
+                                      changes={"task_id": task_id, "run_id": run_id})
     elif kind == "team_join_target" and payload.get("invitation_id"):
-        invitation = store.get_invitation(int(payload["team_id"]), int(payload["invitation_id"]), conn=conn)
+        invitation = unit(conn).get_invitation(int(payload["team_id"]), int(payload["invitation_id"]))
         if invitation and not invitation.get("last_run_id"):
-            store.update_invitation(int(payload["team_id"]), int(payload["invitation_id"]),
+            unit(conn).update_invitation(int(payload["team_id"]), int(payload["invitation_id"]),
                                     changes={"last_task_id": task_id, "last_run_id": run_id,
-                                             "execution_status": "queued"}, conn=conn)
+                                             "execution_status": "queued"})
 
 
 def process_pending_outbox(*, limit: int = 100, admitted=None) -> int:
@@ -56,12 +56,12 @@ def process_pending_outbox(*, limit: int = 100, admitted=None) -> int:
         try:
             payload = dict(event.get("payload") or {})
             payload.setdefault("dedupe_key", event["dedupe_key"])
-            with store.transaction() as conn:
+            with store.write_scope() as conn:
                 submitted = submission.enqueue_operation(conn, str(event["kind"]), payload)
                 _attach_outbox_result(str(event["kind"]), payload, submitted, conn=conn)
-                if not store.complete_outbox(event["id"], event["lease_token"],
+                if not unit(conn).complete_outbox(event["id"], event["lease_token"],
                                               result={"task_id": submitted["task_id"],
-                                                      "run_id": submitted["run_id"]}, conn=conn):
+                                                      "run_id": submitted["run_id"]}):
                     raise TeamError("team_execution_lost", "出站任务租约已变化", retryable=True)
             processed += 1
         except OperationCancelled:
@@ -85,9 +85,8 @@ def process_pending_outbox(*, limit: int = 100, admitted=None) -> int:
 
 def wake_outbox() -> None:
     """兼容已有调用方，显式唤醒也不创建业务任务。"""
-    from core.storage.teams.notifications import signal_change
-    with execution_common._store().transaction() as conn:
-        signal_change(conn)
+    with execution_common._store().write_scope() as conn:
+        unit(conn).signal_change()
 
 
 def ensure_outbox_drain() -> dict:

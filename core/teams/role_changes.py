@@ -1,9 +1,9 @@
 """受理和协调 Team 固定成员名单的角色调整任务。"""
 from __future__ import annotations
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
-from core.storage.teams.member_actions import read_member_runs
 from core.teams import execution_common as execution, role_change_member
 from core.teams.errors import TeamError
 from core.teams.member_actions import member_pages, retry_member_action
@@ -23,13 +23,12 @@ def _members(data):
 
 def enqueue_member_roles(conn, team_id, payload, request_key):
     """在受理事务内保存准确成员身份与原管理配置版本。"""
-    store = execution._store()
-    team = store.get_team(int(team_id), for_update=True, conn=conn)
+    team = unit(conn).get_team(int(team_id), for_update=True)
     execution._required(team, "team_not_found", "Team 不存在")
     members = []
     for member_id in dict.fromkeys(payload["member_ids"]):
         member = role_change_member._eligible_member(
-            team, store.get_member(team_id, int(member_id), conn=conn), role=payload["role"],
+            team, unit(conn).get_member(team_id, int(member_id)), role=payload["role"],
         )
         members.append({"member_id": int(member["id"]), "remote_user_id": str(member["remote_user_id"])})
     return enqueue_operation(conn, "team_member_roles", {
@@ -101,8 +100,8 @@ def _coordinate_members(context, data):
 
 def _result_items(task_id, round_run_id):
     """逐项结果读取真实子任务，仅在本轮结束时聚合一次。"""
-    with execution._store().transaction() as conn:
-        rows = read_member_runs(conn, task_id, round_run_id, task_type="team_member_roles")
+    with execution._store().write_scope() as conn:
+        rows = unit(conn).read_member_runs(task_id, round_run_id, task_type="team_member_roles")
     return [{
         "member_id": int(row["member_id"]), "task_id": int(row["task_id"]), "run_id": int(row["run_id"]),
         "status": execution._public_execution_status(row["status"]),

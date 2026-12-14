@@ -1,9 +1,9 @@
 """受理并协调使用管理母号移出固定成员名单的持久任务。"""
 from __future__ import annotations
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
-from core.storage.teams.member_actions import read_member_runs
 from core.teams import execution_common as execution, member_remove
 from core.teams.errors import TeamError
 from core.teams.member_actions import member_pages, retry_member_action
@@ -11,12 +11,11 @@ from core.teams.submission import enqueue_operation
 
 
 def enqueue_member_removals(conn, team_id, payload, request_key):
-    store = execution._store()
-    team = store.get_team(int(team_id), for_update=True, conn=conn)
+    team = unit(conn).get_team(int(team_id), for_update=True)
     execution._required(team, "team_not_found", "Team 不存在")
     members = []
     for member_id in dict.fromkeys(payload["member_ids"]):
-        member = member_remove._member(team, store.get_member(team_id, int(member_id), conn=conn), submitting=True)
+        member = member_remove._member(team, unit(conn).get_member(team_id, int(member_id)), submitting=True)
         members.append({"member_id": int(member["id"]), "account_id": member.get("account_id"),
             "remote_user_id": str(member["remote_user_id"]), "email": str(member.get("email") or "").strip().casefold()})
     return enqueue_operation(conn, "team_member_remove", {
@@ -103,8 +102,8 @@ def _coordinate(context, data):
 
 
 def _aggregate(task_id, round_id, data):
-    with execution._store().transaction() as conn:
-        rows = read_member_runs(conn, task_id, round_id, task_type="team_member_remove")
+    with execution._store().write_scope() as conn:
+        rows = unit(conn).read_member_runs(task_id, round_id, task_type="team_member_remove")
     by_member = {}
     for row in rows:
         result = dict(row.get("result_summary") or {})

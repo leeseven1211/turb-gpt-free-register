@@ -39,7 +39,9 @@ def _task_and_outbox(db, kind, aggregate_type, aggregate_id, payload, *, task_fa
     from core.storage.teams import repository as r
 
     payload = {**payload, "request_key": payload.get("request_key") or f"{kind}:{aggregate_id}"}
-    refs = dict(task_factory(db, kind, payload) or {}) if task_factory else {}
+    from core.storage.teams.work_unit import _scope
+    with _scope(db) as capability:
+        refs = dict(task_factory(capability, kind, payload) or {}) if task_factory else {}
     payload.update({key: refs[key] for key in ("task_id", "run_id", "batch_id") if refs.get(key) is not None})
     outbox = r.enqueue_outbox(kind, aggregate_type, aggregate_id, payload,
                             dedupe_key=dedupe_key or payload["request_key"], conn=db)

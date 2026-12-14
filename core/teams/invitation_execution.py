@@ -5,10 +5,10 @@ import json
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
 from core.operations.phase_reporting import report_phase
-from core.storage.teams import execution_tasks as task_storage
 from core.teams import diagnostics
 from core.teams.errors import TeamError
 from core.teams import execution_common, join_execution, workspace_observation
@@ -16,15 +16,15 @@ from core.teams import execution_common, join_execution, workspace_observation
 
 def _receipt(context, team, invitation, kind, facts):
     data = execution_common._data(context)
-    with execution_common._store().transaction() as conn:
+    with execution_common._store().write_scope() as conn:
         execution_common._validate_gateway_fence(context, conn)
-        return execution_common._store().save_execution_receipt(
+        return unit(conn).save_execution_receipt(
             team["id"], invitation_id=invitation["id"],
             request_key=f"{kind}:{context.run_id}:{context.execution_id}",
             workspace_id=team["workspace_id"], manager_account_id=int(data["manager_account_id"]),
             manager_revision=int(data["manager_revision"]), execution_fence=int(data["intent_fence"]),
             kind=kind, facts={**facts, "observed_at": facts.get("observed_at") or datetime.now(timezone.utc).isoformat(),
-                             "run_id": context.run_id, "execution_id": context.execution_id}, conn=conn,
+                             "run_id": context.run_id, "execution_id": context.execution_id},
         )
 
 
@@ -83,12 +83,12 @@ def _invite(context):
                 return join_execution._wait_intent(context, invitation, int(data["intent_fence"]), "waiting_sync", stage)
             report_phase(context.report, stage="state_check", state="success", message="成员和邀请完整快照已确认")
             stage = "invite"
-            with execution_common._store().transaction() as conn:
-                current = execution_common._store().get_team(team["id"], for_update=True, conn=conn)
+            with execution_common._store().write_scope() as conn:
+                current = unit(conn).get_team(team["id"], for_update=True)
                 if (int(current["manager_revision"]) != int(data["manager_revision"])
                         or int(current["manager_account_id"]) != context.account_id):
                     return execution_common._success({"manager_changed": True}, message="母号已更换，重新进入步骤")
-                reserved = execution_common._store().reserve_capacity(team["id"], invitation["id"], conn=conn)
+                reserved = unit(conn).reserve_capacity(team["id"], invitation["id"])
             if not reserved["reserved"]:
                 reason = reserved["reason_code"]
                 if reason in {"waiting_sync", "waiting_capacity", "team_limit_required"}:
@@ -242,17 +242,17 @@ def _accept(context):
                            or facts.get("remote_user_id") or context.account_id)
             encrypted = encrypt_private_text(json.dumps(dict(auth_context), ensure_ascii=False))
             context.checkpoint()
-            with execution_common._store().transaction() as conn:
+            with execution_common._store().write_scope() as conn:
                 execution_common._validate_gateway_fence(context, conn)
-                execution_common._store().get_team(team["id"], for_update=True, conn=conn)
-                current = task_storage.lock_join_invitation(conn, team["id"], invitation["id"])
+                unit(conn).get_team(team["id"], for_update=True)
+                current = unit(conn).lock_join_invitation(team["id"], invitation["id"])
                 if int(current["execution_fence"]) != int(data["intent_fence"]):
                     raise TeamError("team_execution_lost", "结果保存执行围栏已变化", retryable=True)
-                execution_common._store().put_auth_context(team["id"], context.account_id, workspace_id=team["workspace_id"],
+                unit(conn).put_auth_context(team["id"], context.account_id, workspace_id=team["workspace_id"],
                                           identity_ref=identity, encrypted_context=encrypted,
-                                          verified_at=verified_at, conn=conn)
-                execution_common._store().update_invitation(team["id"], invitation["id"], execution_fence=int(data["intent_fence"]),
-                                           changes={"local_saved": True, "stage": "persist"}, conn=conn)
+                                          verified_at=verified_at)
+                unit(conn).update_invitation(team["id"], invitation["id"], execution_fence=int(data["intent_fence"]),
+                                           changes={"local_saved": True, "stage": "persist"})
             context.report(stage=stage, state="success", message="成员关系与工作区认证上下文已保存")
             return execution_common._success(
                 {"team_id": team["id"], "invitation_id": invitation["id"], "membership_state": "joined",

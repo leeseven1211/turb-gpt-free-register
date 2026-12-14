@@ -4,9 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 
-from core.storage.teams import candidates as storage
+from core.storage.teams.work_unit import unit
 from core.storage.teams.candidates import account_refs as account_refs
-from core.storage.teams.reads import get_account_states
 from core.teams.domain import classify
 
 
@@ -26,8 +25,8 @@ def _candidate(state):
 
 def candidates(team_id, query, *, conn):
     page, size = query.get("page", 1), query.get("page_size", 20)
-    ids, total = storage.candidate_page(query, page=page, page_size=size, conn=conn)
-    states = get_account_states(team_id, ids, conn=conn)
+    ids, total = unit(conn).candidate_page(query, page=page, page_size=size)
+    states = unit(conn).get_account_states(team_id, ids)
     items = [_candidate(states[account_id]) for account_id in ids]
     revision = hashlib.sha256(json.dumps([total, items], sort_keys=True, default=str).encode()).hexdigest()[:24]
     result = {"items": items, "total": total, "page": page, "page_size": size, "revision": revision}
@@ -43,8 +42,8 @@ def resolve(team_id, values, *, conn):
                                 for value in normalized))
     ids = [int(value) for value in unique if value.isascii() and value.isdecimal()]
     emails = [value for value in unique if not (value.isascii() and value.isdecimal())]
-    rows = storage.find_candidate_accounts(ids, emails, conn=conn)
-    states = get_account_states(team_id, [row["id"] for row in rows], conn=conn)
+    rows = unit(conn).find_candidate_accounts(ids, emails)
+    states = unit(conn).get_account_states(team_id, [row["id"] for row in rows])
     by_id = {str(row["id"]): row["id"] for row in rows}
     by_email = {}
     for row in rows:

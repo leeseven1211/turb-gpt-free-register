@@ -1,9 +1,9 @@
 """受理和协调 Team 固定成员名单的退出任务。"""
 from __future__ import annotations
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
-from core.storage.teams.member_actions import read_member_runs
 from core.teams import execution_common as execution, member_leave
 from core.teams.errors import TeamError
 from core.teams.member_actions import member_pages, retry_member_action
@@ -11,12 +11,11 @@ from core.teams.submission import enqueue_operation
 
 
 def enqueue_member_leaves(conn, team_id, payload, request_key):
-    store = execution._store()
-    team = store.get_team(int(team_id), for_update=True, conn=conn)
+    team = unit(conn).get_team(int(team_id), for_update=True)
     execution._required(team, "team_not_found", "Team 不存在")
     members = []
     for member_id in dict.fromkeys(payload["member_ids"]):
-        member = member_leave._member(team, store.get_member(team_id, int(member_id), conn=conn), check_manager=True)
+        member = member_leave._member(team, unit(conn).get_member(team_id, int(member_id)), check_manager=True)
         members.append({"member_id": int(member["id"]), "account_id": int(member["account_id"]),
                         "remote_user_id": str(member["remote_user_id"])})
     return enqueue_operation(conn, "team_member_leave", {
@@ -106,8 +105,8 @@ def _coordinate(context, data):
 
 
 def _aggregate(task_id, round_id, data):
-    with execution._store().transaction() as conn:
-        rows = read_member_runs(conn, task_id, round_id, task_type="team_member_leave")
+    with execution._store().write_scope() as conn:
+        rows = unit(conn).read_member_runs(task_id, round_id, task_type="team_member_leave")
     by_member = {}
     for row in rows:
         result = dict(row.get("result_summary") or {})

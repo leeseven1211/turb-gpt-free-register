@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import logging
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
 from core.operations.phase_reporting import report_phase
-from core.storage.teams import execution_tasks as task_storage
 from core.teams import diagnostics
 from core.teams import execution_common, submission
 
@@ -16,8 +16,8 @@ logger = logging.getLogger("core.teams.execution")
 def _join_result_items(context, team_id, request_id):
     from core.storage.teams import repository
 
-    with repository.transaction() as conn:
-        rows = task_storage.join_result_rows(conn, team_id, request_id, context.task_id, context.run_id)
+    with repository.write_scope() as conn:
+        rows = unit(conn).join_result_rows(team_id, request_id, context.task_id, context.run_id)
     selected = diagnostics.selected_runs(row.get("run_id") for row in rows)
     items = []
     for row in rows:
@@ -52,10 +52,10 @@ def _join_request(context):
             report_phase(context.report, stage="dispatch", state="running", message="正在持久受理本轮加入目标及子任务")
         for item in pending:
             context.checkpoint()
-            with store.transaction() as conn:
+            with store.write_scope() as conn:
                 execution_common._validate_gateway_fence(context, conn)
-                store.accept_join_item(team_id, request_id, int(item["ordinal"]),
-                                       task_factory=submission.enqueue_operation, conn=conn)
+                unit(conn).accept_join_item(team_id, request_id, int(item["ordinal"]),
+                                       task_factory=submission.enqueue_operation)
         request = store.get_join_request(team_id, request_id)
         counts = request.get("counts") or {}
         if int(counts.get("pending_count") or 0):

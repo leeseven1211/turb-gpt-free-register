@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from contextlib import closing
 
 from psycopg import Error, sql
 
@@ -26,6 +27,32 @@ def signal_change(conn) -> None:
         logger.warning("Team 唤醒暂不可用，将定时核对，类型=%s", type(exc).__name__)
 
 
+class TeamSubscription:
+    """独立通知会话的生命周期，不向外公开驱动连接。"""
+    def __init__(self, connection):
+        self._connection = connection
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.close()
+
+    @property
+    def closed(self):
+        return self._connection.closed
+
+    def close(self):
+        self._connection.close()
+
+    def wait(self, *, timeout):
+        return wait_for_change(self, timeout=timeout)
+
+    def notifies(self, *, timeout, stop_after=1):
+        """旧通知读取签名；只产出通知数据，不公开连接。"""
+        return self._connection.notifies(timeout=timeout, stop_after=stop_after)
+
+
 def listen():
     connection = postgres.connect_dedicated()
     try:
@@ -34,7 +61,7 @@ def listen():
     except BaseException:
         connection.close()
         raise
-    return connection
+    return TeamSubscription(connection)
 
 
 def next_delay(kinds, *, ceiling: float) -> float:
@@ -48,3 +75,9 @@ def next_delay(kinds, *, ceiling: float) -> float:
         """, (list(kinds),))
         delay = cur.fetchone()[0]
     return ceiling if delay is None else max(0.1, min(ceiling, float(delay)))
+
+
+def wait_for_change(subscription, *, timeout):
+    """保留旧通知替身协议，消费流与关闭动作都留在存储层。"""
+    with closing(subscription.notifies(timeout=timeout, stop_after=1)) as stream:
+        return next(stream, None) is not None

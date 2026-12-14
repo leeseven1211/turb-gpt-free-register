@@ -1,6 +1,7 @@
 """Team 加入意图的成员步骤以及执行身份的调度。"""
 from __future__ import annotations
 
+from core.storage.teams.work_unit import unit
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
 from core.teams import diagnostics
@@ -119,10 +120,10 @@ def _join(context):
         invitation = execution_common._required(store.get_invitation(team_id, invitation_id),
                                "invitation_not_found", "邀请不存在")
         if fence is None:
-            with store.transaction() as conn:
+            with store.write_scope() as conn:
                 execution_common._validate_gateway_fence(context, conn)
-                invitation = store.start_invitation_execution(
-                    team_id, invitation_id, task_id=context.task_id, run_id=context.run_id, conn=conn,
+                invitation = unit(conn).start_invitation_execution(
+                    team_id, invitation_id, task_id=context.task_id, run_id=context.run_id,
                 )
             # 先提交协调围栏，重启后再创建子任务，避免子任务持旧围栏继续写入。
             return context.defer(delay_seconds=0, reason="waiting_child", stage=stage,
