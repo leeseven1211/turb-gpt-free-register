@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 
 from core.storage.operations import bulk_execution
-from core.storage.operations.bulk_execution import managed_identity
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 
 
 def attach_context(conn, items, *, run_rows: bool = False) -> None:
@@ -19,7 +19,7 @@ def attach_context(conn, items, *, run_rows: bool = False) -> None:
     ids.discard(0)
     if not ids:
         return
-    found = bulk_execution.managed_links(conn, ids, initialized=initialized)
+    found = bulk_fact_work(conn).managed_links(ids, initialized=initialized)
     for item in items:
         row = found.get(int(item.get("id" if run_rows else "last_run_id") or 0))
         if row:
@@ -29,13 +29,7 @@ def attach_context(conn, items, *, run_rows: bool = False) -> None:
 
 def lock_run(conn, run_id: int, *, claim: bool = False):
     """必须在取得账号、Task、Run 行锁之前调用。"""
-    if not managed_identity(conn, run_id):
-        return None
-    from core.storage.operations import bulk
-    target = bulk.ensure_managed_claim(conn, int(run_id)) if claim else bulk.lock_managed_target(conn, int(run_id))
-    if target:
-        bulk_execution.lock_run_account_then_task(conn, run_id, claim=claim)
-    return target
+    return bulk_fact_work(conn).lock_run(run_id, claim=claim)
 
 
 @contextmanager
@@ -48,8 +42,7 @@ def fact_update(conn, run_id: int, *, claim: bool = False, emit: bool = True):
 
 def changed(conn, managed, *, event_kind: str = "fact_changed") -> None:
     if managed:
-        from core.storage.operations import bulk
-        bulk.record_managed_change(conn, int(managed.get("target_round_id") or managed["id"]), event_kind=event_kind)
+        bulk_fact_work(conn).changed(int(managed.get("target_round_id") or managed["id"]), event_kind=event_kind)
 
 
 def release_cancelled_refresh(conn, run: Mapping) -> None:
@@ -61,7 +54,7 @@ def release_cancelled_refresh(conn, run: Mapping) -> None:
         return
     from datetime import datetime, timezone
 
-    bulk_execution.release_queued_refresh(conn, int(run["account_id"]), str(queued_at),
+    bulk_fact_work(conn).release_queued_refresh(int(run["account_id"]), str(queued_at),
                                          datetime.now(timezone.utc).isoformat())
 
 
@@ -95,8 +88,7 @@ def repair_pending_handoffs(*, limit: int = 50) -> int:
 
     if not bulk_execution.schema_initialized():
         return 0
-    with store._connect() as conn:
-        rows = bulk_execution.handoffs_pending_repair(conn, limit)
+    rows = bulk_execution.read_handoffs_pending_repair(limit=limit)
     restored = 0
     for row in rows:
         summary = dict(row.get("result_summary") or {})
@@ -120,7 +112,7 @@ def repair_pending_handoffs(*, limit: int = 50) -> int:
 @contextmanager
 def dependency_update(conn, *, dependency_id: int | None = None, payload: Mapping | None = None):
     if payload is None and dependency_id is not None:
-        payload = bulk_execution.dependency_payload(conn, dependency_id)
+        payload = bulk_fact_work(conn).dependency_payload(dependency_id)
     source_run = int((payload or {}).get("parent_run_id") or 0)
     if source_run:
         with fact_update(conn, source_run) as managed:
@@ -130,11 +122,5 @@ def dependency_update(conn, *, dependency_id: int | None = None, payload: Mappin
 
 
 def inherit(conn, run_id: int, *, source_run_id: int | None, step_key: str | None = None, parent_task_id: int | None = None):
-    if not source_run_id or not managed_identity(conn, source_run_id):
-        return None
-    from core.storage.operations import bulk
-    link = bulk.inherit_managed_run(conn, int(run_id), source_run_id=int(source_run_id), step_key=step_key, parent_task_id=parent_task_id)
-    if link:
-        target_id = int(link.get("target_round_id") or link.get("id") or 0)
-        bulk_execution.project_target_round(conn, run_id, target_id)
-    return link
+    return bulk_fact_work(conn).inherit(run_id, source_run_id=source_run_id,
+                                        step_key=step_key, parent_task_id=parent_task_id)

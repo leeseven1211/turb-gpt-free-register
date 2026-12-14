@@ -86,18 +86,11 @@ def request_control(batch_id: int, payload: dict, request_key: str) -> dict:
 
 def retry_managed_task(task_id: int, *, request_key: str | None = None) -> dict | None:
     """旧任务中心的人工重跑统一生成单目标新轮；非管理任务返回 None。"""
-    from core.storage.operations import bulk_execution, store
+    from core.storage.operations.bulk_execution import managed_retry_target
 
-    with store._connect() as conn:
-        task = bulk_execution.retry_task_identity(conn, task_id)
-        if not task:
-            return None
-        target_round_id = (task.get("run_data") or {}).get("bulk_target_round_id") or (task.get("data") or {}).get("bulk_target_round_id")
-        if not target_round_id:
-            return None
-        target = bulk_execution.retry_target(conn, target_round_id)
-        if not target:
-            raise _error("managed_target_missing", "批量任务归属缺失，已保留原任务，请检查数据。", 409)
+    target = managed_retry_target(task_id)
+    if target is None:
+        return None
     result = create_round(int(target["batch_id"]), {"source": {"view": "current"},
         "selection": {"kind": "targets", "target_ids": [str(target["canonical_target_id"])]}},
         request_key or f"manual-task-retry:{uuid.uuid4().hex}")

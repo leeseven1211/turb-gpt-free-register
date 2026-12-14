@@ -130,3 +130,27 @@ def project_codex_queued(conn, changes: list[dict], now: str) -> None:
               updated_at=%s,data=a.data || %s::jsonb
           FROM jsonb_to_recordset(%s::jsonb) s(account_id BIGINT,run_id BIGINT) WHERE a.id=s.account_id""",
           (now, json.dumps({"updated_at": now}), json.dumps(changes)))
+
+
+def read_handoffs_pending_repair(*, limit=50):
+    from core.storage.operations import store
+    with store._connect() as connection:
+        return handoffs_pending_repair(connection, limit)
+
+
+def managed_retry_target(task_id):
+    """同一读取事务解析人工重跑的精确批次归属。"""
+    from core.storage.operations import store
+    from core.storage.operations.bulk_common import BulkError
+    with store._connect() as connection:
+        task = retry_task_identity(connection, task_id)
+        if not task:
+            return None
+        target_id = ((task.get("run_data") or {}).get("bulk_target_round_id")
+                     or (task.get("data") or {}).get("bulk_target_round_id"))
+        if not target_id:
+            return None
+        target = retry_target(connection, target_id)
+        if not target:
+            raise BulkError("managed_target_missing", "批量任务归属缺失，已保留原任务，请检查数据。", 409)
+        return target
