@@ -136,3 +136,41 @@ def test_unmodelled_storage_constructor_and_local_helper_are_not_test_exemptions
         write(tmp_path, source, 'core/storage/sample.py')
         write(tmp_path, 'from core.storage.sample import subject\nsubject()\n', 'tests/test_subject.py')
         assert scan(tmp_path)
+
+
+def test_lambda_parameter_has_its_own_finite_adapter_origin(tmp_path):
+    source = 'class Work:\n def read(self):\n  return {}\ndef unit(value=None):\n return value if isinstance(value, Work) else Work()\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    folder = tmp_path / 'tools/ci/storage_access'
+    folder.mkdir(parents=True)
+    (folder / 'public_api.json').write_text(json.dumps({'modules': {'core.storage.sample': ['unit', 'Work']}}))
+    write(tmp_path, 'from core.storage.sample import unit\ncallback = lambda conn: unit(conn).read()\n')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'callback = lambda conn: conn.execute(statement)\n')
+    assert scan(tmp_path)
+
+
+def test_mock_side_effect_may_construct_error_or_read_pure_schema_but_not_connect(tmp_path):
+    write(tmp_path, 'def schema_name():\n return "test_schema"\n', 'core/storage/sample.py')
+    path = write(tmp_path, 'from unittest.mock import patch\nfrom core.storage import sample\nwith patch.object(sample, "schema_name", side_effect=sample.schema_name):\n pass\n', 'tests/test_subject.py')
+    assert scan(tmp_path) == []
+    path.write_text('from unittest.mock import Mock\nfrom psycopg.errors import OperationalError\nvalue = Mock(side_effect=OperationalError("closed"))\n')
+    assert scan(tmp_path) == []
+    path.write_text('from unittest.mock import Mock\nimport psycopg\nvalue = Mock(side_effect=psycopg.connect)\n')
+    assert scan(tmp_path)
+
+
+def test_finite_test_probe_commit_is_distinct_from_raw_commit(tmp_path):
+    write(tmp_path, 'class Probe:\n def __init__(self, connection):\n  self.__connection = connection\n def commit(self):\n  self.__connection.commit()\ndef probe_scope():\n with pg.connect() as conn:\n  yield Probe(conn)\n', 'tests/storage_support/probe.py')
+    path = write(tmp_path, 'from tests.storage_support.probe import probe_scope\nwith probe_scope() as conn:\n conn.commit()\n', 'tests/test_probe.py')
+    assert scan(tmp_path) == []
+    path.write_text('import psycopg\nwith psycopg.connect() as conn:\n conn.commit()\n')
+    assert scan(tmp_path)
+
+
+def test_callback_registration_of_cache_reset_is_value_not_raw_callable(tmp_path):
+    write(tmp_path, 'READY = False\ndef reset_ready():\n global READY\n READY = False\n', 'core/storage/sample.py')
+    write(tmp_path, 'from core.storage import sample\nself.addCleanup(sample.reset_ready)\n', 'tests/test_subject.py')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'import psycopg\nself.addCleanup(psycopg.connect)\n', 'tests/test_subject.py')
+    assert scan(tmp_path)

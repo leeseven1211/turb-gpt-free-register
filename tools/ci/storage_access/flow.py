@@ -58,6 +58,8 @@ class Flow:
                 return result
             if forbidden(called) or called.startswith("core.storage."):
                 return "raw"
+        if self.testing and pure_storage_symbol(self.root, name):
+            return "value"
         if isinstance(node, ast.Attribute) and self.kind(node.value) in {"offline", "mock"}:
             return self.kind(node.value)
         if forbidden(name.replace("()", "")):

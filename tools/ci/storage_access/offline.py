@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from .contracts import DRIVERS, RAW_METHODS
 from .symbols import canonical, source_tree
+from .effects import pure_storage_symbol
 
 MOCKS = {"unittest.mock.Mock", "unittest.mock.MagicMock", "unittest.mock.AsyncMock",
          "unittest.mock.NonCallableMock", "unittest.mock.NonCallableMagicMock"}
@@ -59,7 +60,7 @@ def patch_target(scanner, expression):
     if any(item.arg == "wraps" for item in expression.keywords):
         return None
     for item in expression.keywords:
-        if item.arg == "side_effect" and scanner.database(scanner.resolve(item.value)):
+        if item.arg == "side_effect" and scanner.database(scanner.resolve(item.value)) and not pure_storage_symbol(scanner.root, scanner.resolve(item.value).removesuffix("()")):
             scanner.add(item.value, "raw-db-handle")
             return None
     arguments = expression.args

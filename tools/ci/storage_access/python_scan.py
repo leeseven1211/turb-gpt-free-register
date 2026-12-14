@@ -184,6 +184,12 @@ class Scanner(Flow, ast.NodeVisitor):
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
+    def visit_Lambda(self, node):
+        body = ast.copy_location(ast.Return(value=node.body), node.body)
+        synthetic = ast.copy_location(ast.FunctionDef(name="<lambda>", args=node.args, body=[body], decorator_list=[]), node)
+        self.visit_FunctionDef(synthetic)
+
+
     def visit_With(self, node):
         saved = (self.aliases.copy(), self.kinds.copy(), self.patched.copy())
         for item in node.items:
@@ -195,6 +201,8 @@ class Scanner(Flow, ast.NodeVisitor):
                 self.kinds[item.optional_vars.id] = kind
                 if kind == "raw":
                     self.aliases[item.optional_vars.id] = "psycopg.raw_handle"
+                elif kind == "unit":
+                    self.aliases[item.optional_vars.id] = self.resolve(item.context_expr)
         self.generic_visit(node)
         self.aliases, self.kinds, self.patched = saved
 
@@ -227,7 +235,7 @@ class Scanner(Flow, ast.NodeVisitor):
 
     def visit_Call(self, node):
         name = self.resolve(node.func)
-        if name in MOCKS and any(keyword.arg in {"side_effect", "wraps"} and self.database(self.resolve(keyword.value)) for keyword in node.keywords):
+        if name in MOCKS and any(keyword.arg in {"side_effect", "wraps"} and self.database(self.resolve(keyword.value)) and not pure_storage_symbol(self.root, self.resolve(keyword.value).removesuffix("()")) for keyword in node.keywords):
             self.add(node, "raw-db-handle")
         receiver = self.kind(node.func.value) if isinstance(node.func, ast.Attribute) else "unknown"
         mocked = self.testing and isinstance(node.func, ast.Attribute) and name in self.patched
@@ -249,7 +257,7 @@ class Scanner(Flow, ast.NodeVisitor):
                 for value in node.args:
                     if isinstance(value, ast.Name) and self.kind(value) == "unknown":
                         self.kinds[value.id] = "unit"
-            if name not in {"dict", "list", "str", "int", "bool", "isinstance", "getattr", "hasattr", "len", "type"} and any(self.kind(value) == "raw" or self.database(name) and self.is_raw(value) for value in node.args):
+            if name not in {"dict", "list", "str", "int", "bool", "isinstance", "getattr", "hasattr", "len", "type", "repr"} and any(self.kind(value) == "raw" or self.database(name) and self.is_raw(value) for value in node.args):
                 self.add(node, "raw-db-handle")
         if name in {"getattr", "builtins.getattr"} and node.args:
             self.check_symbol(node, self.resolve(node), call=True)

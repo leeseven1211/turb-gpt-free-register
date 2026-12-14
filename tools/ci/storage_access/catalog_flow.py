@@ -92,9 +92,24 @@ def unit_factory(root, full, seen=None):
 def unit_adapter(root, full):
     from .symbols import canonical, declarations
     target, node = canonical(root, full)
-    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or len(node.body) != 2 and len(node.body) != 1:
+    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return False
-    returns = [item for item in node.body if isinstance(item, ast.Return)]
+    active = [item for item in node.body if not isinstance(item, (ast.ImportFrom, ast.Import)) and not (isinstance(item, ast.Expr) and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str))]
+    if not active or not isinstance(active[-1], ast.Return):
+        return False
+    bindings = declarations(root, target.rpartition(".")[0])
+    for prefix in active[:-1]:
+        if not isinstance(prefix, ast.If) or prefix.orelse or not isinstance(prefix.test, ast.Call) or not isinstance(prefix.test.func, ast.Name) or prefix.test.func.id != "isinstance" or len(prefix.test.args) != 2:
+            return False
+        value, model = prefix.test.args
+        if not isinstance(value, ast.Name) or not isinstance(model, ast.Name) or len(prefix.body) != 1 or not isinstance(prefix.body[0], ast.Return):
+            return False
+        reference = bindings.get(model.id)
+        reference = reference if isinstance(reference, str) else target.rpartition(".")[0] + "." + model.id
+        returned = prefix.body[0].value
+        if not finite_type(root, reference) or not isinstance(returned, ast.Attribute) or not isinstance(returned.value, ast.Name) or returned.value.id != value.id or not finite_member(root, reference, returned.attr):
+            return False
+    returns = [active[-1]]
     if len(returns) != 1 or not isinstance(returns[0].value, ast.IfExp):
         return False
     expression = returns[0].value
