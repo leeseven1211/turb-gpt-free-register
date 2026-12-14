@@ -1,3 +1,5 @@
+from tests.storage_support import storage_patch_observations as observations
+
 """RecordStoreMigrationTests 的分组测试；原测试类保留收集身份和生命周期。"""
 
 from unittest.mock import patch
@@ -14,9 +16,9 @@ class RecordStoreMigrationTestsCases2:
 
         with (
             patch.object(rs, "_READY_KEY", ""),
-            patch.object(rs, "_apply_record_schema", wraps=rs._apply_record_schema) as apply_v1,
-            patch.object(rs, "_ensure_ui_query_columns", wraps=rs._ensure_ui_query_columns) as apply_v4,
-            patch.object(rs, "_ensure_ui_query_indexes_r2", wraps=rs._ensure_ui_query_indexes_r2) as apply_v5,
+            observations.initial_schema() as apply_v1,
+            observations.ui_query_columns() as apply_v4,
+            observations.ui_query_indexes() as apply_v5,
         ):
             record_store_row_facts1.v6_upgrades_existing_v5_tables_with_created_date_snapshot_presence_and_cover_indexes_init_28()
         apply_v1.assert_not_called()

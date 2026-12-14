@@ -1,3 +1,5 @@
+from tests.storage_support import storage_patch_observations as observations
+
 """RecordStoreMigrationTests 的分组测试；原测试类保留收集身份和生命周期。"""
 
 import threading
@@ -16,8 +18,8 @@ class RecordStoreMigrationTestsCases1:
         record_store_row_facts1.new_process_reuses_completed_migration_without_schema_lock_init_13()
         with (
             patch.object(rs, "_READY_KEY", ""),
-            patch.object(rs, "advisory_xact_lock", wraps=rs.advisory_xact_lock) as schema_lock,
-            patch.object(rs, "_sync_identity_cursor", wraps=rs._sync_identity_cursor) as repair,
+            observations.schema_lock() as schema_lock,
+            observations.identity_repair() as repair,
         ):
             record_store_row_facts1.new_process_reuses_completed_migration_without_schema_lock_init_14()
             schema_lock.assert_not_called()
@@ -31,8 +33,8 @@ class RecordStoreMigrationTestsCases1:
 
         with (
             patch.object(rs, "_FORCE_SCHEMA_CHECK", False),
-            patch.object(rs, "advisory_xact_lock", wraps=rs.advisory_xact_lock) as schema_lock,
-            patch.object(rs, "_sync_identity_cursor", wraps=rs._sync_identity_cursor) as repair,
+            observations.schema_lock() as schema_lock,
+            observations.identity_repair() as repair,
         ):
             record_store_row_facts1.migration_failure_leaves_no_completed_version_init_15()
             schema_lock.assert_called_once()
@@ -43,12 +45,8 @@ class RecordStoreMigrationTestsCases1:
         with (
             patch.object(rs, "_READY_KEY", ""),
             patch.object(rs, "_SCHEMA_VERSION", rs._SCHEMA_VERSION + 1),
-            patch.object(rs, "_apply_record_schema", wraps=rs._apply_record_schema) as migrate,
-            patch.object(
-                rs.postgres_store,
-                "ensure_collection_schema",
-                wraps=rs.postgres_store.ensure_collection_schema,
-            ) as ensure_collection,
+            observations.initial_schema() as migrate,
+            observations.collection_schema() as ensure_collection,
             probes.schema_version_owner(self.schema) as first,
         ):
             reached_lock = threading.Event()
@@ -118,7 +116,7 @@ class RecordStoreMigrationTestsCases1:
 
         with (
             patch.object(rs, "_READY_KEY", ""),
-            patch.object(rs, "_apply_record_schema", wraps=rs._apply_record_schema) as apply_v1,
+            observations.initial_schema() as apply_v1,
         ):
             record_store_row_facts1.v4_upgrades_existing_v3_tables_with_ui_query_columns_and_region_index_init_24()
         apply_v1.assert_not_called()
@@ -139,8 +137,8 @@ class RecordStoreMigrationTestsCases1:
 
         with (
             patch.object(rs, "_READY_KEY", ""),
-            patch.object(rs, "_apply_record_schema", wraps=rs._apply_record_schema) as apply_v1,
-            patch.object(rs, "_ensure_ui_query_columns", wraps=rs._ensure_ui_query_columns) as apply_v4,
+            observations.initial_schema() as apply_v1,
+            observations.ui_query_columns() as apply_v4,
         ):
             record_store_row_facts1.v5_upgrades_existing_v4_tables_with_job_attempt_index_init_26()
         apply_v1.assert_not_called()
