@@ -3,7 +3,8 @@ import os
 from contextlib import ExitStack
 from unittest.mock import patch
 from cryptography.fernet import Fernet
-from core.storage import records as rs
+from tests.storage_support import account_record_access as account_facts
+from tests.storage_support import record_fixtures as records
 from core.storage.accounts import auth_identity, bulk_reads, device_profiles, protocol_sessions
 from tests.storage_support.orm_rows import mapped_operations, query_count
 from tests.support_pg import PostgresTestCase
@@ -14,9 +15,9 @@ class ORMAccountEntitiesTests(PostgresTestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(os.environ, {'TURB_CONFIG_ENCRYPTION_KEY': Fernet.generate_key().decode()}))
-        rs.init()
+        account_facts.initialize_record_schema()
         self.email = 'synthetic@example.test'
-        self.account_id = rs.insert_row(rs.ACCOUNTS, {'email': self.email, 'private': '中文'})
+        self.account_id = records.create_account({'email': self.email, 'private': '中文'})
 
     def test_device_and_protocol_payloads_use_mapping_and_preserve_identity_binding(self):
         device_profiles.init()
@@ -47,7 +48,7 @@ class ORMAccountEntitiesTests(PostgresTestCase):
         self.assertEqual(mapped['write'], ['account_protocol_identities'])
 
     def test_bulk_materials_remain_single_projection_without_session_by_default(self):
-        rs.patch_row(rs.ACCOUNTS, self.account_id, {'chatgpt_session': {'private': 'synthetic'}})
+        records.update_account(self.account_id, {'chatgpt_session': {'private': 'synthetic'}})
         with mapped_operations() as mapped, query_count() as count:
             result = bulk_reads.read_accounts([self.account_id, self.account_id, False])
         self.assertEqual(count.count, 1)

@@ -20,3 +20,36 @@ def raw_selection(identity):
     with common.connect() as connection, connection.cursor() as cursor:
         cursor.execute(f"SELECT * FROM {common.table('operation_selections')} WHERE id=%s", (identity,))
         return cursor.fetchone()
+
+
+
+def prime_selection_mapping():
+    require_isolated()
+    from core.storage.orm.runtime_access import first
+    from core.storage.orm.operation_bulk_models import OperationSelection
+    from sqlalchemy import select
+    with common.connect() as connection:
+        first(connection, select(OperationSelection.id).limit(1))
+
+
+class _CommandWork:
+    def __init__(self, connection):
+        self._connection = connection
+
+    def create_command(self, **args):
+        from core.storage.operations import bulk_mutations
+        return bulk_mutations.create_command(conn=self._connection, **args)
+
+    def get_command(self, identity):
+        from core.storage.operations import bulk_mutations
+        return bulk_mutations.get_command(identity, conn=self._connection)
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def command_transaction():
+    require_isolated()
+    with common.connect() as connection:
+        yield _CommandWork(connection)

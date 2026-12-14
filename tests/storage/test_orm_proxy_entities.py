@@ -1,15 +1,16 @@
 """代理仓储的实体投影、原子补写和 SQL 次数约束。"""
-from core.storage import records as rs
+from tests.storage_support import account_record_access as account_facts
+from tests.storage_support import orm_proxy_entities as facts
 from core.storage.proxy import account_route_settlement, lease_correlation, lease_facets, lease_listing, pool, settlement_reads
-from tests.storage_support.orm_rows import mapped_operations, query_count, required_payload
+from tests.storage_support.orm_rows import mapped_operations, query_count
 from tests.support_pg import PostgresTestCase
 
 
 class ORMProxyEntitiesTests(PostgresTestCase):
     def setUp(self):
-        rs.init()
-        self.row_id = rs.insert_row(rs.PROXY_LEASES, {
-            **required_payload(rs.PROXY_LEASES), 'lease_id': 'synthetic-lease', 'state': 'leased',
+        account_facts.initialize_record_schema()
+        self.row_id = facts.create_lease({
+            'lease_id': 'synthetic-lease', 'state': 'leased',
             'purpose': 'synthetic', 'browser_relay': {'open': True, 'profile_id': 'synthetic', 'listen_port': 12345},
         })
 
@@ -23,7 +24,7 @@ class ORMProxyEntitiesTests(PostgresTestCase):
         self.assertEqual(mapped['write'], ['proxy_leases'])
         self.assertEqual(original['id'], self.row_id)
         self.assertEqual(projection, {'lease_id': 'synthetic-lease', 'state': 'leased'})
-        self.assertEqual(rs.get_row(rs.PROXY_LEASES, self.row_id)['state'], 'released')
+        self.assertEqual(facts.lease_snapshot(self.row_id)['state'], 'released')
 
     def test_correlation_and_nested_relay_update_do_not_overwrite_existing_facts(self):
         with mapped_operations() as mapped, query_count() as count:
@@ -32,12 +33,12 @@ class ORMProxyEntitiesTests(PostgresTestCase):
             lease_correlation.close_browser_relay(lease_id='synthetic-lease', profile_id='synthetic', listen_port=12345)
         self.assertEqual(count.count, 3)
         self.assertEqual(mapped['write'], ['proxy_leases'] * 3)
-        row = rs.get_row(rs.PROXY_LEASES, self.row_id)
+        row = facts.lease_snapshot(self.row_id)
         self.assertEqual(row['account_id'], 10)
         self.assertEqual(row['browser_relay'], {'open': False, 'profile_id': 'synthetic', 'listen_port': 12345})
 
     def test_counts_facets_and_page_remain_mapped_and_secret_free(self):
-        rs.insert_row(rs.PROXY_POOL_RESOURCES, {**required_payload(rs.PROXY_POOL_RESOURCES), 'state': 'fetching'})
+        facts.create_fetching_resource()
         lease_facets.clear_filter_values_cache()
         with mapped_operations() as mapped, query_count() as count:
             self.assertEqual(pool.counts(), {'fetching': 1})

@@ -1,6 +1,8 @@
 """邮箱集合、聚合与付费订单的实体执行及单语句幂等条件。"""
-from core.storage import records as rs
-from core.storage.email import collections, provider_orders, remail_orders, local_inventory, allocation_records
+from tests.storage_support import account_record_access as account_facts
+from tests.storage_support import record_fixtures as records
+from tests.storage_support.orm_email_work import collection_transaction
+from core.storage.email import provider_orders, remail_orders, local_inventory, allocation_records
 from core.storage.email import listing
 from core.storage.query_support import PageRequest
 from tests.storage_support.orm_rows import mapped_operations, query_count
@@ -9,16 +11,16 @@ from tests.support_pg import PostgresTestCase
 
 class ORMEmailEntitiesTests(PostgresTestCase):
     def setUp(self):
-        rs.init()
-        rs.get_row(rs.ACCOUNTS, -1)  # 一次性方言探测不属于热路径次数。
+        account_facts.initialize_record_schema()
+        records.snapshot_account(-1)  # 一次性方言探测不属于热路径次数。
 
     def test_bulk_insert_preserves_conflicts_in_one_mapped_command(self):
-        with rs.transaction() as conn, mapped_operations() as mapped, query_count() as count:
-            rows = collections.insert_many(conn, rs.GENERIC_API_POOL, [
+        with collection_transaction() as work, mapped_operations() as mapped, query_count() as count:
+            rows = work.insert_generic_pool([
                 {'email': 'one@example.test', 'code_url': 'synthetic', 'extra': '中文'},
                 {'email': 'two@example.test', 'code_url': 'synthetic', 'extra': '中文'},
             ], conflict_key='email')
-            repeated = collections.insert_many(conn, rs.GENERIC_API_POOL, [
+            repeated = work.insert_generic_pool([
                 {'email': 'one@example.test', 'code_url': 'overwrite'},
             ], conflict_key='email')
         self.assertEqual(count.count, 2)
@@ -71,7 +73,7 @@ class ORMEmailEntitiesTests(PostgresTestCase):
         self.assertIn('email_address_allocations', mapped['select'])
 
     def test_pool_page_preserves_source_filters_and_excludes_private_materials(self):
-        rs.insert_row(rs.GENERIC_API_POOL, {'email': 'page@example.test', 'code_url': 'synthetic-private', 'note': '中文'})
+        records.create_generic_api_mailbox({'email': 'page@example.test', 'code_url': 'synthetic-private', 'note': '中文'})
         with query_count() as count:
             page = listing.list_email_pool(PageRequest(filters={'source': 'generic_api'}))
         self.assertEqual(page['total'], 1)

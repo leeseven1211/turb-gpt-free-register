@@ -3,7 +3,7 @@
 import uuid
 from unittest.mock import patch
 
-from core.storage.operations import bulk, bulk_common, bulk_mutations
+from core.storage.operations import bulk, bulk_mutations
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import bulk_lifecycle_facts, orm_bulk_support
 from tests.storage_support.orm_rows import mapped_operations, query_count
@@ -14,12 +14,7 @@ class BulkOrmTests(PostgresTestCase):
         bulk_lifecycle_facts.reset_bulk_readiness()
         bulk_lifecycle_facts.initialize_bulk_store()
         bulk_mutations.init()
-        from core.storage.orm.runtime_access import first
-        from core.storage.orm.operation_bulk_models import OperationSelection
-        from sqlalchemy import select
-
-        with bulk_common.connect() as conn:
-            first(conn, select(OperationSelection.id).limit(1))
+        orm_bulk_support.prime_selection_mapping()
 
     def selection(self, key=None):
         return bulk.create_selection(
@@ -58,14 +53,14 @@ class BulkOrmTests(PostgresTestCase):
             duplicate_count=1,
         )
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with bulk_common.connect() as conn:
+            with orm_bulk_support.command_transaction() as work:
                 with mapped_operations() as mapped, query_count() as queries:
-                    command, reused = bulk_mutations.create_command(conn=conn, **args)
+                    command, reused = work.create_command(**args)
                 self.assertFalse(reused)
                 self.assertEqual(queries.count, 3)
                 self.assertIn("operation_bulk_mutation_commands", mapped["write"])
                 self.assertEqual(
-                    bulk_mutations.get_command(command["id"], conn=conn)["parameters"], {"nested": [1, None]}
+                    work.get_command(command["id"])["parameters"], {"nested": [1, None]}
                 )
                 raise RuntimeError("rollback")
         self.assertEqual(orm_bulk_support.command_count(key), 0)
