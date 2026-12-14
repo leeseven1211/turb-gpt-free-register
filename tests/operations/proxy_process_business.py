@@ -1,5 +1,6 @@
 """真实代理进程验收的合成业务调用和终态提交。"""
 from __future__ import annotations
+from core.storage.operations import admission_work
 from datetime import datetime, timedelta
 import os
 from types import SimpleNamespace
@@ -22,12 +23,12 @@ def _claim(profile, role):
     owner = permits.current_owner()
     if owner["pid"] != os.getpid() or not owner.get("process_start"):
         raise AssertionError("native process start identity is required")
-    admitted = permits.try_admit(
+    admitted = admission_work.try_admit(
         execution_key=f"operation_run:{run_id}", task_type="plan_check",
         execution_id=execution_id, run_id=run_id, batch_key="", owner=owner, metadata={},
         policy=lambda conn: ([{"kind": "global", "key": "proxy-process", "limit": 8}], 1, []),
-        claim=lambda conn, execution: store.claim_run(
-            run_id, execution_id=execution, worker_pid=os.getpid(), conn=conn,
+        claim=lambda work, execution: work.claim_operation(
+            run_id, execution_id=execution, worker_pid=os.getpid(),
         ),
     )
     if "permit_id" not in admitted or not admitted.get("settlement_ticket"):

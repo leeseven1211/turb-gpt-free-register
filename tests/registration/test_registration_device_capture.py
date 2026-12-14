@@ -1,4 +1,5 @@
 """Additive capture must not change protocol registration outcomes or requests."""
+from tests.storage_support import account_record_access
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -68,7 +69,7 @@ class NativeRegistrationProfileStorageTests(NativeRegistrationProfileStorageTest
         key = patch.dict(os.environ, {"TURB_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode()})
         key.start()
         self.addCleanup(key.stop)
-        records.init()
+        account_record_access.initialize_record_schema()
         self.email = "native-profile@example.test"
         self.account_id = team_registration_records.create_account({"email": self.email})
         self.store.init()

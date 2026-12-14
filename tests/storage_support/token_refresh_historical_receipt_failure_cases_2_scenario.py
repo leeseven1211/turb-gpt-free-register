@@ -1,9 +1,10 @@
+from psycopg.types.json import Jsonb
 """固定数据库场景；测试用例、替身和并发编排仍在原测试模块。"""
 from core.storage.operations import store
 from tests.storage_support.isolation import require_isolated
 
 
-def historical_receipt_failure_matches_counts_filters_and_retry_members_database_12(Jsonb, batch, legacy, target):
+def historical_receipt_failure_matches_counts_filters_and_retry_members_database_12(batch, legacy, target):
     require_isolated()
     with store._connect() as conn, conn.cursor() as cur:
         cur.execute(f"UPDATE {store._table('operation_batch_target_rounds')} SET outcome='attention_required',result=%s WHERE id=%s",

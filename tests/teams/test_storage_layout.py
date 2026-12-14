@@ -1,4 +1,5 @@
 """Team 仓储按表、索引职责拆分，初始化仍由原模块唯一持有。"""
+from tests.storage_support import team_internal_probes
 import importlib
 
 
@@ -14,7 +15,7 @@ def test_schema_definitions_are_split_and_share_original_initializer():
         workflow.apply = lambda cur: calls.append(('workflow', cur))
         indexes.apply = lambda cur: calls.append(('indexes', cur))
         token = object()
-        schema._apply(token)
+        team_internal_probes.apply_schema_parts(token)
     finally:
         tables.apply, workflow.apply, indexes.apply = original
     assert calls == [('tables', token), ('workflow', token), ('indexes', token)]

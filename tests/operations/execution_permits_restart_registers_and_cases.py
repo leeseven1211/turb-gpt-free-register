@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from tests.storage_support import record_fixtures
 from tests.storage_support import execution_permits_facts as policy_facts
 import threading
 import time
@@ -147,7 +148,7 @@ class ExecutionPermitTestsPart4:
         self.policy(GLOBAL_TASK_WORKERS=1)
         account_id = bulk_record_facts.create_account( {"email": "fixture-codex@example.test", "access_token": "fixture-token"})
         job = db.create_job("outlook", batch_workers=1, data={"config_snapshot": {"registration_driver": "roxy"}})
-        db._patch_job(job["id"], {"job_type": "codex_retry", "email": "fixture-codex@example.test", "account_id": account_id})
+        record_fixtures.update_registration_job(job["id"], {"job_type": "codex_retry", "email": "fixture-codex@example.test", "account_id": account_id})
         seen = []
 
         def legacy(email, **kwargs):

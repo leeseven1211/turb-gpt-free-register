@@ -5,6 +5,7 @@ claim+permit, finish/receipt, durable cleanup and completion continuation APIs.
 Only local repository interruption seams are injected; no remote work is run.
 """
 from __future__ import annotations
+from core.storage.operations import admission_work
 
 import os
 import time
@@ -100,12 +101,12 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             # Real admission transaction creates immutable ticket and claims the
             # Run on its own connection. Only deterministic local policy input
             # is supplied; no fixture inserts permits/tickets by hand.
-            admitted = permits.try_admit(
+            admitted = admission_work.try_admit(
                 execution_key=key, task_type="account_setup_retry", execution_id=execution_id,
                 run_id=run_id, batch_key="", owner=permits.current_owner(), metadata={},
                 policy=lambda conn: ([{"kind": "global", "key": "deployment", "limit": 20}], 1, []),
-                claim=lambda conn, owner: store.claim_run(run_id, execution_id=owner,
-                    worker_pid=os.getpid(), conn=conn),
+                claim=lambda work, owner: work.claim_operation(run_id, execution_id=owner,
+                    worker_pid=os.getpid()),
             )
             self.assertIn("permit_id", admitted, admitted)
             domain = admitted["settlement_domain"]

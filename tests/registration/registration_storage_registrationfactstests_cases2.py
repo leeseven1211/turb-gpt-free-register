@@ -1,6 +1,7 @@
 """按场景拆分的回归用例；由原测试类组合并收集。"""
 
 from __future__ import annotations
+from tests.storage_support import account_record_access
 import json
 import unittest
 from core import db
@@ -229,7 +230,7 @@ class RegistrationFactsTestsCases2:
             account={"plan_type": "plus"},
         )
         self.assertEqual(int(result["account_id"]), int(again["account_id"]))
-        self.assertEqual(record_store.count_rows(record_store.ACCOUNTS), 1)
+        self.assertEqual(account_record_access.account_count(), 1)
         self.assertEqual(registration.get_attempt(int(attempt["id"]))["local_account_state"], "persisted")
 
     def test_core_registration_inherits_invalid_mailbox_and_token_update_keeps_marker(self):
@@ -296,4 +297,4 @@ class RegistrationFactsTestsCases2:
 
         self.assertEqual(result["account_id"], existing_id)
         self.assertIs(result["account"]["email_invalid"], True)
-        self.assertEqual(record_store.count_rows(record_store.ACCOUNTS), 1)
+        self.assertEqual(account_record_access.account_count(), 1)

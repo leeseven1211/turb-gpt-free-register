@@ -23,7 +23,7 @@ class TokenRefreshStoreTestsPart2:
         legacy["result"].update(refresh_outcome="unconfirmed", confirmation="unconfirmed")
         legacy["contribution"] = {"state": "attention_required", "dimensions": {"account.token_refresh.unconfirmed": 1}}
         legacy["_metrics"] = {"account.token_refresh.unconfirmed": 1}
-        token_refresh_historical_receipt_failure_cases_2_scenario.historical_receipt_failure_matches_counts_filters_and_retry_members_database_12(Jsonb, batch, legacy, target)
+        token_refresh_historical_receipt_failure_cases_2_scenario.historical_receipt_failure_matches_counts_filters_and_retry_members_database_12(batch, legacy, target)
         detail = bulk.get_batch(batch["id"])
         self.assertEqual(detail["counts"]["failed"], 1)
         self.assertNotIn("attention_required", detail["counts"])

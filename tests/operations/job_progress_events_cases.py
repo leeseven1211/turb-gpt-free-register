@@ -1,4 +1,5 @@
 """既有 Run 进度事件、时间和线程关联用例。"""
+from tests.storage_support import record_fixtures
 from tests.storage_support import operations_status_facts as fixture
 
 from unittest.mock import patch
@@ -83,7 +84,7 @@ class JobProgressEventCases:
 
         start, actual = "2026-10-13T09:24:23+00:00", "2026-10-13T09:24:53+00:00"
         job = db.create_job("icloud_hide")
-        db._patch_job(job["id"], {"progress_steps": {"submit_email": {
+        record_fixtures.update_registration_job(job["id"], {"progress_steps": {"submit_email": {
             "state": "running", "started_at": start, "transition_id": "legacy-event",
             "route_attempt_no": 1,
         }}})

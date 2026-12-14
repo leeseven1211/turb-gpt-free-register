@@ -1,5 +1,6 @@
 """按场景拆分的回归用例；由原测试类组合并收集。"""
 from __future__ import annotations
+from tests.storage_support import team_internal_probes
 import importlib
 import importlib.util
 import os
@@ -177,14 +178,10 @@ class TeamRepositoryTestsCases4:
         self.addCleanup(drop_schema, operation_schema)
         storage_repository_dbfacts1.facts_acceptance_uses_captured_operation_schema_for_parent_cancellation_17(operation_schema)
         self.store.update_join_request(team["id"], request["id"], changes={"task_id": 101, "run_id": 201})
-        captured = SimpleNamespace(operation_schema=operation_schema)
-        token = common._SETTLEMENT_DOMAIN.set(captured)
-        try:
+        with team_internal_probes.captured_operation_schema(operation_schema):
             with patch.dict(os.environ, {"OPERATION_TASK_DB_SCHEMA": self.schema + "_wrong"}):
                 with self.assertRaises(OperationCancelled):
                     self.store.accept_join_item(team["id"], request["id"], 0)
-        finally:
-            common._SETTLEMENT_DOMAIN.reset(token)
         item = self.store.list_join_items(team["id"], request["id"])["items"][0]
         self.assertEqual(item["acceptance_status"], "pending")
         self.assertFalse(self.store.get_account_states(team["id"], [self.accounts[2]])[self.accounts[2]]["has_owner"])
