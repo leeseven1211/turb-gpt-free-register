@@ -37,7 +37,7 @@ def main() -> int:
             else:
                 # 首次引入也必须是当前完整工作区零命中，不生成宽限。
                 entry = root / ENTRY
-            return subprocess.run([sys.executable, "-B", str(entry), "--root", str(root), "--strict"], check=False).returncode
+            return subprocess.run([sys.executable, "-I", "-B", str(entry), "--root", str(root), "--strict"], check=False).returncode
     except (subprocess.CalledProcessError, OSError, ValueError):
         print("受信任存储门禁不可用；禁止使用工作树代替可信提交", file=sys.stderr)
         return 2

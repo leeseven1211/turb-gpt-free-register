@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .model import Finding, fingerprint
 from .sql_expressions import Expressions
+from .sql_proxies import ProxyIndex
 
 REGISTRY = "special_sql_operations.json"
 METHODS = {"execute", "executemany", "executescript", "exec_driver_sql", "scalar", "scalars"}
@@ -30,11 +31,11 @@ class Operation:
         return (self.path, self.function, self.kind, self.site, self.statement, self.owner)
 
 
-def operations(path: str, source: str, root: Path | None = None) -> list[Operation]:
+def operations(path: str, source: str, root: Path | None = None, *, proxies=None) -> list[Operation]:
     """只分析 AST，不导入生产模块，不执行 SQL 或数据库对象。"""
     tree = ast.parse(source)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    expressions = Expressions(tree, parents, root)
+    expressions = Expressions(tree, parents, root, module=path[:-3].replace("/", "."), proxies=proxies)
     result = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -98,23 +99,33 @@ def _site(node, parents, scope):
     return ".".join(reversed(parts)) or "self"
 
 
-def _registry() -> list[dict]:
+def _registry(path: Path | None = None) -> list[dict]:
     # 可信入口必须使用可信检查器旁的登记，不能借待检工作树篡改登记放行。
-    path = Path(__file__).with_name(REGISTRY)
+    path = path or Path(__file__).with_name(REGISTRY)
     if not path.is_file():
         raise ValueError("缺少专用 SQL 操作登记")
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("version") != 1 or not isinstance(data.get("operations"), list):
+    if (not isinstance(data, dict) or set(data) != {"version", "operations"}
+            or type(data.get("version")) is not int or data.get("version") != 1 or not isinstance(data.get("operations"), list)):
         raise ValueError("专用 SQL 登记格式无效")
     return data["operations"]
 
 
-def scan_special_sql(root: Path, *, registry: list[dict] | None = None) -> list[Finding]:
+def scan_special_sql(root: Path, *, registry: list[dict] | None = None, require_registry: bool = False) -> list[Finding]:
     """每个登记绑定操作、调用和拥有函数；普通 SQL 不因文件位置放行。"""
     entries = _registry() if registry is None else registry
+    local = root / "tools/ci/storage_access" / REGISTRY
+    if registry is None and (require_registry or local.exists()):
+        candidate = _registry(local)
+        if candidate != entries:
+            raise ValueError("工作树专用 SQL 登记与受信任检查器不一致")
     approved = Counter()
     for entry in entries:
         required = ("path", "function", "kind", "site", "statement", "owner", "reason", "tables", "transaction", "regression")
+        if not isinstance(entry, dict) or set(entry) != {*required, "line", "category"}:
+            raise ValueError("专用 SQL 操作字段无效")
+        if type(entry["line"]) is not int or entry["line"] < 1 or entry["kind"] not in {"raw-execution", "orm-text"}:
+            raise ValueError("专用 SQL 操作位置或种类无效")
         if any(not isinstance(entry.get(key), str) or not entry[key].strip() for key in required):
             raise ValueError("专用 SQL 登记缺少定位、理由、表、事务或回归")
         if entry.get("category") not in {"migration", "maintenance", "native", "ddl", "postgres-capability",
@@ -133,12 +144,13 @@ def scan_special_sql(root: Path, *, registry: list[dict] | None = None) -> list[
     findings = []
     found = Counter()
     folder = root / "core/storage"
+    proxies = ProxyIndex(root)
     for file in sorted(folder.rglob("*.py")):
         if file.is_symlink():
             continue
         path = file.relative_to(root).as_posix()
         try:
-            rows = operations(path, file.read_text(encoding="utf-8"), root)
+            rows = operations(path, file.read_text(encoding="utf-8"), root, proxies=proxies)
         except (SyntaxError, UnicodeError, OSError, RecursionError):
             findings.append(Finding(path, 1, "<module>", "invalid-storage-python", fingerprint(path)))
             continue
@@ -149,7 +161,7 @@ def scan_special_sql(root: Path, *, registry: list[dict] | None = None) -> list[
                                         "unregistered-special-sql", row.statement))
     # 已删除或改名操作的登记也须同步审阅，不能留下休眠的旧指纹。
     existing = {file.relative_to(root).as_posix() for file in folder.rglob("*.py")}
-    complete = (root / "tools/ci/storage_access" / REGISTRY).is_file()
+    complete = require_registry or local.is_file()
     for key in approved:
         if (complete or key[0] in existing) and not found[key]:
             findings.append(Finding(key[0], 1, key[1], "stale-special-sql-registration", key[4]))

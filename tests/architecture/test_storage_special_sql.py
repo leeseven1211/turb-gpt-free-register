@@ -141,7 +141,7 @@ def test_strict_and_trusted_entry_both_reject_new_internal_raw_sql(tmp_path):
     # 待检工作树新增登记不能修改可信版本的审阅结果。
     registry = root / 'tools/ci/storage_access/special_sql_operations.json'
     registry.write_text(json.dumps({'version': 1, 'operations': approve((root / PATH).read_text())}))
-    assert run(root, base).returncode == 1
+    assert run(root, base).returncode == 2
 
 
 def test_deleting_registered_file_requires_registration_cleanup(tmp_path):

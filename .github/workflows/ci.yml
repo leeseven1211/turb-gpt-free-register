@@ -57,7 +57,7 @@ jobs:
           historical = subprocess.run(
               ["git", "show", ref + ":tools/ci/run_storage_guard.py"], capture_output=True,
           )
-          # 首次引入的扫描器须独立复核；基线仍从 Git 旧源码重建上限。
+          # 首次引入的扫描器须独立复核；可信检查器与逐操作登记均取 Git 可信提交，当前源码严格零命中。
           source = historical.stdout if historical.returncode == 0 else Path("tools/ci/run_storage_guard.py").read_bytes()
           with tempfile.TemporaryDirectory() as directory:
               runner = Path(directory) / "guard.py"

@@ -88,8 +88,17 @@ def test_structural_finite_parameter_does_not_allow_generic_execution(tmp_path):
     assert scan(tmp_path)
 
 
-def test_storage_subject_can_run_against_mock_cursor_but_not_real_connection(tmp_path):
-    write(tmp_path, 'def read_rows(cursor):\n cursor.execute("SELECT 1")\n return cursor.fetchall()\n', 'core/storage/sample.py')
+def test_storage_subject_can_run_against_mock_cursor_but_not_real_connection(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from tools.ci.storage_access.special_sql import operations
+    source = 'def read_rows(cursor):\n cursor.execute("SELECT 1")\n return cursor.fetchall()\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    # 离线夹具的常量探针也逐操作登记，保留原来的execute/fetchall正反例。
+    entry = {**asdict(operations('core/storage/sample.py', source)[0]),
+             'category': 'postgres-capability', 'reason': '合成常量连通探针',
+             'tables': '无实体表', 'transaction': '调用者连接',
+             'regression': 'tests/architecture/test_storage_access_wrappers.py'}
+    monkeypatch.setattr('tools.ci.storage_access.special_sql._registry', lambda path=None: [entry])
     path = write(tmp_path, 'from unittest.mock import Mock\nfrom core.storage.sample import read_rows\ncur = Mock()\nassert read_rows(cur) == cur.fetchall()\n', 'tests/test_subject.py')
     assert scan(tmp_path) == []
     path.write_text('import psycopg\nfrom core.storage.sample import read_rows\nwith psycopg.connect() as real:\n read_rows(real)\n')
