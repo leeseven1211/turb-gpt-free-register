@@ -9,14 +9,14 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.runtime_config import encrypt_private_text
-from core.storage.orm.device_snapshots import find_existing, insert_snapshot, registration_rows
+from core.storage.orm.device_snapshots import find_existing, insert_snapshot, snapshot_rows
 from core.storage.orm.session import orm_session
 from core.storage.accounts.device_snapshot_codec import (
     DeviceSnapshotError, DeviceSnapshotConflict, _canonical, _capture_time,
     _decode, _digest, _metadata, _snapshot,
 )
 from core.storage.accounts.device_snapshot_schema import (
-    TABLE as _TABLE, create_table as _create_table,
+    create_table as _create_table,
 )
 
 _READY_KEY = None
@@ -85,38 +85,16 @@ def _rows(account_id: int, email: str, *, capture_kind=None, driver=None, conn=N
         return []
     if conn is None:
         init()
-    conditions = ["d.account_id=%s", "d.normalized_email=%s", "lower(trim(a.email))=%s"]
-    params = [int(account_id), normalized, normalized]
-    if capture_kind is not None:
-        conditions.append("d.capture_kind=%s")
-        params.append(capture_kind)
-    if driver is not None:
-        field = "registration_driver" if capture_kind == "registration" else "profile_driver"
-        conditions.append(f"d.{field}=%s")
-        params.append(driver)
-    context = nullcontext(conn) if conn is not None else postgres_store.connect(row_factory=dict_row)
+    context = nullcontext(conn) if conn is not None else postgres_store.connect()
     with context as connection:
-        cursor = connection.cursor(row_factory=dict_row) if conn is not None else connection.cursor()
-        with cursor as cur:
-            cur.execute(f"""
-                SELECT d.* FROM {postgres_store.qualified(_TABLE)} d
-                JOIN {postgres_store.qualified('registered_accounts')} a ON a.id=d.account_id
-                WHERE {" AND ".join(conditions)}
-                ORDER BY COALESCE(d.captured_at, d.created_at) DESC, d.id DESC
-            """, params)
-            return cur.fetchall()
+        return snapshot_rows(connection, int(account_id), normalized,
+                             capture_kind=capture_kind, driver=driver)
+
 
 
 def load_registration_snapshot(account_id: int, email: str, *, registration_driver=None, conn=None) -> dict | None:
     """Return the immutable registration evidence for the current email."""
-    normalized = str(email or "").strip().lower()
-    if not normalized:
-        return None
-    if conn is None:
-        init()
-    context = nullcontext(conn) if conn is not None else postgres_store.connect()
-    with context as connection:
-        rows = registration_rows(connection, int(account_id), normalized, registration_driver)
+    rows = _rows(account_id, email, capture_kind="registration", driver=registration_driver, conn=conn)
     if not rows:
         return None
     snapshot = _decode(rows[0], int(account_id), str(email or "").strip().lower())

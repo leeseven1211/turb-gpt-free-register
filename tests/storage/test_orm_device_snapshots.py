@@ -1,7 +1,9 @@
 """设备快照试点的查询次数、旧表和跨 schema 行为。"""
 import os
+import time
 from unittest.mock import patch
 
+from psycopg import errors
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
@@ -74,3 +76,33 @@ class ORMDeviceSnapshotTests(PostgresTestCase):
         finally:
             event.remove(Session, 'before_flush', capture)
         self.assertEqual(['DeviceSnapshot'], mapped)
+
+    def test_operation_and_metadata_reads_use_loaded_mapped_entities(self):
+        snapshot = dict(self.snapshot, capture_kind='operation', operation='refresh_at')
+        self.store.save_snapshot(self.account_id, self.email, snapshot)
+        mapped = []
+
+        def capture(state):
+            if state.is_select and state.bind_mapper is not None:
+                mapped.append(state.bind_mapper.class_.__name__)
+
+        event.listen(Session, 'do_orm_execute', capture)
+        try:
+            loaded = self.store.load_latest_operation_snapshot(self.account_id, self.email)
+            metadata = self.store.list_snapshot_metadata(self.account_id, self.email)
+        finally:
+            event.remove(Session, 'do_orm_execute', capture)
+        self.assertEqual('refresh_at', loaded['operation'])
+        self.assertEqual(1, len(metadata))
+        self.assertEqual(['DeviceSnapshot', 'DeviceSnapshot'], mapped)
+
+    def test_account_lock_wait_uses_the_shared_deadline_and_rolls_back(self):
+        with pg.connect() as owner, owner.cursor() as cur:
+            cur.execute(f'SELECT id FROM {pg.qualified("registered_accounts")} WHERE id=%s FOR UPDATE',
+                        (self.account_id,))
+            with self.assertRaises((errors.QueryCanceled, errors.LockNotAvailable)):
+                with pg.connect(deadline=time.monotonic() + .2) as contender:
+                    self.store.save_snapshot(self.account_id, self.email, self.snapshot, conn=contender)
+        self.assertIsNone(self.store.load_registration_snapshot(self.account_id, self.email))
+        saved = self.store.save_snapshot(self.account_id, self.email, self.snapshot)
+        self.assertTrue(saved['created'])

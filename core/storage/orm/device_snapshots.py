@@ -36,17 +36,20 @@ def _row(entity: DeviceSnapshot) -> dict:
     return {column.key: getattr(entity, column.key) for column in DeviceSnapshot.__table__.columns}
 
 
-def registration_rows(connection, account_id, email, driver=None) -> list[dict]:
+def snapshot_rows(connection, account_id, email, *, capture_kind=None, driver=None) -> list[dict]:
     statement = select(DeviceSnapshot).join(
         AccountIdentity, AccountIdentity.id == DeviceSnapshot.account_id,
     ).where(
         DeviceSnapshot.account_id == account_id,
         DeviceSnapshot.normalized_email == email,
         func.lower(func.trim(AccountIdentity.email)) == email,
-        DeviceSnapshot.capture_kind == 'registration',
     )
+    if capture_kind is not None:
+        statement = statement.where(DeviceSnapshot.capture_kind == capture_kind)
     if driver is not None:
-        statement = statement.where(DeviceSnapshot.registration_driver == driver)
+        field = (DeviceSnapshot.registration_driver if capture_kind == 'registration'
+                 else DeviceSnapshot.profile_driver)
+        statement = statement.where(field == driver)
     statement = statement.order_by(
         func.coalesce(DeviceSnapshot.captured_at, DeviceSnapshot.created_at).desc(),
         DeviceSnapshot.id.desc(),
