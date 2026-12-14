@@ -57,8 +57,4 @@ def local_butler_email(address):
 
 
 def local_claim(address):
-    return records.get_row_by(records.LOCAL_EMAIL_CLAIMS, 'address_norm', address, lower=True)
-
-
-def account_exists(address, *, conn=None):
-    return records.get_row_by(records.ACCOUNTS, 'email', address, lower=True, conn=conn)
+    return records.get_row_by(records.LOCAL_EMAIL_CLAIMS, 'address_norm', address)

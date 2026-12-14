@@ -80,3 +80,9 @@ class EmailStorageOwnershipTests(unittest.TestCase):
         work.close()
         with self.assertRaisesRegex(RuntimeError, 'email_work_scope_closed'):
             child.read_allocation('fixture@example.test')
+
+    def test_local_claim_preserves_exact_normalized_key_lookup(self):
+        with patch.object(reads.records, 'get_row_by', return_value=None) as query:
+            self.assertIsNone(reads.local_claim('fixture@example.test'))
+            query.assert_called_once_with(reads.records.LOCAL_EMAIL_CLAIMS,
+                                          'address_norm', 'fixture@example.test')
