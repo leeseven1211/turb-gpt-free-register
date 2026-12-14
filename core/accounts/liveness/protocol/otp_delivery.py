@@ -5,13 +5,20 @@ import logging
 import time
 import uuid
 
-from core.auth.protocol.openai_auth import EmailOtpSendError, build_sentinel_header, request_sentinel_token
+from core.auth.protocol.openai_auth import (
+    EmailOtpSendError,
+    build_sentinel_header,
+    request_sentinel_token,
+    send_email_otp,
+)
 from core.network.response_diagnostics import _auth_payload_from_body, auth_error_from_body
 
 
 logger = logging.getLogger(__name__)
 _AUTH = "https://auth.openai.com"
 _EMAIL_PAGE = _AUTH + "/email-verification"
+# 只有免密入口的无正文初发使用 passwordless 接口；密码后的二次验证、
+# 休眠复活和 login_challenge 等模式由通用 email-otp/send 负责发码。
 _INITIAL_MODES = {"passwordless_login", "passwordless_signup"}
 
 
@@ -40,6 +47,17 @@ class _ContextReadSession:
 def _check(checkpoint) -> None:
     if callable(checkpoint):
         checkpoint()
+
+
+def _tag_mode(error: BaseException, mode) -> BaseException:
+    """在发码失败上保留模式枚举，供诊断区分入口而不写入页面内容。"""
+    if isinstance(mode, str) and mode:
+        try:
+            error.otp_mode = mode
+        except Exception:
+            # 诊断标记不可写时仍传播原异常。
+            pass
+    return error
 
 
 def _restore_timeout(error: Exception) -> None:
@@ -132,25 +150,51 @@ def ensure_initial_otp_sent(session, email: str, after_ts: float, *, checkpoint=
         logger.info("[查活][AT] 验证页无待初发标记，沿原时间窗等待已有验证码")
         return after_ts
     mode = context.get("email_verification_mode")
-    if "email_verification_mode" in context and mode not in _INITIAL_MODES:
-        logger.warning("[查活][AT] 验证页待初发模式不受支持，尚未派发验证码请求")
-        raise EmailOtpSendError("unconfirmed")
-    headers = _send_headers(session)
-    headers.update(_sentinel_headers(session, checkpoint=checkpoint))
-    current = _read_context(session, email, checkpoint=checkpoint)
-    if any(context.get(key) != current.get(key) or (key in context) != (key in current)
-           for key in ("session_id", "email", "email_verification_mode")):
-        logger.warning("[查活][AT] 验证码初发前认证会话发生变化，尚未派发请求")
-        raise EmailOtpSendError("unconfirmed")
-    if current.get("passwordless_email_otp_send_pending") is not True:
-        logger.info("[查活][AT] 验证码待初发标记已清除，沿原时间窗等待邮件")
-        return after_ts
-    _check(checkpoint)
-    requested_at = time.time()
-    response = session.post(_AUTH + "/api/accounts/passwordless/send-otp", headers=headers,
-                            allow_redirects=False)
-    _check(checkpoint)
-    _confirm_response(response, initial=True)
+    generic_send = "email_verification_mode" in context and mode not in _INITIAL_MODES
+
+    def recheck() -> dict:
+        current = _read_context(session, email, checkpoint=checkpoint)
+        if any(context.get(key) != current.get(key) or (key in context) != (key in current)
+               for key in ("session_id", "email", "email_verification_mode")):
+            logger.warning("[查活][AT] 验证码初发前认证会话发生变化，尚未派发请求")
+            raise EmailOtpSendError("unconfirmed")
+        return current
+
+    if generic_send:
+        # password 后的二次验证、休眠复活和 login_challenge 没有 passwordless
+        # 初发入口；旧内核同样由 email-otp/send 发码，不能在这里硬失败。
+        logger.info("[查活][AT] 验证码模式=%s，改用通用发码接口", mode or "-")
+        current = recheck()
+        if current.get("passwordless_email_otp_send_pending") is not True:
+            logger.info("[查活][AT] 验证码待初发标记已清除，沿原时间窗等待邮件")
+            return after_ts
+        _check(checkpoint)
+        requested_at = time.time()
+        try:
+            send_email_otp(session)
+        except EmailOtpSendError as exc:
+            _tag_mode(exc, mode)
+            raise
+        _check(checkpoint)
+        logger.info("[查活][AT] 通用发码已由接口接受，等待邮件")
+        return requested_at
+
+    try:
+        headers = _send_headers(session)
+        headers.update(_sentinel_headers(session, checkpoint=checkpoint))
+        current = recheck()
+        if current.get("passwordless_email_otp_send_pending") is not True:
+            logger.info("[查活][AT] 验证码待初发标记已清除，沿原时间窗等待邮件")
+            return after_ts
+        _check(checkpoint)
+        requested_at = time.time()
+        response = session.post(_AUTH + "/api/accounts/passwordless/send-otp", headers=headers,
+                                allow_redirects=False)
+        _check(checkpoint)
+        _confirm_response(response, initial=True)
+    except EmailOtpSendError as exc:
+        _tag_mode(exc, mode)
+        raise
     logger.info("[查活][AT] 验证码初发已由接口接受，等待邮件")
     return requested_at
 

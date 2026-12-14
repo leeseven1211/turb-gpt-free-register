@@ -111,14 +111,52 @@ class AtProtocolOtpDeliveryTests(unittest.TestCase):
                     self.ensure(session)
                 self.assertFalse(any(event[0] == "POST" for event in session.events))
 
-    def test_invalid_context_and_unsupported_pending_mode_are_not_sent(self):
+    def test_invalid_context_is_not_sent(self):
         for response in (context(email="other@example.test"), context(is_missing_session=True),
-                         context(pending="true"), context(email_verification_mode="post_signup")):
+                         context(pending="true")):
             with self.subTest(payload=response.payload):
                 session = Session([response])
                 with self.assertRaises(EmailOtpSendError):
                     self.ensure(session)
                 self.assertEqual(["GET"], [event[0] for event in session.events])
+
+    def test_non_passwordless_pending_mode_uses_generic_send(self):
+        for mode in ("login_challenge", "post_auth_email_verification", "future_mode"):
+            with self.subTest(mode=mode):
+                session = Session([context(email_verification_mode=mode),
+                                   context(email_verification_mode=mode)])
+                with (patch.object(otp_delivery, "send_email_otp") as send,
+                      patch.object(otp_delivery.time, "time", return_value=321.0)):
+                    self.assertEqual(321.0, self.ensure(session))
+                send.assert_called_once_with(session)
+                self.sentinel.assert_not_called()
+                self.assertEqual(["GET", "GET"], [event[0] for event in session.events])
+
+    def test_generic_send_rechecks_mode_and_pending_before_dispatch(self):
+        changed = Session([context(email_verification_mode="login_challenge"),
+                           context(email_verification_mode="post_signup")])
+        with patch.object(otp_delivery, "send_email_otp") as send:
+            with self.assertRaises(EmailOtpSendError):
+                self.ensure(changed)
+        send.assert_not_called()
+
+        cleared = Session([context(email_verification_mode="login_challenge"),
+                           context(email_verification_mode="login_challenge", pending=False)])
+        with patch.object(otp_delivery, "send_email_otp") as send:
+            self.assertEqual(100.0, self.ensure(cleared))
+        send.assert_not_called()
+
+    def test_generic_send_failure_keeps_mode_for_diagnostics(self):
+        from core.accounts.liveness.protocol.otp_diagnostics import otp_failure_diagnostics
+
+        error = EmailOtpSendError("http_error", 429)
+        session = Session([context(email_verification_mode="login_challenge"),
+                           context(email_verification_mode="login_challenge")])
+        with patch.object(otp_delivery, "send_email_otp", side_effect=error):
+            with self.assertRaises(EmailOtpSendError) as caught:
+                self.ensure(session)
+        self.assertIs(error, caught.exception)
+        self.assertEqual("login_challenge", otp_failure_diagnostics(caught.exception)["otp_mode"])
 
     def test_resend_uses_post_without_sentinel_and_allows_empty_http_success(self):
         for status in (200, 204):
