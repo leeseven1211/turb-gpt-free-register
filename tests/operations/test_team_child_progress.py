@@ -2,12 +2,10 @@
 """Team 加入父任务的固定子任务进度读模型回归。"""
 from __future__ import annotations
 
-import json
-
 from unittest.mock import patch
 
 from core import account_task_store, operation_task_store
-from core.storage import postgres as postgres_store
+from tests.storage_support import operations_team_progress as fixture
 from tests.support_pg import PostgresTestCase
 
 
@@ -26,24 +24,7 @@ class TeamChildProgressTests(PostgresTestCase):
         self._legacy_schema_patch.stop()
 
     def _set_parent_refs(self, parent_run_id, *, invite, accept=None):
-        refs = {
-            "team_id": 41,
-            "invitation_id": 51,
-            "intent_fence": 7,
-            "invite_task_id": int(invite["id"]),
-            "invite_run_id": int(invite["run"]["id"]),
-        }
-        if accept:
-            refs.update(
-                accept_task_id=int(accept["id"]),
-                accept_run_id=int(accept["run"]["id"]),
-            )
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET data=%s::jsonb WHERE id=%s",
-                (json.dumps(refs), int(parent_run_id)),
-            )
+        fixture.bind_join_child_refs(parent_run_id, invite=invite, accept=accept)
 
     def _parent(self):
         return operation_task_store.create_runtime_task(
@@ -79,12 +60,7 @@ class TeamChildProgressTests(PostgresTestCase):
         operation_task_store.append_runtime_event(
             int(invite["run"]["id"]), stage="invite", state="running", message="正在发送邀请"
         )
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET status='running', progress_stage='invite' WHERE id=%s",
-                (int(invite["run"]["id"]),),
-            )
+        fixture.mark_invite_running(invite["run"]["id"])
         operation_task_store.finish_run(
             int(accept["run"]["id"]), status="failed", error="目标账号登录失败"
         )
@@ -127,13 +103,7 @@ class TeamChildProgressTests(PostgresTestCase):
         parent = self._parent()
         invite = self._child(parent, "team_invite")
         self._set_parent_refs(parent["run"]["id"], invite=invite, accept=None)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET data=jsonb_set(data, '{parent_run_id}', '999999'::jsonb) WHERE id=%s",
-                (int(invite["run"]["id"]),),
-            )
-
+        fixture.misbind_child_run_parent(invite["run"]["id"])
         progress = operation_task_store.get_run_progress(
             int(parent["id"]), int(parent["run"]["id"])
         )
@@ -151,12 +121,7 @@ class TeamChildProgressTests(PostgresTestCase):
         parent = self._parent()
         first_invite = self._child(parent, "team_invite")
         self._set_parent_refs(parent["run"]["id"], invite=first_invite)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_tasks')} "
-                "SET data=jsonb_set(data, '{parent_run_id}', '999999'::jsonb) WHERE id=%s",
-                (int(first_invite["id"]),),
-            )
+        fixture.misbind_child_task_parent(first_invite["id"])
         operation_task_store.finish_run(int(parent["run"]["id"]), status="failed")
         second = operation_task_store.retry_runtime_task(int(parent["id"]))
         second_invite = self._child(
@@ -187,12 +152,7 @@ class TeamChildProgressTests(PostgresTestCase):
         queued = operation_task_store.get_run_progress(
             int(parent["id"]), int(parent["run"]["id"])
         )
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET status='running', progress_stage='invite' WHERE id=%s",
-                (int(invite["run"]["id"]),),
-            )
+        fixture.mark_invite_running(invite["run"]["id"])
         running = operation_task_store.get_run_progress(
             int(parent["id"]), int(parent["run"]["id"])
         )
@@ -210,14 +170,7 @@ class TeamChildProgressTests(PostgresTestCase):
     def test_run_only_reference_keeps_unavailable_child_slot(self):
         parent = self._parent()
         invite = self._child(parent, "team_invite")
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET data=jsonb_set(data, '{invite_run_id}', to_jsonb(%s::bigint)) "
-                "WHERE id=%s",
-                (int(invite["run"]["id"]), int(parent["run"]["id"])),
-            )
-
+        fixture.bind_invite_run_without_task(parent["run"]["id"], invite["run"]["id"])
         progress = operation_task_store.get_run_progress(
             int(parent["id"]), int(parent["run"]["id"])
         )

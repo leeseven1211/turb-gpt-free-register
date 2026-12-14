@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest.mock import patch
 from core.operations import task_gateway
 from core.storage.operations import store as operation
+from tests.storage_support import operations_gateway_facts as fixture
 
 
 class GatewayDeferredDispatchCases:
@@ -42,9 +43,7 @@ class GatewayDeferredDispatchCases:
         self.assertEqual(run_id, task["last_run_id"])
         self.assertEqual(1, len(task["runs"]))
         self.assertIsNone(operation.claim_run(run_id, execution_id="too-early", worker_pid=90))
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT COUNT(*) AS n FROM {operation._table('account_operation_leases')} WHERE run_id=%s", (run_id,))
-            self.assertEqual(0, cur.fetchone()["n"])
+        self.assertEqual(0, fixture.lease_count(run_id))
 
     def test_defer_does_not_report_a_terminal_email_auth_result(self):
         from contextlib import contextmanager
@@ -81,13 +80,11 @@ class GatewayDeferredDispatchCases:
         with self.assertRaises(PermissionError):
             operation.requeue_claimed_run(run_id, execution_id="current", reason="缺少租约",
                                          data={"continuation_pending": True})
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operation._table('account_operation_leases')} SET expires_at=now()-interval '1 minute' WHERE run_id=%s", (run_id,))
+        fixture.expire_account_lease(run_id)
         with self.assertRaises(PermissionError):
             operation.requeue_claimed_run(run_id, execution_id="current", lease_token=lease,
                                          reason="过期租约", data={"continuation_pending": True})
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {operation._table('account_operation_leases')} WHERE run_id=%s", (run_id,))
+        fixture.delete_account_lease(run_id)
         with self.assertRaises(PermissionError):
             operation.requeue_claimed_run(run_id, execution_id="current", reason="丢失租约",
                                          data={"continuation_pending": True})

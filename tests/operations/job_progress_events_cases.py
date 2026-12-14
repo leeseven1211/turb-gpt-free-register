@@ -1,8 +1,8 @@
 """既有 Run 进度事件、时间和线程关联用例。"""
+from tests.storage_support import operations_status_facts as fixture
 
 from unittest.mock import patch
 from core import db
-from core.registration import service as registration_service
 
 
 class JobProgressEventCases:
@@ -80,7 +80,6 @@ class JobProgressEventCases:
         self.assertEqual([start, end], [item["created_at"] for item in auth["attempts"]])
 
     def test_legacy_sync_keeps_independent_row_time_and_marks_synthetic_time_unknown(self):
-        from core.storage.operations import store as operation
 
         start, actual = "2026-10-13T09:24:23+00:00", "2026-10-13T09:24:53+00:00"
         job = db.create_job("icloud_hide")
@@ -92,8 +91,7 @@ class JobProgressEventCases:
         auth = next(item for item in progress["main_steps"] if item["id"] == "authenticate")
         self.assertIsNone(auth["attempts"][0]["created_at"])
         self.assertFalse(auth["attempts"][0]["event_time_known"])
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operation._table('operation_events')} SET created_at=%s WHERE event_uuid=%s", (actual, "legacy-event"))
+        fixture.set_legacy_event_time(actual)
         progress = self._project_job_progress(job["id"])
         auth = next(item for item in progress["main_steps"] if item["id"] == "authenticate")
         self.assertEqual(actual, auth["attempts"][0]["created_at"])

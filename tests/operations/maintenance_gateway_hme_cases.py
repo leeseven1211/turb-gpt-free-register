@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from unittest.mock import patch
 from core import db
-from core.storage import postgres as postgres_store
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
 from core.accounts.deactivation import hme_scan
 from core.accounts.deactivation import reporting
 from core.email import forward_imap
 from core.storage.operations import store as operation
+from tests.storage_support import operations_status_facts as status_fixture
 
 
 class HmeGatewayCases:
@@ -230,12 +230,7 @@ class HmeGatewayCases:
             "checked_at": "2026-09-22T14:30:00+00:00",
         })
         operation.claim_run(run_id, execution_id="crashed-worker", worker_pid=987)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET heartbeat_at=now() - interval '1 hour' WHERE id=%s",
-                (run_id,),
-            )
+        status_fixture.expire_run_heartbeat(run_id)
 
         self.assertEqual(1, operation.recover_interrupted_runtime_runs())
         self.assertEqual(1, deactivation_mail_service.reconcile_interrupted_scans())

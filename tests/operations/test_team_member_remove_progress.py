@@ -1,10 +1,8 @@
 """母号移除成员的固定目标进度、协调收口和回执门禁回归。"""
 from __future__ import annotations
 
-import json
-
 from core import operation_task_store as operations
-from core.storage import postgres
+from tests.storage_support import operations_team_progress as fixture
 from tests.support_pg import PostgresTestCase
 from tests.operations import test_team_child_progress as progress_fixture
 
@@ -58,10 +56,7 @@ class TeamMemberRemoveProgressTests(PostgresTestCase):
         self.child(parent, remote_user_id="other-user")
         self.child(parent, manager_revision=2)
         child = self.child(parent)
-        with postgres.connect() as conn:
-            conn.execute(f"UPDATE {postgres.qualified('operation_runs')} "
-                         "SET data=jsonb_set(data,'{member,remote_user_id}','\"changed-run-user\"'::jsonb) "
-                         "WHERE id=%s", (child["run"]["id"],))
+        fixture.change_member_run_user(child["run"]["id"])
         self.assertEqual([], self.progress(parent)["outcome"]["child_tasks"])
 
     def test_historic_parent_run_keeps_its_own_member_round(self):
@@ -92,10 +87,7 @@ class TeamMemberRemoveProgressTests(PostgresTestCase):
         for receipt, expected in (("confirmed", "success"), ("local_commit_required", "attention_required")):
             with self.subTest(receipt=receipt):
                 task = self.parent()
-                with postgres.connect() as conn:
-                    conn.execute(f"UPDATE {postgres.qualified('operation_runs')} SET data=data || %s::jsonb "
-                                 "WHERE id=%s", (json.dumps({"remote_intent": {"kind": "remote_write",
-                                     "action": "team_member_remove", "receipt_state": receipt}}), task["run"]["id"]))
+                fixture.set_member_remove_receipt(task["run"]["id"], receipt)
                 result = operations.finish_run(task["run"]["id"], status="success",
                                                result_summary={"remote_removed": True})
                 self.assertEqual(expected, result["status"])

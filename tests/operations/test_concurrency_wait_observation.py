@@ -2,84 +2,19 @@
 from __future__ import annotations
 
 
-import os
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from cryptography.fernet import Fernet
 
 from core.operations import concurrency, concurrency_policy, operation_run_dispatcher, task_gateway
-from core.storage import postgres, records, runtime_config
-from core.storage.operations import legacy_task_store, permits, store
-from tests.support_pg import PostgresTestCase
-from tests.support_settlement import install_native_settlement_fixture
+from core.storage.operations import permits, store
+from tests.operations.support_concurrency_wait import ConcurrencyWaitFixture
+from tests.storage_support import operations_wait_facts as fixture
+from tests.storage_support import record_fixtures
 
 
-class ConcurrencyWaitObservationTests(PostgresTestCase):
-    def setUp(self):
-        super().setUp()
-        encryption = patch.dict(os.environ, {"TURB_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode()})
-        encryption.start()
-        self.addCleanup(encryption.stop)
-        for name, value in (("_SCHEMA", self.schema), ("_READY_KEY", "")):
-            legacy = patch.object(legacy_task_store, name, value)
-            legacy.start()
-            self.addCleanup(legacy.stop)
-        legacy_task_store.init()
-        store.reset_ready()
-        store.init()
-        self.settlement_fixture = install_native_settlement_fixture(self)
-        self.contexts = []
+class ConcurrencyWaitObservationTests(ConcurrencyWaitFixture):
 
-    def tearDown(self):
-        self._release_contexts()
-
-    def _release_contexts(self, contexts=None):
-        for context in self.contexts if contexts is None else contexts:
-            if context.settlement_ticket:
-                if not context.released:
-                    task_gateway.rollback_admission(context, reason="test_observation_complete")
-                self.settlement_fixture.wait_for_run_released(int(context.claimed_run["id"]))
-            else:
-                concurrency.release_execution(context)
-
-    def policy(self, **updates):
-        from config.concurrency import policy_values
-
-        values = policy_values({})
-        values.update(updates)
-        runtime_config.write_values({key: str(value) for key, value in values.items()}, activate=True, source="test")
-
-    def queued(self, kind):
-        task = store.create_runtime_task(task_type=kind, account_id=None, email="", data={})
-        return store.get_run(task["run"]["id"])
-
-    def admit(self, run):
-        admitted = task_gateway.admit_operation_run(run)
-        self.assertTrue(admitted)
-        self.contexts.append(admitted.context)
-        return admitted.context
-
-    def request(self, run_id):
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {postgres.qualified('operation_execution_requests')} WHERE execution_key=%s",
-                        (f"operation_run:{run_id}",))
-            return cur.fetchone()
-
-    def dispatch_full(self, types):
-        full = SimpleNamespace(available_slots=lambda: 0, try_submit=Mock())
-        handlers = {kind: (Mock(), ("native_operations",)) for kind in types}
-        before = permits.dispatch_cursor()
-        operation_run_dispatcher._RUN_DISPATCH_WAKE.clear()
-        with patch.object(task_gateway, "_executor", return_value=full), patch.dict(task_gateway._DISPATCH_HANDLERS, handlers, clear=True), patch.dict(
-            task_gateway._DISPATCH_CAPACITY_HANDLERS, {}, clear=True
-        ), patch.object(store, "claim_run", wraps=store.claim_run) as claim:
-            for _ in range(2):
-                self.assertEqual(0, task_gateway.dispatch_registered_once(limit=8))
-                self.assertFalse(operation_run_dispatcher._RUN_DISPATCH_WAKE.is_set())
-        claim.assert_not_called()
-        full.try_submit.assert_not_called()
-        self.assertEqual(before, permits.dispatch_cursor())
 
     def test_zero_slots_for_the_whole_carrier_records_global_wait_without_claim_or_wakeup(self):
         self.policy(GLOBAL_TASK_WORKERS=1, ACCOUNT_LIVE_CHECK_WORKERS=1, ACCOUNT_PLAN_CHECK_WORKERS=1)
@@ -114,38 +49,27 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         full.try_submit.assert_not_called()
 
     def test_many_waiters_share_fixed_sql_budget_and_unchanged_observation_does_not_write(self):
-        import psycopg
-        import threading
 
         self.policy(GLOBAL_TASK_WORKERS=1)
         self.admit(self.queued("live_check"))
         waiting = [self.queued("plan_check") for _ in range(64)]
-        original = psycopg.Cursor.execute
-        queries = []
-        observer_thread = threading.get_ident()
-        def capture(cursor, query, params=None, **kwargs):
-            # The real settlement carrier keeps running during observation.
-            # This budget belongs to this observation call, not its scanner.
-            if threading.get_ident() == observer_thread:
-                queries.append(str(query))
-            return original(cursor, query, params, **kwargs)
-        with patch.object(psycopg.Cursor, "execute", capture), patch.object(concurrency_policy, "_policy", wraps=concurrency_policy._policy) as policy:
+        with fixture.measure_wait_observation() as queries, patch.object(concurrency_policy, "_policy", wraps=concurrency_policy._policy) as policy:
             first = task_gateway.observe_operation_runs(waiting)
         self.assertEqual(1, policy.call_count)
         self.assertEqual({("global_capacity",)}, {item.blocked_by for item in first})
         first_count = len(queries)
         self.assertLessEqual(first_count, 12, queries)
-        self.assertEqual(1, sum("INSERT INTO" in text and "operation_execution_requests" in text for text in queries))
+        self.assertEqual(1, sum(row["request_insert"] for row in queries))
         before = self.request(waiting[-1]["id"])
         queries.clear()
-        with patch.object(psycopg.Cursor, "execute", capture):
+        with fixture.measure_wait_observation() as queries:
             second = task_gateway.observe_operation_runs(waiting)
         self.assertLessEqual(len(queries), first_count)
         self.assertEqual(first, second)
-        self.assertFalse(any(text.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")) for text in queries), queries)
+        self.assertFalse(any(row["write"] for row in queries), queries)
         self.assertEqual(before, self.request(waiting[-1]["id"]))
         queries.clear()
-        with patch.object(psycopg.Cursor, "execute", capture):
+        with fixture.measure_wait_observation() as queries:
             task_gateway.observe_operation_runs(waiting[:8])
         self.assertEqual(first_count - 1, len(queries))
 
@@ -156,7 +80,7 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         self.policy(GLOBAL_TASK_WORKERS=3)
         bulk.reset_ready()
         bulk.init()
-        ids = self.seed(records.ACCOUNTS, [{"email": f"managed-observe-{i}@example.test", "access_token": "synthetic"} for i in range(3)])
+        ids = record_fixtures.seed_accounts( [{"email": f"managed-observe-{i}@example.test", "access_token": "synthetic"} for i in range(3)])
         settings = catalog.capture_settings("plan_check")
         selection = bulk.create_selection(request_key="managed-observe-selection", source={"kind": "ids", "ids": ids},
             operation_key="plan_check", parameters={}, config_revision=settings["config_revision"], config_snapshot=settings["config_snapshot"])
@@ -165,9 +89,7 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
             selection_revision=selected["selection_revision"], operation_key="plan_check", parameters={},
             config_revision=settings["config_revision"], max_concurrency=1)
         bulk.process_batch(batch["id"], adapters.submit_chunk)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id FROM {store._table('operation_runs')} WHERE batch_id=%s ORDER BY id", (batch["id"],))
-            runs = [store.get_run(row["id"]) for row in cur.fetchall()]
+        runs = fixture.managed_batch_runs(batch["id"])
         self.admit(runs[0])
         waiting = runs[1:]
         results = task_gateway.observe_operation_runs(waiting)
@@ -181,8 +103,7 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         run = self.queued("plan_check")
         task_gateway.observe_operation_run(run)
         before = self.request(run["id"])
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres.qualified('operation_execution_requests')} SET seen_at=now()-interval '20 seconds' WHERE execution_key=%s", (before["execution_key"],))
+        fixture.age_execution_request(before["execution_key"])
         task_gateway.observe_operation_run(run)
         after = self.request(run["id"])
         self.assertEqual(before["created_at"], after["created_at"])
@@ -255,7 +176,7 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         )
         self.assertTrue(admitted.admitted)
         self.contexts.append(admitted.context)
-        waiting_id = records.insert_row(records.JOBS, {
+        waiting_id = record_fixtures.create_registration_job( {
             "status": "pending", "job_type": "registration", "batch_id": "容量观察", "batch_workers": 1,
             "config_snapshot": {"registration_driver": "protocol_oss_2"},
         })
@@ -264,10 +185,8 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         proto = next(row for row in status["types"] if row["key"] == "registration_proto2")
         self.assertEqual(1, proto["queued"])
         self.assertEqual({"global_capacity", "type_capacity", "batch_capacity"}, set(proto["blocked_by"]))
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) FROM {postgres.qualified('operation_execution_requests')}")
-            self.assertEqual(0, cur.fetchone()[0])
-        self.assertEqual("pending", records.get_row(records.JOBS, waiting_id)["status"])
+        self.assertEqual(0, fixture.execution_request_count())
+        self.assertEqual("pending", record_fixtures.snapshot_registration_job( waiting_id)["status"])
         self.policy(GLOBAL_TASK_WORKERS=2, REGISTRATION_PROTO2_WORKERS=2)
         proto = next(row for row in concurrency.get_concurrency_status()["types"] if row["key"] == "registration_proto2")
         self.assertEqual(["batch_capacity"], proto["blocked_by"])
@@ -284,7 +203,7 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         )
         self.assertTrue(admitted.admitted)
         self.contexts.append(admitted.context)
-        waiting_id = records.insert_row(records.JOBS, {
+        waiting_id = record_fixtures.create_registration_job( {
             "status": "pending", "job_type": "registration", "batch_id": "未执行批次", "batch_workers": 1,
             "config_snapshot": {"registration_driver": "protocol_oss_2"},
         })
@@ -294,7 +213,7 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         proto = next(row for row in concurrency.get_concurrency_status()["types"] if row["key"] == "registration_proto2")
         self.assertEqual([], proto["blocked_by"])
         self.policy(GLOBAL_TASK_WORKERS=1, REGISTRATION_PROTO2_WORKERS=1)
-        records.patch_row(records.JOBS, waiting_id, {"status": "cancelled"})
+        record_fixtures.update_registration_job( waiting_id, {"status": "cancelled"})
         proto = next(row for row in concurrency.get_concurrency_status()["types"] if row["key"] == "registration_proto2")
         self.assertEqual(0, proto["queued"])
         self.assertEqual([], proto["blocked_by"])

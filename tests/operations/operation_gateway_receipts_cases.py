@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from core.operations import task_gateway
 from core.storage.operations import store as operation
+from tests.storage_support import operations_gateway_facts as fixture
+from tests.storage_support import operations_retention_facts as retention_fixture
 
 
 class GatewayRemoteReceiptCases:
@@ -132,12 +134,7 @@ class GatewayRemoteReceiptCases:
                         intent.pop("receipt_state", None)
                     else:
                         intent["receipt_state"] = state
-                    with operation._connect() as conn, conn.cursor() as cur:
-                        cur.execute(
-                            f"UPDATE {operation._table('operation_runs')} "
-                            "SET data=jsonb_set(data, '{remote_intent}', %s::jsonb) WHERE id=%s",
-                            (operation._json(intent), run_id),
-                        )
+                    fixture.replace_remote_intent(run_id, intent)
                     with self.assertRaises(ValueError):
                         operation.record_remote_receipt(
                             run_id, outcome="not_submitted",
@@ -173,9 +170,7 @@ class GatewayRemoteReceiptCases:
             run_id, outcome="not_submitted",
             detail={"mutation_submitted": False, "action_dispatched": False}, **fence,
         )
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operation._table('operation_runs')} SET heartbeat_at=now()-interval '1 hour' WHERE id=%s", (run_id,))
-            cur.execute(f"UPDATE {operation._table('account_operation_leases')} SET expires_at=now()-interval '1 minute' WHERE run_id=%s", (run_id,))
+        retention_fixture.orphan_runtime_run(run_id)
         self.assertEqual(1, operation.recover_interrupted_runtime_runs())
         recovered = operation.get_run(run_id)
         self.assertEqual("interrupted", recovered["status"])

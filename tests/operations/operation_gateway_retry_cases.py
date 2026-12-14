@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 from core.operations import task_gateway
 from core.storage.operations import store as operation
+from tests.storage_support import operations_gateway_facts as fixture
 
 
 class GatewayRetryCases:
@@ -86,11 +87,7 @@ class GatewayRetryCases:
             source_system="synthetic_service",
             source_id="stale-active-retry-1",
         )
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {operation._table('operation_tasks')} SET status='failed' WHERE id=%s",
-                (int(task["id"]),),
-            )
+        fixture.stale_task_failed(task["id"])
 
         with self.assertRaisesRegex(ValueError, "任务仍在执行"):
             operation.retry_runtime_task(int(task["id"]), trigger="manual_retry")

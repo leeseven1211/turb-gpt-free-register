@@ -1,7 +1,7 @@
 """依赖调度、取消与终止。"""
 from unittest.mock import patch
 from core import account_task_store, operation_task_store
-from core.storage import postgres as postgres_store
+from tests.storage_support import operations_status_facts as fixture
 from core.storage.operations import runtime as operation_runtime
 from core.operations import concurrency, task_gateway
 from tests.operations.support_operation_store import OperationStoreFixture
@@ -75,12 +75,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         )
         first_claim = operation_task_store.claim_task_dependency(int(stale["id"]))
         self.assertEqual(1, first_claim["attempts"])
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_task_dependencies')} "
-                "SET updated_at=now() - interval '1 hour' WHERE id=%s",
-                (int(stale["id"]),),
-            )
+        fixture.expire_dependency_claim(stale["id"])
         self.assertEqual(1, operation_task_store.recover_stale_task_dependencies())
         ready_again = operation_task_store.list_ready_task_dependencies()
         self.assertEqual(int(stale["id"]), int(ready_again[0]["id"]))

@@ -10,8 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from core.operations import retention
-from core.storage import postgres
-from core.storage.operations import history, store
+from tests.storage_support import operations_status_facts as status_fixture
+from core.storage.operations import history
 from tests.support_pg import PostgresTestCase
 from tests.operations import test_task_center_retention_stream_store as fixtures
 
@@ -220,9 +220,7 @@ class RunLogArchiveStoreTests(PostgresTestCase):
         log = root / 'tasks' / 'task' / 'runs' / '1' / 'run.jsonl'
         log.parent.mkdir(parents=True)
         log.write_bytes('{"message":"完整日志"}\n'.encode('utf-8'))
-        with postgres.connect() as conn:
-            conn.execute(f"UPDATE {postgres.qualified('operation_tasks')} SET source_system='native_operations' WHERE id=%s", (task_id,))
-            conn.execute(f"UPDATE {postgres.qualified('operation_runs')} SET log_file=%s WHERE id=%s", (str(log), run_id))
+        status_fixture.bind_native_run_log(task_id, run_id, log)
         return log
 
     def test_partial_event_pieces_do_not_duplicate_full_log(self):

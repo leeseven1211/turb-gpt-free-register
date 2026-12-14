@@ -4,6 +4,8 @@ from __future__ import annotations
 from unittest.mock import patch
 from core.operations import operation_run_dispatcher, reconciliation, task_gateway
 from core.storage.operations import store as operation
+from tests.storage_support import operations_retention_facts as retention_fixture
+from tests.storage_support import operations_status_facts as status_fixture
 
 
 class GatewayReconciliationCases:
@@ -37,17 +39,7 @@ class GatewayReconciliationCases:
             action="synthetic_token_refresh",
             detail={"http_status": 200},
         )
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {operation._table('operation_runs')} "
-                "SET heartbeat_at=now() - interval '1 hour' WHERE id=%s",
-                (run_id,),
-            )
-            cur.execute(
-                f"UPDATE {operation._table('account_operation_leases')} "
-                "SET expires_at=now() - interval '1 minute' WHERE run_id=%s",
-                (run_id,),
-            )
+        retention_fixture.orphan_runtime_run(run_id)
         self.assertEqual(1, operation.recover_interrupted_runtime_runs())
         recovered = operation.get_run(run_id)
         self.assertEqual("attention_required", recovered["status"])
@@ -190,12 +182,7 @@ class GatewayReconciliationCases:
         )
         run_id = int(task["run"]["id"])
         operation.claim_run(run_id, execution_id="crashed-worker", worker_pid=404)
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {operation._table('operation_runs')} "
-                "SET heartbeat_at=now() - interval '1 hour' WHERE id=%s",
-                (run_id,),
-            )
+        status_fixture.expire_run_heartbeat(run_id)
         self.assertEqual(1, operation.recover_interrupted_runtime_runs())
         self.assertEqual("interrupted", operation.get_run(run_id)["status"])
 
