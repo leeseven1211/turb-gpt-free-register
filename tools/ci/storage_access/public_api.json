@@ -124,6 +124,8 @@
       "queued_changes"
     ],
     "core.storage.accounts.promotion_offers": [
+      "LEGACY_OFFER_CHECKED_FIELD",
+      "LEGACY_OFFER_DURATION_FIELD",
       "offer_key",
       "offer_label"
     ],
@@ -139,10 +141,14 @@
     "core.storage.accounts.query_scope": [
       "resolve_query_scope"
     ],
+    "core.storage.accounts.record_reads": [
+      "get_account"
+    ],
     "core.storage.accounts.registration_provenance": [
       "fill_pending_registration_driver"
     ],
     "core.storage.admin_repository": [
+      "PageRequest",
       "account_query_cache_identity",
       "account_query_count",
       "account_query_facets",
@@ -167,6 +173,9 @@
       "materialize_targets",
       "seed_accounts"
     ],
+    "core.storage.benchmarks.instrumentation": [
+      "query_counter"
+    ],
     "core.storage.benchmarks.isolation": [
       "cleanup_schema",
       "metadata",
@@ -177,6 +186,15 @@
       "analyze",
       "initialize_comparison",
       "seed_accounts"
+    ],
+    "core.storage.benchmarks.performance": [
+      "initialize_legacy",
+      "initialize_operations",
+      "seed_accounts",
+      "seed_history"
+    ],
+    "core.storage.benchmarks.promotion_explain": [
+      "explain_plans"
     ],
     "core.storage.benchmarks.promotion_payload": [
       "OfferDefinition",
@@ -198,6 +216,11 @@
       "old_ids",
       "projection_summary",
       "relation_targets"
+    ],
+    "core.storage.benchmarks.promotion_seed": [
+      "assert_fresh_schema",
+      "projection_sizes",
+      "seed_accounts"
     ],
     "core.storage.benchmarks.task_center_api": [
       "seed_events",
@@ -228,6 +251,10 @@
       "scan_lock",
       "status_facts",
       "upload_runs"
+    ],
+    "core.storage.c2a_work": [
+      "RepairSubmissionWork",
+      "repair_submission_scope"
     ],
     "core.storage.codex": [
       "account_is_deactivated",
@@ -381,6 +408,10 @@
       "finish_event",
       "state_counts"
     ],
+    "core.storage.email.errors": [
+      "is_database_error",
+      "is_storage_unavailable"
+    ],
     "core.storage.email.generation_work": [
       "generation_scope"
     ],
@@ -392,6 +423,9 @@
     "core.storage.email.inventory_work": [
       "InventoryWork",
       "inventory_scope"
+    ],
+    "core.storage.email.local_import_bindings": [
+      "restore_import_handoff"
     ],
     "core.storage.email.local_imports": [
       "butler_email_secret",
@@ -410,6 +444,9 @@
       "sources",
       "summary",
       "validate_source"
+    ],
+    "core.storage.email.provider_inventory": [
+      "contains_domain_email"
     ],
     "core.storage.email.provider_orders": [
       "find_source",
@@ -448,12 +485,18 @@
       "domain_identity",
       "require_ready"
     ],
+    "core.storage.maintenance.butler_owner": [
+      "bind_source_owner"
+    ],
     "core.storage.maintenance.butler_read_bindings": [
       "binding_snapshot"
     ],
     "core.storage.maintenance.butler_source": [
       "ReconcileError",
       "fact_snapshot"
+    ],
+    "core.storage.maintenance.conninfo": [
+      "parse_parameters"
     ],
     "core.storage.maintenance.email_inventory_indexes": [
       "IndexPreparationError",
@@ -496,6 +539,10 @@
       "prepare_rows",
       "verify_collection"
     ],
+    "core.storage.migrations.legacy_device_payload": [
+      "manifest_contract",
+      "source_time"
+    ],
     "core.storage.migrations.legacy_device_profiles": [
       "apply_candidates",
       "scan_manifest",
@@ -509,6 +556,9 @@
     ],
     "core.storage.migrations.operation_diagnostics": [
       "migrate"
+    ],
+    "core.storage.migrations.registration_attempts": [
+      "database_configured"
     ],
     "core.storage.migrations.runtime_configuration": [
       "persist"
@@ -526,6 +576,11 @@
     ],
     "core.storage.native_delivery": [
       "read_accounts"
+    ],
+    "core.storage.native_webui": [
+      "ReadError",
+      "fetch_accounts",
+      "token_for"
     ],
     "core.storage.operations.account_stage_work": [
       "account_stage_work"
@@ -552,6 +607,7 @@
       "create_selection",
       "expire_selections",
       "fail_round",
+      "fail_selection",
       "find_selection_request",
       "freeze_round",
       "get_batch",
@@ -568,8 +624,10 @@
       "prepare_targets",
       "process_batch",
       "project_pending",
+      "renew_work",
       "request_control",
       "reset_ready",
+      "settle_control",
       "submit_targets"
     ],
     "core.storage.operations.bulk_common": [
@@ -580,17 +638,23 @@
     ],
     "core.storage.operations.bulk_execution": [
       "managed_retry_target",
+      "read_handoffs_pending_repair",
       "schema_initialized"
     ],
     "core.storage.operations.bulk_execution_work": [
       "BulkExecutionWork",
       "execution_work"
     ],
+    "core.storage.operations.bulk_fact_work": [
+      "BulkFactWork",
+      "bulk_fact_work"
+    ],
     "core.storage.operations.bulk_facts": [
       "request_cancel_runs_many"
     ],
     "core.storage.operations.bulk_mutations": [
       "create_inline_retry_command",
+      "execute_chunk",
       "find_command_by_request_key_hash",
       "finish_inline_task_retry",
       "get_command",
@@ -609,6 +673,12 @@
     ],
     "core.storage.operations.bulk_schema": [
       "init"
+    ],
+    "core.storage.operations.bulk_selection_freeze": [
+      "freeze_account_selection"
+    ],
+    "core.storage.operations.bulk_selection_sources": [
+      "validate_result_filter"
     ],
     "core.storage.operations.bulk_selections": [
       "create_selection",
@@ -673,6 +743,16 @@
       "execution_database",
       "execution_schema",
       "retention_domain"
+    ],
+    "core.storage.operations.legacy_account_intents": [
+      "account_is_deactivated",
+      "backfill_account_registration_proxy_context",
+      "backfill_account_registration_proxy_context_page",
+      "get_account",
+      "get_job",
+      "recover_interrupted_live_checks",
+      "recover_interrupted_plan_checks",
+      "recover_interrupted_registration_jobs"
     ],
     "core.storage.operations.legacy_task_store": [
       "append_event",
@@ -767,6 +847,9 @@
       "retry_runtime_task",
       "terminate_run"
     ],
+    "core.storage.operations.runtime_dispatch": [
+      "get_run"
+    ],
     "core.storage.operations.sales_queries": [
       "list_sales_job_rows"
     ],
@@ -785,6 +868,7 @@
       "submit_intent"
     ],
     "core.storage.operations.settlement_run_log": [
+      "TEAM_LOG_CURSOR",
       "append_log_once",
       "capture_team_log"
     ],
@@ -838,6 +922,18 @@
       "read_original",
       "retry_original_release"
     ],
+    "core.storage.proxy.lease_correlation": [
+      "close_browser_relay",
+      "correlate"
+    ],
+    "core.storage.proxy.lease_facets": [
+      "clear_filter_values_cache",
+      "distinct_filter_values"
+    ],
+    "core.storage.proxy.lease_listing": [
+      "count_leases",
+      "list_page_with_total"
+    ],
     "core.storage.proxy.leases": [
       "DuplicateProxyLeaseError",
       "ProxyReuseLimitError",
@@ -856,6 +952,7 @@
       "reserve_pending"
     ],
     "core.storage.proxy.pool": [
+      "LIVE",
       "availability",
       "claim",
       "counts",
@@ -871,10 +968,14 @@
     "core.storage.proxy.settlement_reads": [
       "original_lease"
     ],
+    "core.storage.query_support": [
+      "PageRequest"
+    ],
     "core.storage.readiness": [
       "probe"
     ],
     "core.storage.registration": [
+      "ACTIVE_RUN_STATUSES",
       "advance_checkpoint",
       "authorize_route_resume",
       "backfill",
@@ -947,9 +1048,18 @@
       "candidate_read_scope",
       "reconcile_candidate"
     ],
+    "core.storage.registration.debug_metadata": [
+      "patch_job"
+    ],
     "core.storage.registration.dispatch_reads": [
       "auto_retry_candidates",
       "pending_jobs"
+    ],
+    "core.storage.registration.job_commands": [
+      "link_account_setup_task",
+      "mark_dispatch_ready",
+      "record_auto_retry_failure",
+      "record_auto_retry_result"
     ],
     "core.storage.registration.job_reads": [
       "list_jobs_for_stop"
@@ -1048,8 +1158,13 @@
     "core.storage.sales.sources": [
       "get_source",
       "has_source_items",
+      "init",
       "list_sources",
       "save_source"
+    ],
+    "core.storage.sales.work_unit": [
+      "SalesWork",
+      "sales_scope"
     ],
     "core.storage.scheduler_state": [
       "last_run_at",
@@ -1076,6 +1191,12 @@
       "requeue_generation",
       "save_repair"
     ],
+    "core.storage.sub2api_import": [
+      "AccountImportWork",
+      "account_import_scope",
+      "patch_codex_status",
+      "prepare_identity"
+    ],
     "core.storage.sub2api_monitor": [
       "accounts",
       "enqueue_due_many",
@@ -1096,6 +1217,12 @@
       "normalized_email",
       "repair_owners",
       "source_credential"
+    ],
+    "core.storage.sub2api_work": [
+      "Sub2ApiWork",
+      "credential_reference",
+      "monitor_scope",
+      "upload_scope"
     ],
     "core.storage.task_queries": [
       "TaskSchemaUnavailable",
@@ -1171,92 +1298,6 @@
     ],
     "core.storage.teams.work_unit": [
       "unit"
-    ],
-    "core.storage.operations.bulk_fact_work": [
-      "bulk_fact_work"
-    ],
-    "core.storage.operations.bulk_selection_sources": [
-      "validate_result_filter"
-    ],
-    "core.storage.operations.bulk_selection_freeze": [
-      "freeze_account_selection"
-    ],
-    "core.storage.email.local_import_bindings": [
-      "restore_import_handoff"
-    ],
-    "core.storage.email.errors": [
-      "is_database_error",
-      "is_storage_unavailable"
-    ],
-    "core.storage.email.provider_inventory": [
-      "contains_domain_email"
-    ],
-    "core.storage.c2a_work": [
-      "repair_submission_scope"
-    ],
-    "core.storage.sub2api_work": [
-      "credential_reference",
-      "monitor_scope",
-      "upload_scope"
-    ],
-    "core.storage.sub2api_import": [
-      "account_import_scope",
-      "patch_codex_status",
-      "prepare_identity"
-    ],
-    "core.storage.operations.legacy_account_intents": [
-      "account_is_deactivated",
-      "backfill_account_registration_proxy_context",
-      "backfill_account_registration_proxy_context_page",
-      "get_account",
-      "get_job",
-      "recover_interrupted_live_checks",
-      "recover_interrupted_plan_checks",
-      "recover_interrupted_registration_jobs"
-    ],
-    "core.storage.registration.job_commands": [
-      "link_account_setup_task",
-      "mark_dispatch_ready",
-      "record_auto_retry_failure",
-      "record_auto_retry_result"
-    ],
-    "core.storage.registration.debug_metadata": [
-      "patch_job"
-    ],
-    "core.storage.sales.work_unit": [
-      "sales_scope"
-    ],
-    "core.storage.native_webui": [
-      "ReadError",
-      "fetch_accounts",
-      "token_for"
-    ],
-    "core.storage.benchmarks.performance": [
-      "seed_history"
-    ],
-    "core.storage.benchmarks.instrumentation": [
-      "query_counter"
-    ],
-    "core.storage.benchmarks.promotion_explain": [
-      "explain_plans"
-    ],
-    "core.storage.benchmarks.promotion_seed": [
-      "assert_fresh_schema",
-      "projection_sizes",
-      "seed_accounts"
-    ],
-    "core.storage.maintenance.butler_owner": [
-      "bind_source_owner"
-    ],
-    "core.storage.migrations.legacy_device_payload": [
-      "manifest_contract",
-      "source_time"
-    ],
-    "core.storage.migrations.registration_attempts": [
-      "database_configured"
-    ],
-    "core.storage.maintenance.conninfo": [
-      "parse_parameters"
     ]
   }
 }
