@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 
 from core.storage.operations import common, bulk_mutations as commands
-from core.storage.operations.submission import SubmissionWork
+from core.storage.operations.submission import submit_operation
 
 
 class MutationSubmission:
@@ -29,7 +29,7 @@ class MutationSubmission:
         return bulk_terminate.freeze(command_id, targets, conn=self.__connection)
 
     def submit_operation(self, **kwargs):
-        return SubmissionWork(self.__connection).submit_operation(**kwargs)
+        return submit_operation(conn=self.__connection, **kwargs)
 
 
 class BulkChunk:

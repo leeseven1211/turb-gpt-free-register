@@ -53,4 +53,9 @@ def submission_scope():
 
 
 def submit_operation(*, conn, **kwargs):
-    return submission_work(conn).submit_operation(**kwargs)
+    work = submission_work(conn)
+    try:
+        return work.submit_operation(**kwargs)
+    finally:
+        if work is not conn:
+            work._invalidate()
