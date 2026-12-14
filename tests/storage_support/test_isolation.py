@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.storage_support import isolation
+from tools.isolated_env_keys import TestEnvironmentError
 
 
 @pytest.mark.parametrize("database_url,schema", [
@@ -16,7 +17,7 @@ def test_invalid_fixture_target_never_borrows_connection(database_url, schema):
     with patch.object(isolation.postgres, "database_url", return_value=database_url), \
             patch.object(isolation.postgres, "schema_name", return_value=schema), \
             patch.object(isolation.postgres, "connect") as connect:
-        with pytest.raises(Exception):
+        with pytest.raises(TestEnvironmentError):
             isolation.truncate_schema(schema)
         connect.assert_not_called()
 
