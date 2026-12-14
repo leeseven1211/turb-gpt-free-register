@@ -61,10 +61,10 @@ def _add_historical_item(key, email, candidates, unavailable, shop, product, lin
     (source_id, account_id), account = next(iter(matches.items()))
     jobs.lock(conn, "source-settings")
     service._source_record(source_id, conn=conn)
-    item = store.add_item(
-        source_id=source_id, account_id=account_id, email=account["email"], plan=account.get("plan", ""), conn=conn,
+    item = conn.add_item(
+        source_id=source_id, account_id=account_id, email=account["email"], plan=account.get("plan", ""),
     )
-    existing = store.get_item(item["id"], private=True, conn=conn, for_update=True)
+    existing = conn.get_item(item["id"], private=True, for_update=True)
     store.require_unreleased(existing)
     if existing["fingerprint"]:
         if existing["fingerprint"] != key:
@@ -72,11 +72,11 @@ def _add_historical_item(key, email, candidates, unavailable, shop, product, lin
         if (existing["shop_id"], existing["product_id"]) != (shop["id"], product["id"]):
             raise SalesError("listing_target_immutable", "历史库存与账号已有上架目标冲突", 409)
         return existing
-    store.freeze_listing(
+    conn.freeze_listing(
         item["id"], shop_id=shop["id"], product_id=product["id"], fingerprint=key,
-        delivery_ciphertext=service._encrypt(line), historical=True, conn=conn,
+        delivery_ciphertext=service._encrypt(line), historical=True,
     )
-    return store.get_item(item["id"], private=True, conn=conn)
+    return conn.get_item(item["id"], private=True)
 
 
 def _existing_mapping(shop, product, key, inventory_id, known_by_fingerprint, known_by_inventory):
@@ -223,5 +223,5 @@ def synchronize(shop_id):
             updates.update(error_code=errors[0]["error_code"], error_message=errors[0]["message"])
         else:
             updates["last_synced_at"] = datetime.now(timezone.utc)
-        store.patch_shop(shop_id, updates, conn=conn)
+        conn.patch_shop(shop_id, updates)
     return service._summary(results, product_count=len(products), order_count=len({order["order_ref"] for order in orders}))

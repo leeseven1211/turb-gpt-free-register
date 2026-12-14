@@ -9,7 +9,7 @@ from core.operations import task_gateway
 from core.operations.diagnostics.adapters import commerce
 from core.operations.phase_reporting import report_phase
 from core.runtime.periodic import PeriodicThread, execution_allowed
-from core.storage import records
+from core.storage.sales.work_unit import sales_scope
 from core.storage.operations import store as operations
 
 from . import jobs, service, store
@@ -40,10 +40,10 @@ def _set_listing_paused(payload, *, paused, conn):
     before, after = ("pending", "paused") if paused else ("paused", "pending")
     event = "listing_paused" if paused else "listing_resumed"
     for item_id in sorted(jobs.item_ids(payload)):
-        item = store.get_item(item_id, private=True, conn=conn, for_update=True)
+        item = conn.get_item(item_id, private=True, for_update=True)
         if (item and item["sync_status"] == before and item["shop_id"] == shop["id"]
                 and item["product_id"] == payload["product_id"] and item["fingerprint"]):
-            store.patch_item(item_id, {"sync_status": after}, event=event, conn=conn)
+            conn.patch_item(item_id, {"sync_status": after}, event=event)
 
 
 def _retry(task):
@@ -52,8 +52,8 @@ def _retry(task):
         _check_payload_owner(payload)
         if payload.get("action") != "list":
             return task_gateway.default_operation_retry(task)
-        with records.transaction() as conn:
-            run = operations.retry_runtime_task(task["id"], conn=conn)
+        with sales_scope() as conn:
+            run = conn.retry_runtime_task(task["id"])
             _set_listing_paused(payload, paused=False, conn=conn)
     except SalesError as error:
         return {"accepted": False, "error_code": error.code, "error": str(error)}
@@ -75,10 +75,10 @@ def _stop(task, *, force=False):
         if active is None:
             return {"ok": True, "running": False, "state": "empty", "message": "任务没有活跃执行"}
         run_id = active["id"]
-        with records.transaction() as conn:
-            run = operations.request_run_cancel(
+        with sales_scope() as conn:
+            run = conn.request_run_cancel(
                 run_id, reason="用户暂停销售上架",
-                expected_status=task.get("_expected_run_status") or active["status"], conn=conn,
+                expected_status=task.get("_expected_run_status") or active["status"],
             )
             if run.get("cancel_skipped"):
                 return {"ok": False, "state": run["status"], "message": run["message"]}
@@ -204,104 +204,6 @@ def _stage(payload):
     return "sales_archive" if payload.get("archive_only") else "sales_sync"
 
 
-def _lock_owned_shops(shop_ids, owner_id, *, conn):
-    owned = {}
-    for shop_id in sorted({shop_id for shop_id in shop_ids if shop_id is not None}):
-        jobs.lock(conn, f"shop:{shop_id}")
-        shop = store.get_shop(shop_id, conn=conn)
-        if shop and shop["owner_id"] == owner_id:
-            owned[shop_id] = shop
-    return owned
-
-
-def enqueue_recoveries():
-    owner_id = service.require_executor()
-    operations.init()
-    listing = store.list_listing_pending(limit=_RECOVERY_BATCH_SIZE, owner_id=owner_id)
-    archives = store.list_archive_pending(limit=_RECOVERY_BATCH_SIZE, owner_id=owner_id)
-    if not listing and not archives:
-        return 0
-    count = 0
-    with records.transaction() as conn:
-        jobs.lock(conn, f"producer:{owner_id}")
-        owned = _lock_owned_shops([item["shop_id"] for item in listing + archives], owner_id, conn=conn)
-        active = jobs.active_payloads(conn=conn)
-        active_listing = {item_id for row in active if row.get("action") == "list" for item_id in jobs.item_ids(row)}
-        active_archives = {item_id for row in active if row.get("archive_only") for item_id in jobs.item_ids(row)}
-        listing_groups = defaultdict(list)
-        archive_groups = defaultdict(list)
-        for item in listing:
-            if item["shop_id"] in owned and item["id"] not in active_listing:
-                listing_groups[item["shop_id"], item["product_id"]].append(item)
-        for item in archives:
-            if ((item["shop_id"] is None or item["shop_id"] in owned)
-                    and item["id"] not in active_archives and item["id"] not in active_listing):
-                archive_groups[item["shop_id"]].append(item)
-
-        for (shop_id, product_id), items in listing_groups.items():
-            ready = _recoverable_items(items, conn=conn, field="sync_status", expected="pending")
-            if not ready:
-                continue
-            jobs.submit({"action": "list", "shop_id": shop_id, "product_id": product_id,
-                         "item_chunks": jobs.chunks(ready)}, trigger="sales_recovery", conn=conn)
-            count += 1
-        for shop_id, items in archive_groups.items():
-            ready = _recoverable_items(items, conn=conn, field="archive_pending", expected=True)
-            if not ready:
-                continue
-            jobs.submit({"action": "sync", "archive_only": True, "shop_id": shop_id,
-                         "owner_id": owner_id, "item_chunks": jobs.chunks(ready)},
-                        trigger="sales_recovery", conn=conn)
-            count += 1
-    if count:
-        task_gateway.notify_dispatch()
-    return count
-
-
-def _recoverable_items(items, *, conn, field, expected):
-    now = datetime.now(timezone.utc)
-    targets = {item["id"]: (item["shop_id"], item["product_id"]) for item in items}
-    ready = []
-    for current in store.get_items(list(targets), conn=conn):
-        if current[field] != expected or (current["shop_id"], current["product_id"]) != targets[current["id"]]:
-            continue
-        if current["error_code"] and (now - datetime.fromisoformat(current["updated_at"])).total_seconds() < _RECOVERY_RETRY_SECONDS:
-            continue
-        ready.append(current["id"])
-    return ready
-
-
-def _due(shop, now, last_submitted):
-    synced = shop["last_synced_at"]
-    last_success = datetime.fromisoformat(synced).timestamp() if synced else 0
-    return (now - max(last_success, last_submitted.get(shop["id"], 0))) >= shop["sync_interval"]
-
-
-def _enqueue_periodic_syncs(last_submitted):
-    owner = service.require_executor()
-    now = datetime.now(timezone.utc).timestamp()
-    candidates = [shop["id"] for shop in store.list_shops()
-                  if shop["owner_id"] == owner and shop["enabled"] and _due(shop, now, last_submitted)]
-    if not candidates:
-        return
-    operations.init()
-    with records.transaction() as conn:
-        jobs.lock(conn, f"producer:{owner}")
-        owned = _lock_owned_shops(candidates, owner, conn=conn)
-        active = {
-            payload.get("shop_id") for payload in jobs.active_payloads(conn=conn)
-            if payload.get("action") == "sync" and not payload.get("archive_only")
-        }
-        submitted = []
-        for shop_id, shop in owned.items():
-            if shop_id not in active and shop["enabled"] and _due(shop, now, last_submitted):
-                jobs.submit({"action": "sync", "shop_id": shop_id}, trigger="scheduled", conn=conn)
-                submitted.append(shop_id)
-    if submitted:
-        last_submitted.update((shop_id, now) for shop_id in submitted)
-        task_gateway.notify_dispatch()
-
-
 def _periodic_loop():
     last_submitted = {}
     while not _PRODUCER.stop_event.is_set():
@@ -333,3 +235,11 @@ def stop_periodic_sync(timeout=2.0):
 
 def periodic_sync_status():
     return _PRODUCER.status(enabled=bool(service.executor_id()))
+
+from .runtime_producer import (
+    _lock_owned_shops as _lock_owned_shops,
+    enqueue_recoveries as enqueue_recoveries,
+    _recoverable_items as _recoverable_items,
+    _due as _due,
+    _enqueue_periodic_syncs as _enqueue_periodic_syncs,
+)

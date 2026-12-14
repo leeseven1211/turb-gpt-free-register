@@ -11,9 +11,8 @@ from uuid import uuid4
 from core.operations import task_gateway
 from core.operations.diagnostics.adapters import commerce
 from core.operations.runtime import OperationCancelled
-from core.storage import records
+from core.storage.sales.work_unit import sales_scope
 from core.storage.operations import sales_queries
-from core.storage.operations import store as operations
 
 from .errors import SalesError
 
@@ -60,12 +59,12 @@ def request_id(key):
 
 
 def lock(conn, key):
-    sales_queries.lock_sales_request(conn, key)
+    conn.lock_request(key)
 
 
 def receipt(source_id, intent, *, conn):
     """读取原请求回执，在事务内拒绝同键不同目标。"""
-    prior = sales_queries.read_sales_request(SOURCE_SYSTEM, source_id, conn=conn)
+    prior = conn.read_request(SOURCE_SYSTEM, source_id)
     if prior is None:
         return None
     if (prior["data"] or {}).get("intent_digest") != intent:
@@ -79,17 +78,14 @@ def receipt(source_id, intent, *, conn):
 
 
 def submit(payload, *, conn, source_id=None, trigger="manual"):
-    result = task_gateway.submit_durable_operation(
-        task_type=TASK_TYPE, account_id=None, email="", trigger=trigger,
-        source_id=source_id, resource_family=TASK_TYPE, data=payload, conn=conn, dispatch=False,
-    )
+    result = conn.submit_sync(payload, source_id=source_id, trigger=trigger)
     if not result.get("accepted") or not result.get("task_id") or not result.get("run_id"):
         raise SalesError("sales_task_submission_failed", "销售任务入队失败，请重试", 503)
     return {key: result[key] for key in ("accepted", "task_id", "run_id", "status", "reused")}
 
 
 def active_payloads(*, conn):
-    return sales_queries.active_sales_payloads(TASK_TYPE, SOURCE_SYSTEM, conn=conn)
+    return conn.active_payloads(TASK_TYPE, SOURCE_SYSTEM)
 
 
 def pack_result(result):
@@ -174,14 +170,11 @@ def transaction():
     """执行中的写入持有 Run 行锁。账号为空的销售任务无需账号租约。"""
     context = _EXECUTION.get()
     checkpoint()
-    with records.transaction() as conn:
+    with sales_scope() as work:
         if context is not None:
-            with conn.cursor() as cur:
-                run = operations._remote_checkpoint_fence(
-                    cur, context.run_id, execution_id=context.execution_id, lease_token=None, require_lease=False,
-                )
-                if run.get("cancel_requested_at") or run["status"] == "cancelling":
-                    raise OperationCancelled("销售任务已收到取消请求")
-                if run["status"] != "running" or run["task_id"] != context.task_id:
-                    raise PermissionError("销售任务已失去执行权")
-        yield conn
+            run = work.checkpoint_execution(run_id=context.run_id, execution_id=context.execution_id)
+            if run.get("cancel_requested_at") or run["status"] == "cancelling":
+                raise OperationCancelled("销售任务已收到取消请求")
+            if run["status"] != "running" or run["task_id"] != context.task_id:
+                raise PermissionError("销售任务已失去执行权")
+        yield work

@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from core.sales import jobs, matching, service, store
 from core.sales.errors import SalesError
-from core.storage import records
+from core.storage.sales.work_unit import sales_scope
 
 
 def _manifest(value):
@@ -93,17 +93,17 @@ def reconcile(manifest, *, apply=False):
         "retain": service._product(shop["id"], manifest["retain_product_id"]),
         "remove": service._product(shop["id"], manifest["remove_product_id"]),
     }
-    with records.transaction() as conn:
+    with sales_scope() as conn:
         service._same_shop(shop, conn=conn)
         if any(payload.get("shop_id") == shop["id"] for payload in jobs.active_payloads(conn=conn)):
             raise SalesError("sales_release_busy", "店铺仍有活动销售任务，请待任务结束后重试", 409)
         for product in products.values():
             service._same_product(shop, product, conn=conn)
-        items = {move["item_id"]: store.get_item(move["item_id"], private=True, conn=conn, for_update=True)
+        items = {move["item_id"]: conn.get_item(move["item_id"], private=True, for_update=True)
                  for move in sorted(manifest["moves"], key=lambda move: move["item_id"])}
         expected_owners = {move[field]: move["item_id"] for move in manifest["moves"]
                            for field in ("from_inventory_id", "to_inventory_id")}
-        mapped = store.find_inventory_items(shop["id"], inventory_ids=list(expected_owners), conn=conn)
+        mapped = conn.find_inventory_items(shop["id"], inventory_ids=list(expected_owners))
         if any(row["id"] != expected_owners[row["external_inventory_id"]] for row in mapped):
             raise SalesError("external_inventory_conflict", "清单库存已关联其他销售条目", 409)
         for item in items.values():
@@ -152,11 +152,11 @@ def reconcile(manifest, *, apply=False):
             raise SalesError("listing_inventory_unconfirmed", "回读尚未确认旧库存撤回", 409)
         for move in manifest["moves"]:
             item = items[move["item_id"]]
-            store.reconcile_inventory_target(
+            conn.reconcile_inventory_target(
                 item["id"], expected_product_id=products["remove"]["id"],
                 expected_inventory_id=move["from_inventory_id"], expected_fingerprint=item["fingerprint"],
                 product_id=products["retain"]["id"], external_inventory_id=move["to_inventory_id"],
-                binding=service.binding(shop, products["retain"]), conn=conn,
+                binding=service.binding(shop, products["retain"]),
             )
         result["available_after"] = {
             key: sum(row["status"] == "available" for row in rows) for key, rows in inventory.items()
