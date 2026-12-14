@@ -41,4 +41,4 @@ def link_batch_item(connection, *, batch_id, task_id, run_id):
     from sqlalchemy import insert
     from core.storage.orm.operation_runtime_entities import OperationBatchItem
     with operation_session(connection) as session:
-        session.execute(insert(OperationBatchItem).values(batch_id=batch_id, task_id=task_id, run_id=run_id, ordinal=1))
+        session.execute(insert(OperationBatchItem).values(batch_id=batch_id, task_id=task_id, run_id=run_id, ordinal=2))
