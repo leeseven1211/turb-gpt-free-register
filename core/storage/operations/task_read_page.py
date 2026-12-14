@@ -4,6 +4,10 @@ from __future__ import annotations
 from core.operations.presentation import public_result_status
 from core.storage.operations import common as _common
 from core.storage.operations.diagnostic_reads import apply_read_state
+from sqlalchemy import bindparam, func, select
+from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.operation_entities import OperationEvent as Event, OperationRun as Run
+from core.storage.orm.operation_commands import rows
 
 
 def _project_page(cur, raw_page_rows, *, public_status, run_count, unified_filtered_facets):
@@ -41,9 +45,10 @@ def _project_page(cur, raw_page_rows, *, public_status, run_count, unified_filte
         items.append(item)
     if items and not run_count and not unified_filtered_facets:
         # 显示次数只需当前页；不为50条响应聚合所有历史Run。
-        cur.execute(f"SELECT task_id,COUNT(*) AS n FROM {_common._table('operation_runs')} "
-                    "WHERE task_id=ANY(%s) GROUP BY task_id", ([int(item["id"]) for item in items],))
-        page_run_counts = {int(row["task_id"]): int(row["n"]) for row in cur.fetchall()}
+        selected = rows(cur.connection, select(Run.task_id, func.count().label("n")).where(
+            Run.task_id.in_([int(item["id"]) for item in items]),
+        ).group_by(Run.task_id))
+        page_run_counts = {int(row["task_id"]): int(row["n"]) for row in selected}
         for item in items:
             item["run_count"] = page_run_counts.get(int(item["id"]), 0)
     return items
@@ -69,21 +74,15 @@ def _attach_plan_failure_summaries(items: list[dict], *, conn, run_rows: bool = 
         return
     with conn.cursor() as cur:
         # 正式回执和旧 warning 分别取最后一条，成功回执也必须读取，避免复现已恢复的旧错误。
-        cur.execute(
-            f"""
-            SELECT DISTINCT ON (run_id, detail->>'country', event_type)
-                   id, run_id, stage, event_type, detail, created_at
-            FROM {_common._table('operation_events')}
-            WHERE run_id=ANY(%s) AND stage IN ('plan_check', 'plan_check_result')
-              AND event_type IN ('promotion.query.recorded', 'note.warning')
-              AND detail->'ok' IN ('true'::jsonb, 'false'::jsonb)
-              AND detail->>'country' IS NOT NULL
-            ORDER BY run_id, detail->>'country', event_type, created_at DESC, id DESC
-            """,
-            (list(by_run),),
-        )
+        country = Event.detail["country"].astext
+        selected = rows(conn, select(Event.id, Event.run_id, Event.stage, Event.event_type, Event.detail, Event.created_at).where(
+            Event.run_id.in_(list(by_run)), Event.stage.in_(("plan_check", "plan_check_result")),
+            Event.event_type.in_(("promotion.query.recorded", "note.warning")),
+            Event.detail["ok"].in_((bindparam("ok_true", True, type_=JSONB), bindparam("ok_false", False, type_=JSONB))),
+            country.is_not(None),
+        ).distinct(Event.run_id, country, Event.event_type).order_by(Event.run_id, country, Event.event_type, Event.created_at.desc(), Event.id.desc()))
         events_by_run: dict[int, list[dict]] = {}
-        for row in cur.fetchall():
+        for row in selected:
             event = _common._row(dict(row)) or {}
             events_by_run.setdefault(int(event["run_id"]), []).append(event)
     for run_id, events in events_by_run.items():

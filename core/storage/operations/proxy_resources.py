@@ -10,6 +10,11 @@ from collections.abc import Mapping
 from datetime import datetime
 
 from core.storage.operations import common as _common
+from sqlalchemy import bindparam, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.operation_runtime_entities import OperationResource
+from core.storage.orm.operation_commands import first
+from core.storage.orm.record_entities import record_model
 
 
 _BINDING_FIELDS = frozenset({
@@ -75,11 +80,15 @@ def reconcile_proxy_resource(cur, *, resource, binding, origin, domain) -> bool:
     owner = origin.get("owner")
     if not isinstance(owner, Mapping) or not _original_process_exited(owner):
         return False
-    cur.execute(f'''SELECT lease_id,provider,state,acquired_at,expires_at,
-            operation_task_id,operation_run_id,data
-        FROM {_common._quote(domain.permit_schema)}."proxy_leases"
-        WHERE lease_id=%s FOR SHARE''', (binding["lease_id"],))
-    child = cur.fetchone()
+    from core.storage import records
+    from core.storage.orm.session import orm_session
+    _common._quote(domain.permit_schema)
+    lease = record_model(records.PROXY_LEASES)
+    with orm_session(cur.connection) as session:
+        session.bind.execution_options(schema_translate_map={"turb": domain.permit_schema})
+        child = session.execute(select(lease.lease_id, lease.provider, lease.state, lease.acquired_at, lease.expires_at,
+            lease.operation_task_id, lease.operation_run_id, lease.data).where(lease.lease_id == binding["lease_id"]
+            ).with_for_update(read=True)).mappings().first()
     if not child:
         return False
     child_data = _common._decode(child.get("data")) or {}
@@ -101,16 +110,13 @@ def reconcile_proxy_resource(cur, *, resource, binding, origin, domain) -> bool:
         evidence = "exact_child_expired"
     else:
         return False
-    cur.execute(f'''UPDATE {_common._table('operation_resources')}
-        SET state='released',released_at=now(),
-            detail=detail || %s::jsonb
-        WHERE id=%s AND run_id=%s AND resource_uuid=%s AND external_id=%s
-          AND resource_type='proxy_lease' AND provider=%s
-          AND state IN ('acquired','reconciliation_required')
-          AND detail->>'execution_id'=%s AND detail->'proxy_pool_child'=%s::jsonb
-        RETURNING id''',
-        (_common._json({"proxy_child_release_evidence": evidence}),
-         int(resource["id"]), binding["run_id"], str(resource["resource_uuid"]),
-         str(resource.get("external_id") or ""), str(binding["provider"]),
-         str(binding["execution_id"]), _common._json(dict(binding))))
-    return cur.fetchone() is not None
+    statement = update(OperationResource).values(
+        state="released", released_at=func.now(),
+        detail=OperationResource.detail.op("||")({"proxy_child_release_evidence": evidence}),
+    ).where(OperationResource.id == int(resource["id"]), OperationResource.run_id == binding["run_id"],
+        OperationResource.resource_uuid == str(resource["resource_uuid"]), OperationResource.external_id == str(resource.get("external_id") or ""),
+        OperationResource.resource_type == "proxy_lease", OperationResource.provider == str(binding["provider"]),
+        OperationResource.state.in_(("acquired", "reconciliation_required")),
+        OperationResource.detail["execution_id"].astext == str(binding["execution_id"]),
+        OperationResource.detail["proxy_pool_child"] == bindparam("proxy_binding", _common._decode(_common._json(dict(binding))), type_=JSONB)).returning(OperationResource.id)
+    return first(cur.connection, statement) is not None

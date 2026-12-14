@@ -5,65 +5,67 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres, records
 from core.storage.operations import store
+from sqlalchemy import Text, cast, func, literal, or_, select
+from core.storage.orm.operation_bulk_models import OperationBatchControl as BatchControl, OperationRunLink as RunLink, OperationTargetRound as TargetRound
+from core.storage.orm.operation_commands import first, jsonb_object, rows as entity_rows
+from core.storage.orm.operation_entities import OperationBatch, OperationRun, OperationTask
+from core.storage.orm.operation_runtime_entities import OperationDependency
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import row_session
 
 
 def operation_batch_worker_limit(conn, batch_id: int) -> int | None:
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT data->>'workers' FROM {store._table('operation_batches')} WHERE id=%s", (batch_id,))
-        row = cur.fetchone()
-        return int(row[0]) if row and row[0] else None
+    row = first(conn, select(OperationBatch.data["workers"].astext.label("workers")).where(OperationBatch.id == batch_id))
+    return int(row["workers"]) if row and row["workers"] else None
 
 
 def read_managed_batch_limit(conn, run_id: int) -> dict | None:
-    with conn.cursor() as cur:
-        cur.execute(f"""SELECT c.batch_id,c.desired_workers FROM {store._table('operation_batch_controls')} c
-            JOIN {store._table('operation_batch_target_rounds')} tr ON tr.batch_id=c.batch_id
-            JOIN {store._table('operation_batch_run_links')} l ON l.target_round_id=tr.id
-            WHERE l.run_id=%s AND l.relation IN ('owned_root','owned_child','owned_continuation')""", (run_id,))
-        return cur.fetchone()
+    return first(conn, select(BatchControl.batch_id, BatchControl.desired_workers).join(
+        TargetRound, TargetRound.batch_id == BatchControl.batch_id,
+    ).join(RunLink, RunLink.target_round_id == TargetRound.id).where(
+        RunLink.run_id == run_id, RunLink.relation.in_(("owned_root", "owned_child", "owned_continuation")),
+    ))
 
 
 def read_managed_batch_limits(conn, managed_ids: list[int]) -> dict[int, dict]:
-    with conn.cursor() as cur:
-        cur.execute(f"""SELECT l.run_id,c.batch_id,c.desired_workers
-            FROM {store._table('operation_batch_run_links')} l
-            JOIN {store._table('operation_batch_target_rounds')} tr ON tr.id=l.target_round_id
-            JOIN {store._table('operation_batch_controls')} c ON c.batch_id=tr.batch_id
-            WHERE l.run_id=ANY(%s) AND l.relation IN ('owned_root','owned_child','owned_continuation')""", (managed_ids,))
-        return {int(row["run_id"]): row for row in cur.fetchall()}
+    selected = entity_rows(conn, select(RunLink.run_id, BatchControl.batch_id, BatchControl.desired_workers).join(
+        TargetRound, TargetRound.id == RunLink.target_round_id,
+    ).join(BatchControl, BatchControl.batch_id == TargetRound.batch_id).where(
+        RunLink.run_id.in_(managed_ids), RunLink.relation.in_(("owned_root", "owned_child", "owned_continuation")),
+    ))
+    return {int(row["run_id"]): row for row in selected}
 
 
 def read_queued_counts() -> tuple[list[dict], int]:
     store.init()
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT t.task_type,
-                jsonb_build_object('registration_driver',r.data->>'registration_driver') AS data,
-                COUNT(*) AS queued,MIN(r.created_at) AS oldest
-            FROM {store._table('operation_runs')} r
-            JOIN {store._table('operation_tasks')} t ON t.last_run_id=r.id
-            WHERE r.status='queued' AND r.cancel_requested_at IS NULL
-              AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())
-              AND r.source_system<>'registration_jobs'
-            GROUP BY t.task_type,r.data->>'registration_driver'""")
-        rows = list(cur.fetchall())
-        cur.execute(f"""SELECT COUNT(*) FROM {store._table('operation_runs')} r
-            JOIN {store._table('operation_tasks')} t ON t.last_run_id=r.id
-            WHERE r.status='queued' AND r.cancel_requested_at IS NULL AND r.next_attempt_at>now()""")
-        scheduled = int(cur.fetchone()["count"])
-        cur.execute(f"""SELECT job_type AS task_type,
-                jsonb_build_object('registration_driver',data #>> '{{config_snapshot,registration_driver}}') AS data,
-                'registration:' || COALESCE(NULLIF(batch_id, ''), id::text) AS batch_key,
-                data->>'batch_workers' AS batch_limit,
-                COUNT(*) AS queued,MIN(created_at) AS oldest
-            FROM {postgres.qualified(records.JOBS.name)} WHERE status='pending'
-            GROUP BY job_type,data #>> '{{config_snapshot,registration_driver}}',batch_key,batch_limit""")
-        for row in cur.fetchall():
+        driver = OperationRun.data["registration_driver"].astext
+        rows = entity_rows(conn, select(OperationTask.task_type, jsonb_object("registration_driver", driver).label("data"),
+            func.count().label("queued"), func.min(OperationRun.created_at).label("oldest")).join(
+                OperationTask, OperationTask.last_run_id == OperationRun.id,
+            ).where(OperationRun.status == "queued", OperationRun.cancel_requested_at.is_(None),
+                    or_(OperationRun.next_attempt_at.is_(None), OperationRun.next_attempt_at <= func.now()),
+                    OperationRun.source_system != "registration_jobs").group_by(OperationTask.task_type, driver))
+        scheduled = first(conn, select(func.count().label("count")).select_from(OperationRun).join(
+            OperationTask, OperationTask.last_run_id == OperationRun.id,
+        ).where(OperationRun.status == "queued", OperationRun.cancel_requested_at.is_(None),
+                OperationRun.next_attempt_at > func.now()))["count"]
+        job = record_model(records.JOBS)
+        job_driver = job.data[("config_snapshot", "registration_driver")].astext
+        batch = (literal("registration:") + func.coalesce(func.nullif(job.batch_id, ""), cast(job.id, Text))).label("batch_key")
+        batch_limit = job.data["batch_workers"].astext.label("batch_limit")
+        with row_session(conn) as session:
+            registration = session.execute(select(job.job_type.label("task_type"), jsonb_object("registration_driver", job_driver).label("data"),
+                batch, batch_limit, func.count().label("queued"), func.min(job.created_at).label("oldest")
+            ).where(job.status == "pending").group_by(job.job_type, job_driver, batch, batch_limit)).mappings().all()
+        for row in registration:
             row = dict(row)
             if row["task_type"] == "twofa_retry":
                 row["task_type"] = "account_setup_retry"
             rows.append(row)
-        cur.execute(f"SELECT COUNT(*) AS queued,MIN(created_at) AS oldest FROM {store._table('operation_task_dependencies')} WHERE status='ready'")
-        dependency = cur.fetchone()
+        dependency = first(conn, select(func.count().label("queued"), func.min(OperationDependency.created_at).label("oldest")).where(
+            OperationDependency.status == "ready",
+        ))
         if dependency["queued"]:
             rows.append({"task_type": "account_setup_retry", "data": {}, **dependency})
     return rows, scheduled

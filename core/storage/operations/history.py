@@ -1,6 +1,14 @@
 """有界读取归档，在文件校验完成后用独立短事务复核并清理历史。"""
 from __future__ import annotations
 
+from sqlalchemy import Text, cast, delete, or_, select
+from core.storage.orm.operation_entities import DiagnosticManifest, DiagnosticRevision, OperationEvent, OperationTask
+from core.storage.orm.operation_runtime_entities import OperationDependency
+from core.storage.orm.operation_commands import operation_session
+from core.storage.orm.operation_commands import rows as entity_rows
+from core.storage.orm.legacy_task_entities import LegacyTask
+from core.storage.orm.record_entities import record_model
+
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
@@ -160,11 +168,14 @@ class Piece:
         for source in ('registration_jobs', 'account_action_tasks'):
             if source not in self.sources:
                 continue
-            cur.execute(f"SELECT DISTINCT source_id FROM {table('operation_tasks')} WHERE id=ANY(%s) AND source_system=%s",
-                        (self.task_ids, source))
-            wanted = [r['source_id'] for r in cur.fetchall()]
-            cur.execute(f"SELECT id FROM {table(source)} WHERE id::text=ANY(%s) ORDER BY id FOR SHARE NOWAIT", (wanted,))
-            if len(cur.fetchall()) != len(wanted):
+            wanted = [r['source_id'] for r in entity_rows(cur.connection, select(OperationTask.source_id).where(
+                OperationTask.id.in_(self.task_ids), OperationTask.source_system == source,
+            ).distinct())]
+            model = LegacyTask if source == 'account_action_tasks' else record_model(common.record_store.JOBS)
+            held = entity_rows(cur.connection, select(model.id).where(cast(model.id, Text).in_(wanted)).order_by(
+                model.id,
+            ).with_for_update(read=True, nowait=True))
+            if len(held) != len(wanted):
                 cur.execute(f"LOCK TABLE {table(source)} IN SHARE MODE NOWAIT")
 
     def commit(self, checkpoint, receipt=None):
@@ -201,27 +212,25 @@ class Piece:
             checkpoint()
             log_archive.validate_receipt(receipt, checkpoint, content=False)
             if self.event_ids:
-                cur.execute(f"DELETE FROM {table('operation_events')} WHERE id=ANY(%s)", (self.event_ids,))
-                if cur.rowcount != len(self.event_ids):
+                if _delete_rows(cur, OperationEvent, OperationEvent.id.in_(self.event_ids)) != len(self.event_ids):
                     raise SnapshotChanged
             deleted_tasks = deleted_batches = 0
             if not self.partial:
                 # An insert between event selection and locking the parent must never be cascade-deleted.
                 # Legacy cross-linked rows may also be reached through the independent Run foreign key.
                 run_ids = [k[0] for k in self.expected['runs']]
-                cur.execute(f"SELECT FROM {table('operation_events')} WHERE task_id=ANY(%s) OR run_id=ANY(%s) LIMIT 1",
-                            (self.task_ids, run_ids))
-                if cur.fetchone() is not None:
+                if entity_rows(cur.connection, select(OperationEvent.id).where(or_(
+                    OperationEvent.task_id.in_(self.task_ids), OperationEvent.run_id.in_(run_ids),
+                )).limit(1)):
                     raise SnapshotChanged
                 for name in ('diagnostic_revisions', 'diagnostic_manifests'):
                     ids = [key[0] for key in self.expected[name]]
-                    cur.execute(f"DELETE FROM {table(self.sections[name].relation)} WHERE id=ANY(%s)", (ids,))
-                    if cur.rowcount != len(ids):
+                    model = DiagnosticRevision if name == 'diagnostic_revisions' else DiagnosticManifest
+                    if _delete_rows(cur, model, model.id.in_(ids)) != len(ids):
                         raise SnapshotChanged
                 dependency_ids = [key[0] for key in self.expected['dependencies']]
-                cur.execute(f"DELETE FROM {table('operation_task_dependencies')} WHERE id=ANY(%s) AND status='completed'", (dependency_ids,))
-                cur.execute(f"DELETE FROM {table('operation_tasks')} WHERE id=ANY(%s)", (self.task_ids,))
-                deleted_tasks = cur.rowcount
+                _delete_rows(cur, OperationDependency, OperationDependency.id.in_(dependency_ids), OperationDependency.status == 'completed')
+                deleted_tasks = _delete_rows(cur, OperationTask, OperationTask.id.in_(self.task_ids))
                 cur.execute(f"""WITH eligible AS ({_eligible_batches()} AND b.id=ANY(%s))
                     DELETE FROM {table('operation_batches')} target USING eligible
                     WHERE target.id=eligible.id RETURNING target.id""", (self.cutoff, self.batch_ids))
@@ -232,6 +241,11 @@ class Piece:
             checkpoint()
             log_archive.validate_receipt(receipt, checkpoint, content=False)
         return deleted_tasks, deleted_batches
+
+
+def _delete_rows(cur, model, *conditions):
+    with operation_session(cur.connection) as session:
+        return session.execute(delete(model).where(*conditions), execution_options={'synchronize_session': False}).rowcount
 
 
 def cleanup_terminal_history(*, retention_days: int, limit: int = 500, archive=None, archive_stream=None,

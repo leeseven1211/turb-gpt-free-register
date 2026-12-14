@@ -6,6 +6,10 @@ from core.operations.diagnostics.adapters.aggregates import (
 )
 from core.storage.operations import common
 from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
+from sqlalchemy import func, select
+from core.storage.orm.operation_entities import DiagnosticRevision, OperationRun
+from core.storage.orm.operation_runtime_entities import OperationDependency
+from core.storage.orm.operation_commands import columns, first
 
 
 def dependency_item_cur(cur, dependency, *, parent_run_id):
@@ -107,18 +111,17 @@ def _dependency_observation(parent_run, dependency, item, ref):
 def write_dependency_diagnostic_cur(cur, *, dependency_id, parent, parent_run):
     from core.storage.operations.diagnostic_revisions import apply_diagnostic_correction_cur, prepare_diagnostic_proposal_cur
 
-    cur.execute(f"""SELECT * FROM {common._table('operation_task_dependencies')}
-                    WHERE id=%s AND dependency_type='account_completion'
-                    AND parent_source_system='webui_runtime' AND parent_source_id=%s""",
-                (int(dependency_id), str(parent["id"])))
-    dep = cur.fetchone()
+    dep = first(cur.connection, select(*columns(OperationDependency)).where(
+        OperationDependency.id == int(dependency_id), OperationDependency.dependency_type == "account_completion",
+        OperationDependency.parent_source_system == "webui_runtime", OperationDependency.parent_source_id == str(parent["id"]),
+    ))
     if not dep:
         return
     if (dep["payload"] or {}).get("parent_run_id") and str(dep["payload"]["parent_run_id"]) != str(parent_run["id"]):
         return
     if not (dep["payload"] or {}).get("parent_run_id"):
-        cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_runs')} WHERE task_id=%s", (parent["id"],))
-        if cur.fetchone()["n"] != 1:
+        count = first(cur.connection, select(func.count().label("n")).where(OperationRun.task_id == parent["id"]))
+        if count["n"] != 1:
             return
     item = dependency_item_cur(cur, dep, parent_run_id=parent_run["id"])
     cause = item.get("child_cause") or {}
@@ -127,9 +130,9 @@ def write_dependency_diagnostic_cur(cur, *, dependency_id, parent, parent_run):
         context.update(child_task_id=cause["task_id"], child_run_id=cause["run_id"])
     key = f"completion.dependency:{parent_run['id']}:{dependency_id}:{cause.get('run_id') or 'missing'}"
     # 相同业务回执重放时已持父 Run 锁；不能用更新后的版本重新生成同一清单。
-    cur.execute(f"SELECT 1 FROM {common._table('operation_diagnostic_revisions')} WHERE run_id=%s AND change_key=%s",
-                (parent_run["id"], key))
-    if cur.fetchone():
+    if first(cur.connection, select(DiagnosticRevision.id).where(
+        DiagnosticRevision.run_id == parent_run["id"], DiagnosticRevision.change_key == key,
+    )):
         return
     ref = detail_reference("child_runs", parent["id"], parent_run["id"])
     observed = _dependency_observation(parent_run, dep, item, ref)

@@ -6,6 +6,7 @@ from unittest.mock import patch
 from psycopg import Cursor
 from core.storage.operations import store
 from tests.storage_support.isolation import require_isolated
+from tests.storage_support.operations_cancellation_work import _payload_sizes
 
 
 @contextmanager
@@ -29,7 +30,7 @@ def fail_event_write(*, number=1, message="isolated event failure"):
     execute = Cursor.execute
 
     def broken(cursor, query, params=None, **kwargs):
-        if str(query).lstrip().startswith(f"INSERT INTO {store._table('operation_events')}"):
+        if str(query).lstrip().replace('"', '').startswith(f"INSERT INTO {store._table('operation_events')}".replace('"', '')):
             events.append(True)
             if len(events) == number:
                 raise RuntimeError(message)
@@ -47,9 +48,7 @@ def recordset_payload_sizes():
 
     def measured(cursor, query, params=None, **kwargs):
         if "jsonb_to_recordset" in str(query):
-            for value in params or ():
-                if isinstance(value, str) and value.startswith("["):
-                    sizes.append(len(json.loads(value)))
+            sizes.extend(_payload_sizes(params))
         return execute(cursor, query, params, **kwargs)
 
     with patch.object(Cursor, "execute", measured):
@@ -63,7 +62,7 @@ def fail_credential_marker_write():
     execute = Cursor.execute
 
     def fail_marker(cursor, query, params=None, **kwargs):
-        if str(query).lstrip().startswith(f"UPDATE {records._qualified(records.CODEX_CREDENTIALS)}"):
+        if str(query).lstrip().replace('"', '').startswith(f"UPDATE {records._qualified(records.CODEX_CREDENTIALS)}".replace('"', '')):
             raise RuntimeError("isolated marker failure")
         return execute(cursor, query, params, **kwargs)
 

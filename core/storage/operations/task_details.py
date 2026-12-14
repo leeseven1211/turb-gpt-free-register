@@ -14,43 +14,35 @@ from core.storage.operations.task_reads_common import (
 from core.storage.operations.task_read_page import (
     _attach_plan_failure_summaries,
 )
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, case, cast, extract, func, literal_column, or_, select
 from core.storage.orm.operation_entities import OperationBatch as Batch, OperationEvent as Event
 from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
 from core.storage.orm.operation_commands import by_id, columns, first, rows
+from core.storage.orm.operation_runtime_entities import OperationBatchItem, OperationResource
+from core.storage.orm.projection_entities import OperationProjectionQueue as Queue
+from sqlalchemy.orm import aliased
+from core.storage.orm.operation_compatibility import run_query
 
 
 def list_batches(*, limit: int = 50, team_id: int | None = None) -> list[dict]:
-    clause = ""
-    params = []
+    batch = aliased(Batch, name="b")
+    queue = aliased(Queue, name="q")
+    task = aliased(Task, name="t")
+    lag = case((queue.requested_at.is_(None), None), else_=cast(func.greatest(0,
+        extract("epoch", func.coalesce(queue.completed_at, func.now()) - queue.requested_at) * 1000), BigInteger))
+    statement = select(*columns(batch), queue.status.label("projection_queue_status"), queue.attempts.label("projection_queue_attempts"),
+        case((queue.status == "failed", queue.available_at), else_=None).label("projection_queue_next_retry_at"),
+        queue.last_error.label("projection_queue_error"), lag.label("projection_lag_ms")).outerjoin(queue, queue.batch_id == batch.id)
     if team_id is not None:
-        clause = (
-            f"WHERE EXISTS (SELECT 1 FROM {_common._table('operation_tasks')} t "
-            "WHERE t.team_id=%s AND t.task_deleted_by_user IS FALSE AND "
-            f"(t.batch_id=b.id OR EXISTS (SELECT 1 FROM {_common._table('operation_batch_items')} item "
-            "WHERE item.batch_id=b.id AND item.task_id=t.id)))"
-        )
-        params.append(int(team_id))
-    params.append(max(1, min(200, int(limit or 50))))
-    with _task_read_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT b.*, q.status AS projection_queue_status,
-                   q.attempts AS projection_queue_attempts,
-                   CASE WHEN q.status='failed' THEN q.available_at ELSE NULL END AS projection_queue_next_retry_at,
-                   q.last_error AS projection_queue_error,
-                   CASE WHEN q.requested_at IS NULL THEN NULL
-                        ELSE GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(q.completed_at, now()) - q.requested_at)) * 1000)::BIGINT
-                   END AS projection_lag_ms
-            FROM {_common._table('operation_batches')} b
-            LEFT JOIN {_common._table('operation_projection_queue')} q ON q.batch_id=b.id
-            {clause}
-            ORDER BY b.created_at DESC, b.id DESC LIMIT %s
-            """,
-            params,
-        )
+        linked = select(OperationBatchItem.id).where(OperationBatchItem.batch_id == batch.id, OperationBatchItem.task_id == task.id).exists()
+        visible = select(task.id).where(task.team_id == int(team_id), literal_column("t.task_deleted_by_user").is_(False),
+            or_(task.batch_id == batch.id, linked)).exists()
+        statement = statement.where(visible)
+    statement = statement.order_by(batch.created_at.desc(), batch.id.desc()).limit(max(1, min(200, int(limit or 50))))
+    with _task_read_connection() as conn:
+        selected = rows(conn, statement)
         batches = []
-        for raw in cur.fetchall():
+        for raw in selected:
             batch = _common._row(dict(raw)) or {}
             projection_status = str(batch.get("projection_status") or "synced")
             batch["projection_delayed"] = projection_status not in {"synced", "succeeded"}
@@ -110,13 +102,9 @@ def get_task(task_id: int, *, include_events: bool = True, for_display: bool = F
         ).where(Task.id == int(task_id)))
         if not task or _common._task_is_user_deleted(dict(task)):
             return None
-        cur.execute(
-            f"SELECT rr.*, {stored_diagnostic_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
-            f"FROM {_common._table('operation_runs')} rr {_common._compatibility_run_joins_sql()} "
-            f"WHERE rr.task_id=%s ORDER BY rr.run_no, rr.id",
-            (int(task_id),),
-        )
-        runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {})) for row in cur.fetchall()]
+        statement, rr, _ = run_query()
+        runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(row) or {}))
+                for row in rows(conn, statement.where(rr.task_id == int(task_id)).order_by(rr.run_no, rr.id))]
         events: list[dict] = []
         if include_events:
             selected = rows(conn, select(*columns(Event), Run.run_no).outerjoin(Run, Run.id == Event.run_id).where(
@@ -124,16 +112,9 @@ def get_task(task_id: int, *, include_events: bool = True, for_display: bool = F
             ).order_by(Event.created_at, Event.id))
             events = [_common._normalize_compatibility_event(_common._read_event(row)) for row in selected]
             events.sort(key=_common._event_time_sort_key)
-        cur.execute(
-            f"""
-            SELECT resource.*
-            FROM {_common._table('operation_resources')} resource
-            JOIN {_common._table('operation_runs')} run ON run.id=resource.run_id
-            WHERE run.task_id=%s ORDER BY resource.acquired_at, resource.id
-            """,
-            (int(task_id),),
-        )
-        resources = [_common._row(dict(row)) or {} for row in cur.fetchall()]
+        resources = [_common._row(row) or {} for row in rows(conn, select(*columns(OperationResource)).join(
+            Run, Run.id == OperationResource.run_id,
+        ).where(Run.task_id == int(task_id)).order_by(OperationResource.acquired_at, OperationResource.id))]
         attempt = None
         if task.get("attempt_id"):
             # 注册事实迁移可追加列，旧 operation-only schema 仍需保留原详情形状。

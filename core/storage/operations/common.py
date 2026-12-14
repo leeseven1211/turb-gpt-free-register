@@ -132,11 +132,15 @@ def _permit_table() -> str:
 
 def _settlement_record(cur, spec: record_store.TableSpec, row_id: int, *, for_update=False):
     """Read the already initialized original record table without migrations."""
-    sql = f"SELECT * FROM {postgres_store.qualified(spec.name)} WHERE id=%s"
-    if for_update:
-        sql += " FOR UPDATE"
-    cur.execute(sql, (int(row_id),))
-    return record_store.merge_row(spec, cur.fetchone())
+    from sqlalchemy import select
+    from core.storage.orm.record_entities import entity_row, record_model
+    from core.storage.orm.session import orm_session
+
+    model = record_model(spec)
+    statement = select(model).where(model.id == int(row_id))
+    with orm_session(cur.connection) as session:
+        entity = session.scalar(statement.with_for_update() if for_update else statement)
+        return record_store.merge_row(spec, entity_row(spec, entity)) if entity is not None else None
 
 
 def _settlement_account(cur, account_id: int, *, for_update=False):

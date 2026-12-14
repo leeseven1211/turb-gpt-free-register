@@ -15,6 +15,7 @@ from core.storage.operations.task_reads_common import (
 from sqlalchemy import func, select
 from core.storage.orm.operation_entities import OperationEvent as Event, OperationRun as Run, OperationTask as Task
 from core.storage.orm.operation_commands import columns, first, rows
+from core.storage.orm.operation_compatibility import run_query
 
 
 _PROGRESS_SNAPSHOT_CACHE: dict[int, tuple[float, tuple, dict]] = {}
@@ -35,13 +36,8 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         task = first(conn, select(Task.id, Task.task_type, Task.team_id).where(Task.id == int(task_id)))
         if not task:
             raise LookupError("任务不存在")
-        cur.execute(
-            f"SELECT rr.*, {stored_diagnostic_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
-            f"FROM {_common._table('operation_runs')} rr {_common._compatibility_run_joins_sql()} "
-            f"WHERE rr.id=%s AND rr.task_id=%s",
-            (int(run_id), int(task_id)),
-        )
-        run_row = cur.fetchone()
+        statement, rr, _ = run_query()
+        run_row = first(conn, statement.where(rr.id == int(run_id), rr.task_id == int(task_id)))
         if not run_row:
             raise LookupError("执行实例不存在")
         selected = rows(conn, select(*columns(Event), Run.run_no).outerjoin(Run, Run.id == Event.run_id).where(
@@ -115,16 +111,11 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
     if not ids:
         return {}
     with _task_read_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT rr.*, t.task_type, {stored_diagnostic_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
-            f"FROM {_common._table('operation_runs')} rr JOIN {_common._table('operation_tasks')} t ON t.id=rr.task_id "
-            f"{_common._compatibility_run_joins_sql()} "
-            "WHERE rr.source_system='registration_jobs' AND rr.source_id=ANY(%s) "
-            "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true'",
-            ([str(value) for value in ids],),
-        )
+        statement, rr, task = run_query(join_task=True, task_fields=("task_type",))
+        selected = rows(conn, statement.where(rr.source_system == "registration_jobs", rr.source_id.in_([str(value) for value in ids]),
+                        func.coalesce(task.data["deleted_by_user"].astext, "false") != "true"))
         runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {}))
-                for row in cur.fetchall()]
+                for row in selected]
         if not runs:
             return {}
         run_ids = [int(run["id"]) for run in runs]

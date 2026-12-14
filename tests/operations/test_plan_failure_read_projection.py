@@ -1,5 +1,5 @@
 """旧套餐任务从各自 Run 事件恢复列表错误，不写回历史和账号快照。"""
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from core import account_task_store
 from core.storage.operations import store
@@ -95,16 +95,25 @@ class PlanFailureReadProjectionTests(PostgresTestCase):
                 self.assertEqual(item["error_info"]["summary"], progress["failure"]["message"])
 
 
-def test_old_country_evidence_is_read_with_one_batch_query():
-    cursor = MagicMock()
-    cursor.__enter__.return_value = cursor
-    cursor.fetchall.return_value = []
-    connection = MagicMock()
-    connection.cursor.return_value = cursor
-    items = [{"task_type": "plan_check", "status": "failed", "last_run_id": value} for value in (1, 2, 3)]
-    store._attach_plan_failure_summaries(items, conn=connection)
-    assert cursor.execute.call_count == 1
-    assert cursor.execute.call_args.args[1] == ([1, 2, 3],)
+    def test_old_country_evidence_is_read_with_one_batch_query(self):
+        from core.storage.operations import common
+        from tests.storage_support.orm_operation_reads import plan_event_read, prime_operation_session
+
+        ids = []
+        for index, country in enumerate(("JP", "VN", "US")):
+            task = store.create_runtime_task(task_type="plan_check", account_id=None,
+                                             email=f"batch-plan-{index}@example.test", trigger="test")
+            ids.append(int(task["run"]["id"]))
+            self.record(ids[-1], country, status=401)
+        items = [{"task_type": "plan_check", "status": "failed", "last_run_id": value} for value in ids]
+        with common._connect() as connection:
+            prime_operation_session(connection)
+            with plan_event_read() as observed:
+                store._attach_plan_failure_summaries(items, conn=connection)
+        self.assertEqual(observed.count, 1)
+        self.assertEqual(observed.tables, ["operation_events"])
+        self.assertTrue(any(ids == value for params in observed.parameter_sets for value in params.values() if isinstance(value, list)))
+        self.assertEqual([item["result_summary"]["country_failures"][0]["country"] for item in items], ["JP", "VN", "US"])
 
 
 def test_repeated_compatibility_normalization_preserves_projected_error_and_explicit_clear():

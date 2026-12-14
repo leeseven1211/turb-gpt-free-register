@@ -3,19 +3,22 @@
 from core.operations.runtime import OperationAccountDeactivated
 from core.storage import records as record_store
 from core.storage.operations import common as _common
+from sqlalchemy import func, select
+from core.storage.orm.operation_entities import OperationRun, OperationTask
+from core.storage.orm.operation_runtime_entities import AccountOperationLease
+from core.storage.orm.operation_commands import by_id, first
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import row_session
 
 
 def _is_accountless_manual_upload(cur, run: dict) -> bool:
     """只允许仍属于当前手动上传任务的无账号执行记录。"""
     if run["account_id"] is not None:
         return False
-    cur.execute(
-        f"""SELECT 1 FROM {_common._table('operation_tasks')}
-        WHERE id=%s AND last_run_id=%s AND account_id IS NULL
-          AND task_type='sub2api_manual_upload'""",
-        (run["task_id"], run["id"]),
-    )
-    return cur.fetchone() is not None
+    return first(cur.connection, select(OperationTask.id).where(
+        OperationTask.id == run["task_id"], OperationTask.last_run_id == run["id"], OperationTask.account_id.is_(None),
+        OperationTask.task_type == "sub2api_manual_upload",
+    )) is not None
 
 
 def _remote_checkpoint_fence(
@@ -31,11 +34,7 @@ def _remote_checkpoint_fence(
     execution_value = str(execution_id or "").strip()
     if not execution_value:
         raise ValueError("remote checkpoint 必须携带 execution_id")
-    cur.execute(
-        f"SELECT * FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-        (int(run_id),),
-    )
-    raw = cur.fetchone()
+    raw = by_id(cur.connection, OperationRun, int(run_id), lock=True)
     if not raw:
         raise LookupError("执行实例不存在")
     run = dict(raw)
@@ -48,12 +47,10 @@ def _remote_checkpoint_fence(
         if run.get("source_system") == "team_management":
             # Team 同步持工作区锁时会重新核验邀请外键。保留账号更新和删除互斥，
             # 同时允许其 KEY SHARE，避免 Team→账号与账号→Team 构成等待环。
-            cur.execute(
-                f"SELECT * FROM {record_store._qualified(record_store.ACCOUNTS)} "
-                "WHERE id=%s FOR NO KEY UPDATE",
-                (account_id,),
-            )
-            account = record_store.merge_row(record_store.ACCOUNTS, cur.fetchone())
+            model = record_model(record_store.ACCOUNTS)
+            with row_session(cur.connection) as session:
+                entity = session.scalar(select(model).where(model.id == account_id).with_for_update(key_share=True))
+                account = record_store.merge_row(record_store.ACCOUNTS, entity_row(record_store.ACCOUNTS, entity)) if entity else None
         elif _common.current_settlement_domain() is not None:
             account = _common._settlement_account(cur, account_id, for_update=True)
         else:
@@ -68,14 +65,11 @@ def _remote_checkpoint_fence(
     ):
         raise PermissionError("remote write 必须持有账号 lease")
     if token:
-        cur.execute(
-            f"""
-            SELECT 1 FROM {_common._table('account_operation_leases')}
-            WHERE run_id=%s AND lease_token=%s AND expires_at > now()
-            """,
-            (int(run_id), token),
-        )
-        if not cur.fetchone():
+        lease = first(cur.connection, select(AccountOperationLease.run_id).where(
+            AccountOperationLease.run_id == int(run_id), AccountOperationLease.lease_token == token,
+            AccountOperationLease.expires_at > func.now(),
+        ))
+        if lease is None:
             raise PermissionError("remote checkpoint lease owner 不匹配或已过期")
     return run
 

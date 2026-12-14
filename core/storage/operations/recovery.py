@@ -29,6 +29,9 @@ from sqlalchemy import func, literal_column
 from core.storage.orm.operation_runtime_entities import OperationDependency
 from core.storage.orm.operation_commands import change
 from core.storage.orm.record_statements import trusted_clause
+from sqlalchemy import select
+from core.storage.orm.execution_entities import ExecutionPermit
+from core.storage.orm.runtime_access import columns as permit_columns, rows as permit_rows
 
 _SETTLEMENT_RECOVERY_LOCK = threading.RLock()
 _SETTLEMENT_RECOVERY_CURSOR: dict[str, str] = {}
@@ -46,17 +49,13 @@ def recover_participating_executions(*, stale_after_seconds: int = 15 * 60, limi
         with _common.settlement_scope(domain):
             with _common._connect() as conn, conn.cursor() as cur:
                 cursor = _SETTLEMENT_RECOVERY_CURSOR.get(domain.domain_id, "")
-                cur.execute(f"""SELECT * FROM {permits._permit_table(domain.permit_schema)}
-                    WHERE released_at IS NULL AND metadata ? 'settlement_ticket'
-                      AND permit_id > %s
-                    ORDER BY permit_id LIMIT %s""", (cursor, max(1, min(256, int(limit)))))
-                candidates = list(cur.fetchall())
+                statement = select(*permit_columns(ExecutionPermit)).where(
+                    ExecutionPermit.released_at.is_(None), ExecutionPermit.metadata_payload.has_key("settlement_ticket"),
+                ).order_by(ExecutionPermit.permit_id).limit(max(1, min(256, int(limit))))
+                candidates = permit_rows(conn, statement.where(ExecutionPermit.permit_id > cursor), permit_schema=domain.permit_schema)
                 if not candidates and cursor:
                     _SETTLEMENT_RECOVERY_CURSOR.pop(domain.domain_id, None)
-                    cur.execute(f"""SELECT * FROM {permits._permit_table(domain.permit_schema)}
-                        WHERE released_at IS NULL AND metadata ? 'settlement_ticket'
-                        ORDER BY permit_id LIMIT %s""", (max(1, min(256, int(limit))),))
-                    candidates = list(cur.fetchall())
+                    candidates = permit_rows(conn, statement, permit_schema=domain.permit_schema)
                 if candidates:
                     _SETTLEMENT_RECOVERY_CURSOR[domain.domain_id] = str(candidates[-1]["permit_id"])
         recovered, cleanup_done, released = 0, 0, 0

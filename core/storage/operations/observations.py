@@ -11,6 +11,12 @@ from core.operations.diagnostics.contracts import serialize_observation
 from core.operations.runtime import DIAGNOSTIC_OBSERVATION_EVENT_TYPE
 from core.operations.stages import normalize_stage
 from core.storage.operations import common
+from sqlalchemy import bindparam, insert, literal, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import aliased
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.orm.operation_commands import columns, first, jsonb_object
+from core.storage.orm.record_statements import trusted_clause
 
 
 logger = logging.getLogger(__name__)
@@ -31,31 +37,24 @@ def _insert_observation(
         ensure_ascii=False, allow_nan=False, separators=(",", ":"),
     )
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            WITH target AS (
-                SELECT r.id AS run_id, r.task_id, r.run_uuid, r.execution_id, r.source_system, r.log_file
-                FROM {common._table('operation_runs')} r WHERE {scope_sql} FOR UPDATE
-            ), inserted AS (
-                INSERT INTO {common._table('operation_events')} (
-                    event_uuid, task_id, run_id, source_system, source_id, level, stage, event_type, message, detail
-                )
-                SELECT %s, task_id, run_id, source_system, %s, 'INFO', %s, %s, %s,
-                       %s::jsonb || jsonb_build_object('run_uuid', run_uuid, 'execution_id', execution_id)
-                FROM target
-                RETURNING *
-            )
-            SELECT inserted.*, target.log_file FROM inserted JOIN target USING (run_id)
-            """,
-            (*scope_args, event_uuid, event_uuid, stage, event_type, text, detail),
-        )
-        event = common._row(cur.fetchone())
+        r = aliased(Run, name="r")
+        target = select(r.id.label("run_id"), r.task_id, r.run_uuid, r.execution_id, r.source_system, r.log_file).where(
+            trusted_clause(scope_sql, scope_args),
+        ).with_for_update().cte("target")
+        details = bindparam("observation_detail", json.loads(detail), type_=JSONB).op("||")(
+            jsonb_object("run_uuid", target.c.run_uuid, "execution_id", target.c.execution_id))
+        values = select(literal(event_uuid), target.c.task_id, target.c.run_id, target.c.source_system,
+            literal(event_uuid), literal("INFO"), literal(stage), literal(event_type), literal(text), details)
+        inserted = insert(Event).from_select(
+            ["event_uuid", "task_id", "run_id", "source_system", "source_id", "level", "stage", "event_type", "message", "detail"], values,
+        ).returning(*columns(Event)).cte("inserted")
+        event = common._row(first(conn, select(inserted, target.c.log_file).join(target, target.c.run_id == inserted.c.run_id)))
         if event is None:
             raise LookupError("没有对应的任务诊断观察执行记录")
         log_file = event.pop("log_file")
-        cur.execute(f"SELECT r.*,t.task_type,t.attempt_id FROM {common._table('operation_runs')} r "
-                    f"JOIN {common._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s", (event["run_id"],))
-        run = dict(cur.fetchone())
+        run = first(conn, select(*columns(Run), Task.task_type, Task.attempt_id).join(
+            Task, Task.id == Run.task_id,
+        ).where(Run.id == event["run_id"]))
         context = {**run, "run_id": run["id"]}
         declared_scope = observation.get("scope") or {}
         if (run["status"] in common._TERMINAL_STATUSES

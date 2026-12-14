@@ -4,6 +4,9 @@ from __future__ import annotations
 from typing import Any, Iterable
 from core.storage.orm import legacy_task_entities as orm
 from core.storage.orm.record_statements import trusted_clause
+from sqlalchemy import select
+from core.storage.orm.execution_entities import ExecutionPermit
+from core.storage.orm.runtime_access import rows as permit_rows
 
 
 def recover_interrupted(
@@ -34,10 +37,11 @@ def recover_interrupted(
     with legacy._connect() as conn, conn.cursor() as cur:
         permits.admission_lock(conn)
         # 存活或归属待核验的执行仍可能在清理，不能根据旧任务状态提前重跑。
-        cur.execute(f"""SELECT DISTINCT metadata->>'parent_source_id' AS source_id
-            FROM {legacy._table('operation_execution_permits')} p
-            WHERE p.released_at IS NULL AND metadata->>'parent_source_system'='account_action_tasks'""")
-        active_sources = [str(row["source_id"]) for row in cur.fetchall()]
+        active_sources = [str(row["source_id"]) for row in permit_rows(conn, select(
+            ExecutionPermit.metadata_payload["parent_source_id"].astext.label("source_id"),
+        ).where(ExecutionPermit.released_at.is_(None),
+                ExecutionPermit.metadata_payload["parent_source_system"].astext == "account_action_tasks").distinct(),
+                permit_schema=legacy._SCHEMA)]
         if active_sources:
             where_parts.append("id::text <> ALL(%s)")
             where_params.append(active_sources)

@@ -9,6 +9,10 @@ from core.operations.diagnostics import (
 )
 from core.storage.operations import common
 from core.storage.operations.diagnostics import _event_refs, _input_projection_sql, _SUMMARY_FIELDS
+from sqlalchemy import BigInteger, bindparam, column, func, update
+from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.operation_entities import OperationRun
+from core.storage.orm.operation_commands import operation_session
 
 
 _CHUNK_SIZE = 500
@@ -71,10 +75,12 @@ def write_terminal_run_diagnostics_cur(
                 continue
             updates.append({"id": row["id"], "diagnostic": checked})
         if updates:
-            cur.execute(f"""UPDATE {common._table('operation_runs')} r
-                            SET diagnostic=s.diagnostic,diagnostic_revision=1,diagnostic_updated_at=now()
-                            FROM jsonb_to_recordset(%s::jsonb) AS s(id bigint,diagnostic jsonb)
-                            WHERE r.id=s.id AND r.diagnostic_revision=0 AND r.diagnostic IS NULL""",
-                        (json.dumps(updates, ensure_ascii=False, allow_nan=False),))
-            updated += cur.rowcount
+            source = func.jsonb_to_recordset(bindparam("diagnostic_updates", updates, type_=JSONB)).table_valued(
+                column("id", BigInteger), column("diagnostic", JSONB),
+            ).render_derived(name="s", with_types=True)
+            with operation_session(cur.connection) as session:
+                updated += session.execute(update(OperationRun).values(
+                    diagnostic=source.c.diagnostic, diagnostic_revision=1, diagnostic_updated_at=func.now(),
+                ).where(OperationRun.id == source.c.id, OperationRun.diagnostic_revision == 0, OperationRun.diagnostic.is_(None)),
+                    execution_options={"synchronize_session": False}).rowcount
     return updated
