@@ -4,6 +4,15 @@ from __future__ import annotations
 from collections import defaultdict
 from contextlib import contextmanager
 import json
+from sqlalchemy import any_, func, or_, select
+from core.storage.orm.domain_commands import all_rows, columns, equal
+from core.storage.orm.domain_entities import Sub2apiRepair as Repair
+from core.storage.orm.integration_entities import Sub2apiJob as Job
+from core.storage.orm.record_entities import AccountIdentity as Account, MODELS, record_model
+from core.storage.orm.operation_entities import OperationRun as Run
+
+Credential = MODELS['codex_credentials']
+
 
 from psycopg.rows import dict_row
 
@@ -26,11 +35,10 @@ from core.storage.sub2api_monitor_admission import (
 def accounts(account_ids, emails):
     if not account_ids and not emails:
         return []
-    with pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {pg.qualified(records.ACCOUNTS.name)} "
-                    "WHERE id=ANY(%s) OR lower(email)=ANY(%s) ORDER BY id",
-                    (list(account_ids), list(emails)))
-        return [records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()]
+    with pg.connect(row_factory=dict_row) as conn:
+        rows = all_rows(conn, select(*columns(Account)).where(or_(Account.id == any_(list(account_ids)),
+            func.lower(Account.email) == any_(list(emails)))).order_by(Account.id))
+        return [records.merge_row(records.ACCOUNTS, row) for row in rows]
 
 
 @contextmanager
@@ -55,22 +63,17 @@ def repair_locks(backend, account_ids):
 def snapshot(backend, account_ids):
     ids = sorted(set(account_ids))
     with pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {pg.qualified('sub2api_monitor_repairs')} "
-                    "WHERE backend=%s AND account_id=ANY(%s)", (backend, ids))
-        states = {row["account_id"]: sub2api._repair_row(row) for row in cur.fetchall()}
-        cur.execute(f"SELECT c.* FROM {pg.qualified(records.CODEX_CREDENTIALS.name)} c "
-                    f"JOIN {pg.qualified(records.ACCOUNTS.name)} a ON lower(c.email)=lower(a.email) "
-                    "WHERE a.id=ANY(%s) ORDER BY COALESCE(c.mtime,c.updated_at) DESC,c.id DESC", (ids,))
-        credentials = [records.merge_row(records.CODEX_CREDENTIALS, row) for row in cur.fetchall()]
-        cur.execute(f"SELECT * FROM {common._table('operation_runs')} "
-                    "WHERE account_id=ANY(%s) AND resource_family='openai_interactive' AND status=ANY(%s) ORDER BY id DESC",
-                    (ids, list(_INTERACTIVE_ACTIVE)))
+        states = {row["account_id"]: sub2api._repair_row(row) for row in all_rows(conn, select(*columns(Repair)).where(
+            equal(Repair.backend, backend), Repair.account_id == any_(ids)))}
+        credential_rows = all_rows(conn, select(*columns(Credential)).join(Account, func.lower(Credential.email) == func.lower(Account.email)).where(
+            Account.id == any_(ids)).order_by(func.coalesce(Credential.mtime, Credential.updated_at).desc(), Credential.id.desc()))
+        credentials = [records.merge_row(records.CODEX_CREDENTIALS, row) for row in credential_rows]
         active = {}
-        for row in cur.fetchall():
-            active.setdefault(row["account_id"], dict(row))
-        cur.execute(f"SELECT * FROM {sub2api._table()} WHERE backend=%s AND account_id=ANY(%s) ORDER BY id",
-                    (backend, ids))
-        jobs = [sub2api._public(row) for row in cur.fetchall()]
+        for row in all_rows(conn, select(*columns(Run)).where(Run.account_id == any_(ids), Run.resource_family == "openai_interactive",
+                Run.status == any_(list(_INTERACTIVE_ACTIVE))).order_by(Run.id.desc()), schema=common._schema_name()):
+            active.setdefault(row["account_id"], row)
+        jobs = [sub2api._public(row) for row in all_rows(conn, select(*columns(Job)).where(equal(Job.backend, backend),
+            Job.account_id == any_(ids)).order_by(Job.id))]
         # 补传 job 重新入队后可能暂留上一轮错误，关联原因取当前 Run 终态。
         run_ids = {int(row["run_id"]) for row in (*states.values(), *jobs) if row.get("run_id")}
         # 仅在同一 SQL 快照核验原生子 Run，旧来源保留兼容报码。
@@ -95,19 +98,19 @@ def login_material(selected):
     pools, profiles, bindings, orders = defaultdict(dict), {}, set(), []
     sources = {str(row.get("email_source") or "").strip() for row in selected}
     with pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT address_norm FROM {pg.qualified(records.EMAIL_ADDRESS_ALLOCATIONS.name)} "
-                    "WHERE address_norm=ANY(%s)", (emails,))
-        bindings = {row["address_norm"] for row in cur.fetchall()}
+        allocation = record_model(records.EMAIL_ADDRESS_ALLOCATIONS)
+        bindings = {row["address_norm"] for row in all_rows(conn, select(allocation.address_norm).where(allocation.address_norm == any_(emails)))}
         for source in sorted(sources & set(TABLES)):
             spec = TABLES[source]
-            cur.execute(f"SELECT * FROM {pg.qualified(spec.name)} WHERE lower(email)=ANY(%s)", (emails,))
-            pools[source] = {str(row["email"]).lower(): records.merge_row(spec, row) for row in cur.fetchall()}
+            model = record_model(spec)
+            rows = all_rows(conn, select(*columns(model)).where(func.lower(model.email) == any_(emails)))
+            pools[source] = {str(row["email"]).lower(): records.merge_row(spec, row) for row in rows}
         profile_ids = {int(row.get("local_inbox_profile_id") or row.get("inbox_profile_id") or 0)
                        for row in pools["email_butler"].values()}
         if profile_ids - {0}:
-            cur.execute(f"SELECT * FROM {pg.qualified(records.EMAIL_INBOX_PROFILES.name)} WHERE id=ANY(%s)",
-                        (list(profile_ids - {0}),))
-            profiles = {row["id"]: records.merge_row(records.EMAIL_INBOX_PROFILES, row) for row in cur.fetchall()}
+            profile = record_model(records.EMAIL_INBOX_PROFILES)
+            profiles = {row["id"]: records.merge_row(records.EMAIL_INBOX_PROFILES, row) for row in all_rows(conn,
+                select(*columns(profile)).where(profile.id == any_(list(profile_ids - {0}))))}
         if sources & {"mailcode", "xigua"}:
             from core.storage.email import provider_orders
 

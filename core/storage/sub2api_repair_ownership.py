@@ -1,6 +1,14 @@
 """用本地代际与逐目标关联证明账号级 Sub2API 巡检历史的归属。"""
 
 from collections import defaultdict
+from sqlalchemy import any_, func, or_, select
+from core.storage.orm.domain_commands import all_rows, columns, equal
+from core.storage.orm.domain_entities import Sub2apiRepair as Repair
+from core.storage.orm.integration_entities import Sub2apiJob as Job
+from core.storage.orm.record_entities import AccountIdentity as Account, MODELS
+
+Credential = MODELS['codex_credentials']
+
 
 from core.storage import postgres, records
 
@@ -71,17 +79,16 @@ def verified_job_refs(cur, backend, *, credential_id=None, include_cancelled=Fal
     from core.storage import sub2api
     from core.storage.sub2api_associations import job_target
 
-    table = postgres.qualified(records.CODEX_CREDENTIALS.name)
-    scope = "AND c.id=%s" if credential_id is not None else ""
-    params = (backend, credential_id) if credential_id is not None else (backend,)
-    cur.execute(f"""SELECT j.*,to_jsonb(c) AS credential
-        FROM {sub2api._table()} j JOIN {table} c ON c.id=j.credential_id
-          OR (j.credential_id IS NULL AND c.filename=j.filename AND lower(btrim(c.email))=lower(btrim(j.email)))
-        WHERE j.backend=%s AND (j.status IN ('success','linked','cancelled') OR j.credential_scope IS NOT NULL)
-          AND j.status NOT IN ('superseded','disconnected','blocked_archived',
-                               'blocked_credential_identity','blocked_missing_credential') {scope}""", params)
+    join = or_(Credential.id == Job.credential_id, Job.credential_id.is_(None) & (Credential.filename == Job.filename) &
+        (func.lower(func.btrim(Credential.email)) == func.lower(func.btrim(Job.email))))
+    statement = select(*columns(Job), func.to_jsonb(Credential.__table__.table_valued()).label("credential")).join(Credential, join).where(
+        equal(Job.backend, backend), or_(Job.status.in_(("success", "linked", "cancelled")), Job.credential_scope.is_not(None)),
+        Job.status.not_in(("superseded", "disconnected", "blocked_archived", "blocked_credential_identity", "blocked_missing_credential")))
+    if credential_id is not None:
+        statement = statement.where(equal(Credential.id, credential_id))
+    jobs = all_rows(cur.connection, statement)
     result = set()
-    for job in cur.fetchall():
+    for job in jobs:
         if job["status"] == "cancelled" and (not include_cancelled or not job.get("credential_scope")):
             continue
         target = job_target(job)
@@ -163,21 +170,15 @@ def association_refs(cur, backend, *, credential_id=None, allow_legacy=False):
     """集合读取巡检历史归属，只有内部身份校验读取凭证正文。"""
     from core.storage import sub2api
 
-    credentials = postgres.qualified(records.CODEX_CREDENTIALS.name)
-    accounts = postgres.qualified(records.ACCOUNTS.name)
-    repairs = postgres.qualified("sub2api_monitor_repairs")
-    scope = ""
-    params = [backend]
+    statement = select(*columns(Credential), Account.id.label("owner_account_id"), Repair.data.label("repair_data")).select_from(Repair).join(
+        Account, Account.id == Repair.account_id).join(Credential, func.lower(func.btrim(Credential.email)) == func.lower(func.btrim(Account.email))).where(
+        equal(Repair.backend, backend), func.jsonb_typeof(Repair.data["remote_account_ids"]) == "array", Repair.data["remote_account_ids"] != [])
     if credential_id is not None:
-        scope = (f"AND lower(btrim(a.email)) = (SELECT lower(btrim(email)) FROM {credentials} WHERE id=%s)")
-        params.append(credential_id)
-    cur.execute(f"""SELECT c.*,a.id AS owner_account_id,r.data AS repair_data
-        FROM {repairs} r JOIN {accounts} a ON a.id=r.account_id
-        JOIN {credentials} c ON lower(btrim(c.email))=lower(btrim(a.email))
-        WHERE r.backend=%s AND jsonb_typeof(r.data->'remote_account_ids')='array'
-          AND r.data->'remote_account_ids' <> '[]'::jsonb {scope}""", params)
+        origin = select(func.lower(func.btrim(Credential.email))).where(equal(Credential.id, credential_id)).correlate(None).scalar_subquery()
+        statement = statement.where(func.lower(func.btrim(Account.email)) == origin)
+    candidates_rows = all_rows(cur.connection, statement)
     candidates, states, emails = defaultdict(list), {}, {}
-    for row in cur.fetchall():
+    for row in candidates_rows:
         account_id = row["owner_account_id"]
         candidates[account_id].append(records.merge_row(records.CODEX_CREDENTIALS, row))
         states[account_id] = row["repair_data"]
@@ -187,12 +188,12 @@ def association_refs(cur, backend, *, credential_id=None, allow_legacy=False):
     rows = [row for group in candidates.values() for row in group]
     source_ids = {source.get("credential_id") for state in states.values()
                   if isinstance(source := state.get("source_credential"), dict)} - {None}
-    cur.execute(f"""SELECT credential_id,filename,email,backend,status,target_key,remote_account_id,generation,credential_scope
-        FROM {sub2api._table()} WHERE backend=%s AND
-          (credential_id=ANY(%s) OR (credential_id IS NULL AND filename=ANY(%s)))""",
-                (backend, list(source_ids | {row["id"] for row in rows}), [row["filename"] for row in rows]))
+    fields = ("credential_id", "filename", "email", "backend", "status", "target_key", "remote_account_id", "generation", "credential_scope")
+    job_rows = all_rows(cur.connection, select(*(getattr(Job, name) for name in fields)).where(equal(Job.backend, backend),
+        or_(Job.credential_id == any_(list(source_ids | {row["id"] for row in rows})),
+            Job.credential_id.is_(None) & (Job.filename == any_([row["filename"] for row in rows])))))
     jobs = defaultdict(list)
-    for job in cur.fetchall():
+    for job in job_rows:
         jobs[normalized_email(job["email"])].append(job)
     return [(owner, target) for account_id in candidates
             for target, owner in repair_owners(backend, states[account_id], candidates[account_id],

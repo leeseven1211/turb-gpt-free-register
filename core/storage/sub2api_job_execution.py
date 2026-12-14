@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-import json
+from datetime import timedelta
+from sqlalchemy import any_, bindparam, func, or_, select, update
+from core.storage.orm.domain_commands import columns, equal, execute, one
+from core.storage.orm.operation_entities import OperationRun as Run
+from core.storage.orm.integration_entities import Sub2apiJob as Job, Sub2apiDisconnection as Deleted
+
 
 from psycopg.errors import LockNotAvailable, UniqueViolation
 from psycopg.rows import dict_row
@@ -16,23 +21,21 @@ from core.storage.sub2api_schema import init
 
 def begin(job_id, *, generation, run_id):
     init()
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""UPDATE {_table()} j SET status='running',stage='upload',attempt_count=attempt_count+1,
-            updated_at=now() WHERE id=%s AND generation=%s AND run_id=%s AND status=ANY(%s)
-            AND (j.trigger='manual' OR NOT {associations.deleted_job_sql("j")}) RETURNING *""",
-            (job_id, generation, run_id, list(ACTIVE)),
-        )
-        return _public(cur.fetchone())
+    with postgres.connect(row_factory=dict_row) as conn:
+        deleted = select(Deleted.credential_id).where(Deleted.credential_id == Job.credential_id,
+            Deleted.backend == Job.backend, or_(Deleted.remote_account_id == Job.remote_account_id,
+                Deleted.remote_account_id == Job.target_key,
+                Job.remote_account_id.is_(None) & (Job.target_key == 0))).exists()
+        return _public(one(conn, update(Job).where(equal(Job.id, job_id), equal(Job.generation, generation),
+            equal(Job.run_id, run_id), Job.status == any_(list(ACTIVE)), or_(Job.trigger == "manual", ~deleted)).values(
+                status="running", stage="upload", attempt_count=Job.attempt_count + 1, updated_at=func.now()).returning(*columns(Job))))
 
 
 def rename_reference(job_id, *, filename, generation, run_id):
     init()
-    with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE {_table()} SET filename=%s,updated_at=now() WHERE id=%s AND generation=%s AND run_id=%s",
-            (filename, job_id, generation, run_id),
-        )
+    with postgres.connect() as conn:
+        execute(conn, update(Job).where(equal(Job.id, job_id), equal(Job.generation, generation), equal(Job.run_id, run_id))
+                .values(filename=filename, updated_at=func.now()))
 
 
 def requeue_generation(job, observed_credential):
@@ -119,11 +122,8 @@ def finish(
             from core.storage.operations import store as operation
 
             operation.fence_execution(cur, run_id, execution_id=fence["execution_id"], lease_token=fence["lease_token"])
-        cur.execute(
-            f"SELECT * FROM {_table()} WHERE id=%s AND generation=%s AND run_id=%s FOR UPDATE",
-            (job_id, generation, run_id),
-        )
-        row = cur.fetchone()
+        row = one(conn, select(*columns(Job)).where(equal(Job.id, job_id), equal(Job.generation, generation),
+                  equal(Job.run_id, run_id)).with_for_update())
         if not row or row["status"] in {"superseded", "disconnected"}:
             return False
         deleted = associations.deleted_targets(cur, row["credential_id"], row["backend"])
@@ -141,21 +141,10 @@ def finish(
                 raise ValueError("不支持的 Sub2API 元数据写入意图")
         if write_metadata is not None:
             write_metadata()
-        cur.execute(
-            f"""UPDATE {_table()} SET status=%s,stage=%s,error_code=%s,error=%s,
-            dispatch_requested=%s,credential_scope=COALESCE(%s::jsonb,credential_scope),
-            remote_account_id=COALESCE(%s,remote_account_id),next_attempt_at=now()+(%s*interval '1 second'),
-            updated_at=now() WHERE id=%s""",
-            (
-                status,
-                stage,
-                error_code,
-                error,
-                status == "blocked_backend",
-                json.dumps(credential_scope) if status == "success" and credential_scope else None,
-                remote_account_id,
-                max(0, delay_seconds),
-                job_id,
-            ),
-        )
+        scope = credential_scope if status == "success" and credential_scope else None
+        execute(conn, update(Job).where(equal(Job.id, job_id)).values(status=status, stage=stage,
+            error_code=error_code, error=error, dispatch_requested=status == "blocked_backend",
+            credential_scope=func.coalesce(bindparam("credential_scope", scope, type_=Job.credential_scope.type), Job.credential_scope),
+            remote_account_id=func.coalesce(bindparam("remote_id", remote_account_id, type_=Job.remote_account_id.type), Job.remote_account_id),
+            next_attempt_at=func.now() + timedelta(seconds=max(0, delay_seconds)), updated_at=func.now()))
         return True

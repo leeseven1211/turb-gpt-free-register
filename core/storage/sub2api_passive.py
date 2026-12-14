@@ -5,6 +5,12 @@ from __future__ import annotations
 import json
 import time
 
+from sqlalchemy import any_, bindparam, case, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm.domain_commands import all_rows, columns, equal, execute, one
+from core.storage.orm.integration_entities import Sub2apiJob as Job
+from core.storage.orm.domain_entities import Sub2apiRepair as Repair
+
 from psycopg.errors import LockNotAvailable
 from psycopg.rows import dict_row
 
@@ -130,10 +136,9 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
     if old_id in deleted or new_id in deleted:
         return False
 
-    cur.execute(f"""SELECT * FROM {sub2api._table()} WHERE backend=%s
-        AND (credential_id=%s OR (credential_id IS NULL AND filename=%s AND lower(btrim(email))=%s))
-        ORDER BY id FOR UPDATE NOWAIT""", (backend, credential_id, credential["filename"], email))
-    jobs = list(cur.fetchall())
+    jobs = all_rows(conn, select(*columns(Job)).where(equal(Job.backend, backend), or_(equal(Job.credential_id, credential_id),
+        Job.credential_id.is_(None) & equal(Job.filename, credential["filename"]) & (func.lower(func.btrim(Job.email)) == email)))
+        .order_by(Job.id).with_for_update(nowait=True))
     old_jobs = [row for row in jobs if old_id in (row["target_key"], row["remote_account_id"])
                 and row["status"] != "superseded" and job_binding_matches(row, credential)]
     if any(row["status"] in (*sub2api.ACTIVE, "disconnected") or associations.job_target(row) != old_id
@@ -148,9 +153,8 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
     repair_table = postgres.qualified("sub2api_monitor_repairs")
     repair = {}
     if account_id:
-        cur.execute(f"SELECT data FROM {repair_table} WHERE backend=%s AND account_id=%s FOR UPDATE NOWAIT",
-                    (backend, account_id))
-        repair = dict((cur.fetchone() or {}).get("data") or {})
+        state = one(conn, select(Repair.data).where(equal(Repair.backend, backend), equal(Repair.account_id, account_id)).with_for_update(nowait=True))
+        repair = dict((state or {}).get("data") or {})
     targets, replaced = sub2api._repair_targets(repair)
     if (str(old_id) in replaced or str(new_id) in replaced or repair.get("manual_requested")
             or new_id in (repair.get("disconnected_targets") or [])):
@@ -177,41 +181,32 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
             reusable = new_jobs
             if status == "pending":
                 reusable = [next((row for row in new_jobs if row["target_key"] == new_id), new_jobs[0])]
-            cur.execute(f"""UPDATE {sub2api._table()} SET generation=%s,
-                credential_scope=COALESCE(%s::jsonb,credential_scope),status=%s,stage=%s,
-                error_code=%s,error=NULL,trigger='replacement',dispatch_requested=%s,
-                task_id=CASE WHEN %s THEN NULL ELSE task_id END,run_id=CASE WHEN %s THEN NULL ELSE run_id END,
-                attempt_count=CASE WHEN generation<>%s THEN 0 ELSE attempt_count END,
-                next_attempt_at=now(),updated_at=now() WHERE id=ANY(%s)""",
-                        (generation, scope_json, status, "complete" if status == "success" else status, cancel_code or None,
-                         status == "pending", status == "pending", status == "pending", generation,
-                         [row["id"] for row in reusable]))
+            execute(conn, update(Job).where(Job.id == any_([row["id"] for row in reusable])).values(
+                generation=generation, credential_scope=func.coalesce(bindparam("scope", scope, type_=Job.credential_scope.type), Job.credential_scope),
+                status=status, stage="complete" if status == "success" else status, error_code=cancel_code or None, error=None,
+                trigger="replacement", dispatch_requested=status == "pending", task_id=case((status == "pending", None), else_=Job.task_id),
+                run_id=case((status == "pending", None), else_=Job.run_id),
+                attempt_count=case((Job.generation != generation, 0), else_=Job.attempt_count), next_attempt_at=func.now(), updated_at=func.now()))
         else:
             status = "success" if all(row["status"] == "success" and row["generation"] == generation
                                       for row in new_jobs) else "pending"
     else:
-        cur.execute(f"""INSERT INTO {sub2api._table()}
-            (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,
-             credential_scope,status,stage,trigger,dispatch_requested,error_code)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,'replacement',%s,%s)
-            ON CONFLICT DO NOTHING RETURNING id""",
-                    (credential["filename"], backend, new_id, new_id, account_id, credential_id, email, generation,
-                     scope_json, status, "complete" if status == "success" else status, status == "pending",
-                     cancel_code or None))
-        if not cur.fetchone():
+        inserted = one(conn, insert(Job).values(filename=credential["filename"], backend=backend, target_key=new_id,
+            remote_account_id=new_id, account_id=account_id, credential_id=credential_id, email=email, generation=generation,
+            credential_scope=scope, status=status, stage="complete" if status == "success" else status,
+            trigger="replacement", dispatch_requested=status == "pending", error_code=cancel_code or None).on_conflict_do_nothing().returning(Job.id))
+        if inserted is None:
             return False
-
     if old_jobs:
-        cur.execute(f"""UPDATE {sub2api._table()} SET status='superseded',stage='superseded',
-            dispatch_requested=FALSE,updated_at=now() WHERE id=ANY(%s)""", ([row["id"] for row in old_jobs],))
+        execute(conn, update(Job).where(Job.id == any_([row["id"] for row in old_jobs])).values(status="superseded", stage="superseded",
+            dispatch_requested=False, updated_at=func.now()))
     if cancel_code:
         # 旧泛补传没有目标 ID，可能绕过替代目标的取消状态。
         untargeted = [row["id"] for row in jobs if row["target_key"] == 0 and row["remote_account_id"] is None
                       and row["status"] in (*sub2api.ACTIVE, "pending", "blocked_backend")]
         if untargeted:
-            cur.execute(f"""UPDATE {sub2api._table()} SET status='cancelled',stage='cancelled',
-                trigger='replacement',dispatch_requested=FALSE,error_code=%s,error=%s,updated_at=now()
-                WHERE id=ANY(%s)""", (cancel_code, "用户已停止补传，可手动再次排队", untargeted))
+            execute(conn, update(Job).where(Job.id == any_(untargeted)).values(status="cancelled", stage="cancelled", trigger="replacement",
+                dispatch_requested=False, error_code=cancel_code, error="用户已停止补传，可手动再次排队", updated_at=func.now()))
     _migrate_primary(conn, cur, credential=credential, account=account, backend=backend,
                      old_id=old_id, new_id=new_id, owned=owned)
     if not account_id:
@@ -231,7 +226,7 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
                       last_sync_at=time.time(), manual_requested=False)
     else:
         repair.update(stage="sync_wait", last_code="sync_pending")
-    cur.execute(f"""INSERT INTO {repair_table} (backend,account_id,data)
-        VALUES (%s,%s,%s::jsonb) ON CONFLICT(backend,account_id) DO UPDATE
-        SET data=EXCLUDED.data,updated_at=now()""", (backend, account_id, json.dumps(repair, ensure_ascii=False)))
+    statement = insert(Repair).values(backend=backend, account_id=account_id, data=json.loads(json.dumps(repair, ensure_ascii=False)))
+    execute(conn, statement.on_conflict_do_update(index_elements=[Repair.backend, Repair.account_id],
+        set_={"data": statement.excluded.data, "updated_at": func.now()}))
     return True

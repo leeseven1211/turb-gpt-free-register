@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 import json
+from sqlalchemy import any_, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
+from core.storage.orm.domain_commands import all_rows, columns, equal, execute, json_value, one
+from core.storage.orm.integration_entities import Sub2apiJob as Job, Sub2apiDisconnection as Deleted
+from core.storage.orm.domain_entities import Sub2apiRepair as Repair
+
 
 from psycopg.errors import LockNotAvailable
 from psycopg.rows import dict_row
@@ -39,10 +46,8 @@ def initialize(cur):
 def mark_jobs_disconnected(cur, job_ids):
     from core.storage import sub2api
 
-    cur.execute(f"""UPDATE {sub2api._table()}
-        SET status='disconnected',stage='remote_deleted',error_code=%s,
-            error=%s,dispatch_requested=FALSE,updated_at=now()
-        WHERE id=ANY(%s)""", (REMOTE_DELETED, REMOTE_DELETED_MESSAGE, job_ids))
+    execute(cur.connection, update(Job).where(Job.id == any_(job_ids)).values(status="disconnected", stage="remote_deleted",
+        error_code=REMOTE_DELETED, error=REMOTE_DELETED_MESSAGE, dispatch_requested=False, updated_at=func.now()))
 
 
 def _object(value):
@@ -126,10 +131,10 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
             or not _queue_lock(cur, credential_id, backend)):
         return False
 
-    cur.execute(f"""SELECT * FROM {sub2api._table()} WHERE backend=%s
-        AND (credential_id=%s OR (credential_id IS NULL AND filename=%s AND lower(btrim(email))=%s))
-        ORDER BY id FOR UPDATE NOWAIT""", (backend, credential_id, credential["filename"], email))
-    jobs = [row for row in cur.fetchall() if job_binding_matches(row, credential)]
+    jobs = [row for row in all_rows(conn, select(*columns(Job)).where(equal(Job.backend, backend),
+        or_(equal(Job.credential_id, credential_id), Job.credential_id.is_(None) & equal(Job.filename, credential["filename"]) &
+            (func.lower(func.btrim(Job.email)) == email))).order_by(Job.id).with_for_update(nowait=True))
+        if job_binding_matches(row, credential)]
     matching = [row for row in jobs if remote_id in (row["target_key"], row["remote_account_id"])]
     if run_id and not any(row["run_id"] == run_id
                           and row["generation"] == sub2api.credential_generation(content)
@@ -139,9 +144,8 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
     repair_table = postgres.qualified("sub2api_monitor_repairs")
     repair_data = {}
     if account_id:
-        cur.execute(f"SELECT data FROM {repair_table} WHERE backend=%s AND account_id=%s FOR UPDATE NOWAIT",
-                    (backend, account_id))
-        repair_data = dict((cur.fetchone() or {}).get("data") or {})
+        row = one(conn, select(Repair.data).where(equal(Repair.backend, backend), equal(Repair.account_id, account_id)).with_for_update(nowait=True))
+        repair_data = dict((row or {}).get("data") or {})
     targets, _ = sub2api._repair_targets(repair_data)
     deleted = deleted_targets(cur, credential_id, backend)
     credential_backend = credential.get("sub2api_backend_identity")
@@ -170,8 +174,7 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
     if not (owned_target or credential_matches or extra_matches or remote_id in deleted):
         return False
 
-    cur.execute(f"""INSERT INTO {table()} (credential_id,backend,remote_account_id)
-        VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""", (credential_id, backend, remote_id))
+    execute(conn, insert(Deleted).values(credential_id=credential_id, backend=backend, remote_account_id=remote_id).on_conflict_do_nothing())
     # 无远端 ID 的旧自动补传也不能借新代际再次泛导入。
     obsolete = [row["id"] for row in jobs if (
         remote_id in (row["target_key"], row["remote_account_id"]) or
@@ -181,12 +184,10 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
         mark_jobs_disconnected(cur, obsolete)
     legacy_ids = [row["id"] for row in matching if row["credential_id"] is None]
     if legacy_ids:
-        cur.execute(f"""UPDATE {sub2api._table()} j SET credential_id=%s WHERE j.id=ANY(%s)
-            AND NOT EXISTS (
-                SELECT 1 FROM {sub2api._table()} current_job
-                WHERE current_job.credential_id=%s AND current_job.backend=j.backend
-                  AND current_job.target_key=j.target_key
-            )""", (credential_id, legacy_ids, credential_id))
+        current = aliased(Job)
+        occupied = select(current.id).where(equal(current.credential_id, credential_id), current.backend == Job.backend,
+            current.target_key == Job.target_key).exists()
+        execute(conn, update(Job).where(Job.id == any_(legacy_ids), ~occupied).values(credential_id=credential_id))
     clear_primary = credential_matches or (same_credential_target and not credential_backend and legacy_owned)
     remaining_targets = [value for value in targets if value != remote_id]
     changes = {}
@@ -211,9 +212,10 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
         if not remaining_targets:
             repair_data.update(stage="disconnected", last_code=REMOTE_DELETED,
                                manual_requested=False, run_id=None, task_id=None)
-        cur.execute(f"""INSERT INTO {repair_table} (backend,account_id,data)
-            VALUES (%s,%s,%s::jsonb) ON CONFLICT(backend,account_id) DO UPDATE
-            SET data=EXCLUDED.data,updated_at=now()""", (backend, account_id, json.dumps(repair_data, ensure_ascii=False)))
+        statement = insert(Repair).values(backend=backend, account_id=account_id,
+            data=json.loads(json.dumps(repair_data, ensure_ascii=False)))
+        execute(conn, statement.on_conflict_do_update(index_elements=[Repair.backend, Repair.account_id],
+            set_={"data": statement.excluded.data, "updated_at": func.now()}))
     return True
 
 
@@ -236,28 +238,25 @@ def restore_manual_association(conn, *, credential_id, backend, generation, remo
             email = str(content.get("email") or "").strip()
             account = records.get_row_by(records.ACCOUNTS, "email", email, lower=True, conn=conn) if email else None
             # 手动上传只确认关联，启用调度仍应由原补传执行。
-            cur.execute(f"""INSERT INTO {sub2api._table()}
-                (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,credential_scope,
-                 status,stage,trigger,dispatch_requested)
-                SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'linked','linked','manual_upload',FALSE
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM {sub2api._table()}
-                    WHERE backend=%s AND credential_id=%s AND %s IN (target_key,remote_account_id)
-                ) ON CONFLICT DO NOTHING""", (
-                credential["filename"], backend, remote_account_id, remote_account_id,
-                account["id"] if account else None, credential_id, email, generation,
-                json.dumps(credential_scope(credential)), backend, credential_id, remote_account_id,
-            ))
-            cur.execute(f"""UPDATE {sub2api._table()} SET credential_scope=%s::jsonb
-                WHERE backend=%s AND credential_id=%s AND %s IN (target_key,remote_account_id)
-                  AND status NOT IN ('superseded','disconnected')""",
-                        (json.dumps(credential_scope(credential)), backend, credential_id, remote_account_id))
+            existing = select(Job.id).where(equal(Job.backend, backend), equal(Job.credential_id, credential_id),
+                or_(equal(Job.target_key, remote_account_id), equal(Job.remote_account_id, remote_account_id))).exists()
+            scope = json_value(credential_scope(credential))
+            execute(conn, insert(Job).from_select(
+                ("filename", "backend", "target_key", "remote_account_id", "account_id", "credential_id", "email", "generation",
+                 "credential_scope", "status", "stage", "trigger", "dispatch_requested"),
+                select(literal(credential["filename"]), literal(backend), literal(remote_account_id), literal(remote_account_id),
+                    literal(account["id"] if account else None), literal(credential_id), literal(email), literal(generation),
+                    literal(scope, type_=Job.credential_scope.type), literal("linked"), literal("linked"), literal("manual_upload"), literal(False))
+                    .where(~existing)).on_conflict_do_nothing())
+            execute(conn, update(Job).where(equal(Job.backend, backend), equal(Job.credential_id, credential_id),
+                or_(equal(Job.target_key, remote_account_id), equal(Job.remote_account_id, remote_account_id)),
+                Job.status.not_in(("superseded", "disconnected"))).values(credential_scope=scope))
             changes = {"sub2api_account_id": remote_account_id, "sub2api_backend_identity": backend}
             if str(credential.get("sub2_sync_error") or "").startswith(f"{REMOTE_DELETED}:"):
                 changes["sub2_sync_error"] = None
             records.patch_row(records.CODEX_CREDENTIALS, credential_id, changes, conn=conn)
-            cur.execute(f"UPDATE {table()} SET restored_at=now() "
-                        "WHERE credential_id=%s AND backend=%s AND restored_at IS NULL", (credential_id, backend))
+            execute(conn, update(Deleted).where(equal(Deleted.credential_id, credential_id), equal(Deleted.backend, backend),
+                Deleted.restored_at.is_(None)).values(restored_at=func.now()))
             return True
     except LockNotAvailable:
         return False

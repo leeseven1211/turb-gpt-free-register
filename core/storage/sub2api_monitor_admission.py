@@ -4,6 +4,16 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 import json
+from sqlalchemy import any_, bindparam, column, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB, insert
+from core.storage.orm.domain_commands import all_rows, columns, equal, execute
+from core.storage.orm.domain_entities import Sub2apiRepair as Repair
+from core.storage.orm.integration_entities import Sub2apiJob as Job, Sub2apiDisconnection as Deleted
+from core.storage.orm.record_entities import AccountIdentity as Account, MODELS
+from core.storage.orm.operation_entities import OperationRun
+
+Credential = MODELS['codex_credentials']
+
 
 from psycopg.rows import dict_row
 
@@ -29,11 +39,10 @@ def submission_transaction():
 def save_repairs(conn, backend, states):
     if not states:
         return
-    table = pg.qualified("sub2api_monitor_repairs")
     with conn.cursor() as cur:
-        cur.execute(f"SELECT account_id,data FROM {table} WHERE backend=%s AND account_id=ANY(%s) "
-                    "ORDER BY account_id FOR UPDATE", (backend, sorted(int(value) for value in states)))
-        existing = {row["account_id"]: dict(row["data"] or {}) for row in cur.fetchall()}
+        existing = {row["account_id"]: dict(row["data"] or {}) for row in all_rows(conn,
+            select(Repair.account_id, Repair.data).where(equal(Repair.backend, backend), Repair.account_id == any_(sorted(int(value) for value in states)))
+            .order_by(Repair.account_id).with_for_update())}
         payload = []
         for account_id, state in states.items():
             fields = {key: value for key, value in state.items() if key in sub2api._REPAIR_FIELDS}
@@ -47,11 +56,12 @@ def save_repairs(conn, backend, states):
                 fields["superseded_targets"] = mapping
             payload.append({"account_id": int(account_id), "data": fields})
         for offset in range(0, len(payload), _CHUNK_SIZE):
-            cur.execute(f"INSERT INTO {table} (backend,account_id,data) "
-                        "SELECT %s,s.account_id,s.data FROM jsonb_to_recordset(%s::jsonb) AS s(account_id bigint,data jsonb) "
-                        "ON CONFLICT(backend,account_id) DO UPDATE "
-                        f"SET data={table}.data || EXCLUDED.data,updated_at=now()",
-                        (backend, json.dumps(payload[offset:offset + _CHUNK_SIZE], ensure_ascii=False, default=str)))
+            chunk = json.loads(json.dumps(payload[offset:offset + _CHUNK_SIZE], ensure_ascii=False, default=str))
+            source = func.jsonb_to_recordset(bindparam("payload", chunk, type_=JSONB)).table_valued(
+                column("account_id", Repair.account_id.type), column("data", JSONB)).render_derived(name="s", with_types=True)
+            statement = insert(Repair).from_select(("backend", "account_id", "data"), select(literal(backend), source.c.account_id, source.c.data))
+            execute(conn, statement.on_conflict_do_update(index_elements=[Repair.backend, Repair.account_id],
+                set_={"data": Repair.data.op("||")(statement.excluded.data), "updated_at": func.now()}))
 
 
 def _update_jobs(conn, patches):
@@ -60,15 +70,12 @@ def _update_jobs(conn, patches):
     fields = ("filename", "credential_id", "account_id", "email", "generation", "credential_scope", "status", "stage",
               "error_code", "error", "trigger", "dispatch_requested", "attempt_count", "dispatch_no",
               "task_id", "run_id", "next_attempt_at")
-    assignments = ",".join(f"{name}=s.{name}" for name in fields)
-    declarations = ("id bigint,filename text,credential_id bigint,account_id bigint,email text,generation text,credential_scope jsonb,"
-                    "status text,stage text,error_code text,error text,trigger text,dispatch_requested boolean,"
-                    "attempt_count integer,dispatch_no integer,task_id bigint,run_id bigint,next_attempt_at timestamptz")
-    with conn.cursor() as cur:
-        for offset in range(0, len(patches), _CHUNK_SIZE):
-            cur.execute(f"UPDATE {sub2api._table()} j SET {assignments},updated_at=now() "
-                        f"FROM jsonb_to_recordset(%s::jsonb) AS s({declarations}) WHERE j.id=s.id",
-                        (json.dumps(patches[offset:offset + _CHUNK_SIZE], ensure_ascii=False, default=str),))
+    for offset in range(0, len(patches), _CHUNK_SIZE):
+        chunk = json.loads(json.dumps(patches[offset:offset + _CHUNK_SIZE], ensure_ascii=False, default=str))
+        source = func.jsonb_to_recordset(bindparam("patches", chunk, type_=JSONB)).table_valued(
+            *(column(name, getattr(Job, name).type) for name in ("id", *fields))).render_derived(name="s", with_types=True)
+        execute(conn, update(Job).where(Job.id == source.c.id).values(
+            **{name: source.c[name] for name in fields}, updated_at=func.now()))
 
 
 def queue_sync_many(conn, backend, intents):
@@ -95,14 +102,12 @@ def queue_sync_many(conn, backend, intents):
                               "generation": sub2api.credential_generation(credential["content"])})
         if not validated:
             return
-        cur.execute(f"SELECT * FROM {sub2api._table()} WHERE backend=%s AND "
-                    "(credential_id=ANY(%s) OR filename=ANY(%s)) ORDER BY id FOR UPDATE",
-                    (backend, list(by_credential), [item["filename"] for item in validated]))
-        existing = list(cur.fetchall())
-        cur.execute(f"SELECT credential_id,remote_account_id FROM {sub2api.associations.table()} "
-                    "WHERE backend=%s AND credential_id=ANY(%s)", (backend, list(by_credential)))
+        existing = all_rows(conn, select(*columns(Job)).where(equal(Job.backend, backend), or_(
+            Job.credential_id == any_(list(by_credential)), Job.filename == any_([item["filename"] for item in validated])))
+            .order_by(Job.id).with_for_update())
         deleted = defaultdict(set)
-        for row in cur.fetchall():
+        for row in all_rows(conn, select(Deleted.credential_id, Deleted.remote_account_id).where(
+                equal(Deleted.backend, backend), Deleted.credential_id == any_(list(by_credential)))):
             deleted[row["credential_id"]].add(row["remote_account_id"])
         patches, fresh = [], []
         now = datetime.now(timezone.utc)
@@ -146,31 +151,30 @@ def queue_sync_many(conn, backend, intents):
                 patches.append(row)
         _update_jobs(conn, patches)
         for offset in range(0, len(fresh), _CHUNK_SIZE):
-            cur.execute(f"INSERT INTO {sub2api._table()} "
-                        "(filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,credential_scope,trigger) "
-                        "SELECT s.filename,%s,s.target,s.target,s.account_id,s.credential_id,s.email,s.generation,s.credential_scope,'sub2api_monitor' "
-                        "FROM jsonb_to_recordset(%s::jsonb) AS s(filename text,target bigint,account_id bigint,"
-                        "credential_id bigint,email text,generation text,credential_scope jsonb)",
-                        (backend, json.dumps(fresh[offset:offset + _CHUNK_SIZE], ensure_ascii=False)))
+            fields = ("filename", "target", "account_id", "credential_id", "email", "generation", "credential_scope")
+            source = func.jsonb_to_recordset(bindparam("fresh", fresh[offset:offset + _CHUNK_SIZE], type_=JSONB)).table_valued(
+                *(column(name, Job.target_key.type if name == "target" else getattr(Job, name).type) for name in fields)
+            ).render_derived(name="s", with_types=True)
+            execute(conn, insert(Job).from_select(
+                ("filename", "backend", "target_key", "remote_account_id", "account_id", "credential_id", "email", "generation", "credential_scope", "trigger"),
+                select(source.c.filename, literal(backend), source.c.target, source.c.target, source.c.account_id, source.c.credential_id,
+                       source.c.email, source.c.generation, source.c.credential_scope, literal("sub2api_monitor"))))
 
 
 def active_runs(conn, account_ids):
     if not account_ids:
         return {}
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT id,task_id,account_id,status FROM {common._table('operation_runs')} "
-                    "WHERE account_id=ANY(%s) AND resource_family='openai_interactive' AND status=ANY(%s) ORDER BY id",
-                    (list(account_ids), list(_INTERACTIVE_ACTIVE)))
-        return {row["account_id"]: dict(row) for row in cur.fetchall()}
+    rows = all_rows(conn, select(OperationRun.id, OperationRun.task_id, OperationRun.account_id, OperationRun.status).where(
+        OperationRun.account_id == any_(list(account_ids)), OperationRun.resource_family == "openai_interactive", OperationRun.status == any_(list(_INTERACTIVE_ACTIVE)))
+        .order_by(OperationRun.id), schema=common._schema_name())
+    return {row["account_id"]: row for row in rows}
 
 
 def locked_accounts(conn, account_ids):
     if not account_ids:
         return {}, set()
     with conn.cursor() as cur:
-        cur.execute(f"SELECT id FROM {pg.qualified(records.ACCOUNTS.name)} WHERE id=ANY(%s)",
-                    (sorted(set(account_ids)),))
-        existing = {row["id"] for row in cur.fetchall()}
+        existing = {row["id"] for row in all_rows(conn, select(Account.id).where(Account.id == any_(sorted(set(account_ids)))))}
         # 旧 Worker 收尾按 Run→账号→sync Job 取锁；持 Job 的生产者不得反向等待账号锁。
         cur.execute(f"SELECT * FROM {pg.qualified(records.ACCOUNTS.name)} WHERE id=ANY(%s) "
                     "ORDER BY id FOR UPDATE SKIP LOCKED", (sorted(set(account_ids)),))
@@ -220,10 +224,8 @@ def enqueue_due_many(backend, *, include_retries, conn=None, held_accounts=()):
         accounts, unavailable = locked_accounts(conn, owners)
         active = active_runs(conn, owners)
         taken = set(active) | set(held_accounts)
-        cur.execute(f"SELECT * FROM {pg.qualified(records.CODEX_CREDENTIALS.name)} "
-                    "WHERE id=ANY(%s) OR filename=ANY(%s)",
-                    ([row["credential_id"] for row in rows if row["credential_id"]], [row["filename"] for row in rows]))
-        credentials = [records.merge_row(records.CODEX_CREDENTIALS, row) for row in cur.fetchall()]
+        credentials = [records.merge_row(records.CODEX_CREDENTIALS, row) for row in all_rows(conn, select(*columns(Credential)).where(or_(
+            Credential.id == any_([row["credential_id"] for row in rows if row["credential_id"]]), Credential.filename == any_([row["filename"] for row in rows]))))]
         by_id = {row["id"]: row for row in credentials}
         by_name = {row["filename"]: row for row in credentials}
         specs, accepted, patches = [], [], []

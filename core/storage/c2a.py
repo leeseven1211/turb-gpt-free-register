@@ -4,7 +4,14 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
+from sqlalchemy import BigInteger, any_, bindparam, column, exists, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import JSONB, insert
+
+from core.storage.orm.session import orm_session
+from core.storage.orm.domain_entities import C2aRepair
+from core.storage.orm.domain_commands import all_rows, columns, equal
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
+from core.storage.orm.record_entities import AccountIdentity as Account
 
 from core.storage import postgres, records
 from core.storage.operations import common as operation
@@ -53,12 +60,9 @@ def scan_lock(backend: str):
 
 
 def list_repairs(backend: str) -> list[dict]:
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT account_id,data FROM {postgres.qualified(_TABLE)} WHERE backend=%s ORDER BY account_id",
-            (backend,),
-        )
-        return [dict(row["data"], account_id=row["account_id"]) for row in cur.fetchall()]
+    with postgres.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        return [dict(data, account_id=account_id) for account_id, data in session.execute(
+            select(C2aRepair.account_id, C2aRepair.data).where(C2aRepair.backend == backend).order_by(C2aRepair.account_id))]
 
 
 def save_repairs(backend: str, rows) -> None:
@@ -74,21 +78,23 @@ def save_repairs(backend: str, rows) -> None:
         payload[account_id] = {"account_id": account_id, "data": data}
     if not payload:
         return
-    table = postgres.qualified(_TABLE)
-    with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""INSERT INTO {table} (backend,account_id,data)
-            SELECT %s, account_id, data FROM jsonb_to_recordset(%s) AS row(account_id BIGINT,data JSONB)
-            ON CONFLICT (backend,account_id) DO UPDATE SET data=EXCLUDED.data,updated_at=now()""",
-            (backend, Jsonb(list(payload.values()))),
+    with postgres.connect() as conn, orm_session(conn) as session:
+        rows = func.jsonb_to_recordset(bindparam("payload", list(payload.values()), type_=JSONB)).table_valued(
+            column("account_id", BigInteger), column("data", JSONB),
+        ).render_derived(name="row", with_types=True)
+        statement = insert(C2aRepair).from_select(
+            ("backend", "account_id", "data"), select(literal(backend), rows.c.account_id, rows.c.data),
         )
+        session.execute(statement.on_conflict_do_update(
+            index_elements=[C2aRepair.backend, C2aRepair.account_id],
+            set_={"data": statement.excluded.data, "updated_at": func.now()},
+        ))
 
 
 def has_pending(backend: str) -> bool:
-    with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT EXISTS (
-            SELECT 1 FROM {postgres.qualified(_TABLE)} WHERE backend=%s AND data->>'stage'=ANY(%s)
-        )""", (backend, list(ACTIVE_STAGES)))
-        return bool(cur.fetchone()[0])
+    with postgres.connect() as conn, orm_session(conn) as session:
+        return bool(session.scalar(select(exists().where(
+            C2aRepair.backend == backend, C2aRepair.data["stage"].astext.in_(ACTIVE_STAGES)))))
 
 
 def status_facts(backend: str | None, task: str) -> tuple[dict, str | None]:
@@ -99,9 +105,10 @@ def status_facts(backend: str | None, task: str) -> tuple[dict, str | None]:
         last_run = cur.fetchone()
         counts = {}
         if backend:
-            cur.execute(f"""SELECT data->>'stage', count(*) FROM {postgres.qualified(_TABLE)}
-                WHERE backend=%s GROUP BY data->>'stage'""", (backend,))
-            counts = dict(cur.fetchall())
+            stage = C2aRepair.data["stage"].astext
+            counts = dict((row["stage"], row["count"]) for row in all_rows(conn,
+                select(stage.label("stage"), func.count().label("count")).where(
+                    equal(C2aRepair.backend, backend)).group_by(stage)))
         return counts, last_run[0] if last_run else None
 
 
@@ -109,40 +116,34 @@ def account_material(account_ids, emails) -> list[dict]:
     """一次读取命中账号及 AT，避免解包会话、密码和其他业务字段。"""
     if not (account_ids or emails):
         return []
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT id,email,archived,deactivated,codex_status,codex_credential_state,
-                data->>'account_status' AS account_status,data->>'access_token' AS access_token
-            FROM {postgres.qualified(records.ACCOUNTS.name)}
-            WHERE id=ANY(%s) OR LOWER(BTRIM(email))=ANY(%s)""", (list(account_ids), list(emails)))
-        return list(cur.fetchall())
+    fields = ("id", "email", "archived", "deactivated", "codex_status", "codex_credential_state")
+    with postgres.connect(row_factory=dict_row) as conn:
+        return all_rows(conn, select(*(getattr(Account, name) for name in fields),
+            Account.data["account_status"].astext.label("account_status"), Account.data["access_token"].astext.label("access_token")).where(
+            or_(Account.id == any_(list(account_ids)), func.lower(func.btrim(Account.email)) == any_(list(emails)))))
 
 
 def upload_runs(task_ids) -> dict[int, dict]:
     """只读巡检拥有的上传任务，任务中心显式重跑仍沿用原任务 ID。"""
     if not task_ids:
         return {}
-    with operation._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT t.id AS task_id,t.account_id,t.email_snapshot,r.id,r.status,
-                r.cancel_requested_at,r.error_code,r.progress_stage,r.result_summary,
-                r.data->>'backend_identity' AS backend,r.data->>'remote_account_id' AS remote_id,
-                r.data->'monitor_managed' AS monitor_managed
-            FROM {operation._table('operation_tasks')} t
-            JOIN {operation._table('operation_runs')} r ON r.id=t.last_run_id
-            WHERE t.id=ANY(%s) AND t.task_type='c2a_session_reimport'""", (list(task_ids),))
-        return {row["task_id"]: dict(row) for row in cur.fetchall()}
+    statement = select(Task.id.label("task_id"), Task.account_id, Task.email_snapshot, Run.id, Run.status,
+        Run.cancel_requested_at, Run.error_code, Run.progress_stage, Run.result_summary,
+        Run.data["backend_identity"].astext.label("backend"), Run.data["remote_account_id"].astext.label("remote_id"),
+        Run.data["monitor_managed"].label("monitor_managed")).join(Run, Run.id == Task.last_run_id).where(
+            Task.id == any_(list(task_ids)), Task.task_type == "c2a_session_reimport")
+    with operation._connect() as conn:
+        return {row["task_id"]: row for row in all_rows(conn, statement, schema=operation._schema_name())}
 
 
 def cancelled_refresh_runs(run_ids) -> set[int]:
     """批量读取精确执行的取消事实，避免公开失败投影掩盖用户取消。"""
     if not run_ids:
         return set()
-    with operation._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT id FROM {operation._table('operation_runs')}
-            WHERE id=ANY(%s) AND (
-                cancel_requested_at IS NOT NULL OR status IN ('cancelled','canceled','stopped','terminated')
-                OR result_summary->>'requested_status' IN ('cancelled','canceled','stopped','terminated')
-            )""", (list(run_ids),))
-        return {row["id"] for row in cur.fetchall()}
+    terminal = ("cancelled", "canceled", "stopped", "terminated")
+    with operation._connect() as conn:
+        return {row["id"] for row in all_rows(conn, select(Run.id).where(Run.id == any_(list(run_ids)), or_(
+            Run.cancel_requested_at.is_not(None), Run.status.in_(terminal), Run.result_summary["requested_status"].astext.in_(terminal))), schema=operation._schema_name())}
 
 
 @contextmanager
@@ -172,12 +173,7 @@ def upload_submission_facts(conn, account_ids, source_ids, *, resource_family):
             (source_ids,),
         )
         existing = {row["source_id"]: dict(row) for row in cur.fetchall()}
-        cur.execute(
-            f"""SELECT id AS run_id,task_id,account_id,status
-                FROM {operation._table('operation_runs')}
-                WHERE account_id=ANY(%s) AND resource_family=%s AND status=ANY(%s)
-                ORDER BY account_id,id""",
-            (account_ids, resource_family, list(operation._ACTIVE_RUN_STATUSES)),
-        )
-        active = {int(row["account_id"]): dict(row) for row in cur.fetchall()}
+        active = {int(row["account_id"]): row for row in all_rows(conn, select(Run.id.label("run_id"), Run.task_id, Run.account_id, Run.status).where(
+            Run.account_id == any_(account_ids), equal(Run.resource_family, resource_family), Run.status == any_(list(operation._ACTIVE_RUN_STATUSES)))
+            .order_by(Run.account_id, Run.id), schema=operation._schema_name())}
     return accounts, existing, active

@@ -6,6 +6,11 @@ from contextlib import contextmanager
 import json
 
 from psycopg.rows import dict_row
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+
+from core.storage.orm.session import orm_session
+from core.storage.orm.domain_entities import Sub2apiRepair, entity_dict
 
 from core.storage import postgres
 from core.storage.sub2api_schema import init
@@ -76,13 +81,10 @@ def save_repair(backend_key, account_id, **fields):
     if unknown:
         raise ValueError("巡检状态包含未允许字段：" + ",".join(sorted(unknown)))
     init()
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        table = postgres.qualified("sub2api_monitor_repairs")
-        cur.execute(
-            f"SELECT data FROM {table} WHERE backend=%s AND account_id=%s FOR UPDATE",
-            (backend_key, int(account_id)),
-        )
-        existing = cur.fetchone()
+    with postgres.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        row = session.scalars(select(Sub2apiRepair).where(
+            Sub2apiRepair.backend == backend_key, Sub2apiRepair.account_id == int(account_id)).with_for_update()).first()
+        existing = entity_dict(row) if row else None
         existing_data = dict(existing["data"] or {}) if existing else {}
         targets, mapping = _repair_targets(existing_data, fields.get("superseded_targets"))
         if "remote_account_ids" in fields:
@@ -93,13 +95,15 @@ def save_repair(backend_key, account_id, **fields):
             fields["remote_account_ids"] = targets
         if mapping:
             fields["superseded_targets"] = mapping
-        cur.execute(
-            f"""INSERT INTO {table} (backend,account_id,data)
-            VALUES (%s,%s,%s::jsonb) ON CONFLICT(backend,account_id) DO UPDATE
-            SET data={table}.data || EXCLUDED.data,updated_at=now() RETURNING *""",
-            (backend_key, int(account_id), json.dumps(fields, ensure_ascii=False, default=str)),
+        statement = insert(Sub2apiRepair).values(
+            backend=backend_key, account_id=int(account_id),
+            data=json.loads(json.dumps(fields, ensure_ascii=False, default=str)),
         )
-        return _repair_row(cur.fetchone())
+        statement = statement.on_conflict_do_update(
+            index_elements=[Sub2apiRepair.backend, Sub2apiRepair.account_id],
+            set_={"data": Sub2apiRepair.data.op("||")(statement.excluded.data), "updated_at": func.now()},
+        ).returning(Sub2apiRepair)
+        return _repair_row(entity_dict(session.scalars(statement.execution_options(populate_existing=True)).one()))
 
 
 def _repair_row(row):
@@ -115,23 +119,20 @@ def _repair_row(row):
 
 def get_repair(backend_key, account_id):
     init()
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {postgres.qualified('sub2api_monitor_repairs')} WHERE backend=%s AND account_id=%s",
-            (backend_key, int(account_id)),
-        )
-        return _repair_row(cur.fetchone())
+    with postgres.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        row = session.scalars(select(Sub2apiRepair).where(
+            Sub2apiRepair.backend == backend_key, Sub2apiRepair.account_id == int(account_id))).first()
+        return _repair_row(entity_dict(row)) if row else None
 
 
 def list_repairs(backend_key, active_only=True):
     init()
-    where = " AND COALESCE(data->>'stage','idle') NOT IN ('idle','done','disconnected')" if active_only else ""
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {postgres.qualified('sub2api_monitor_repairs')} WHERE backend=%s{where} ORDER BY account_id",
-            (backend_key,),
-        )
-        return [_repair_row(row) for row in cur.fetchall()]
+    statement = select(Sub2apiRepair).where(Sub2apiRepair.backend == backend_key)
+    if active_only:
+        statement = statement.where(func.coalesce(Sub2apiRepair.data["stage"].astext, "idle").not_in(
+            ("idle", "done", "disconnected")))
+    with postgres.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        return [_repair_row(entity_dict(row)) for row in session.scalars(statement.order_by(Sub2apiRepair.account_id))]
 
 
 @contextmanager

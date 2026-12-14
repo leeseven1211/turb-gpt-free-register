@@ -5,6 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 import time
+from sqlalchemy import func, select, update
+from core.storage.orm.domain_commands import columns, equal, execute, one
+from core.storage.orm.domain_entities import Sub2apiRepair as Repair
+from core.storage.orm.integration_entities import Sub2apiJob as Job
+
 
 from psycopg.errors import LockNotAvailable
 from psycopg.rows import dict_row
@@ -136,8 +141,7 @@ def _confirm_sync(
         provider_account_id = str(content.get("account_id") or content.get("chatgpt_account_id") or "").strip()
         if not provider_account_id:
             return False
-        cur.execute(f"SELECT * FROM {_table()} WHERE id=%s FOR UPDATE NOWAIT", (replaced_job_id,))
-        old_job = cur.fetchone()
+        old_job = one(conn, select(*columns(Job)).where(equal(Job.id, replaced_job_id)).with_for_update(nowait=True))
         if (
             not old_job or old_job["credential_id"] != credential_id or old_job["backend"] != backend
             or old_job["generation"] != generation or old_job["run_id"] != replaced_run_id
@@ -146,12 +150,8 @@ def _confirm_sync(
             or associations.job_is_deleted(old_job, associations.deleted_targets(cur, credential_id, backend))
         ):
             return False
-        cur.execute(
-            f"""SELECT * FROM {postgres.qualified("sub2api_monitor_repairs")}
-            WHERE backend=%s AND account_id=%s FOR UPDATE NOWAIT""",
-            (backend, int(account["id"])),
-        )
-        repair = cur.fetchone()
+        repair = one(conn, select(*columns(Repair)).where(equal(Repair.backend, backend),
+            Repair.account_id == int(account["id"])).with_for_update(nowait=True))
         if repair:
             repair_data = dict(repair.get("data") or {})
             if str(repair_data.get("last_code") or "") in {"sub2api_sync_cancelled", "repair_cancelled"}:
@@ -189,22 +189,16 @@ def _confirm_sync(
 
     if old_job is None:
         return True
-    cur.execute(
-        f"""UPDATE {_table()} SET status='superseded',stage='superseded',
-        dispatch_requested=FALSE,updated_at=now() WHERE id=%s""",
-        (replaced_job_id,),
-    )
+    execute(conn, update(Job).where(equal(Job.id, replaced_job_id)).values(
+        status="superseded", stage="superseded", dispatch_requested=False, updated_at=func.now()))
     if not repair:
         if (
             (credentials_confirmed or confirmed["status"] == "success")
             and str(credential.get("sub2_sync_error") or "").startswith("sub2api_account_missing:")
         ):
-            cur.execute(
-                f"""SELECT 1 FROM {_table()} WHERE credential_id=%s AND generation=%s
-                AND status NOT IN ('success','superseded','disconnected') LIMIT 1""",
-                (credential_id, generation),
-            )
-            if not cur.fetchone():
+            pending = one(conn, select(Job.id).where(equal(Job.credential_id, credential_id), equal(Job.generation, generation),
+                Job.status.not_in(("success", "superseded", "disconnected"))).limit(1))
+            if not pending:
                 records.patch_row(records.CODEX_CREDENTIALS, credential_id, {"sub2_sync_error": None}, conn=conn)
         return True
     targets, mapping = _repair_targets(repair_data)
@@ -214,12 +208,9 @@ def _confirm_sync(
     mapping[str(int(old_job["remote_account_id"]))] = remote_account_id
     remaining = []
     for target in targets:
-        cur.execute(
-            f"""SELECT 1 FROM {_table()} WHERE credential_id=%s AND backend=%s
-            AND generation=%s AND remote_account_id=%s AND status='success' LIMIT 1""",
-            (credential_id, backend, generation, int(target)),
-        )
-        if cur.fetchone():
+        complete_job = one(conn, select(Job.id).where(equal(Job.credential_id, credential_id), equal(Job.backend, backend),
+            equal(Job.generation, generation), Job.remote_account_id == int(target), Job.status == "success").limit(1))
+        if complete_job:
             remaining.append(target)
     complete = len(remaining) == len(targets)
     repair_data.update(
@@ -233,21 +224,15 @@ def _confirm_sync(
         )
     else:
         repair_data.update(last_code="sync_pending")
-    cur.execute(
-        f"""UPDATE {postgres.qualified("sub2api_monitor_repairs")} SET data=%s::jsonb,updated_at=now()
-        WHERE backend=%s AND account_id=%s""",
-        (json.dumps(repair_data, ensure_ascii=False), backend, int(account["id"])),
-    )
+    execute(conn, update(Repair).where(equal(Repair.backend, backend), Repair.account_id == int(account["id"])).values(
+        data=json.loads(json.dumps(repair_data, ensure_ascii=False)), updated_at=func.now()))
     if (
         complete
         and (credentials_confirmed or confirmed["status"] == "success")
         and str(credential.get("sub2_sync_error") or "").startswith("sub2api_account_missing:")
     ):
-        cur.execute(
-            f"""SELECT 1 FROM {_table()} WHERE credential_id=%s AND generation=%s
-            AND status NOT IN ('success','superseded','disconnected') LIMIT 1""",
-            (credential_id, generation),
-        )
-        if not cur.fetchone():
+        pending = one(conn, select(Job.id).where(equal(Job.credential_id, credential_id), equal(Job.generation, generation),
+            Job.status.not_in(("success", "superseded", "disconnected"))).limit(1))
+        if not pending:
             records.patch_row(records.CODEX_CREDENTIALS, credential_id, {"sub2_sync_error": None}, conn=conn)
     return True

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-import json
+from datetime import timedelta
+from sqlalchemy import any_, bindparam, case, exists, func, insert, or_, select, update
+from core.storage.orm.domain_commands import all_rows, columns, equal, execute, one
+from core.storage.orm.integration_entities import Sub2apiJob as Job
+
 
 from psycopg.rows import dict_row
 
@@ -14,15 +18,10 @@ from core.storage.sub2api_schema import init
 
 def list_jobs(*, filename=None, backend=None):
     init()
-    clauses, args = [], []
-    for key, value in (("filename", filename), ("backend", backend)):
-        if value is not None:
-            clauses.append(f"{key}=%s")
-            args.append(value)
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table()}{where} ORDER BY id", args)
-        return [_public(row) for row in cur.fetchall()]
+    conditions = [getattr(Job, key) == value for key, value in (("filename", filename), ("backend", backend)) if value is not None]
+    with postgres.connect(row_factory=dict_row) as conn:
+        return [_public(row) for row in all_rows(conn, select(*columns(Job)).where(*conditions).order_by(Job.id))]
+
 
 def queue(
     filename,
@@ -60,12 +59,9 @@ def queue(
                 return []
             filename = credential["filename"]
             generation = credential_generation(credential["content"])
-        cur.execute(
-            f"""SELECT * FROM {_table()} WHERE (filename=%s OR credential_id=%s)
-            AND backend=%s ORDER BY id FOR UPDATE""",
-            (filename, credential_id, backend),
-        )
-        existing = list(cur.fetchall())
+        existing = all_rows(conn, select(*columns(Job)).where(
+            or_(equal(Job.filename, filename), equal(Job.credential_id, credential_id)), equal(Job.backend, backend))
+            .order_by(Job.id).with_for_update())
         if credential is not None:
             matching = [row for row in existing if row["credential_id"] in (None, credential_id)
                         and job_binding_matches(row, credential)]
@@ -103,84 +99,45 @@ def queue(
             if row is None:
                 row = next((r for r in existing if r["remote_account_id"] == target), None)
             if row is None:
-                cur.execute(
-                    f"""INSERT INTO {_table()}
-                    (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,credential_scope,trigger,next_attempt_at)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,now()+(%s*interval '1 second')) RETURNING *""",
-                    (
-                        filename,
-                        backend,
-                        target,
-                        target or None,
-                        account_id,
-                        credential_id,
-                        email,
-                        generation,
-                        json.dumps(expected_credential_scope) if expected_credential_scope is not None else None,
-                        trigger,
-                        max(0, delay_seconds),
-                    ),
-                )
-                row = cur.fetchone()
+                row = one(conn, insert(Job).values(filename=filename, backend=backend, target_key=target,
+                    remote_account_id=target or None, account_id=account_id, credential_id=credential_id,
+                    email=email, generation=generation, credential_scope=expected_credential_scope,
+                    trigger=trigger, next_attempt_at=func.now() + timedelta(seconds=max(0, delay_seconds)))
+                    .returning(*columns(Job)))
             else:
                 if row["filename"] != filename or row["credential_id"] != credential_id:
-                    cur.execute(
-                        f"UPDATE {_table()} SET filename=%s,credential_id=%s WHERE id=%s RETURNING *",
-                        (filename, credential_id, row["id"]),
-                    )
-                    row = cur.fetchone()
+                    row = one(conn, update(Job).where(Job.id == row["id"]).values(filename=filename, credential_id=credential_id)
+                              .returning(*columns(Job)))
                 changed = row["generation"] != generation
-                if trigger != "manual" and (
-                    row["status"] == "superseded" or _cancelled_replacement(row)
-                ):
+                if trigger != "manual" and (row["status"] == "superseded" or _cancelled_replacement(row)):
                     results.append(_public(row))
                     continue
-                # 普通队列保持同代际幂等，显式重跑可更新原来成功的任务。
                 explicit_retry = preferred is not None and row["status"] not in ACTIVE
                 if changed or explicit_retry or row["status"] == "linked" or (
                     row["status"] not in (*ACTIVE, "success") and trigger == "manual"
                 ):
-                    cur.execute(
-                        f"""UPDATE {_table()} SET generation=%s,account_id=%s,email=%s,
-                        status='pending',stage='pending',error_code=NULL,error=NULL,trigger=%s,
-                        dispatch_requested=TRUE,
-                        attempt_count=CASE WHEN generation<>%s THEN 0 ELSE attempt_count END,
-                        task_id=NULL,run_id=NULL,next_attempt_at=now()+(%s*interval '1 second'),updated_at=now()
-                        WHERE id=%s RETURNING *""",
-                        (generation, account_id, email, trigger, generation, max(0, delay_seconds), row["id"]),
-                    )
-                    row = cur.fetchone()
+                    row = one(conn, update(Job).where(Job.id == row["id"]).values(
+                        generation=generation, account_id=account_id, email=email, status="pending", stage="pending",
+                        error_code=None, error=None, trigger=trigger, dispatch_requested=True,
+                        attempt_count=case((Job.generation != generation, 0), else_=Job.attempt_count),
+                        task_id=None, run_id=None, next_attempt_at=func.now() + timedelta(seconds=max(0, delay_seconds)),
+                        updated_at=func.now()).returning(*columns(Job)))
                 elif account_id and not row["account_id"]:
-                    cur.execute(
-                        f"""UPDATE {_table()} SET account_id=%s,email=%s,stage='pending',
-                        error_code=NULL,error=NULL,next_attempt_at=now(),updated_at=now() WHERE id=%s RETURNING *""",
-                        (account_id, email, row["id"]),
-                    )
-                    row = cur.fetchone()
+                    row = one(conn, update(Job).where(Job.id == row["id"]).values(account_id=account_id, email=email,
+                        stage="pending", error_code=None, error=None, next_attempt_at=func.now(), updated_at=func.now()).returning(*columns(Job)))
                 if (expected_credential_scope is not None and row["credential_scope"] is None
                         and row["status"] not in {"cancelled", "disconnected"}):
-                    cur.execute(f"""UPDATE {_table()} SET credential_scope=%s::jsonb,updated_at=now()
-                        WHERE id=%s RETURNING *""", (json.dumps(expected_credential_scope), row["id"]))
-                    row = cur.fetchone()
+                    row = one(conn, update(Job).where(Job.id == row["id"]).values(
+                        credential_scope=expected_credential_scope, updated_at=func.now()).returning(*columns(Job)))
             if not failure and row["status"] in ("pending", "blocked_backend"):
-                cur.execute(f"UPDATE {_table()} SET dispatch_requested=TRUE WHERE id=%s RETURNING *", (row["id"],))
-                row = cur.fetchone()
+                row = one(conn, update(Job).where(Job.id == row["id"]).values(dispatch_requested=True).returning(*columns(Job)))
             if failure and row["status"] not in ACTIVE:
-                cur.execute(
-                    f"""UPDATE {_table()} SET status='pending',stage=%s,error_code=%s,error=%s,
-                    dispatch_requested=FALSE,
-                    attempt_count=attempt_count+1,next_attempt_at=now()+(%s*interval '1 second'),updated_at=now()
-                    WHERE id=%s AND generation=%s RETURNING *""",
-                    (
-                        failure.get("stage", "upload"),
-                        failure.get("error_code", "sub2api_sync_failed"),
-                        failure.get("error", "Sub2API 同步失败"),
-                        max(1, delay_seconds),
-                        row["id"],
-                        generation,
-                    ),
-                )
-                row = cur.fetchone()
+                row = one(conn, update(Job).where(Job.id == row["id"], equal(Job.generation, generation)).values(
+                    status="pending", stage=failure.get("stage", "upload"),
+                    error_code=failure.get("error_code", "sub2api_sync_failed"),
+                    error=failure.get("error", "Sub2API 同步失败"), dispatch_requested=False,
+                    attempt_count=Job.attempt_count + 1, next_attempt_at=func.now() + timedelta(seconds=max(1, delay_seconds)),
+                    updated_at=func.now()).returning(*columns(Job)))
             results.append(_public(row))
         return results
 
@@ -193,12 +150,8 @@ def enqueue_due(backend, submit, *, include_retries=True):
     init()
     queued = pending = 0
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""UPDATE {_table()} SET status='blocked_backend',stage='configuration',
-            error_code='sub2api_backend_changed',error='Sub2API 后端已变化，旧目标保留等待原后端',updated_at=now()
-            WHERE backend<>%s AND status='pending'""",
-            (backend,),
-        )
+        execute(conn, update(Job).where(Job.backend != backend, Job.status == "pending").values(status="blocked_backend", stage="configuration",
+            error_code="sub2api_backend_changed", error="Sub2API 后端已变化，旧目标保留等待原后端", updated_at=func.now()))
         cur.execute(
             f"""UPDATE {_table()} j SET status='cancelled',stage='cancelled',
             dispatch_requested=FALSE,error_code='sub2api_sync_cancelled',error='用户已停止补传，可手动再次排队',updated_at=now()
@@ -221,11 +174,8 @@ def enqueue_due(backend, submit, *, include_retries=True):
         )
         for row in list(cur.fetchall()):
             if not row["account_id"]:
-                cur.execute(
-                    f"""UPDATE {_table()} SET stage='waiting_account',error_code='sub2api_local_account_missing',
-                    error='本地账号暂不存在，等待账号恢复后继续补传',updated_at=now() WHERE id=%s""",
-                    (row["id"],),
-                )
+                execute(conn, update(Job).where(Job.id == row["id"]).values(stage="waiting_account",
+                    error_code="sub2api_local_account_missing", error="本地账号暂不存在，等待账号恢复后继续补传", updated_at=func.now()))
                 pending += 1
                 continue
             from core.storage.sub2api_work import work_on
@@ -233,40 +183,18 @@ def enqueue_due(backend, submit, *, include_retries=True):
                 submitted = submit(row, work)
             if not submitted.get("accepted"):
                 blocked = submitted.get("blocked_status")
-                cur.execute(
-                    f"""UPDATE {_table()} SET status=COALESCE(%s,status),stage=%s,error_code=%s,error=%s,
-                    dispatch_requested=CASE WHEN %s THEN FALSE ELSE dispatch_requested END,
-                    updated_at=now() WHERE id=%s""",
-                    (
-                        blocked,
-                        "blocked" if blocked else "waiting_lease",
-                        submitted.get("error_code") or "sub2api_account_busy",
-                        submitted.get("error")
-                        if blocked
-                        else (
-                            "账号已有操作，稍后补传" if submitted.get("busy") else "账号当前无法入队，保留补传等待重试"
-                        ),
-                        bool(blocked),
-                        row["id"],
-                    ),
-                )
+                execute(conn, update(Job).where(Job.id == row["id"]).values(
+                    status=func.coalesce(bindparam("status", blocked, type_=Job.status.type), Job.status),
+                    stage="blocked" if blocked else "waiting_lease", error_code=submitted.get("error_code") or "sub2api_account_busy",
+                    error=submitted.get("error") if blocked else (
+                        "账号已有操作，稍后补传" if submitted.get("busy") else "账号当前无法入队，保留补传等待重试"),
+                    dispatch_requested=case((bool(blocked), False), else_=Job.dispatch_requested), updated_at=func.now()))
                 pending += 1
                 continue
-            cur.execute(
-                f"""UPDATE {_table()} SET status='queued',stage='queued',task_id=%s,run_id=%s,
-                filename=%s,credential_id=%s,attempt_count=CASE WHEN generation<>%s THEN 0 ELSE attempt_count END,generation=%s,
-                dispatch_requested=FALSE,dispatch_no=dispatch_no+1,updated_at=now() WHERE id=%s AND generation=%s""",
-                (
-                    submitted["task_id"],
-                    submitted["run_id"],
-                    row["filename"],
-                    row["credential_id"],
-                    row["generation"],
-                    row["generation"],
-                    row["id"],
-                    row.get("previous_generation", row["generation"]),
-                ),
-            )
+            execute(conn, update(Job).where(Job.id == row["id"], equal(Job.generation, row.get("previous_generation", row["generation"]))).values(
+                status="queued", stage="queued", task_id=submitted["task_id"], run_id=submitted["run_id"], filename=row["filename"],
+                credential_id=row["credential_id"], attempt_count=case((Job.generation != row["generation"], 0), else_=Job.attempt_count),
+                generation=row["generation"], dispatch_requested=False, dispatch_no=Job.dispatch_no + 1, updated_at=func.now()))
             queued += 1
     return {"queued": queued, "pending": pending}
 
@@ -274,18 +202,15 @@ def enqueue_due(backend, submit, *, include_retries=True):
 def job_counts():
     """状态页只查询聚合数量，避免将账号引用带到公开运行状态。"""
     init()
-    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT status,count(*) AS n FROM {_table()} GROUP BY status")
-        return {row["status"]: int(row["n"]) for row in cur.fetchall()}
+    with postgres.connect(row_factory=dict_row) as conn:
+        return {row["status"]: int(row["n"]) for row in all_rows(conn,
+            select(Job.status, func.count().label("n")).group_by(Job.status))}
 
 
 def has_dispatch_requests(backend):
     """已经接受的一次性请求即使全局自动开关关闭也必须完成投递。"""
     init()
-    with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT EXISTS(SELECT 1 FROM {_table()} WHERE backend=%s AND
-            ((dispatch_requested AND status IN ('pending','blocked_backend')) OR status=ANY(%s)))""",
-            (backend, list(ACTIVE)),
-        )
-        return bool(cur.fetchone()[0])
+    with postgres.connect() as conn:
+        row = one(conn, select(exists().where(equal(Job.backend, backend), or_(
+            Job.dispatch_requested & Job.status.in_(("pending", "blocked_backend")), Job.status == any_(list(ACTIVE)))).label("present")))
+        return bool(row["present"])

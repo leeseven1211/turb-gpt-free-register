@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+from sqlalchemy import or_, select
+from core.storage.orm.domain_commands import all_rows, equal
+from core.storage.orm.integration_entities import Sub2apiJob as Job, Sub2apiDisconnection as Deleted
+
 
 from psycopg.rows import dict_row
 
@@ -17,9 +21,9 @@ def table():
 def deleted_targets(cur, credential_id, backend):
     if not credential_id:
         return {}
-    cur.execute(f"""SELECT remote_account_id,restored_at IS NULL AS unresolved
-        FROM {table()} WHERE credential_id=%s AND backend=%s""", (credential_id, backend))
-    return {row["remote_account_id"]: row["unresolved"] for row in cur.fetchall()}
+    rows = all_rows(cur.connection, select(Deleted.remote_account_id, Deleted.restored_at.is_(None).label("unresolved"))
+                    .where(equal(Deleted.credential_id, credential_id), equal(Deleted.backend, backend)))
+    return {row["remote_account_id"]: row["unresolved"] for row in rows}
 
 
 def _target(value):
@@ -52,10 +56,9 @@ def cancelled_replacement_targets(cur, credential_id, backend):
 
     if not credential_id:
         return set()
-    cur.execute(f"""SELECT remote_account_id,target_key FROM {sub2api._table()}
-        WHERE credential_id=%s AND backend=%s AND status='cancelled' AND trigger='replacement'""",
-                (credential_id, backend))
-    return {job_target(row) for row in cur.fetchall()} - {None}
+    rows = all_rows(cur.connection, select(Job.remote_account_id, Job.target_key).where(
+        equal(Job.credential_id, credential_id), equal(Job.backend, backend), Job.status == "cancelled", Job.trigger == "replacement"))
+    return {job_target(row) for row in rows} - {None}
 
 
 def _association_targets(cur, credential_id, backend, blocked):
