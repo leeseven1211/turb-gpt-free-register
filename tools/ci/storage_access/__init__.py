@@ -9,6 +9,7 @@ import re
 from .contracts import internal, load_apis
 from .model import Finding, fingerprint
 from .python_scan import SQL, Scanner
+from .symbols import PublicSymbols, clear_caches
 
 # 仅排除生成物、运行数据和依赖；tools/tests/.github 均必须扫描。
 EXCLUDED = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache",
@@ -22,7 +23,19 @@ FOREIGN = re.compile(r"\b(?:psycopg\w*|psycopg_pool|sqlite3|sqlalchemy|rusqlite|
 
 def scan(root: Path) -> list[Finding]:
     root = root.resolve()
+    clear_caches()
+    from .effects import pure_storage_symbol
+    pure_storage_symbol.cache_clear()
+    from .returns import raw_result
+    raw_result.cache_clear()
+    from .choices import function_choices
+    function_choices.cache_clear()
+    from .catalog_flow import finite_parameter, unit_adapter, unit_factory
+    from .offline import offline_class
+    for cached in (finite_parameter, unit_adapter, unit_factory, offline_class):
+        cached.cache_clear()
     apis = load_apis(root)
+    public = PublicSymbols(root, apis)
     findings = []
     for directory, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = sorted(name for name in dirs if name not in EXCLUDED
@@ -43,13 +56,15 @@ def scan(root: Path) -> list[Finding]:
                 if not PYTHON_HINT.search(source):
                     continue
                 try:
-                    visitor = Scanner(path, apis)
+                    visitor = Scanner(path, apis, root=root, public=public)
                     visitor.visit(ast.parse(source))
                     findings.extend(visitor.findings)
                 except (SyntaxError, RecursionError) as exc:
                     findings.append(Finding(path, getattr(exc, "lineno", 1) or 1, "<module>", "invalid-python", fingerprint(source)))
             else:
                 for line, text in enumerate(source.splitlines(), 1):
+                    if text.lstrip().startswith(("#", "//", "--")):
+                        continue
                     if FOREIGN.search(text) or SQL.search(text) or file.suffix == ".sql" and text.strip() and not text.lstrip().startswith("--"):
                         findings.append(Finding(path, line, "<script>", "external-database", fingerprint(text)))
     return sorted(findings)

@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize("source,rule", [
     ("from ..storage.records import list_rows\nlist_rows('accounts')", "database-internal"),
     ("from tests.storage_support import fixtures\nfixtures.prepare()", "test-storage-in-production"),
-    ("from core import db\ndb.get_account(1)", "compatibility-api"),
-    ("from core.db import get_account as read\nread(1)", "compatibility-api"),
+    ("from core import db\ndb.missing_private_api(1)", "compatibility-api"),
+    ("from core.db import missing_private_api as read\nread(1)", "compatibility-api"),
     ("from core.storage.accounts.bulk_submission import submission_transaction as scope\nwith scope() as tx:\n tx.execute('SELECT 1')", "raw-db-handle"),
     ("import subprocess\nscript = 'import psycopg; psycopg.connect()'\ncommand = ['python', '-c', script]\nsubprocess.run(command)", "embedded-database"),
     ("from core.storage import records\noperation = getattr(records, action)\noperation()", "dynamic-db-access"),
@@ -86,21 +86,6 @@ def test_workflow_first_branch_push_and_manual_use_default_branch(tmp_path, even
     assert default != feature
 
 
-def test_first_introduction_can_be_strict_without_historical_baseline(tmp_path):
-    root = tmp_path / "repo"
-    root.mkdir()
-    git(root, "init", "-q")
-    git(root, "config", "user.email", "fixture@example.invalid")
-    git(root, "config", "user.name", "fixture")
-    (root / "service.py").write_text("pass\n")
-    base = commit(root)
-    install(root)
-    (root / "tools/ci/storage_access/baseline.json").unlink()
-    assert run(root, base).returncode == 0
-    (root / "service.py").write_text("import psycopg\n")
-    assert run(root, base).returncode == 1
-
-
 def test_isolated_launcher_probe_is_an_exact_capability_not_a_module_exception(tmp_path):
     allowed = "from tests.storage_support.isolated_probe import probe_database as probe\nprobe()\n"
     launcher = write(tmp_path, allowed, "tools/test_isolated.py")
@@ -136,16 +121,6 @@ def test_public_facade_cannot_return_session_model_or_hand_raw_handle_to_callbac
     name = next(node.name for node in ast.parse(source).body if isinstance(node, ast.FunctionDef))
     with pytest.raises(CatalogError):
         generate(tmp_path, {"core.storage.sample": [name]})
-
-
-def test_trusted_nonempty_history_can_be_removed_only_when_current_tree_is_strictly_clean(tmp_path):
-    root, _ = repository(tmp_path)
-    base = commit(root)
-    (root / "service.py").write_text("pass\n")
-    (root / "tools/ci/storage_access/baseline.json").unlink()
-    assert run(root, base).returncode == 0
-    (root / "service.py").write_text("import psycopg\n")
-    assert run(root, base).returncode == 1
 
 
 def test_benchmark_can_reuse_pure_isolation_validation(tmp_path):

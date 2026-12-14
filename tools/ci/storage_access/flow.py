@@ -1,39 +1,75 @@
-"""别名、相对导入与惰性内嵌程序的数据流。"""
+"""按符号来源与离线证据传播类型，不以变量名决定连接身份。"""
 from __future__ import annotations
 
 import ast
 
-from .api_catalog import relative_module
-from .contracts import COMPAT, RAW_NAMES, forbidden
+from .contracts import RAW_NAMES, forbidden
 from .model import Finding
+from .effects import pure_storage_symbol
+from .offline import MOCKS, PURE, offline_class
+from .symbols import relative_module
 
 
 class Flow:
     def absolute_module(self, node):
-        parts = self.path.removesuffix(".py").split("/")
-        package = ".".join(parts[:-1])
+        package = ".".join(self.path.removesuffix(".py").split("/")[:-1])
         return relative_module(node.module or "", node.level, package)
 
-    def is_raw(self, node):
-        if isinstance(node, ast.Name) and node.id in self.safe_names:
-            return False
+    def kind(self, node):
         name = self.resolve(node)
+        if name in self.kinds:
+            return self.kinds[name]
+        if isinstance(node, ast.Name) and node.id in self.kinds:
+            return self.kinds[node.id]
+        if isinstance(node, (ast.Constant, ast.Dict, ast.List, ast.Set, ast.Tuple, ast.Compare, ast.BoolOp)):
+            return "value"
+        if isinstance(node, ast.Call):
+            called = self.resolve(node.func)
+            if isinstance(node.func, ast.Attribute):
+                owner_kind = self.kind(node.func.value)
+                if owner_kind in {"mock", "offline"}:
+                    return owner_kind
+                if owner_kind == "unit" and node.func.attr not in {"execute", "executemany", "cursor", "connection", "session", "raw", "_db", "_connection"}:
+                    return "unit"
+            if self.testing and called in MOCKS:
+                return "mock"
+            if called in PURE or self.testing and pure_storage_symbol(self.root, called):
+                return "value"
+            if self.testing and isinstance(node.func, ast.Attribute) and called in self.patched:
+                return "mock"
+            if called == "__public_choice__" or self.public.public(called):
+                return "unit"
+            if self.testing and called.startswith("tests.storage_support."):
+                from .returns import raw_result
+                return "raw" if raw_result(self.root, called) else "unit"
+            module = self.path.removesuffix(".py").replace("/", ".")
+            if self.testing and (offline_class(self.root, called) or isinstance(node.func, ast.Name) and offline_class(self.root, module + "." + node.func.id)):
+                return "offline"
+            if forbidden(called) or called.startswith("core.storage."):
+                return "raw"
+        if isinstance(node, ast.Attribute) and self.kind(node.value) in {"offline", "mock"}:
+            return self.kind(node.value)
         if forbidden(name.replace("()", "")):
-            return True
+            return "raw"
+        return "unknown"
+
+    def is_raw(self, node):
+        kind = self.kind(node)
+        if kind != "unknown":
+            return kind == "raw"
         return isinstance(node, ast.Name) and node.id in RAW_NAMES - {"cursor", "cur"}
 
     def assigned(self, target, value):
-        if not isinstance(target, ast.Name):
+        if not isinstance(target, (ast.Name, ast.Attribute)):
             return
-        self.values[target.id] = value
-        self.safe_names.discard(target.id)
-        if isinstance(value, (ast.Dict, ast.List, ast.Set, ast.Constant)):
-            self.safe_names.add(target.id)
-        self.aliases[target.id] = "psycopg.raw_handle" if self.is_raw(value) else self.resolve(value)
+        key = target.id if isinstance(target, ast.Name) else self.resolve(target)
+        self.values[key] = value
+        self.kinds[key] = "raw" if self.is_raw(value) else self.kind(value)
+        if isinstance(target, ast.Name):
+            self.aliases[target.id] = self.resolve(value)
 
     def embed(self, node):
-        visited = set()
-        pending = [*node.args, *(item.value for item in node.keywords)]
+        visited, pending = set(), [*node.args, *(item.value for item in node.keywords)]
         while pending:
             argument = pending.pop()
             for item in ast.walk(argument):
@@ -44,7 +80,7 @@ class Flow:
                     continue
                 try:
                     from .python_scan import Scanner
-                    child = Scanner(self.path, self.apis)
+                    child = Scanner(self.path, self.apis, root=self.root, public=self.public)
                     child.functions = [*self.functions, "<embedded>"]
                     child.visit(ast.parse(item.value))
                 except (SyntaxError, RecursionError):
@@ -52,9 +88,3 @@ class Flow:
                 if child.findings:
                     self.add(node, "embedded-database")
                 self.findings.extend(Finding(self.path, node.lineno, f.function, f.rule, f.fingerprint) for f in child.findings)
-
-    def raw_factory(self, name):
-        plain = name.removesuffix("()")
-        module, _, symbol = plain.rpartition(".")
-        return forbidden(plain) or any(plain.startswith(item + ".") for item in COMPAT) or (
-            plain.startswith("core.storage.") and symbol not in self.apis.get(module, []))

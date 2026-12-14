@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from tools.ci.storage_access import scan
-from tools.ci.storage_access.model import compare, payload, read_baseline
+
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY = ROOT / "tools/ci/check_storage_access.py"
@@ -73,7 +73,7 @@ def test_legal_business_code(tmp_path, source):
     (".github/workflows/query.yml", "run: psql --version"),
     ("tools/new.sql", "table_name_constraint;"),
     ("native/new/src/main.rs", "use rusqlite::Connection;"),
-    ("tests/new/test_access.py", "import sqlite3"),
+    ("tests/new/test_access.py", "import sqlite3\nsqlite3.connect('offline.db')"),
 ])
 def test_tools_tests_and_foreign_sources_are_not_whitelisted(tmp_path, path, source):
     write(tmp_path, source, path)
@@ -88,64 +88,18 @@ def test_storage_boundaries_only_allow_designated_implementation(tmp_path):
     assert scan(tmp_path)
 
 
-def test_precise_baseline_blocks_copy_move_rewrite_and_regression(tmp_path):
-    path = write(tmp_path, "def run():\n import psycopg\n")
-    old = scan(tmp_path)
-    baseline = {tuple(item[name] for name in ("path", "function", "rule", "fingerprint")): item["count"]
-                for item in payload(old)["entries"]}
-    assert compare(old, baseline) == ([], set())
-    path.write_text("\n\ndef run():\n import psycopg\n")
-    assert compare(scan(tmp_path), baseline) == ([], set())
-    path.write_text("def run():\n import psycopg\n import psycopg\n")
-    assert compare(scan(tmp_path), baseline)[0]
-    path.write_text("def moved():\n import psycopg\n")
-    assert compare(scan(tmp_path), baseline)[0]
-    path.write_text("def run():\n import psycopg as alias\n")
-    assert compare(scan(tmp_path), baseline)[0]
-    path.unlink()
-    assert compare(scan(tmp_path), baseline)[1]
-    write(tmp_path, "def run():\n import psycopg\n", "core/copied.py")
-    assert compare(scan(tmp_path), baseline)[0]
-    assert compare(old, {})[0], "清零后的历史命中不得复发"
-
-
 def invoke(root, *args):
     return subprocess.run([sys.executable, "-B", str(ENTRY), "--root", str(root), *args],
                           capture_output=True, text=True)
 
 
-def test_cli_requires_baseline_and_shrinks_without_adding(tmp_path):
-    assert invoke(tmp_path).returncode == 2
-    path = write(tmp_path, "import psycopg\n")
-    baseline = tmp_path / "tools/ci/storage_access/baseline.json"
-    baseline.parent.mkdir(parents=True)
-    baseline.write_text(json.dumps(payload(scan(tmp_path))))
+def test_cli_is_strict_without_historical_files(tmp_path):
     assert invoke(tmp_path).returncode == 0
-    path.unlink()
-    assert invoke(tmp_path).returncode == 1
-    assert invoke(tmp_path, "--shrink-baseline").returncode == 0
-    assert read_baseline(baseline) == {}
     write(tmp_path, "import psycopg\n")
-    result = invoke(tmp_path, "--shrink-baseline")
+    result = invoke(tmp_path)
     assert result.returncode == 1
-    assert read_baseline(baseline) == {}
     assert "psycopg" not in result.stdout
     assert "fingerprint" in result.stdout
-
-
-def test_baseline_cannot_grow_against_trusted_revision(tmp_path):
-    write(tmp_path, "import psycopg\n")
-    baseline = tmp_path / "baseline.json"
-    baseline.write_text(json.dumps(payload(scan(tmp_path))))
-    trusted = tmp_path / "trusted.json"
-    trusted.write_text(json.dumps({"version": 1, "entries": []}))
-    assert invoke(tmp_path, "--baseline", str(baseline), "--trusted-baseline", str(trusted)).returncode == 2
-
-
-def test_explicit_strict_mode_supports_final_baseline_retirement(tmp_path):
-    assert invoke(tmp_path, "--strict").returncode == 0
-    write(tmp_path, "import psycopg\n")
-    assert invoke(tmp_path, "--strict").returncode == 1
 
 
 @pytest.mark.parametrize("module,names,source", [
@@ -160,14 +114,3 @@ def test_public_registration_cannot_expose_low_level_or_missing_symbols(tmp_path
     registry.write_text(json.dumps({"version": 1, "modules": {module: names}}))
     with pytest.raises(ValueError):
         scan(tmp_path)
-
-
-def test_compound_header_fingerprint_survives_independent_body_cleanup(tmp_path):
-    path = write(tmp_path, "def run(conn):\n with conn.cursor() as cur:\n  cur.execute('SELECT a FROM things')\n  cur.execute('SELECT b FROM things')\n")
-    old = scan(tmp_path)
-    historical = {tuple(row[name] for name in ("path", "function", "rule", "fingerprint")): row["count"]
-                  for row in payload(old)["entries"]}
-    path.write_text("def run(conn):\n with conn.cursor() as cur:\n  cur.execute('SELECT a FROM things')\n")
-    excess, stale = compare(scan(tmp_path), historical)
-    assert excess == []
-    assert stale

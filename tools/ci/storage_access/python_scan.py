@@ -1,48 +1,48 @@
-"""基于 AST 的别名、能力传递和 SQL 归属检查。"""
+"""存储归属AST检查；证据保留在类型与符号来源，不依赖历史命中。"""
 from __future__ import annotations
 
 import ast
+from pathlib import Path
 import re
 
-from .contracts import COMPAT, GENERIC, RAW_METHODS, RAW_NAMES, SQL_NAMES, forbidden
-from .model import Finding, fingerprint
+from .contracts import COMPAT, DRIVERS, GENERIC, RAW_METHODS, RAW_NAMES, SQL_NAMES, forbidden
 from .flow import Flow
+from .effects import pure_storage_symbol
+from .choices import function_choices
+from .catalog_flow import finite_parameter, unit_adapter
+from .model import Finding, fingerprint
+from .offline import MOCKS, deferred_patches, mutation_target, offline_class, patch_target
+from .symbols import COMPAT_TARGETS, PublicSymbols, canonical, returned_module
 
 SQL = re.compile(r"^\s*SELECT\s+(?:[0-9]|true\b|false\b|current_)|\b(?:SELECT\s+.+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|SCHEMA)|ALTER\s+TABLE|DROP\s+(?:TABLE|SCHEMA)|pg_advisory_\w+|SAVEPOINT\s+\w+|ROLLBACK\s+TO)\b|\b[A-Za-z_]\w*\s+(?:=|<>|>=|<=|LIKE|ILIKE)\s*%s", re.I | re.S)
 
 
 class Scanner(Flow, ast.NodeVisitor):
-    def __init__(self, path: str, apis: dict):
+    def __init__(self, path: str, apis: dict, root=None, public=None):
         self.path, self.apis = path, apis
-        self.aliases: dict[str, str] = {}
-        self.functions: list[str] = []
-        self.findings: list[Finding] = []
-        self.seen: set[tuple] = set()
-        self.statements: list[ast.stmt] = []
-        self.safe_names: set[str] = set()
-        self.values: dict[str, ast.AST] = {}
+        self.root = Path.cwd() if root is None else root
+        self.public = PublicSymbols(self.root, apis) if public is None else public
+        self.testing = path.startswith("tests/")
+        self.aliases, self.values, self.kinds = {}, {}, {}
+        self.functions, self.parents, self.findings = [], [], []
+        self.patched, self.seen = set(), set()
+        self.deferred = {}
 
     def visit(self, node):
-        statement = isinstance(node, ast.stmt)
-        if statement:
-            self.statements.append(node)
+        self.parents.append(node)
         try:
             return super().visit(node)
         finally:
-            if statement:
-                self.statements.pop()
+            self.parents.pop()
 
-    def add(self, node: ast.AST, rule: str):
-        owner = self.statements[-1] if self.statements else node
-        if isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            owner = node
-        item = Finding(self.path, node.lineno, ".".join(self.functions) or "<module>", rule, fingerprint(owner))
-        key = (id(owner), item.function, item.rule, item.fingerprint)
+    def add(self, node, rule):
+        owner = next((item for item in reversed(self.parents) if isinstance(item, ast.stmt)), node)
+        key = (id(owner), rule)
         if key not in self.seen:
-            self.findings.append(item)
+            self.findings.append(Finding(self.path, node.lineno, ".".join(self.functions) or "<module>", rule, fingerprint(owner)))
             self.seen.add(key)
 
-    def resolve(self, node: ast.AST) -> str:
+    def resolve(self, node):
         if isinstance(node, ast.Name):
             return self.aliases.get(node.id, node.id)
         if isinstance(node, ast.Attribute):
@@ -52,36 +52,51 @@ class Scanner(Flow, ast.NodeVisitor):
             if name in {"getattr", "builtins.getattr"} and len(node.args) > 1:
                 if isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
                     return self.resolve(node.args[0]) + "." + node.args[1].value
-                if self.database(self.resolve(node.args[0])):
+                base = self.resolve(node.args[0])
+                if self.database(base):
+                    module = self.path.removesuffix(".py").replace("/", ".")
+                    selector = node.args[1]
+                    environment = function_choices(self.root, module).get(self.functions[-1] if self.functions else "", {})
+                    choices = environment.get(selector.id, set()) if isinstance(selector, ast.Name) else set()
+                    if choices and all(self.public.public(base + "." + choice) for choice in choices):
+                        return "__public_choice__"
                     self.add(node, "dynamic-db-access")
             if name in {"__import__", "importlib.import_module"} and node.args:
                 if isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                     return node.args[0].value
                 return "__dynamic_module__"
-            return name + "()"
+            module_result = returned_module(self.root, name)
+            return module_result or name + "()"
         return ""
 
-    def database(self, name: str) -> bool:
-        if "()" in name:
-            return forbidden(name.replace("()", ""))
-        return name == "tools.test_isolated" or forbidden(name) or name.startswith("core.storage.") or any(
-            name == item or name.startswith(item + ".") for item in COMPAT)
+    def database(self, name):
+        return name.startswith(("core.storage.", *COMPAT)) or forbidden(name.replace("()", ""))
 
-    def check_symbol(self, node: ast.AST, name: str):
+    def check_symbol(self, node, name, *, call=False):
         if "()" in name:
             return
-        test_support = name.startswith("tests.storage_support") or name == "tools.test_isolated._probe_database"
-        startup_probe = self.path == "tools/test_isolated.py" and name == "tests.storage_support.isolated_probe.probe_database"
-        if test_support and not self.path.startswith("tests/") and not startup_probe:
+        startup = self.path == "tools/test_isolated.py" and name == "tests.storage_support.isolated_probe.probe_database"
+        if not self.testing and not startup and (name.startswith("tests.storage_support") or name == "tools.test_isolated._probe_database"):
             self.add(node, "test-storage-in-production")
-        if forbidden(name):
-            self.add(node, "database-internal")
-        elif name.startswith("core.storage."):
-            module, _, symbol = name.rpartition(".")
-            if name not in self.apis and symbol not in self.apis.get(module, []):
-                self.add(node, "storage-private-api")
-        if self.database(name) and name.split(".")[-1] in GENERIC:
+        if self.database(name) and name.split(".")[-1] in GENERIC and call:
             self.add(node, "generic-table-access")
+        module = self.path.removesuffix(".py").replace("/", ".")
+        if name == COMPAT_TARGETS.get(module) and isinstance(node, ast.ImportFrom):
+            probe, _ = canonical(self.root, module + ".__gate_probe__")
+            if probe == name + ".__gate_probe__":
+                return
+        if self.testing and pure_storage_symbol(self.root, name):
+            return
+        if self.public.public(name) or self.public.package(name):
+            return
+        if forbidden(name):
+            if call or not self.testing:
+                self.add(node, "database-internal")
+        elif name.startswith("core.storage."):
+            if call or not self.testing:
+                self.add(node, "storage-private-api")
+        elif call and any(name.startswith(item + ".") for item in COMPAT):
+            self.add(node, "compatibility-api")
 
     def visit_Import(self, node):
         for alias in node.names:
@@ -89,126 +104,160 @@ class Scanner(Flow, ast.NodeVisitor):
             self.check_symbol(node, alias.name)
 
     def visit_ImportFrom(self, node):
-        module = self.absolute_module(node)
         for alias in node.names:
-            name = module + "." + alias.name
+            name = self.absolute_module(node) + "." + alias.name
             self.aliases[alias.asname or alias.name] = name
             self.check_symbol(node, name)
-            if alias.name == "*" and (self.database(module) or module in COMPAT):
+            if alias.name == "*" and self.database(self.absolute_module(node)):
                 self.add(node, "dynamic-db-access")
+
+    def visit_ClassDef(self, node):
+        self.functions.append(node.name)
+        saved_self = self.kinds.get("self")
+        module = self.path.removesuffix(".py").replace("/", ".")
+        if self.testing and offline_class(self.root, module + "." + node.name):
+            self.kinds["self"] = "offline"
+        # setUp等方法建立的离线替身必须对同类测试方法可见。
+        if self.testing:
+            for item in ast.walk(node):
+                if isinstance(item, ast.Assign):
+                    for target in item.targets:
+                        if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id == "self":
+                            self.assigned(target, item.value)
+        self.generic_visit(node)
+        if saved_self is None:
+            self.kinds.pop("self", None)
+        else:
+            self.kinds["self"] = saved_self
+        self.functions.pop()
 
     def visit_FunctionDef(self, node):
         self.functions.append(node.name)
-        saved = self.aliases.copy()
-        saved_safe = self.safe_names.copy()
-        saved_values = self.values.copy()
-        for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
-            self.aliases.pop(arg.arg, None)
-            if arg.annotation and any(isinstance(item, ast.Name) and item.id in {"dict", "list", "str", "int", "bool"}
-                                      for item in ast.walk(arg.annotation)):
-                self.safe_names.add(arg.arg)
-            if arg.arg in SQL_NAMES:
-                self.add(arg, "sql-capability")
+        saved = (self.aliases.copy(), self.values.copy(), self.kinds.copy(), self.patched.copy())
+        saved_deferred = self.deferred
+        self.patched.update(self.deferred.get(node.name, set()))
+        self.deferred = deferred_patches(self, node) if self.testing else {}
+        positional = [*node.args.posonlyargs, *node.args.args]
+        defaults = [None] * (len(positional) - len(node.args.defaults)) + list(node.args.defaults)
+        absent = {arg.arg for arg, default in [*zip(positional, defaults), *zip(node.args.kwonlyargs, node.args.kw_defaults)] if isinstance(default, ast.Constant) and default.value is None}
+        for argument in (*positional, *node.args.kwonlyargs):
+            self.aliases.pop(argument.arg, None)
+            if argument.arg != "self":
+                self.kinds.pop(argument.arg, None)
+            if argument.arg in absent:
+                self.kinds[argument.arg] = "value"
+            module = self.path.removesuffix(".py").replace("/", ".")
+            if not self.testing and argument.arg in RAW_NAMES and finite_parameter(self.root, module + "." + node.name, argument.arg, self.public):
+                self.kinds[argument.arg] = "unit"
+            if argument.arg in RAW_NAMES:
+                for call in ast.walk(node):
+                    if isinstance(call, ast.Call) and self.public.public(self.resolve(call.func)) and unit_adapter(self.root, self.resolve(call.func)) and any(isinstance(value, ast.Name) and value.id == argument.arg for value in call.args):
+                        self.kinds[argument.arg] = "unit"
+            if argument.annotation and any(isinstance(item, ast.Name) and item.id in {"dict", "list", "str", "int", "bool"} for item in ast.walk(argument.annotation)):
+                self.kinds[argument.arg] = "value"
+            if argument.arg in SQL_NAMES and not self.testing:
+                self.add(argument, "sql-capability")
+        for decorator in node.decorator_list:
+            target = patch_target(self, decorator) if self.testing else None
+            if target:
+                self.patched.add(target)
         self.generic_visit(node)
-        self.aliases = saved
-        self.safe_names = saved_safe
-        self.values = saved_values
+        self.aliases, self.values, self.kinds, self.patched = saved
+        self.deferred = saved_deferred
         self.functions.pop()
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
-    def visit_ClassDef(self, node):
-        self.functions.append(node.name)
-        self.generic_visit(node)
-        self.functions.pop()
-
     def visit_With(self, node):
-        saved = self.aliases.copy()
+        saved = (self.aliases.copy(), self.kinds.copy(), self.patched.copy())
         for item in node.items:
-            name = self.resolve(item.context_expr)
-            raw = self.raw_factory(name) or any(
-                part in RAW_NAMES for part in name.replace("()", "").split("."))
-            if isinstance(item.optional_vars, ast.Name) and raw:
-                self.aliases[item.optional_vars.id] = "psycopg.raw_handle"
-                self.safe_names.discard(item.optional_vars.id)
+            target = patch_target(self, item.context_expr) if self.testing else None
+            if target:
+                self.patched.add(target)
+            if isinstance(item.optional_vars, ast.Name):
+                kind = "mock" if target else self.kind(item.context_expr)
+                self.kinds[item.optional_vars.id] = kind
+                if kind == "raw":
+                    self.aliases[item.optional_vars.id] = "psycopg.raw_handle"
         self.generic_visit(node)
-        self.aliases = saved
+        self.aliases, self.kinds, self.patched = saved
 
     visit_AsyncWith = visit_With
 
     def visit_Assign(self, node):
         for target in node.targets:
             self.assigned(target, node.value)
-            if isinstance(target, ast.Name) and target.id in SQL_NAMES:
+            if isinstance(target, ast.Name) and target.id in SQL_NAMES and not self.testing:
                 self.add(node, "sql-capability")
         self.generic_visit(node)
 
-    def visit_Name(self, node):
-        if isinstance(node.ctx, ast.Load):
-            name = self.resolve(node)
-            if name != node.id:
-                self.check_symbol(node, name)
-
     def visit_AnnAssign(self, node):
-        if isinstance(node.target, ast.Name) and node.value is not None:
+        if node.value:
             self.assigned(node.target, node.value)
         self.generic_visit(node)
 
     def visit_Attribute(self, node):
         name = self.resolve(node)
-        self.check_symbol(node, name)
-        if node.attr in RAW_METHODS:
-            base = self.resolve(node.value)
-            if self.database(base) or "__dynamic_module__" in base or any(part in RAW_NAMES for part in base.replace("()", "").split(".")):
-                if isinstance(node.value, ast.Name) and node.value.id in self.safe_names:
-                    return
+        kind = self.kind(node.value)
+        if kind not in {"mock", "offline"}:
+            self.check_symbol(node, name)
+            if node.attr in RAW_METHODS and (kind == "raw" or kind == "unknown" and isinstance(node.value, ast.Name) and node.value.id in RAW_NAMES):
+                self.add(node, "raw-db-handle")
+            if kind == "unit" and node.attr in RAW_METHODS | {"_db", "_connection", "_conn", "connection", "raw", "session"}:
                 self.add(node, "raw-db-handle")
         self.generic_visit(node)
 
     def visit_Call(self, node):
         name = self.resolve(node.func)
-        self.check_symbol(node, name)
-        if any(name.startswith(item + ".") for item in COMPAT):
-            self.add(node, "compatibility-api")
-        if "__dynamic_module__" in name and name.split(".")[-1] in {*RAW_METHODS, "connect", "Session", "Connection", "create_engine"}:
-            self.add(node, "dynamic-db-access")
+        if name in MOCKS and any(keyword.arg in {"side_effect", "wraps"} and self.database(self.resolve(keyword.value)) for keyword in node.keywords):
+            self.add(node, "raw-db-handle")
+        receiver = self.kind(node.func.value) if isinstance(node.func, ast.Attribute) else "unknown"
+        mocked = self.testing and isinstance(node.func, ast.Attribute) and name in self.patched
+        patching = patch_target(self, node) if self.testing else None
+        mutation = mutation_target(self, node) if self.testing else None
+        if mutation:
+            self.patched.add(mutation)
+        assertion = self.testing and isinstance(node.func, ast.Attribute) and node.func.attr.startswith("assert")
+        offline = receiver in {"mock", "offline"} or mocked or bool(patching) or bool(mutation) or assertion
+        if not offline:
+            self.check_symbol(node, name, call=True)
+            for keyword in node.keywords:
+                if keyword.arg in SQL_NAMES or keyword.arg in {"where", "order_by", "columns", "table"} and self.database(name):
+                    self.add(keyword.value, "sql-capability")
+                if keyword.arg in RAW_NAMES and self.is_raw(keyword.value):
+                    self.add(keyword.value, "raw-db-handle")
+            conversion = self.public.public(name) and unit_adapter(self.root, name)
+            if conversion:
+                for value in node.args:
+                    if isinstance(value, ast.Name) and self.kind(value) == "unknown":
+                        self.kinds[value.id] = "unit"
+            if name not in {"dict", "list", "str", "int", "bool", "isinstance", "getattr", "hasattr", "len", "type"} and any(self.kind(value) == "raw" or self.database(name) and self.is_raw(value) for value in node.args):
+                self.add(node, "raw-db-handle")
+        if name in {"getattr", "builtins.getattr"} and node.args:
+            self.check_symbol(node, self.resolve(node), call=True)
         if name in {"__import__", "importlib.import_module"}:
             self.check_symbol(node, self.resolve(node))
-        if name == "getattr" and node.args and self.database(self.resolve(node.args[0])):
-            self.check_symbol(node, self.resolve(node))
-        for keyword in node.keywords:
-            if keyword.arg in SQL_NAMES or keyword.arg in {"where", "order_by", "columns", "table"} and self.database(name):
-                self.add(keyword.value, "sql-capability")
-            if keyword.arg in RAW_NAMES and (self.is_raw(keyword.value) or self.database(name)) and not isinstance(keyword.value, (ast.Constant, ast.Dict, ast.List)) and not (
-                    isinstance(keyword.value, ast.Name) and keyword.value.id in self.safe_names):
-                self.add(keyword.value, "raw-db-handle")
-        if name.split(".")[-1] in {"connect", "Connection", "Session", "create_engine", "sessionmaker"} and self.database(name):
-            self.add(node, "raw-db-handle")
-        if name not in {"dict", "list", "str", "int", "bool", "isinstance", "getattr", "hasattr", "len", "type"} and any(
-                self.is_raw(arg) for arg in node.args):
-            self.add(node, "raw-db-handle")
+        if "__dynamic_module__" in name and name.split(".")[-1] in RAW_METHODS | {"connect", "Session", "Connection", "create_engine"}:
+            self.add(node, "dynamic-db-access")
         if name.split(".")[-1] in {"run", "Popen", "check_output", "check_call", "exec", "eval", "run_python", "_remote_python"}:
             self.embed(node)
         self.generic_visit(node)
 
     def visit_Return(self, node):
-        if isinstance(node.value, ast.Name) and node.value.id in RAW_NAMES and node.value.id not in self.safe_names:
+        if node.value and self.is_raw(node.value):
             self.add(node, "raw-db-handle")
         self.generic_visit(node)
 
     def visit_JoinedStr(self, node):
-        text = "".join(value.value if isinstance(value, ast.Constant) and isinstance(value.value, str)
-                       else "_identifier_" for value in node.values)
-        if SQL.search(text):
+        text = "".join(value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else "_identifier_" for value in node.values)
+        if not self.testing and SQL.search(text):
             self.add(node, "sql-text")
         self.generic_visit(node)
 
     def visit_Constant(self, node):
-        if not isinstance(node.value, str):
+        if not isinstance(node.value, str) or self.testing:
             return
-        # 合成源码夹具是惰性数据；只有执行入口才递归检查源码字符串。
-        looks_like_code = re.search(r"(?:^|\n)\s*(?:import |from |def |class )", node.value)
-        if looks_like_code:
+        if re.search(r"(?:^|\n)\s*(?:import |from |def |class )", node.value):
             return
         if SQL.search(node.value):
             self.add(node, "sql-text")

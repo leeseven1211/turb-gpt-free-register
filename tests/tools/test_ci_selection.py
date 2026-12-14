@@ -78,7 +78,7 @@ def test_shared_api_and_contract_expand_both_suites(tmp_path, path):
 
 @pytest.mark.parametrize("path", [
     "unmapped/new.dat", ".github/workflows/ci.yml", "frontend/package-lock.json",
-    "tools/ci/check_storage_access.py", "tools/ci/storage_access/baseline.json",
+    "tools/ci/check_storage_access.py", "tools/ci/storage_access/reviewed_api.json",
     "tools/ci/storage_access/public_api.json", "tools/ci/run_storage_guard.py",
 ])
 def test_unknown_workflow_and_dependency_changes_fall_back_full(tmp_path, path):

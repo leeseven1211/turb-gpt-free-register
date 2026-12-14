@@ -33,13 +33,14 @@ def load_apis(root: Path | None = None) -> dict[str, list[str]]:
     path = local if local and local.is_file() else Path(__file__).with_name("public_api.json")
     modules = json.loads(path.read_text())["modules"]
     if local and path == local:
-        validate_apis(root, modules)
         reviewed = local.with_name("reviewed_api.json")
         if reviewed.is_file():
             from .api_catalog import CatalogError, generate
             expected, _ = generate(root, json.loads(reviewed.read_text())["modules"])
             if modules != expected:
                 raise CatalogError("公开 API 产物与已审查目录不一致，请重新生成")
+        else:
+            validate_apis(root, modules)
     return modules
 
 
