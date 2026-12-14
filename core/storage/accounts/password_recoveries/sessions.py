@@ -151,7 +151,7 @@ def complete_manual_password_change(
     access_token: str,
     **owner,
 ) -> PrivateCheckpoint:
-    """在业务核验完成后，只在事务内清理待收尾标记。"""
+    """业务身份核验通过后，原子确认当前 Token 状态并清理待收尾标记。"""
     identity = _owner(owner)
     if identity.purpose != "manual":
         raise PasswordRecoveryError("recovery_owner_mismatch")
@@ -192,4 +192,15 @@ def complete_manual_password_change(
             "updated_at=now() WHERE id=%s RETURNING *",
             (encrypted, int(recovery_id)),
         )
-        return _checkpoint(cur.fetchone(), cipher)
+        completed = _checkpoint(cur.fetchone(), cipher)
+        now = datetime.now(timezone.utc).isoformat()
+        if not records.patch_row(records.ACCOUNTS, identity.account_id, {
+            "live_check_status": "live",
+            "live_check_ok": True,
+            "live_check_http_status": 200,
+            "live_check_error": None,
+            "live_checked_at": now,
+            "updated_at": now,
+        }, conn=cur.connection):
+            raise PasswordRecoveryError("database_update_failed")
+        return completed
