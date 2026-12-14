@@ -236,3 +236,8 @@ def admission_transaction():
     with postgres.connect(row_factory=dict_row) as conn:
         admission_lock(conn)
         yield conn
+
+
+def domain_scope():
+    """公开部署域名称，不暴露连接地址。"""
+    return postgres.schema_name()

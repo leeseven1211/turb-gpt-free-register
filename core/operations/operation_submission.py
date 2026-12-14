@@ -93,7 +93,8 @@ def submit_durable_operation(
                 "error_code": "account_deactivated",
                 "error": str(exc) or "账号已废号，禁止创建任务",
             }
-        if "uq_operation_runs_active_account_family" in str(exc) or "duplicate key" in str(exc).lower():
+        from core.storage.operations.errors import duplicate_active_account_error
+        if duplicate_active_account_error(exc):
             active = work.active_run_for_account(
                 int(account_id), str(resource_family or "openai_interactive"),
                 repository=task_gateway._operation(),

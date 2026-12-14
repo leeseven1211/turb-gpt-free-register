@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from core.storage import postgres
 from core.storage.operations import permits
 from core.operations import concurrency
 
@@ -16,12 +15,10 @@ ConcurrencyStoreUnavailable = concurrency.ConcurrencyStoreUnavailable
 
 
 def get_concurrency_status(*, include_details: bool = False) -> dict[str, Any]:
-    from core.storage import postgres
 
     try:
         permits.ensure_tables()
-        with postgres.connect() as conn:
-            values, revision, migration_required = concurrency._policy(conn)
+        values, revision, migration_required = concurrency._policy()
         active, scopes, requests = permits.status_rows()
         queued_by_type, unknown_types, scheduled = _queued_counts()
         counts = {}
@@ -69,7 +66,7 @@ def get_concurrency_status(*, include_details: bool = False) -> dict[str, Any]:
                       "oldest_ready_at": facts.get("oldest_ready_at"),
                       "task_types": [spec.key, *[alias for alias, canonical in _ALIASES.items() if canonical == spec.key]],
                       "blocked_by": list(dict.fromkeys([*observed, *inferred]))})
-    result = {"scope": postgres.schema_name(), "policy_revision": revision,
+    result = {"scope": permits.domain_scope(), "policy_revision": revision,
               "observed_at": datetime.now(timezone.utc).isoformat(), "global": global_status,
               "types": types, "migration_required": migration_required,
               "unknown_types": unknown_types, "scheduled": scheduled,
@@ -91,12 +88,10 @@ status_snapshot = get_concurrency_status
 
 
 def _additional_scope_limit(kind, key, requests, scopes):
-    from core.storage import postgres
-    from core.storage.operations.admission_reads import operation_batch_worker_limit
+    from core.storage.operations.admission_work import operation_batch_worker_limit
 
-    with postgres.connect() as conn:
-        if kind == "batch" and key.startswith("operation:"):
-            return operation_batch_worker_limit(conn, int(key.split(":", 1)[1]))
+    if kind == "batch" and key.startswith("operation:"):
+        return operation_batch_worker_limit(int(key.split(":", 1)[1]))
     for request in requests:
         for scope in request["scopes"]:
             if scope["kind"] == kind and scope["key"] == key:

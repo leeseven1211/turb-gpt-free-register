@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.operations.concurrency_policy import ConcurrencyPolicyError
-from core.storage import postgres
+from core.storage.operations import identity
 from core.storage.operations import permits
 
 
@@ -21,8 +21,8 @@ class ExecutionContext:
     policy_revision: int = 0
     released: bool = False
     _stop: threading.Event = field(default_factory=threading.Event, repr=False)
-    domain_schema: str = field(default_factory=postgres.schema_name)
-    _domain_url: str = field(default_factory=postgres.database_url, repr=False)
+    domain_schema: str = field(default_factory=identity.execution_schema)
+    _domain_url: str = field(default_factory=identity.execution_database, repr=False)
     settlement_ticket: Mapping | None = field(default=None, repr=False)
     settlement_domain: Any = field(default=None, repr=False)
     _release_lock: Any = field(default_factory=threading.RLock, repr=False, compare=False)

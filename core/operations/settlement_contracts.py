@@ -124,24 +124,14 @@ class CleanupDiagnosticReadUnavailable(TimeoutError):
 
 def classify_failure(exc):
     """Return stable transport/SQLSTATE facts, never exception text."""
-    state = getattr(exc, "sqlstate", None)
-    if state == "42501":
-        return "settlement_storage_permission_denied", True
-    if isinstance(state, str) and state.startswith("28"):
-        return "settlement_storage_authentication_failed", True
-    if isinstance(state, str) and state:
-        if state.startswith("08") or state in {
-            "40001", "40P01", "55P03", "57014", "57P01", "57P02", "57P03",
-        }:
-            return "settlement_storage_unavailable", False
-        return "settlement_storage_sqlstate_unknown", True
-    return "settlement_storage_unavailable", False
-
+    from core.storage.operations.errors import classify_settlement_failure
+    return classify_settlement_failure(exc)
 
 def classify_cleanup_failure(exc):
     if isinstance(exc, (OperationSettlementConflict, OperationSettlementFenced)):
         return exc.code, True
-    if isinstance(exc, (ValueError, RuntimeError)) and not getattr(exc, "sqlstate", None):
+    from core.storage.operations.errors import has_sqlstate
+    if isinstance(exc, (ValueError, RuntimeError)) and not has_sqlstate(exc):
         # Missing physical proof/actor handoff is ordinary waiting. Do not
         # interpret arbitrary error text as authority to release or block.
         return "settlement_cleanup_waiting", False
