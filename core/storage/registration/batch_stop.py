@@ -5,6 +5,7 @@ from __future__ import annotations
 from core.storage.orm import closing_job_access as _mapped
 
 from core.storage import postgres, records
+from core.storage.registration import stop_orm_commands, stop_source_reads
 
 
 def retained_sources(addresses: list[str]) -> dict[str, str]:
@@ -18,28 +19,8 @@ def retained_sources(addresses: list[str]) -> dict[str, str]:
         return {}
     records.init()
     provider_orders.init()
-    pools = [
-        f"SELECT lower(email) AS email,%s::text AS source,{index + 3} AS priority,id "
-        f"FROM {records._qualified(table)} WHERE lower(email)=ANY(%s)"
-        for index, table in enumerate(TABLES.values())
-    ]
-    params = []
-    for source in TABLES:
-        params.extend((source, emails))
     with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT address_norm AS email,source,0 AS priority,id
-            FROM {records._qualified(records.EMAIL_ADDRESS_ALLOCATIONS)}
-            WHERE address_norm=ANY(%s) AND split_part(address_norm,'@',1) LIKE '%%+%%'
-            UNION ALL SELECT lower(email),email_source,1,id FROM {records._qualified(records.ACCOUNTS)}
-            WHERE lower(email)=ANY(%s)
-            UNION ALL SELECT address_norm,source,2,id FROM {records._qualified(records.LOCAL_EMAIL_CLAIMS)}
-            WHERE address_norm=ANY(%s)
-            UNION ALL {' UNION ALL '.join(pools)}""", (emails, emails, emails, *params))
-        rows = list(cur.fetchall())
-        cur.execute(f"""SELECT lower(email) AS email,min(provider) AS source
-            FROM {postgres.qualified('mail_provider_orders')} WHERE lower(email)=ANY(%s)
-            GROUP BY lower(email) HAVING count(DISTINCT provider)=1""", (emails,))
-        durable = {row["email"]: row["source"] for row in cur.fetchall()}
+        rows, durable = stop_source_reads.read_sources(cur, emails, TABLES)
     candidates = {}
     latest_account_ids = {}
     for row in rows:
@@ -107,11 +88,7 @@ def request_stops(job_ids: list[int], *, active_job_ids: set[int], now_iso: str)
                 WHERE batch.source_system='registration_batches' AND job.id=ANY(%s)""",
                 ([str(ident) for ident in job_ids], job_ids))
             batches = sorted(row["batch_id"] for row in cur.fetchall())
-            cur.execute(f"""INSERT INTO {common._table('operation_projection_queue')}
-                (batch_id,reason,source_system,status,requested_at,available_at)
-                SELECT id,'registration_job_updated','registration_jobs','queued',now(),now()
-                FROM {common._table('operation_batches')} WHERE id=ANY(%s) ORDER BY id
-                ON CONFLICT (batch_id) DO NOTHING""", (batches,))
+            stop_orm_commands.ensure_queue_anchors(cur, batches)
             _mapped_result = _mapped.operation(
                 cur,
                 _mapped.select(_mapped.Queue.batch_id)
@@ -161,17 +138,7 @@ def request_stops(job_ids: list[int], *, active_job_ids: set[int], now_iso: str)
             stopped_ids = sorted(int(row["id"]) for row in stopped)
             with conn.cursor() as cur:
                 for offset in range(0, len(stopped_ids), 500):
-                    cur.execute(f"""UPDATE {postgres.qualified('registration_runs')} run
-                        SET status='stopped',completed_at=%s,heartbeat_at=%s,
-                            error_code='user.interrupted',error_message=job.data->>'error_message'
-                        FROM {records._qualified(records.JOBS)} job
-                        WHERE job.id=ANY(%s) AND job.status='stopped'
-                          AND run.job_id=job.id AND run.attempt_id=job.attempt_id
-                          AND (run.status='queued' OR run.status='running' AND NOT EXISTS (
-                              SELECT 1 FROM {postgres.qualified('operation_execution_permits')} permit
-                              WHERE permit.execution_key='registration_job:' || job.id::text
-                                AND permit.released_at IS NULL))""",
-                        (now_iso, now_iso, stopped_ids[offset:offset + 500]))
+                    stop_orm_commands.close_orphan_runs(cur, stopped_ids[offset:offset + 500], now_iso)
         for ident, row in by_id.items():
             if ident in changed:
                 row.update(changed[ident])

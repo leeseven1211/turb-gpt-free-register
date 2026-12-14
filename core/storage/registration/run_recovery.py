@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Iterable
+from typing import Iterable
 
 from core.storage import registration
 from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
 from core.storage.registration import orm_facts as orm
+from core.storage.registration import recovery_orm
 
 
 def recover_interrupted_runs(
@@ -27,33 +28,13 @@ def recover_interrupted_runs(
     recovered = 0
     excluded_accounts = sorted({int(item) for item in (excluded_account_ids or ())})
     excluded_sources = sorted({str(item).strip() for item in (excluded_source_ids or ()) if str(item).strip()})
-    where_parts = ["rr.status IN ('queued','running')"]
-    where_params: list[Any] = []
-    if excluded_accounts:
-        where_parts.append("(a.account_id IS NULL OR a.account_id <> ALL(%s))")
-        where_params.append(excluded_accounts)
-    if excluded_sources:
-        where_parts.extend(("rr.id::text <> ALL(%s)", "COALESCE(rr.job_id::text, '') <> ALL(%s)"))
-        where_params.extend((excluded_sources, excluded_sources))
     from core.storage.operations.permits import active_execution_ids, admission_transaction
 
     with admission_transaction() as conn, conn.cursor() as cur:
         active_executions = sorted(active_execution_ids(conn=conn))
-        if active_executions:
-            where_parts.append("COALESCE(rr.execution_id, '') <> ALL(%s)")
-            where_params.append(active_executions)
-        cur.execute(
-            f"""
-            SELECT rr.*
-            FROM {registration._table('registration_runs')} rr
-            JOIN {registration._table('registration_attempts')} a ON a.id=rr.attempt_id
-            WHERE {' AND '.join(where_parts)}
-            ORDER BY rr.id
-            FOR UPDATE OF rr
-            """,
-            tuple(where_params),
+        rows = recovery_orm.interrupted_runs(
+            cur, accounts=excluded_accounts, sources=excluded_sources, executions=active_executions,
         )
-        rows = cur.fetchall()
         for run in rows:
             completed = registration._now()
             orm.change(cur, Run, {'status': 'interrupted', 'completed_at': completed,
@@ -77,19 +58,9 @@ def recover_stale_runs(*, stale_seconds: int = 180) -> int:
     """收口心跳超时的 running Run：进程被杀后不会自行写终态。"""
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {registration._table('registration_runs')} rr
-            SET status='interrupted', completed_at=%s,
-                error_code='worker_interrupted',
-                error_message='执行进程中断，等待同一 Attempt 恢复'
-            WHERE rr.status='running'
-              AND COALESCE(rr.heartbeat_at, rr.started_at, rr.created_at) < now() - make_interval(secs => %s)
-            RETURNING rr.id, rr.attempt_id
-            """,
-            (registration._now(), int(max(30, stale_seconds))),
+        rows = recovery_orm.stale_runs(
+            cur, seconds=int(max(30, stale_seconds)), completed_at=registration._now(),
         )
-        rows = cur.fetchall()
         try:
             items = [(int(row[0]), int(row[1])) for row in rows]
         except (KeyError, TypeError, IndexError):
@@ -109,22 +80,7 @@ def close_stuck_running_jobs(*, stale_seconds: int = 900, limit: int = 50) -> in
     from core.storage.registration import jobs_repository
 
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT j.id
-            FROM {registration._table('registration_jobs')} j
-            WHERE j.status = 'running'
-              AND COALESCE(
-                    (j.data->>'progress_updated_at')::timestamptz,
-                    (j.data->>'started_at')::timestamptz,
-                    (j.data->>'created_at')::timestamptz
-                  ) < now() - make_interval(secs => %s)
-            ORDER BY j.id
-            LIMIT %s
-            """,
-            (int(max(300, stale_seconds)), max(1, int(limit))),
-        )
-        rows = cur.fetchall()
+        rows = recovery_orm.stuck_job_ids(cur, seconds=int(max(300, stale_seconds)), limit=max(1, int(limit)))
         try:
             job_ids = [int(row[0]) for row in rows]
         except (KeyError, TypeError):
@@ -151,20 +107,7 @@ def close_jobs_for_interrupted_runs(*, limit: int = 200) -> int:
     from core.storage.registration import jobs_repository
 
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT DISTINCT rr.job_id
-            FROM {registration._table('registration_runs')} rr
-            JOIN {registration._table('registration_jobs')} j ON j.id = rr.job_id
-            WHERE rr.status = 'interrupted'
-              AND rr.job_id IS NOT NULL
-              AND j.status IN ('queued', 'running')
-            ORDER BY rr.job_id
-            LIMIT %s
-            """,
-            (max(1, int(limit)),),
-        )
-        rows = cur.fetchall()
+        rows = recovery_orm.interrupted_job_ids(cur, limit=max(1, int(limit)))
         try:
             job_ids = [int(row[0]) for row in rows]
         except (KeyError, TypeError):

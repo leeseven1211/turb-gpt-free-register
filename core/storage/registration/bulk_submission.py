@@ -9,6 +9,8 @@ from core import db
 from core.operations.stages import normalize_stage
 from core.storage import postgres, records, registration
 from core.storage.operations import common, projection, schema
+from core.storage.orm import closing_job_access as mapped
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 _CHUNK_SIZE = 500
@@ -211,15 +213,16 @@ def _create_chunk(
             FROM linked WHERE a.id=linked.attempt_id""",
         (operation_batch, [str(row["id"]) for row in inserted]),
     )
-    cur.execute(
-        f"""UPDATE {jobs} j SET attempt_id=a.id,
-                data=j.data || '{{"registration_dispatch_ready":true,"registration_account_task_id":null}}'::jsonb
-            FROM {attempts} a
-            WHERE j.id = ANY(%s) AND a.source_root_job_id=j.id
-            RETURNING j.*""",
-        ([row["id"] for row in inserted],),
-    )
-    merged = [records.merge_row(records.JOBS, row) for row in cur.fetchall()]
+    updated = mapped.registration(cur, mapped.update(mapped.Job).values(
+        attempt_id=mapped.Fact.id,
+        data=mapped.Job.data.op('||')(mapped.cast({
+            'registration_dispatch_ready': True, 'registration_account_task_id': None,
+        }, JSONB)),
+    ).where(
+        mapped.any_values(mapped.Job.id, [row['id'] for row in inserted]),
+        mapped.Fact.source_root_job_id == mapped.Job.id,
+    ).returning(*mapped.columns(mapped.Job))).fetchall()
+    merged = [records.merge_row(records.JOBS, row) for row in updated]
     return sorted(merged, key=lambda item: item["batch_index"])
 
 
