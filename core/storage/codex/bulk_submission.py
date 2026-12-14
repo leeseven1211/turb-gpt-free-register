@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager, contextmanager
-import json
 import uuid
-from sqlalchemy import and_, func, or_, select, update, bindparam, case
+from sqlalchemy import BigInteger, Boolean, Text, and_, cast, column, func, or_, select, update, bindparam, case
 from sqlalchemy.dialects.postgresql import JSONB
 
 from core.storage import records
@@ -60,17 +59,17 @@ def reauthorization_runs(conn, account_ids):
 def project_cancel_requested(conn, stopped):
     if not stopped:
         return
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""UPDATE {records._qualified(records.ACCOUNTS)} a SET
-                codex_execution_status=CASE WHEN s.running THEN 'cancelling' ELSE 'empty' END,
-                codex_active_run_id=CASE WHEN s.running THEN s.run_id ELSE NULL END,
-                codex_last_run_status=CASE WHEN s.running THEN a.codex_last_run_status ELSE 'cancelled' END,
-                data=a.data || jsonb_build_object('codex_error','用户手动停止 Codex 补跑')
-            FROM jsonb_to_recordset(%s::jsonb) AS s(id BIGINT,run_id BIGINT,running BOOLEAN)
-            WHERE a.id=s.id AND a.codex_active_run_id=s.run_id""",
-            (json.dumps(stopped, ensure_ascii=False),),
-        )
+    model = record_model(records.ACCOUNTS)
+    source = func.jsonb_to_recordset(bindparam('stopped', stopped, type_=JSONB)).table_valued(
+        column('id', BigInteger), column('run_id', BigInteger), column('running', Boolean)).render_derived(name='s', with_types=True)
+    statement = update(model).where(model.id == source.c.id, model.codex_active_run_id == source.c.run_id).values(
+        codex_execution_status=case((source.c.running, 'cancelling'), else_='empty'),
+        codex_active_run_id=case((source.c.running, source.c.run_id), else_=None),
+        codex_last_run_status=case((source.c.running, model.codex_last_run_status), else_='cancelled'),
+        data=model.data.op('||')(bindparam('cancel_error', {'codex_error': '用户手动停止 Codex 补跑'}, type_=JSONB)),
+    ).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
 
 
 def refresh_fences(conn, account_ids):
@@ -132,16 +131,18 @@ def project_queued(conn, rows):
     values = [{"account_id": row["account_id"], "run_id": row["run_id"]} for row in rows if not row["reused"]]
     if not values:
         return
-    with conn.cursor() as cur:
-        cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)} a
-            SET codex_execution_status='queued',codex_active_run_id=s.run_id,
-                codex_status=CASE WHEN a.codex_credential_state='valid' THEN 'success'
-                    WHEN a.codex_credential_state='pending_confirmation' THEN 'pending_confirmation'
-                    WHEN a.codex_credential_state='deactivated' THEN 'deactivated'
-                    WHEN a.codex_status='success' THEN a.codex_status ELSE 'retrying' END,
-                updated_at=CURRENT_TIMESTAMP::text
-            FROM jsonb_to_recordset(%s::jsonb) AS s(account_id BIGINT,run_id BIGINT) WHERE a.id=s.account_id""",
-            (json.dumps(values),))
+    model = record_model(records.ACCOUNTS)
+    source = func.jsonb_to_recordset(bindparam('queued', values, type_=JSONB)).table_valued(
+        column('account_id', BigInteger), column('run_id', BigInteger)).render_derived(name='s', with_types=True)
+    status = case((model.codex_credential_state == 'valid', 'success'),
+        (model.codex_credential_state == 'pending_confirmation', 'pending_confirmation'),
+        (model.codex_credential_state == 'deactivated', 'deactivated'), (model.codex_status == 'success', model.codex_status),
+        else_='retrying')
+    statement = update(model).where(model.id == source.c.account_id).values(codex_execution_status='queued',
+        codex_active_run_id=source.c.run_id, codex_status=status, updated_at=cast(func.current_timestamp(), Text)).execution_options(
+            synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
 
 
 def finish_batch(conn, batch_id, skipped, accepted):
