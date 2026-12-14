@@ -17,7 +17,7 @@ def _run_command(
     timeout: float = 20.0,
     env: dict[str, str] | None = None,
     cwd: Path | None = None,
-) -> subprocess.CompletedProcess[str]:
+) -> api.subprocess.CompletedProcess[str]:
     try:
         return api.subprocess.run(
             arguments, capture_output=True, text=True, timeout=max(0.1, timeout),

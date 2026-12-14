@@ -1,6 +1,8 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
+from typing import Callable
+
 
 
 def _message_otp(payload: dict) -> str | None:

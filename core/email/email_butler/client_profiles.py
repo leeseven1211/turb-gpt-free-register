@@ -20,7 +20,7 @@ def _hme_profile_key(email: str) -> str:
 
 
 
-def _persist_hme_context(account: EmailButlerAccount) -> None:
+def _persist_hme_context(account: legacy.EmailButlerAccount) -> None:
     """完整 HME 身份使用独立固定 profile，密钥仅保存版本引用。"""
     import core.email.email_butler.client as legacy
     from core.email.derivation import _save_profile_secret
@@ -74,7 +74,7 @@ def _restore_hme_context(email: str) -> legacy.EmailButlerAccount | None:
 
 
 
-def report_hme_identity(account: EmailButlerAccount, *, status: str, note: str | None = None) -> None:
+def report_hme_identity(account: legacy.EmailButlerAccount, *, status: str, note: str | None = None) -> None:
     """先持久化结果；网络失败由后台队列重试，不阻塞注册完成。"""
     import core.email.email_butler.client as legacy
     state = str(status or "").strip().lower()
@@ -168,3 +168,7 @@ def release_account(email: str, status: str = 'available', note: str | None = No
         usage_reports.enqueue(email, status=status, source='email_butler')
     if str(status or '').lower() != 'available':
         legacy._CONTEXT_CACHE.pop(legacy._cache_key(email), None)
+
+
+# 在函数定义后绑定注解模块，兼容先导入拆分模块及原入口的循环重导出。
+from . import client as legacy  # noqa: E402
