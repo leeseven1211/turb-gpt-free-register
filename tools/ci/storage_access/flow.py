@@ -16,6 +16,12 @@ class Flow:
         return relative_module(node.module or "", node.level, package)
 
     def kind(self, node):
+        key = id(node)
+        if key not in self.kind_cache:
+            self.kind_cache[key] = self._kind(node)
+        return self.kind_cache[key]
+
+    def _kind(self, node):
         name = self.resolve(node)
         if name in self.kinds:
             return self.kinds[name]
@@ -63,6 +69,8 @@ class Flow:
         if not isinstance(target, (ast.Name, ast.Attribute)):
             return
         key = target.id if isinstance(target, ast.Name) else self.resolve(target)
+        self.kind_cache.clear()
+        self.resolve_cache.clear()
         self.values[key] = value
         self.kinds[key] = "raw" if self.is_raw(value) else self.kind(value)
         if isinstance(target, ast.Name):

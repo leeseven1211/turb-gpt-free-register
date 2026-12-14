@@ -27,8 +27,12 @@ class Scanner(Flow, ast.NodeVisitor):
         self.functions, self.parents, self.findings = [], [], []
         self.patched, self.seen = set(), set()
         self.deferred = {}
+        self.kind_cache, self.resolve_cache = {}, {}
 
     def visit(self, node):
+        if isinstance(node, ast.stmt):
+            self.kind_cache.clear()
+            self.resolve_cache.clear()
         self.parents.append(node)
         try:
             return super().visit(node)
@@ -43,6 +47,12 @@ class Scanner(Flow, ast.NodeVisitor):
             self.seen.add(key)
 
     def resolve(self, node):
+        key = id(node)
+        if key not in self.resolve_cache:
+            self.resolve_cache[key] = self._resolve(node)
+        return self.resolve_cache[key]
+
+    def _resolve(self, node):
         if isinstance(node, ast.Name):
             return self.aliases.get(node.id, node.id)
         if isinstance(node, ast.Attribute):
