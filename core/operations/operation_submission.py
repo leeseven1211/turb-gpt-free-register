@@ -7,7 +7,6 @@ from typing import Any
 from core.operations import account_receipts
 from core.operations.operation_registry import _OPERATION_HANDLER_ALLOWLISTS
 from core.operations.runtime import OperationAccountDeactivated
-from core.storage.operations.submission import submission_work
 
 
 def submit_durable_operation(
@@ -65,6 +64,7 @@ def submit_durable_operation(
     payload.pop("config_snapshot", None)
     if captured_config is not None:
         payload["config_snapshot"] = captured_config
+    from core.storage.operations.submission import submission_work
     work = submission_work(conn)
     try:
         created = work.create_runtime_task(repository=task_gateway._operation(),
