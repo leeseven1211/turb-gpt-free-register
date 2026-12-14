@@ -3,9 +3,11 @@ import json
 import unittest
 from unittest.mock import patch
 
-from core.storage import accounts, postgres, records
+from core.storage import accounts
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
+from tests.storage_support import codex_workspace_target_scenario
+from tests.storage_support import integration_lifecycle
 
 
 class CodexWorkspaceClassificationTests(unittest.TestCase):
@@ -28,10 +30,8 @@ class CodexWorkspaceClassificationTests(unittest.TestCase):
 
 class CodexWorkspaceTargetTests(PostgresTestCase):
     def setUp(self):
-        from core.storage.teams import schema
-        records.init()
-        schema.reset_ready()
-        schema.init()
+        integration_lifecycle.record_init()
+        integration_lifecycle.initialize_team_schema()
         self.account_id = other_records.create_account( {
             "email": "workspace-member@example.test", "plan_type": "free",
             "chatgpt_session": json.dumps({"account": {"id": "personal-first", "structure": "personal"}}),
@@ -39,22 +39,10 @@ class CodexWorkspaceTargetTests(PostgresTestCase):
         self.manager_id = other_records.create_account( {
             "email": "workspace-owner@example.test", "archived": True,
         })
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"INSERT INTO {postgres.qualified('team_workspaces')}"
-                "(workspace_id,name,manager_account_id) VALUES (%s,%s,%s) RETURNING id",
-                ("team-second", "目标团队", self.manager_id),
-            )
-            self.team_id = cur.fetchone()[0]
+        self.team_id = codex_workspace_target_scenario.create_target_team(self.manager_id)
 
     def join(self, account_id, *, state="joined", team_id=None, role="member"):
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"INSERT INTO {postgres.qualified('team_members')}"
-                "(team_id,account_id,identity_key,role,membership_state,last_verified_at)"
-                " VALUES (%s,%s,%s,%s,%s,now())",
-                (team_id or self.team_id, account_id, str(account_id), role, state),
-            )
+        codex_workspace_target_scenario.join_target_team(account_id, role, state, team_id or self.team_id)
 
     def target(self, account_id):
         from core.codex.workspace_target import resolve_workspace_target
@@ -79,13 +67,7 @@ class CodexWorkspaceTargetTests(PostgresTestCase):
 
     def test_conflicting_memberships_are_classified_without_choosing_first(self):
         self.join(self.account_id)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"INSERT INTO {postgres.qualified('team_workspaces')}"
-                "(workspace_id,name,manager_account_id) VALUES (%s,%s,%s) RETURNING id",
-                ("another-team", "另一团队", self.manager_id),
-            )
-            other_team = cur.fetchone()[0]
+        other_team = codex_workspace_target_scenario.create_conflicting_team(self.manager_id)
         self.join(self.account_id, team_id=other_team)
         with self.assertRaises(Exception) as caught:
             self.target(self.account_id)

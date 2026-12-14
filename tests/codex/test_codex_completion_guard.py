@@ -10,12 +10,11 @@ from core.accounts import completion as account_completion_service
 from core import account_task_store
 from core.codex import oauth as codex_oauth
 from core.codex import operation_service as service
-from core.storage import records as record_store
-from core.storage.operations import store as operation
 from core.operations import run_log as task_run_log
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
-from tests.storage_support import other_records
+from tests.storage_support import other_records, codex_team_target_fixture
+from tests.storage_support import integration_lifecycle
 
 
 class CodexCompletionRegistrationGuardTests(PostgresTestCase):
@@ -30,10 +29,10 @@ class CodexCompletionRegistrationGuardTests(PostgresTestCase):
         stack.enter_context(patch.object(account_task_store, "_READY_KEY", ""))
         stack.enter_context(patch.object(service, "_feature_ready", return_value=(True, "")))
         stack.enter_context(patch.object(service, "_config_snapshot", return_value={"oauth_driver": "protocol"}))
-        account_task_store.init()
+        integration_lifecycle.initialize_legacy_task_store()
         # TRUNCATE removes the capability marker but retains startup readiness.
-        operation.reset_ready()
-        operation.init()
+        integration_lifecycle.operation_reset_ready()
+        integration_lifecycle.operation_init()
         install_native_settlement_fixture(self)
         self.email = "completion-codex@example.test"
         self.account_id = other_records.create_account( {
@@ -116,23 +115,7 @@ class CodexCompletionRegistrationGuardTests(PostgresTestCase):
         oauth.assert_called_once()
 
     def test_free_account_authorization_receives_confirmed_team_target(self):
-        from core.storage import postgres
-        from core.storage.teams import schema
-        schema.reset_ready()
-        schema.init()
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"INSERT INTO {postgres.qualified('team_workspaces')}"
-                "(workspace_id,name,manager_account_id) VALUES ('team-second','测试团队',%s) RETURNING id",
-                (self.account_id,),
-            )
-            team_id = cur.fetchone()[0]
-            cur.execute(
-                f"INSERT INTO {postgres.qualified('team_members')}"
-                "(team_id,account_id,identity_key,role,membership_state,last_verified_at)"
-                " VALUES (%s,%s,%s,'member','joined',now())",
-                (team_id, self.account_id, str(self.account_id)),
-            )
+        team_id = codex_team_target_fixture.create_confirmed_team_target(self.account_id)
         submitted = self._submit()
         returned, _, _, oauth = self._execute(submitted, active_job=None)
         self.assertEqual(returned["status"], "success")

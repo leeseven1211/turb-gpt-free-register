@@ -8,15 +8,15 @@ import zipfile
 from unittest.mock import patch
 
 from flask import Flask
-from psycopg import Cursor
 
 from core import db
-from core.storage import records
 from tests.support_pg import PostgresTestCase
 from webui.routes import codex
 from webui.routes.codex_routes import exports
 from webui.runtime import WebUIContext
 from tests.storage_support import other_records
+from tests.storage_support import codex_compatibility, integration_record_reads
+from tests.storage_support import integration_sql_observation
 
 
 class CodexBulkReadTests(PostgresTestCase):
@@ -34,15 +34,9 @@ class CodexBulkReadTests(PostgresTestCase):
 
     def request_reads(self, path, filenames):
         queries = []
-        original = Cursor.execute
 
-        def capture(cursor, query, *args, **kwargs):
-            text = str(query)
-            if text.lstrip().upper().startswith("SELECT") and "codex_credentials" in text:
-                queries.append(text)
-            return original(cursor, query, *args, **kwargs)
 
-        with patch.object(Cursor, "execute", capture):
+        with integration_sql_observation.capture_codex_reads(queries):
             response = self.client.post(path, json={"filenames": filenames})
         return response, queries
 
@@ -64,8 +58,7 @@ class CodexBulkReadTests(PostgresTestCase):
         self.assertEqual(["codex-missing.json", "../codex-first.json", "codex-corrupt.json", "7"],
                          [item["filename"] for item in result["errors"]])
         self.assertIn("attachment;", response.headers["Content-Disposition"])
-        stored = records.list_rows(records.CODEX_CREDENTIALS, where="filename=ANY(%s)",
-                                   params=(self.names,), order_by="filename")
+        stored = integration_record_reads.codex_credentials_by_filename(self.names)
         self.assertEqual([1, 1], [row["exported_count"] for row in stored])
 
     def test_cpa_bulk_prefetches_once_and_marks_only_successful_downloads(self):
@@ -88,13 +81,13 @@ class CodexBulkReadTests(PostgresTestCase):
             manifest = json.loads(archive.read("manifest.json"))
             self.assertEqual(1, manifest["count"])
             self.assertEqual(self.names[1], manifest["errors"][0]["filename"])
-        stored = records.list_rows(records.CODEX_CREDENTIALS, order_by="filename")
+        stored = integration_record_reads.codex_credentials_by_filename()
         self.assertEqual([1, 0], [row["exported_count"] for row in stored])
 
     def test_missing_database_credential_does_not_read_a_legacy_file(self):
         name = "codex-only-legacy.json"
-        db._CODEX_DIR.mkdir()
-        (db._CODEX_DIR / name).write_text('{"access_token":"legacy-file-ignored"}', encoding="utf-8")
+        codex_compatibility.legacy_codex_directory().mkdir()
+        (codex_compatibility.legacy_codex_directory() / name).write_text('{"access_token":"legacy-file-ignored"}', encoding="utf-8")
         response, queries = self.request_reads("/api/codex/download-bulk", [name])
         self.assertEqual(200, response.status_code)
         self.assertEqual(1, len(queries))

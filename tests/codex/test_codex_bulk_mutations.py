@@ -7,15 +7,17 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from flask import Flask
-from psycopg import Cursor
 
 from core import db
-from core.storage import postgres as postgres_store, records as record_store
 from tests.support_pg import PostgresTestCase
 from webui.routes import codex
 from webui.routes.codex_routes import exports
 from webui.runtime import WebUIContext
 from tests.storage_support import other_records
+from tests.storage_support import integration_record_reads
+from tests.storage_support import codex_bulk_mutations_scenario
+from tests.storage_support import codex_compatibility
+from tests.storage_support import integration_sql_observation
 
 
 class CodexBulkMutationTests(PostgresTestCase):
@@ -37,17 +39,13 @@ class CodexBulkMutationTests(PostgresTestCase):
         self.client = app.test_client()
 
     def row(self, name):
-        return record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", name)
+        return integration_record_reads.find_codex_credential_by_filename( name)
 
     def capture_sql(self, operation):
         queries = []
-        native_execute = Cursor.execute
 
-        def execute(cursor, query, *args, **kwargs):
-            queries.append(str(query))
-            return native_execute(cursor, query, *args, **kwargs)
 
-        with patch.object(Cursor, "execute", execute):
+        with integration_sql_observation.capture(queries):
             result = operation()
         mutations = [query for query in queries if "RETURNING" in query and
                      ("UPDATE " in query or "DELETE " in query)]
@@ -103,8 +101,8 @@ class CodexBulkMutationTests(PostgresTestCase):
         self.assertEqual(self.row(self.names[0])["exported_count"], 4)
 
     def test_delete_is_one_set_write_and_leaves_legacy_files_alone(self):
-        db._CODEX_DIR.mkdir()
-        path = db._CODEX_DIR / self.names[0]
+        codex_compatibility.legacy_codex_directory().mkdir()
+        path = codex_compatibility.legacy_codex_directory() / self.names[0]
         path.write_text('{"legacy":true}', encoding="utf-8")
         result = self.capture_sql(lambda: self.bulk.delete_many(
             [*self.names, self.names[0], "codex-missing.json", "../unsafe.json"],
@@ -114,12 +112,8 @@ class CodexBulkMutationTests(PostgresTestCase):
         self.assertTrue(path.exists())
 
     def test_supplied_connection_keeps_mutation_in_callers_transaction(self):
-        with record_store.transaction() as conn:
-            self.bulk.mark_exported_many(self.names, conn=conn)
-            with conn.cursor() as cur:
-                cur.execute(f"SELECT exported_count FROM {postgres_store.qualified('codex_credentials')} ORDER BY filename")
-                self.assertEqual([row["exported_count"] for row in cur.fetchall()], [4, 4])
-            conn.rollback()
+        observed = codex_bulk_mutations_scenario.mark_exported_then_rollback(self.names)
+        self.assertEqual(observed, [4, 4])
         self.assertEqual([self.row(name)["exported_count"] for name in self.names], [3, 3])
 
     def test_single_state_routes_share_collection_mutations(self):
