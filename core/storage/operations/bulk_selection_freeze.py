@@ -1,8 +1,15 @@
 """账号名单冻结、同语句证据快照及预检写入。"""
+
 from __future__ import annotations
 
+from sqlalchemy import select, update, func
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationSelection as Selection,
+    OperationSelectionTarget as Member,
+)
+
 import time
-from contextlib import contextmanager
 from functools import partial
 
 from core.bulk_operations.preflight_policy import PLAN_CHECK_POLICY, effective_settings
@@ -20,6 +27,9 @@ _BASELINE = """jsonb_build_object('plan_type',plan_type,'current_plan_type',curr
   'plan_check',plan_comparison)"""
 
 
+from core.storage.operations.bulk_selection_observation import _observe_freeze as _observe_freeze
+
+
 def _account_select(*, plan_baseline: bool = False) -> str:
     columns = """a.email,a.created_at,a.account_promotion_value,a.plan_type,a.current_plan_type,
       a.deactivated,a.archived,a.account_has_password,a.account_totp_enabled,a.account_has_access_token,
@@ -27,7 +37,9 @@ def _account_select(*, plan_baseline: bool = False) -> str:
     if not plan_baseline:
         return columns + ",NULL::jsonb AS plan_comparison"
     # 与名单在同一语句快照读取，仅保留比较所需证据，不复制会话或完整响应。
-    return columns + """,jsonb_build_object(
+    return (
+        columns
+        + """,jsonb_build_object(
       'product','plus','status',a.plan_check_status,'ok',a.plan_check_ok,
       'countries',a.data->'plan_check_countries','partial',a.data->'plan_check_partial',
       'checked_at',COALESCE(NULLIF(a.plan_last_success_at,''),a.data->>'plan_checked_at'),
@@ -44,34 +56,7 @@ def _account_select(*, plan_baseline: bool = False) -> str:
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.data->'account_promotions')='array'
           THEN a.data->'account_promotions' ELSE '[]'::jsonb END) item)
       ) AS plan_comparison"""
-
-
-@contextmanager
-def _observe_freeze(selection_id: int, fence: int | None):
-    """在连接上下文退出后记录耗时，包含提交或回滚。"""
-    from core.storage.operations import bulk_selections as selections
-
-    started = time.monotonic()
-    timing = {}
-    outcome = "interrupted"
-    try:
-        yield timing
-        outcome = timing.get("outcome", "completed")
-    except Exception as exc:
-        outcome = exc.code if isinstance(exc, BulkError) else getattr(exc, "sqlstate", None) or type(exc).__name__
-        raise
-    finally:
-        finished = time.monotonic()
-        query_started = timing.get("query_started")
-        query_finished = timing.get("query_finished")
-        query_end = finished if query_finished is None else query_finished
-        prepare_ms = f"{(query_started - started) * 1000:.1f}" if query_started is not None else "-"
-        query_ms = f"{(query_end - query_started) * 1000:.1f}" if query_started is not None else "-"
-        finalize_ms = f"{(finished - query_finished) * 1000:.1f}" if query_finished is not None else "-"
-        selections.logger.info("批次名单固定结束 selection_id=%s fence=%s target_count=%s outcome=%s "
-                    "prepare_ms=%s query_ms=%s finalize_ms=%s freeze_ms=%.1f",
-                    selection_id, fence, timing.get("target_count"), outcome,
-                    prepare_ms, query_ms, finalize_ms, (finished - started) * 1000)
+    )
 
 
 def freeze_selection(
@@ -92,9 +77,13 @@ def freeze_selection(
     if preflight_policy is not None and preflight is not None:
         raise BulkError("preflight_policy_conflict", "内置策略不能与自定义预检同时使用", 422)
     bulk_schema.init()
-    with selections._observe_freeze(selection_id, fence) as timing, selections.connect() as conn, conn.cursor() as cur:
+    with (
+        selections._observe_freeze(selection_id, fence) as timing,
+        selections.connect() as conn,
+        conn.cursor() as cur,
+    ):
         # 来源批的投影锁必须早于selection锁；普通选择不争批次控制锁。
-        row = require_row(cur, f"SELECT * FROM {table('operation_selections')} WHERE id=%s", (selection_id,))
+        row = orm.required(cur, orm.all_columns(Selection).where(Selection.id == selection_id))
         if row["selection_kind"] == "retry_members":
             raise BulkError("retry_selection_owned_by_round", "重跑选择须由所属轮次固定")
         if row["basis_batch_id"]:
@@ -106,7 +95,9 @@ def freeze_selection(
             )
         else:
             basis = None
-        row = require_row(cur, f"SELECT * FROM {table('operation_selections')} WHERE id=%s FOR UPDATE", (selection_id,))
+        row = require_row(
+            cur, f"SELECT * FROM {table('operation_selections')} WHERE id=%s FOR UPDATE", (selection_id,)
+        )
         if preflight_policy is not None and row["action_key"] != "plan_check":
             raise BulkError("preflight_policy_operation_mismatch", "预检策略与操作不匹配", 422)
         if row["status"] in ("ready", "consumed"):
@@ -121,6 +112,7 @@ def freeze_selection(
         account_select = selections._account_select(plan_baseline=row["action_key"] == "plan_check")
         if preflight_policy is not None:
             from core.storage.operations import plan_preflight
+
             account_select += plan_preflight.extra_account_columns()
         args: list = []
         limit = source.get("limit", source.get("query", {}).get("limit"))
@@ -145,8 +137,13 @@ def freeze_selection(
         else:
             if where_sql is None:
                 from core.storage.accounts.query import compile_query
+
                 spec = row["query_spec"].get("query", row["query_spec"])
-                where_sql, params = compile_query(spec, exclude_sales=source.get("kind") in {"query", "account_query"}) if spec else ("TRUE", [])
+                where_sql, params = (
+                    compile_query(spec, exclude_sales=source.get("kind") in {"query", "account_query"})
+                    if spec
+                    else ("TRUE", [])
+                )
             # 仅接收服务端AccountQuerySpec编译器生成的谓词，禁止客户端SQL拼接。
             if ";" in where_sql or "--" in where_sql or "/*" in where_sql:
                 raise BulkError("invalid_query_predicate", "账号查询谓词不合法", 422)
@@ -162,9 +159,16 @@ def freeze_selection(
             cur.execute("SET LOCAL jit = off")
             policy_settings = effective_settings(row["config_snapshot"] or {})
             frozen = plan_preflight.freeze(
-                cur, query=query, args=args, selection_id=selection_id,
+                cur,
+                query=query,
+                args=args,
+                selection_id=selection_id,
                 basis_revision=basis["summary_revision"] if basis else None,
-                settings=policy_settings, display=_DISPLAY, match=_MATCH, baseline=_BASELINE)
+                settings=policy_settings,
+                display=_DISPLAY,
+                match=_MATCH,
+                baseline=_BASELINE,
+            )
             if frozen is None:
                 preflight = partial(plan_preflight.fallback_receipts, settings=policy_settings)
                 preflight_identity_only = True
@@ -185,7 +189,9 @@ def freeze_selection(
         timing["query_finished"] = time.monotonic()
         timing["target_count"] = frozen["total_count"]
         if int(frozen["total_count"]) > 100000:
-            raise BulkError("selection_capacity_exceeded", "匹配范围超过100,000个账号，请设置数量上限或缩小条件", 422)
+            raise BulkError(
+                "selection_capacity_exceeded", "匹配范围超过100,000个账号，请设置数量上限或缩小条件", 422
+            )
         # 预检可追加固定目标的有限证据，必须纯数据库操作，不能发远端请求。
         if preflight is not None:
             summary = {"ready": 0, "waiting_account": 0, "not_executable": 0}
@@ -194,21 +200,34 @@ def freeze_selection(
             if not preflight_identity_only:
                 columns += ",display_snapshot,baseline,match_evidence"
             while True:
-                cur.execute(
-                    f"""SELECT {columns}
-                  FROM {table("operation_selection_targets")} WHERE selection_id=%s AND ordinal>%s
-                  ORDER BY ordinal LIMIT 5000""",
-                    (selection_id, cursor),
+                orm_result = orm.execute(
+                    cur,
+                    select(
+                        Member.id,
+                        Member.target_id,
+                        Member.target_id.label("account_id"),
+                        Member.ordinal,
+                        *(
+                            []
+                            if preflight_identity_only
+                            else [Member.display_snapshot, Member.baseline, Member.match_evidence]
+                        ),
+                    )
+                    .where(Member.selection_id == selection_id, Member.ordinal > cursor)
+                    .order_by(Member.ordinal)
+                    .limit(5000),
                 )
-                targets = [dict(value) for value in cur.fetchall()]
+                targets = [dict(value) for value in orm_result.fetchall()]
                 if not targets:
                     break
-                if row['action_key'] == 'team_join':
+                if row["action_key"] == "team_join":
                     from core.storage.teams.work_unit import _scope
+
                     with _scope(conn, read_only=True) as work:
                         checks = list(preflight(targets, work))
                 else:
                     from core.storage.operations.bulk_execution_work import execution_scope
+
                     with execution_scope(conn, read_only=True) as work:
                         checks = list(preflight(targets, work))
                 identities = {int(value["id"]) for value in targets}
@@ -225,23 +244,39 @@ def freeze_selection(
                     (dumps(checks), selection_id),
                 )
                 cursor = targets[-1]["ordinal"]
-            cur.execute(
-                f"UPDATE {table('operation_selections')} SET preflight_summary=%s::jsonb,preflight_at=now() WHERE id=%s RETURNING *",
-                (dumps(summary), selection_id),
+            orm_result = orm.execute(
+                cur,
+                update(Selection)
+                .values(preflight_summary=summary, preflight_at=func.now())
+                .where(Selection.id == selection_id)
+                .returning(*orm.columns(Selection)),
             )
-            frozen = dict(cur.fetchone())
-        cur.execute(
-            f"UPDATE {table('operation_selections')} SET status='ready' WHERE id=%s RETURNING *", (selection_id,)
+            frozen = dict(orm_result.fetchone())
+        orm_result = orm.execute(
+            cur,
+            update(Selection)
+            .values(status="ready")
+            .where(Selection.id == selection_id)
+            .returning(*orm.columns(Selection)),
         )
-        frozen = dict(cur.fetchone())
+        frozen = dict(orm_result.fetchone())
         timing["outcome"] = frozen["status"]
         return public_selection(frozen)
 
 
-def freeze_account_selection(selection_id, *, owner_id=None, fence=None, preflight=None,
-                             preflight_identity_only=False, preflight_policy=None, repository=None):
+def freeze_account_selection(
+    selection_id,
+    *,
+    owner_id=None,
+    fence=None,
+    preflight=None,
+    preflight_identity_only=False,
+    preflight_policy=None,
+    repository=None,
+):
     """按已保存的领域查询固定名单；旧 SQL 覆盖仅留给内部兼容入口。"""
     from core.storage.operations import bulk_selections
+
     values = {"owner_id": owner_id, "fence": fence}
     if preflight is not None:
         values["preflight"] = preflight

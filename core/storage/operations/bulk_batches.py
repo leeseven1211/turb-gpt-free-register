@@ -1,5 +1,14 @@
 """批次公开入口、列表分页和全筛选结果汇总。"""
+
 from __future__ import annotations
+
+from sqlalchemy import select
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationBatchControl as Control,
+    OperationBatchRound as Round,
+)
+from core.storage.orm.bulk_batch_queries import batch_conditions, batch_page, batch_summary
 
 import uuid as uuid
 
@@ -85,40 +94,40 @@ def list_batches(*, limit: int = 20, after_id: int | None = None, operation_key=
         page_params.append(int(after_id))
     page_size = max(1, min(100, int(limit)))
     with connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT c.*,b.title AS name FROM {table("operation_batch_controls")} c
-          JOIN {table("operation_batches")} b ON b.id=c.batch_id WHERE {" AND ".join(page_clauses)}
-          ORDER BY c.batch_id DESC LIMIT %s""",
-            (*page_params, page_size + 1),
+        orm_result = orm.execute(
+            cur, batch_page(batch_conditions(operation_key, filters, date_bounds), after_id, page_size)
         )
-        raw_rows = [dict(x) for x in cur.fetchall()]
+        raw_rows = [dict(x) for x in orm_result.fetchall()]
         rows = [public_batch(row) for row in preserve_partial_counts_many(cur, raw_rows)]
         summary = {}
         try:
-            cur.execute(
-                f"""SELECT count(*) AS total_batches,
-              count(*) FILTER (WHERE c.state IN ('active','settling','cancel_requested','stop_requested') AND NOT c.is_paused) AS active_batches,
-              count(*) FILTER (WHERE c.state='active' AND c.is_paused) AS paused_batches,
-              count(*) FILTER (WHERE c.state='ended') AS ended_batches,
-              coalesce(sum(coalesce(nullif(c.counts->>'success','')::bigint,0)),0) AS success_targets,
-              coalesce(sum(coalesce(nullif(c.counts->>'partial_success','')::bigint,0)),0) AS partial_success_targets,
-              coalesce(sum(coalesce(nullif(c.counts->>'failed','')::bigint,0)),0) AS failed_targets,
-              coalesce(sum(coalesce(nullif(c.counts->>'attention_required','')::bigint,0)),0) AS attention_targets
-            FROM {table("operation_batch_controls")} c
-          JOIN {table("operation_batches")} b ON b.id=c.batch_id WHERE {" AND ".join(clauses)}""",
-                tuple(params),
+            orm_result = orm.execute(
+                cur, batch_summary(batch_conditions(operation_key, filters, date_bounds))
             )
-            row = cur.fetchone() or {}
-            summary = {key: int(row.get(key) or 0) for key in (
-                "total_batches", "active_batches", "paused_batches", "ended_batches",
-                "success_targets", "partial_success_targets", "failed_targets", "attention_targets")}
+            row = orm_result.fetchone() or {}
+            summary = {
+                key: int(row.get(key) or 0)
+                for key in (
+                    "total_batches",
+                    "active_batches",
+                    "paused_batches",
+                    "ended_batches",
+                    "success_targets",
+                    "partial_success_targets",
+                    "failed_targets",
+                    "attention_targets",
+                )
+            }
             summary["failed_targets"] += summary.pop("attention_targets", 0)
-            historical = f"""SELECT c.batch_id FROM {table('operation_batch_controls')} c
-              JOIN {table('operation_batches')} b ON b.id=c.batch_id
+            historical = f"""SELECT c.batch_id FROM {table("operation_batch_controls")} c
+              JOIN {table("operation_batches")} b ON b.id=c.batch_id
               WHERE {" AND ".join(clauses)} AND coalesce((c.counts->>'attention_required')::bigint,0)>0"""
             scope = "c.batch_id IN (SELECT batch_id FROM historical_batches)"
-            cur.execute(f"""WITH historical_batches AS MATERIALIZED ({historical})
-              SELECT coalesce(sum(n),0) AS n FROM ({partial_counts_sql(scope)}) partials""", tuple(params))
+            cur.execute(
+                f"""WITH historical_batches AS MATERIALIZED ({historical})
+              SELECT coalesce(sum(n),0) AS n FROM ({partial_counts_sql(scope)}) partials""",
+                tuple(params),
+            )
             historical_partials = int(cur.fetchone()["n"])
             summary["failed_targets"] -= historical_partials
             summary["partial_success_targets"] += historical_partials
@@ -137,11 +146,17 @@ def list_batches(*, limit: int = 20, after_id: int | None = None, operation_key=
 def list_active_batches(*, limit: int = 20) -> list[dict]:
     bulk_schema.init()
     with connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT c.* FROM {table("operation_batch_controls")} c WHERE c.purge_started_at IS NULL
-          AND NOT c.is_paused
-          AND EXISTS(SELECT 1 FROM {table("operation_batch_rounds")} r WHERE r.batch_id=c.batch_id AND r.state IN ('active','settling'))
-          ORDER BY c.last_expand_at,c.batch_id LIMIT %s""",
-            (max(1, min(512, limit)),),
+        orm_result = orm.execute(
+            cur,
+            orm.all_columns(Control)
+            .where(
+                Control.purge_started_at.is_(None),
+                ~Control.is_paused,
+                select(Round.id)
+                .where(Round.batch_id == Control.batch_id, Round.state.in_(["active", "settling"]))
+                .exists(),
+            )
+            .order_by(Control.last_expand_at, Control.batch_id)
+            .limit(max(1, min(512, limit))),
         )
-        return [dict(x) for x in cur.fetchall()]
+        return [dict(x) for x in orm_result.fetchall()]

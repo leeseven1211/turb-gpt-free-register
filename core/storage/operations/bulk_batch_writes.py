@@ -1,5 +1,15 @@
 """批次受理与固定目标展开。"""
+
 from __future__ import annotations
+
+from sqlalchemy import update, insert, func
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationSelection as Selection,
+    OperationBatchControl as Control,
+    OperationBatchRound as Round,
+)
+from core.storage.orm.operation_entities import OperationBatch as Batch
 
 import uuid
 
@@ -54,8 +64,8 @@ def create_batch(
     hashed = digest(payload)
     with bulk_batches.connect() as conn, conn.cursor() as cur:
         request_guard(cur, "batch", request_key)
-        cur.execute(f"SELECT * FROM {table('operation_batch_controls')} WHERE request_key=%s", (request_key,))
-        previous = receipt(cur.fetchone(), hashed)
+        orm_result = orm.execute(cur, orm.all_columns(Control).where(Control.request_key == request_key))
+        previous = receipt(orm_result.fetchone(), hashed)
         if previous:
             return public_batch(previous)
         selection = require_row(
@@ -65,7 +75,9 @@ def create_batch(
         )
         if selection["status"] == "consumed":
             raise BulkError(
-                "selection_consumed", "该名单已创建批次", detail={"existing_batch_id": selection["consumed_by_batch_id"]}
+                "selection_consumed",
+                "该名单已创建批次",
+                detail={"existing_batch_id": selection["consumed_by_batch_id"]},
             )
         if selection["status"] == "expired" or selection["expired"]:
             raise BulkError("selection_expired", "账号范围快照已过期，请重新预览。", 410)
@@ -98,49 +110,73 @@ def create_batch(
         if not total:
             raise BulkError("selection_empty", "没有符合条件的账号", 422)
         title = str(name).strip()[:120] or f"{operation_key} 批量任务"
-        cur.execute(
-            f"""INSERT INTO {table("operation_batches")}
-          (batch_uuid,source_system,source_id,batch_type,title,requested_count,created_by,data)
-          VALUES (%s,'bulk_manager',%s,%s,%s,%s,'bulk_manager',%s::jsonb) RETURNING id""",
-            (uuid.uuid4().hex, request_key, operation_key, title, total, dumps({"manager_version": 1})),
+        orm_result = orm.execute(
+            cur,
+            insert(Batch)
+            .values(
+                batch_uuid=uuid.uuid4().hex,
+                source_system="bulk_manager",
+                source_id=request_key,
+                batch_type=operation_key,
+                title=title,
+                requested_count=total,
+                created_by="bulk_manager",
+                data=orm.payload({"manager_version": 1}),
+            )
+            .returning(Batch.id),
         )
-        batch_id = cur.fetchone()["id"]
-        cur.execute(
-            f"""INSERT INTO {table("operation_batch_controls")}
-          (batch_id,manager_version,selection_id,action_key,action_version,result_version,parameters,
-           config_snapshot,config_revision,request_key,request_hash,state,desired_workers,counts,is_paused)
-          VALUES (%s,1,%s,%s,%s,1,%s::jsonb,%s::jsonb,%s,%s,%s,'active',%s,%s::jsonb,%s)""",
-            (
-                batch_id,
-                selection_id,
-                operation_key,
-                selection["action_version"],
-                dumps(parameters),
-                dumps(selection["config_snapshot"]),
-                config_revision,
-                request_key,
-                hashed,
-                max_concurrency,
-                dumps(counts(total=total)),
-                start_paused,
+        batch_id = orm_result.fetchone()["id"]
+        orm_result = orm.execute(
+            cur,
+            insert(Control).values(
+                batch_id=batch_id,
+                manager_version=1,
+                selection_id=selection_id,
+                action_key=operation_key,
+                action_version=selection["action_version"],
+                result_version=1,
+                parameters=orm.payload(parameters),
+                config_snapshot=orm.payload(selection["config_snapshot"]),
+                config_revision=config_revision,
+                request_key=request_key,
+                request_hash=hashed,
+                state="active",
+                desired_workers=max_concurrency,
+                counts=orm.payload(counts(total=total)),
+                is_paused=start_paused,
             ),
         )
-        cur.execute(
-            f"""INSERT INTO {table("operation_batch_rounds")}
-          (batch_id,round_no,request_kind,request_key,request_hash,state,member_selection_id,target_count,counts,frozen_at)
-          VALUES (%s,1,'initial',%s,%s,'active',%s,%s,%s::jsonb,now()) RETURNING id""",
-            (batch_id, request_key, hashed, selection_id, total, dumps(counts(total=total))),
+        orm_result = orm.execute(
+            cur,
+            insert(Round)
+            .values(
+                batch_id=batch_id,
+                round_no=1,
+                request_kind="initial",
+                request_key=request_key,
+                request_hash=hashed,
+                state="active",
+                member_selection_id=selection_id,
+                target_count=total,
+                counts=orm.payload(counts(total=total)),
+                frozen_at=func.now(),
+            )
+            .returning(Round.id),
         )
-        round_id = cur.fetchone()["id"]
-        cur.execute(
-            f"UPDATE {table('operation_batch_controls')} SET initial_round_id=%s WHERE batch_id=%s RETURNING *",
-            (round_id, batch_id),
+        round_id = orm_result.fetchone()["id"]
+        orm_result = orm.execute(
+            cur,
+            update(Control)
+            .values(initial_round_id=round_id)
+            .where(Control.batch_id == batch_id)
+            .returning(*orm.columns(Control)),
         )
-        result = public_batch(dict(cur.fetchone()))
-        cur.execute(
-            f"""UPDATE {table("operation_selections")} SET status='consumed',consumed_by_batch_id=%s,
-          updated_at=now() WHERE id=%s""",
-            (batch_id, selection_id),
+        result = public_batch(dict(orm_result.fetchone()))
+        orm_result = orm.execute(
+            cur,
+            update(Selection)
+            .values(status="consumed", consumed_by_batch_id=batch_id, updated_at=func.now())
+            .where(Selection.id == selection_id),
         )
         return dict(result, round_id=round_id, round_no=1, reused=False, expansion_state="pending")
 
@@ -152,7 +188,9 @@ def materialize_targets(batch_id: int, *, limit: int = 100) -> list[dict]:
     with bulk_batches.connect() as conn, conn.cursor() as cur:
         guard(cur, batch_id)
         controls = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE", (batch_id,)
+            cur,
+            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
+            (batch_id,),
         )
         cur.execute(
             f"""SELECT * FROM {table("operation_batch_rounds")} WHERE batch_id=%s AND state IN ('active','settling')
@@ -189,9 +227,13 @@ def materialize_targets(batch_id: int, *, limit: int = 100) -> list[dict]:
         )
         result = [dict(x) for x in cur.fetchall()]
         if result:
-            cur.execute(
-                f"""UPDATE {table("operation_batch_rounds")} SET materialized_count=materialized_count+%s,
-              materialization_cursor=%s WHERE id=%s""",
-                (len(result), max(x["ordinal"] for x in result), row["id"]),
+            orm.execute(
+                cur,
+                update(Round)
+                .values(
+                    materialized_count=Round.materialized_count + len(result),
+                    materialization_cursor=max(x["ordinal"] for x in result),
+                )
+                .where(Round.id == row["id"]),
             )
         return result
