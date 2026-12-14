@@ -11,12 +11,12 @@ from core.codex import operation_service as codex
 from core.operations import task_gateway
 from core.runtime import capabilities
 from core.registration import service as registration
-from core.storage import records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from webui import runtime
 from webui.app import create_app
+from tests.storage_support import record_fixtures, runtime_state
 
 
 class DeploymentAdmissionTests(PostgresTestCase):
@@ -34,7 +34,7 @@ class DeploymentAdmissionTests(PostgresTestCase):
         # Re-run startup migration despite the same-schema readiness cache.
         operation.reset_ready()
         operation.init()
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": "deployment@example.test", "access_token": "test-access-token",
             "extra_json": {"account_password": "test-password", "account_password_state": "confirmed"},
             "plan_check_status": "success", "codex_status": "success",
@@ -173,17 +173,13 @@ class DeploymentAdmissionTests(PostgresTestCase):
         self.assertEqual(1, result.get_json()["started_count"])
 
     def test_registration_creation_checks_effective_driver_before_creating_jobs(self):
-        from core.storage import postgres
-
         with patch.object(registration, "start_dispatcher"), patch.object(
             registration, "get_executor_workers", return_value=1,
         ), patch("config.roxybrowser.REGISTRATION_DRIVER", "roxy"), patch("config.codex.ENABLE_CODEX_AUTO", False):
             for driver in ("roxy",):
                 with self.subTest(driver=driver), self.assertRaisesRegex(ValueError, "browser_unavailable_on_deployment"):
                     registration.submit_registration(1, email_source="outlook", registration_driver=driver)
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT COUNT(*) FROM {postgres.qualified(records.JOBS.name)}")
-                self.assertEqual(0, cur.fetchone()[0])
+            self.assertEqual(0, runtime_state.registration_job_count())
             for driver in ("protocol_oss_2",):
                 with self.subTest(driver=driver):
                     jobs = registration.submit_registration(1, email_source="outlook", registration_driver=driver)

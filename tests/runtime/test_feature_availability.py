@@ -6,6 +6,7 @@ from config.operation_drivers import RegistrationDriverDefinition
 from core.runtime import capabilities as feature_availability
 from webui.app import create_app
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class RegistrationReadinessTests(unittest.TestCase):
@@ -77,8 +78,8 @@ class FeatureAvailabilityTests(PostgresTestCase):
         from core.storage import records as record_store
 
         for index in range(3):
-            record_store.insert_row(
-                record_store.GENERIC_API_POOL,
+            record_fixtures.create_generic_api_mailbox(
+
                 {"email": f"exact-{index}@example.test", "status": "available"},
             )
 
@@ -131,7 +132,7 @@ class FeatureAvailabilityTests(PostgresTestCase):
 
     def test_fixed_read_profile_keeps_historical_scan_available(self):
         from core.storage import records as record_store
-        record_store.insert_row(record_store.EMAIL_INBOX_PROFILES, {
+        record_fixtures.create_email_inbox_profile({
             'inbox_key': 'historical-only', 'connector': 'forward_imap',
             'credential_ref': 'HISTORICAL_READ_TEST_KEY', 'revision': 1, 'state': 'active',
             'inbox_locator': {'server': 'imap.example.test', 'email': 'final@example.test'},

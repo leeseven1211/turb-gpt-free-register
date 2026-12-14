@@ -7,7 +7,8 @@ from flask import Flask
 
 from core.runtime import assembly, readiness
 from core.runtime.context import RuntimeContext
-from core.storage import postgres, runtime_workers
+from core.storage import runtime_workers
+from tests.storage_support import runtime_state
 from tests.support_pg import PostgresTestCase
 from tools.check_runtime import evaluate_worker
 from webui.routes import health
@@ -98,12 +99,7 @@ class RetentionReadinessPostgresTests(PostgresTestCase):
         app = Flask(__name__)
         app.register_blueprint(health.create_health_blueprint(None))
         self.client = app.test_client()
-        with postgres.connect() as conn:
-            runtime_workers.ensure_tables(conn)
-            self.generation = runtime_workers.begin_generation("retention-test", "nonce", {
-                "host": "test-host", "pid": 42, "process_start": "test-start",
-                "release": "test-release", "mode": "worker",
-            }, conn=conn)
+        self.generation = runtime_state.begin_retention_generation()
 
     def probe(self, remote):
         if remote:
@@ -154,9 +150,7 @@ class RetentionReadinessPostgresTests(PostgresTestCase):
             self.context.admission.unblock("draining")
             self.owner_valid = True
         self.assertEqual(200, self.probe(True)[0])
-        with postgres.connect() as conn:
-            conn.execute(f"UPDATE {postgres.qualified('runtime_workers')} "
-                         "SET heartbeat_at=clock_timestamp()-interval '30 seconds'")
+        runtime_state.expire_worker_heartbeats()
         record = runtime_workers.read_worker("retention-test")
         self.assertFalse(record["fresh"])
         self.assertFalse(readiness.remote_status(

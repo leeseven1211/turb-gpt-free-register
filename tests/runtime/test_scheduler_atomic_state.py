@@ -3,19 +3,13 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 
 from core.runtime import scheduler_state
-from core.storage import postgres
+from tests.storage_support import runtime_state
 from tests.support_pg import PostgresTestCase
 
 
 class SchedulerAtomicStateTests(PostgresTestCase):
     def _payload(self):
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT payload FROM {postgres.qualified('app_collections')} WHERE name = %s",
-                ("scheduler_state",),
-            )
-            row = cur.fetchone()
-            return row[0] if row else {}
+        return runtime_state.scheduler_payload()
 
     def test_concurrent_marks_for_same_task_preserve_every_increment(self):
         scheduler_state.mark_ran("shared")
@@ -31,7 +25,7 @@ class SchedulerAtomicStateTests(PostgresTestCase):
         self.assertEqual(self._payload()["shared"]["run_count"], 41)
 
     def test_cross_task_writes_preserve_all_existing_entries(self):
-        postgres.save_collection("scheduler_state", {
+        runtime_state.seed_scheduler_payload({
             "legacy": {"last_run_at": "2026-01-01T00:00:00", "run_count": 8, "extra": "keep"},
         })
         barrier = threading.Barrier(4)
