@@ -1,41 +1,48 @@
 """同事务读取和更新 Codex OAuth 刷新结算标记。"""
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
 from psycopg.rows import dict_row
+from sqlalchemy import bindparam, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 
 from core.operations.settlement_contracts import OperationSettlementConflict
 from core.storage import postgres, records
 from core.storage.operations import runtime
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import ROW_VERSION
+from core.storage.orm.session import orm_session
 
 
 def read_settlement_marker(conn, filename: str, *, for_update: bool = False) -> dict | None:
     """从已初始化的凭证表读取原记录及版本。"""
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT *, xmin::text AS __record_version FROM {postgres.qualified('codex_credentials')} "
-            "WHERE filename=%s" + (" FOR UPDATE" if for_update else ""),
-            (filename,),
-        )
-        return records.merge_row(records.CODEX_CREDENTIALS, cur.fetchone())
+    model = record_model(records.CODEX_CREDENTIALS)
+    statement = select(model, ROW_VERSION).where(model.filename == filename)
+    if for_update:
+        statement = statement.with_for_update()
+    with orm_session(conn) as session:
+        found = session.execute(statement).first()
+        if found is None:
+            return None
+        row = entity_row(records.CODEX_CREDENTIALS, found[0])
+        row['__record_version'] = found[1]
+        return records.merge_row(records.CODEX_CREDENTIALS, row)
 
 
 def patch_settlement_marker(conn, row: Mapping[str, Any], changes: Mapping[str, Any]) -> bool:
     """按凭证行、文件名及记录版本条件更新原标记。"""
-    with conn.cursor() as cur:
-        updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        cur.execute(
-            f"UPDATE {postgres.qualified('codex_credentials')} "
-            "SET data=data || %s::jsonb, updated_at=%s "
-            "WHERE id=%s AND filename=%s AND xmin::text=%s",
-            (json.dumps(dict(changes)), updated_at, int(row["id"]),
-             str(row["filename"]), str(row["__record_version"])),
-        )
-        return cur.rowcount == 1
+    model = record_model(records.CODEX_CREDENTIALS)
+    updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    statement = update(model).where(
+        model.id == int(row['id']), model.filename == str(row['filename']),
+        ROW_VERSION == str(row['__record_version']),
+    ).values(data=model.data.op('||')(bindparam('marker_changes', dict(changes), type_=JSONB)),
+             updated_at=updated_at).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        return session.execute(statement).rowcount == 1
 
 
 class MarkerGenerationChanged(RuntimeError):

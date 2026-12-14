@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import json
 
-from psycopg.types.json import Jsonb
+from sqlalchemy import func, select, update, bindparam
+from sqlalchemy.dialects.postgresql import JSONB
 
 from core.storage import postgres, records
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
+from core.storage.orm.team_entities import TeamWorkspace
 
 
 _PERSONAL_SOURCE = "session_user_name"
@@ -26,15 +30,12 @@ def _normalized_email(value) -> str:
 
 
 def _account_session(conn, email: str):
-    table = postgres.qualified(records.ACCOUNTS.name)
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT chatgpt_session FROM {table} "
-            "WHERE lower(btrim(COALESCE(email, ''))) = lower(%s) "
-            "ORDER BY (email = %s) DESC, id LIMIT 1",
-            (email, email),
-        )
-        return (cur.fetchone() or {}).get("chatgpt_session")
+    account = record_model(records.ACCOUNTS)
+    statement = select(account.chatgpt_session).where(
+        func.lower(func.btrim(func.coalesce(account.email, ''))) == func.lower(email),
+    ).order_by((account.email == email).desc(), account.id).limit(1)
+    with orm_session(conn) as session:
+        return session.scalar(statement)
 
 
 def _personal_name(session, workspace_id: str, email: str) -> str | None:
@@ -60,8 +61,8 @@ def _team_name(conn, workspace_id: str) -> str | None:
         cur.execute("SELECT 1 AS present WHERE to_regclass(%s) IS NOT NULL", (table,))
         if cur.fetchone() is None:
             return None
-        cur.execute(f"SELECT name FROM {table} WHERE workspace_id = %s", (workspace_id,))
-        return _text((cur.fetchone() or {}).get("name"))
+    with orm_session(conn) as session:
+        return _text(session.scalar(select(TeamWorkspace.name).where(TeamWorkspace.workspace_id == workspace_id)))
 
 
 def workspace_metadata_changes(
@@ -97,17 +98,15 @@ def refresh_codex_workspace_metadata(*, after_id: int = 0, batch_size: int = 250
 
     if after_id < 0 or not 1 <= batch_size <= 1000:
         raise ValueError("after_id 必须非负，batch_size 必须在 1 到 1000 之间")
-    table = postgres.qualified(records.CODEX_CREDENTIALS.name)
+    model = record_model(records.CODEX_CREDENTIALS)
     result = {"scanned": 0, "updated": 0, "skipped": 0, "skipped_busy": 0, "unchanged": 0, "last_id": after_id}
-    with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id, account_id, email, plan, data->'content' AS content, "
-            "data->>'workspace_name' AS workspace_name, data->>'name_source' AS name_source, "
-            "data->>'oauth_refresh_settlement_state' AS refresh_settlement_state "
-            f"FROM {table} WHERE id > %s ORDER BY id LIMIT %s FOR UPDATE",
-            (after_id, batch_size),
-        )
-        for row in cur.fetchall():
+    with records.transaction() as conn, orm_session(conn) as session:
+        statement = select(model.id, model.account_id, model.email, model.plan,
+            model.data['content'].label('content'), model.data['workspace_name'].astext.label('workspace_name'),
+            model.data['name_source'].astext.label('name_source'),
+            model.data['oauth_refresh_settlement_state'].astext.label('refresh_settlement_state'),
+        ).where(model.id > after_id).order_by(model.id).limit(batch_size).with_for_update()
+        for row in session.execute(statement).mappings().all():
             result["scanned"] += 1
             result["last_id"] = row["id"]
             # 刷新结算以 xmin 校验原凭证行，连纯展示字段的 UPDATE 也会改变 xmin。
@@ -123,7 +122,9 @@ def refresh_codex_workspace_metadata(*, after_id: int = 0, batch_size: int = 250
                 content = {}
             changes = workspace_metadata_changes(content, row, shared_workspace=is_shared, account=None, conn=conn)
             if changes:
-                cur.execute(f"UPDATE {table} SET data = data || %s WHERE id = %s", (Jsonb(changes), row["id"]))
+                session.execute(update(model).where(model.id == row['id']).values(
+                    data=model.data.op('||')(bindparam('metadata_changes', changes, type_=JSONB)),
+                ).execution_options(synchronize_session=False))
                 result["updated"] += 1
             elif row.get("workspace_name"):
                 result["unchanged"] += 1

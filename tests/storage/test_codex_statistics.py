@@ -74,7 +74,9 @@ class CodexStatisticsTests(CodexJoinFixture):
                 self.assertEqual(result["facets"], expected_facets)
                 self.assertEqual(result["summary"], {"total": 3, "exported": 2, "pending": 1})
                 self.assertEqual(len(executed), 3, "count, page and one complete global statistics query")
-                self.assertEqual(tuple(executed[1][1])[-2:], (2, 0))
+                page_bindings = executed[1][1]
+                page_values = tuple(page_bindings.values()) if isinstance(page_bindings, dict) else tuple(page_bindings)
+                self.assertEqual(page_values[-2:], (2, 0))
                 self.assertIn(executed[2][1], (None, (), []))
 
     def test_facets_are_global_and_summary_is_active_even_with_combined_or_empty_filters(self):

@@ -4,14 +4,41 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from sqlalchemy import func, select
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage._common import _LOCK, _now
 from core.storage.codex.credential_reads import _validate_codex_filename
 from core.storage.codex.workspace_metadata import workspace_metadata_changes
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 
 
 _CODEX_PLANS = {"free", "plus", "team", "pro", "enterprise"}
+
+
+def _existing_credential(conn, identity):
+    """在身份 advisory lock 内锁定原凭证；排序、投影和锁序保持不变。"""
+    model = record_model(record_store.CODEX_CREDENTIALS)
+    statement = select(
+        model.id, model.account_id, model.email,
+        model.data['workspace_name'].astext.label('workspace_name'),
+        model.data['name_source'].astext.label('name_source'),
+    )
+    if identity[0] == 'account_id':
+        statement = statement.where(model.account_id == identity[1])
+    elif identity[0] == 'account_email':
+        statement = statement.where(model.account_id == identity[1],
+            func.lower(func.btrim(func.coalesce(model.email, ''))) == identity[2])
+    else:
+        statement = statement.where(
+            func.lower(func.coalesce(model.email, '')) == func.lower(identity[1]),
+            func.lower(func.coalesce(model.plan, '')) == func.lower(identity[2]),
+        )
+    statement = statement.order_by(model.updated_at.desc(), model.id.desc()).limit(1).with_for_update()
+    with orm_session(conn) as session:
+        row = session.execute(statement).mappings().first()
+        return dict(row) if row is not None else None
 
 def _codex_identity(filename: str, content: dict) -> tuple[str, str]:
     without_prefix = Path(filename).stem.removeprefix("codex-")
@@ -91,43 +118,12 @@ def _upsert_codex_credential_record(filename: str, content: dict) -> int:
 
     payload = _codex_payload(filename, content)
     lock_key, identity = _codex_identity_lock_key(filename, content)
-    table = postgres_store.qualified(record_store.CODEX_CREDENTIALS.name)
-    existing_columns = (
-        "id, account_id, email, data->>'workspace_name' AS workspace_name, data->>'name_source' AS name_source"
-    )
 
     with record_store.transaction() as conn, conn.cursor() as cur:
         # 同一账号的不同邮箱大小写会映射到同一 advisory lock，避免两个授权
         # worker 同时查不到旧记录后各自插入一行。
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (lock_key,))
-        if identity[0] == "account_id":
-            cur.execute(
-                f"SELECT {existing_columns} FROM {table} WHERE account_id = %s ORDER BY updated_at DESC, id DESC LIMIT 1 FOR UPDATE",
-                (identity[1],),
-            )
-        elif identity[0] == "account_email":
-            cur.execute(
-                f"""
-                SELECT {existing_columns} FROM {table}
-                 WHERE account_id = %s
-                   AND lower(btrim(COALESCE(email, ''))) = %s
-                 ORDER BY updated_at DESC, id DESC
-                 LIMIT 1 FOR UPDATE
-                """,
-                identity[1:],
-            )
-        else:
-            cur.execute(
-                f"""
-                SELECT {existing_columns} FROM {table}
-                 WHERE lower(COALESCE(email, '')) = lower(%s)
-                   AND lower(COALESCE(plan, '')) = lower(%s)
-                 ORDER BY updated_at DESC, id DESC
-                 LIMIT 1 FOR UPDATE
-                """,
-                identity[1:],
-            )
-        existing = cur.fetchone()
+        existing = _existing_credential(conn, identity)
         account = record_store.get_row_by(
             record_store.ACCOUNTS,
             "email",

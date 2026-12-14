@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 
-from psycopg.rows import dict_row
+from sqlalchemy import select
 
 from core.storage import postgres, records
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 
 
 def read_many(filenames: Iterable[object]) -> dict[str, object]:
@@ -28,13 +30,12 @@ def read_many(filenames: Iterable[object]) -> dict[str, object]:
     if not names:
         return {}
     records.init()
-    with postgres.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT filename,data->'content' AS content "
-            f"FROM {postgres.qualified(records.CODEX_CREDENTIALS.name)} WHERE filename=ANY(%s)",
-            (names,),
-        )
-        return {row["filename"]: row["content"] for row in cur.fetchall()}
+    credential = record_model(records.CODEX_CREDENTIALS)
+    with postgres.connect() as conn, orm_session(conn) as session:
+        rows = session.execute(select(credential.filename, credential.data['content']).where(
+            credential.filename.in_(names),
+        ))
+        return {name: content for name, content in rows}
 
 
 def read_credential(snapshot: Mapping[str, object], filename: str) -> tuple[str, str]:

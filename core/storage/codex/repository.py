@@ -1,10 +1,13 @@
 """Codex 凭证兼容入口与授权账号状态更新。"""
 from __future__ import annotations
 
-import json
+from sqlalchemy import BigInteger, Text, bindparam, cast, func, update
+from sqlalchemy.dialects.postgresql import JSONB
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage._common import _now
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 from core.storage.codex.credential_reads import (
     _CODEX_STATE_FIELDS as _CODEX_STATE_FIELDS,
     _codex_dir as _codex_dir,
@@ -60,27 +63,24 @@ def _increment_codex_state(filename: str, *, counter: str, timestamp: str, extra
 
     name = _validate_codex_filename(filename)
     now = _now()
-    table = postgres_store.qualified(record_store.CODEX_CREDENTIALS.name)
+    model = record_model(record_store.CODEX_CREDENTIALS)
     promoted_counter = counter == "exported_count"
     extra = dict(extra or {})
     extra[timestamp] = now
     record_store.init()
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        if promoted_counter:
-            cur.execute(
-                f"UPDATE {table} SET exported_count = exported_count + 1, "
-                "data = data || %s::jsonb, updated_at = %s WHERE filename = %s RETURNING *",
-                (json.dumps(extra, ensure_ascii=False), now, name),
-            )
-        else:
-            extra_without_counter = dict(extra)
-            cur.execute(
-                f"UPDATE {table} SET data = data || jsonb_build_object(%s::text, "
-                f"COALESCE(NULLIF(data->>(%s::text), '')::BIGINT, 0) + 1) || %s::jsonb, "
-                "updated_at = %s WHERE filename = %s RETURNING *",
-                (counter, counter, json.dumps(extra_without_counter, ensure_ascii=False), now, name),
-            )
-        raw = cur.fetchone()
+    values = {'updated_at': now}
+    data = model.data
+    if promoted_counter:
+        values['exported_count'] = model.exported_count + 1
+    else:
+        incremented = func.coalesce(cast(func.nullif(model.data[counter].astext, ''), BigInteger), 0) + 1
+        data = data.op('||')(func.jsonb_build_object(cast(counter, Text), incremented))
+    values['data'] = data.op('||')(bindparam('counter_extra', extra, type_=JSONB))
+    statement = update(model).where(model.filename == name).values(**values).returning(model).execution_options(
+        synchronize_session=False)
+    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
+        result = session.scalar(statement)
+        raw = entity_row(record_store.CODEX_CREDENTIALS, result) if result is not None else None
     if raw is None:
         raise ValueError(f"凭证不存在: {name}")
     return record_store.merge_row(record_store.CODEX_CREDENTIALS, raw)

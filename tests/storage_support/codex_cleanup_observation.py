@@ -46,6 +46,8 @@ def cleanup_snapshot(rows, *, drift=False, domain=None):
     connection.__exit__ = Mock(return_value=False)
     connection.cursor.return_value = cursor
     with ExitStack() as stack:
+        from tests.storage_support.orm_cleanup import cleanup_orm_sessions
+        stack.enter_context(cleanup_orm_sessions(cursor))
         connect = stack.enter_context(patch.object(postgres, "connect", return_value=connection))
         if drift:
             stack.enter_context(patch.object(records, "_READY_KEY", "different-database-schema"))

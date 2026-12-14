@@ -2,9 +2,14 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import func, literal_column, select
+from sqlalchemy.orm import aliased
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.query_support import PageRequest, _connect, _facet_dict, _q, _revision, _text
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 
 _SUB2API_ID_SQL = """
@@ -174,15 +179,24 @@ def list_codex(request: PageRequest) -> dict:
     if date_to:
         where.append("LEFT(COALESCE(c.mtime, c.updated_at), 10) <= %s")
         params.append(date_to[:10])
-    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    credential = aliased(record_model(record_store.CODEX_CREDENTIALS), name='c')
+    account = aliased(record_model(record_store.ACCOUNTS), name='a')
     promoted = ["id", *record_store.CODEX_CREDENTIALS.promoted]
-    selected = ", ".join(f"c.{postgres_store.quote_identifier(column)}" for column in promoted)
-    selected += f", c.data - 'content' AS data, {_SUB2API_ID_SQL} AS sub2api_account_id"
+    join = func.lower(func.btrim(func.coalesce(credential.email, ''))) == func.lower(
+        func.btrim(func.coalesce(account.email, '')))
+    predicate = trusted_clause(' AND '.join(where), params) if where else True
+    aggregate_statement = select(func.count().label('total'), func.max(credential.updated_at).label('latest')).select_from(
+        credential).outerjoin(account, join).where(predicate)
+    selected = [getattr(credential, column) for column in promoted]
+    selected.extend((credential.data.op('-')('content').label('data'),
+        literal_column(_SUB2API_ID_SQL).label('sub2api_account_id')))
+    page_statement = select(*selected).outerjoin(account, join).where(predicate).order_by(
+        func.coalesce(credential.mtime, credential.updated_at).desc(), credential.id.desc()).limit(
+            request.limit).offset(request.offset)
     with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT COUNT(*) AS total, MAX(c.updated_at) AS latest FROM {from_clause}{clause}", params)
-        aggregate = cur.fetchone()
-        cur.execute(f"SELECT {selected} FROM {from_clause}{clause} ORDER BY COALESCE(c.mtime, c.updated_at) DESC, c.id DESC LIMIT %s OFFSET %s", (*params, request.limit, request.offset))
-        rows = [_codex_item(row) for row in cur.fetchall()]
+        with orm_session(conn) as session:
+            aggregate = session.execute(aggregate_statement).mappings().one()
+            rows = [_codex_item(dict(row)) for row in session.execute(page_statement).mappings()]
         cur.execute(
             f"""
             WITH joined AS (

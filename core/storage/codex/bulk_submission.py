@@ -4,55 +4,57 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, contextmanager
 import json
 import uuid
+from sqlalchemy import and_, func, or_, select, update, bindparam, case
+from sqlalchemy.dialects.postgresql import JSONB
 
 from core.storage import records
 from core.storage.operations import bulk_retry_projection, common
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.operation_entities import OperationBatch, OperationRun, OperationTask
+from core.storage.orm.session import orm_session
 
 
 def credentials(conn, *, filenames=(), emails=()):
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {records._qualified(records.CODEX_CREDENTIALS)} "
-            "WHERE filename=ANY(%s) OR LOWER(BTRIM(email))=ANY(%s) "
-            "ORDER BY COALESCE(mtime,updated_at) DESC,id DESC",
-            (list(filenames), list(emails)),
-        )
-        return [records.merge_row(records.CODEX_CREDENTIALS, row) for row in cur.fetchall()]
+    spec = records.CODEX_CREDENTIALS
+    model = record_model(spec)
+    statement = select(model).where(or_(model.filename.in_(list(filenames)),
+        func.lower(func.btrim(model.email)).in_(list(emails)))).order_by(
+            func.coalesce(model.mtime, model.updated_at).desc(), model.id.desc())
+    with orm_session(conn) as session:
+        return [records.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)]
 
 
 def accounts(conn, *, account_ids=(), emails=(), for_update=True):
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {records._qualified(records.ACCOUNTS)} "
-            "WHERE id=ANY(%s) OR LOWER(BTRIM(email))=ANY(%s) ORDER BY id"
-            + (" FOR UPDATE" if for_update else ""),
-            (list(account_ids), list(emails)),
-        )
-        return [records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()]
+    spec = records.ACCOUNTS
+    model = record_model(spec)
+    statement = select(model).where(or_(model.id.in_(list(account_ids)),
+        func.lower(func.btrim(model.email)).in_(list(emails)))).order_by(model.id)
+    if for_update:
+        statement = statement.with_for_update()
+    with orm_session(conn) as session:
+        return [records.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)]
 
 
 def active_runs(conn, account_ids):
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id,task_id,account_id,status FROM {common._table('operation_runs')} "
-            "WHERE account_id=ANY(%s) AND resource_family='openai_interactive' AND status=ANY(%s)",
-            (list(account_ids), list(common._ACTIVE_RUN_STATUSES)),
-        )
-        return {row["account_id"]: dict(row) for row in cur.fetchall()}
+    run = OperationRun
+    statement = select(run.id, run.task_id, run.account_id, run.status).where(
+        run.account_id.in_(list(account_ids)), run.resource_family == 'openai_interactive',
+        run.status.in_(list(common._ACTIVE_RUN_STATUSES)),
+    )
+    with orm_session(conn) as session:
+        return {row['account_id']: dict(row) for row in session.execute(statement).mappings()}
 
 
 def reauthorization_runs(conn, account_ids):
     """停止仅选择原生 Codex 授权任务，不触及其他账号任务或历史来源。"""
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT r.id,r.task_id,r.account_id,r.status FROM {common._table('operation_runs')} r
-            JOIN {common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.account_id=ANY(%s) AND r.resource_family='openai_interactive'
-              AND r.status=ANY(%s) AND t.task_type='codex_retry'
-              AND t.source_system='native_operations' AND r.source_system='native_operations'
-            ORDER BY r.id""", (list(account_ids), list(common._ACTIVE_RUN_STATUSES)),
-        )
-        return {row["account_id"]: dict(row) for row in cur.fetchall()}
+    run, task = OperationRun, OperationTask
+    statement = select(run.id, run.task_id, run.account_id, run.status).join(task, task.id == run.task_id).where(
+        run.account_id.in_(list(account_ids)), run.resource_family == 'openai_interactive',
+        run.status.in_(list(common._ACTIVE_RUN_STATUSES)), task.task_type == 'codex_retry',
+        task.source_system == 'native_operations', run.source_system == 'native_operations',
+    ).order_by(run.id)
+    with orm_session(conn) as session:
+        return {row['account_id']: dict(row) for row in session.execute(statement).mappings()}
 
 
 def project_cancel_requested(conn, stopped):
@@ -73,33 +75,32 @@ def project_cancel_requested(conn, stopped):
 
 def refresh_fences(conn, account_ids):
     """与既有 durable producer fence 相同，当前 run 未核验就禁止新 grant。"""
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT DISTINCT t.account_id FROM {common._table('operation_tasks')} t
-            JOIN {common._table('operation_runs')} r ON r.id=t.last_run_id
-            WHERE t.account_id=ANY(%s) AND t.task_type='codex_token_refresh'
-            AND t.source_system='native_operations' AND (
-                t.status='attention_required' OR r.status='attention_required'
-                OR COALESCE(r.result_summary->>'outcome','')='request_unknown'
-                OR COALESCE(r.result_summary->>'reconcile_required','false')='true'
-                OR (r.status NOT IN ('success','partial_success','failed','stopped','cancelled',
-                    'interrupted','deactivated','unsupported','attention_required')
-                    AND r.data->'remote_intent'->>'kind'='remote_write'
-                    AND COALESCE(r.data->'remote_intent'->>'receipt_state',
-                        r.data->'remote_intent'->>'state','started') NOT IN ('rejected','not_submitted'))
-            )""", (list(account_ids),),
-        )
-        return {row["account_id"] for row in cur.fetchall()}
+    task, run = OperationTask, OperationRun
+    intent = run.data['remote_intent']
+    uncertain = and_(run.status.not_in(('success', 'partial_success', 'failed', 'stopped',
+        'cancelled', 'interrupted', 'deactivated', 'unsupported', 'attention_required')),
+        intent['kind'].astext == 'remote_write',
+        func.coalesce(intent['receipt_state'].astext, intent['state'].astext, 'started').not_in(
+            ('rejected', 'not_submitted')))
+    statement = select(task.account_id).distinct().join(run, run.id == task.last_run_id).where(
+        task.account_id.in_(list(account_ids)), task.task_type == 'codex_token_refresh',
+        task.source_system == 'native_operations', or_(task.status == 'attention_required',
+            run.status == 'attention_required',
+            func.coalesce(run.result_summary['outcome'].astext, '') == 'request_unknown',
+            func.coalesce(run.result_summary['reconcile_required'].astext, 'false') == 'true', uncertain))
+    with orm_session(conn) as session:
+        return set(session.scalars(statement))
 
 
 def create_batch(conn, task_type, requested_count, trigger, title):
     identity = uuid.uuid4().hex
-    with conn.cursor() as cur:
-        cur.execute(f"""INSERT INTO {common._table('operation_batches')}
-            (batch_uuid,source_system,source_id,batch_type,title,status,requested_count,created_by,data)
-            VALUES (%s,'native_operations',%s,%s,%s,'queued',%s,%s,'{{}}'::jsonb) RETURNING id,batch_uuid""",
-            (identity, identity, task_type, title, requested_count, trigger))
-        return dict(cur.fetchone())
+    with orm_session(conn) as session:
+        batch = OperationBatch(batch_uuid=identity, source_system='native_operations', source_id=identity,
+            batch_type=task_type, title=title, status='queued', requested_count=requested_count,
+            created_by=trigger, data={})
+        session.add(batch)
+        session.flush()
+        return {'id': batch.id, 'batch_uuid': batch.batch_uuid}
 
 
 def create_tasks(conn, specs, batch_id):
@@ -116,17 +117,15 @@ def create_tasks(conn, specs, batch_id):
 def existing_refresh_tasks(conn, source_ids):
     if not source_ids:
         return {}
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT t.source_id,t.id AS task_id,t.account_id,t.email_snapshot AS email,
-                t.batch_id,t.data,r.id AS run_id,r.status,b.batch_uuid
-            FROM {common._table('operation_tasks')} t
-            JOIN {common._table('operation_runs')} r ON r.id=t.last_run_id
-            LEFT JOIN {common._table('operation_batches')} b ON b.id=t.batch_id
-            WHERE t.source_system='native_operations' AND t.task_type='codex_token_refresh'
-              AND t.source_id=ANY(%s)""", (list(source_ids),),
-        )
-        return {row["source_id"]: dict(row) for row in cur.fetchall()}
+    task, run, batch = OperationTask, OperationRun, OperationBatch
+    statement = select(task.source_id, task.id.label('task_id'), task.account_id,
+        task.email_snapshot.label('email'), task.batch_id, task.data,
+        run.id.label('run_id'), run.status, batch.batch_uuid).join(
+            run, run.id == task.last_run_id).outerjoin(batch, batch.id == task.batch_id).where(
+                task.source_system == 'native_operations', task.task_type == 'codex_token_refresh',
+                task.source_id.in_(list(source_ids)))
+    with orm_session(conn) as session:
+        return {row['source_id']: dict(row) for row in session.execute(statement).mappings()}
 
 
 def project_queued(conn, rows):
@@ -146,13 +145,16 @@ def project_queued(conn, rows):
 
 
 def finish_batch(conn, batch_id, skipped, accepted):
-    with conn.cursor() as cur:
-        cur.execute(f"""UPDATE {common._table('operation_batches')} SET
-            skipped_count=%s,data=data || %s::jsonb,
-            status=CASE WHEN %s THEN status ELSE 'failed' END WHERE id=%s""",
-            (len(skipped), json.dumps({"skipped": skipped, "skipped_count": len(skipped)}, ensure_ascii=False),
-             accepted, batch_id))
-        if accepted or skipped:
+    batch = OperationBatch
+    statement = update(batch).where(batch.id == batch_id).values(
+        skipped_count=len(skipped), data=batch.data.op('||')(bindparam('skipped',
+            {'skipped': skipped, 'skipped_count': len(skipped)}, type_=JSONB)),
+        status=case((bool(accepted), batch.status), else_='failed'),
+    ).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
+    if accepted or skipped:
+        with conn.cursor() as cur:
             bulk_retry_projection.refresh_batches_many(cur, [batch_id])
 
 

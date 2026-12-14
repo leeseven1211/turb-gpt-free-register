@@ -1,6 +1,7 @@
 """验证 Codex 结算后的标记和路由释放。"""
 from contextlib import ExitStack
 import json
+import re
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -114,7 +115,7 @@ class CodexSettlementCleanupTests(unittest.TestCase):
         self.assertEqual(123.0, observed.deadline)
         sql = [str(call[0]) for call in observed.executions]
         self.assertTrue(any('"credential_origin"."codex_credentials"' in statement for statement in sql))
-        self.assertFalse(any("CREATE" in statement.upper() for statement in sql))
+        self.assertFalse(any(re.search(r'\bCREATE\b', statement, re.IGNORECASE) for statement in sql))
 
     def test_marker_capture_uses_existing_table_after_cache_drift_and_keeps_secrets_out_of_payload(self):
         write = self.marker_repository({
