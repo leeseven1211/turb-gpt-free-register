@@ -48,13 +48,3 @@ def truncate_schema(name: str) -> None:
                 for table in tables
             )
             cur.execute(f"TRUNCATE {joined} RESTART IDENTITY CASCADE")
-
-
-def seed_legacy_records(spec, records: list[dict]) -> list[int]:
-    """兼容尚未迁移的历史 self.seed；仅测试生命周期入口使用。"""
-    require_isolated()
-    from core.storage import records as record_store
-
-    record_store.reset_ready()
-    record_store.init()
-    return [record_store.insert_row(spec, dict(row)) for row in records]

@@ -82,14 +82,6 @@ class PostgresTestCase(unittest.TestCase):
         isolation.reset_cache()
         isolation.create_schema()
 
-    def seed(self, spec, records: list[dict]) -> list[int]:
-        """往行级表里写测试数据。
-
-        取代改造前"往临时 JSON 文件里塞一段 payload"的做法——那时 db 从文件读，
-        现在 db 从表读。
-        """
-        return isolation.seed_legacy_records(spec, records)
-
     @classmethod
     def tearDownClass(cls) -> None:
         native_guard = getattr(cls, "_native_settlement_before_schema_use", None)
