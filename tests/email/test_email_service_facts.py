@@ -12,6 +12,7 @@ from core.storage import records as store
 from core.storage.email import local_imports
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import other_records
 
 
 class EmailServiceFactsTests(PostgresTestCase):
@@ -55,7 +56,7 @@ class EmailServiceFactsTests(PostgresTestCase):
         self.assertNotIn('code_url', str(self.events()[0]['payload']))
         self.assertNotIn('fixture-secret', str(self.events()))
         self.assertEqual(store.count_rows(store.EMAIL_USAGE_REPORTS), 0)
-        ready = store.get_row(store.GENERIC_API_POOL, row['id'])
+        ready = other_records.snapshot_generic_api_mailbox( row['id'])
         self.assertEqual((ready['status'], ready['service_fact_permanent']), ('available', True))
         self.assertEqual(inventory.summary('generic_api')['available'], 1)
         first = inventory.claim('generic_api', owner_kind='test', owner_id='owner', acquisition_id='same-intent')
@@ -79,16 +80,16 @@ class EmailServiceFactsTests(PostgresTestCase):
         self.assertIsNone(self.events()[0].get('delivered_at'))
 
     def test_foreign_address_is_not_modified_by_local_import(self):
-        foreign_id = store.insert_row(store.GENERIC_API_POOL, {'email': 'other@example.test', 'status': 'disabled'})
+        foreign_id = other_records.create_generic_api_mailbox( {'email': 'other@example.test', 'status': 'disabled'})
         self.stage()
-        self.assertEqual(store.get_row(store.GENERIC_API_POOL, foreign_id)['status'], 'disabled')
+        self.assertEqual(other_records.snapshot_generic_api_mailbox( foreign_id)['status'], 'disabled')
         self.assertEqual(inventory.summary('generic_api')['available'], 1)
 
     def test_old_policy_blocked_import_recovers_locally_and_keeps_evidence(self):
         row = self.stage()
         event = self.events()[0]
-        store.patch_row(store.GENERIC_API_POOL, row['id'], {'status': 'pending_sync'})
-        store.patch_row(store.EMAIL_SERVICE_SYNC, event['id'], {'state': 'blocked', 'error_code': 'service_policy_mismatch'})
+        other_records.update_generic_api_mailbox( row['id'], {'status': 'pending_sync'})
+        other_records.update_email_service_sync( event['id'], {'state': 'blocked', 'error_code': 'service_policy_mismatch'})
         self.assertEqual(sync.summary()['blocked'], 1)
         self.assertTrue(sync.retry('generic_api', event['address_norm'], 'import'))
         self.assertEqual(self.events()[0]['payload'], event['payload'])
@@ -113,13 +114,13 @@ class EmailServiceFactsTests(PostgresTestCase):
 
     def test_registered_material_completes_locally_and_reuses_existing_pool(self):
         address = 'existing@example.test'
-        pool_id = store.insert_row(store.GENERIC_API_POOL, {'email': address, 'status': 'used',
+        pool_id = other_records.create_generic_api_mailbox( {'email': address, 'status': 'used',
             'email_invalid': True, 'email_invalid_reason': '母邮箱不可用', 'email_invalid_source': 'manual'})
         self.assertEqual(db.import_registered_email_accounts([{'email': address, 'code_url': 'https://fixed.test'}], 'generic_api'), (1, 0))
         account = store.get_row_by(store.ACCOUNTS, 'email', address)
-        self.assertEqual(store.get_row(store.GENERIC_API_POOL, pool_id)['status'], 'used')
+        self.assertEqual(other_records.snapshot_generic_api_mailbox( pool_id)['status'], 'used')
         self.assertIs(account['email_invalid'], True)
-        self.assertEqual(store.get_row(store.GENERIC_API_POOL, pool_id)['registered_account_id'], account['id'])
+        self.assertEqual(other_records.snapshot_generic_api_mailbox( pool_id)['registered_account_id'], account['id'])
         self.assertEqual(store.count_rows(store.GENERIC_API_POOL), 1)
         self.assertEqual(store.count_rows(store.EMAIL_USAGE_REPORTS), 0)
 
@@ -144,33 +145,33 @@ class EmailServiceFactsTests(PostgresTestCase):
 
     def test_expired_sender_is_recovered_and_old_completion_is_fenced(self):
         row = self.stage()
-        store.patch_row(store.GENERIC_API_POOL, row['id'], {'status': 'pending_sync'})
-        store.patch_row(store.EMAIL_SERVICE_SYNC, self.events()[0]['id'], {'state': 'pending'})
+        other_records.update_generic_api_mailbox( row['id'], {'status': 'pending_sync'})
+        other_records.update_email_service_sync( self.events()[0]['id'], {'state': 'pending'})
         old = sync._claim_next()
         self.assertIsNone(sync._claim_next())
-        store.patch_row(store.EMAIL_SERVICE_SYNC, old['id'], {'lease_until': datetime.now(timezone.utc) - timedelta(seconds=1)})
+        other_records.update_email_service_sync( old['id'], {'lease_until': datetime.now(timezone.utc) - timedelta(seconds=1)})
         current = sync._claim_next()
         self.assertNotEqual(old['lease_owner'], current['lease_owner'])
         sync._finish(old, local_only=True)
-        self.assertEqual(store.get_row(store.GENERIC_API_POOL, row['id'])['status'], 'pending_sync')
+        self.assertEqual(other_records.snapshot_generic_api_mailbox( row['id'])['status'], 'pending_sync')
         sync._finish(current, local_only=True)
-        self.assertEqual(store.get_row(store.GENERIC_API_POOL, row['id'])['status'], 'available')
+        self.assertEqual(other_records.snapshot_generic_api_mailbox( row['id'])['status'], 'available')
 
     def test_deleted_local_import_keeps_evidence_without_resurrecting_address(self):
         row = self.stage()
         self.assertTrue(db.delete_generic_api_email(row['email']))
-        self.assertEqual(store.get_row(store.GENERIC_API_POOL, row['id'])['status'], 'tombstone')
+        self.assertEqual(other_records.snapshot_generic_api_mailbox( row['id'])['status'], 'tombstone')
         self.assertEqual(local_imports.import_resources([{'email': row['email'], 'code_url': 'https://fixture.test'}], source='generic_api'), (0, 1))
         self.assertEqual(self.events()[0]['state'], 'local_only')
 
     def butler_row(self):
-        profile_id = store.insert_row(store.EMAIL_INBOX_PROFILES, {'inbox_key': 'return-profile', 'revision': 1,
+        profile_id = other_records.create_email_inbox_profile( {'inbox_key': 'return-profile', 'revision': 1,
             'connector': 'forward_butler', 'state': 'active', 'credential_ref': self.fixture_key,
             'inbox_locator': {'api_base': 'https://return-original.test/v1', 'mailbox_email': 'final@example.test'}})
-        pool_id = store.insert_row(store.EMAIL_BUTLER_POOL, {'email': 'return+alias@icloud.com', 'status': 'available',
+        pool_id = other_records.create_butler_mailbox( {'email': 'return+alias@icloud.com', 'status': 'available',
             'inbox_profile_id': profile_id, 'butler_handoff': {'acquisition_id': 'original-acquisition'},
             'service_tags': ['openai', 'anthropic'], 'service_fact_permanent': True})
-        return store.get_row(store.EMAIL_BUTLER_POOL, pool_id)
+        return other_records.snapshot_butler_mailbox( pool_id)
 
     def test_delete_outbox_preserves_original_acquisition_and_legacy_receipt_tags(self):
         row = self.butler_row()
@@ -182,7 +183,7 @@ class EmailServiceFactsTests(PostgresTestCase):
             sync.dispatch_once()
         self.assertEqual(request.call_args.kwargs['api_base'], 'https://return-original.test/v1')
         self.assertEqual(self.events()[0]['state'], 'delivered')
-        deleted = store.get_row(store.EMAIL_BUTLER_POOL, row['id'])
+        deleted = other_records.snapshot_butler_mailbox( row['id'])
         self.assertEqual(deleted['status'], 'tombstone')
         self.assertIn('openai', deleted['service_tags'])
 
@@ -196,7 +197,7 @@ class EmailServiceFactsTests(PostgresTestCase):
         self.assertEqual(self.events()[0]['payload']['acquisition_id'], 'original-acquisition')
 
     def test_missing_original_return_route_never_uses_current_default(self):
-        pool_id = store.insert_row(store.EMAIL_BUTLER_POOL, {'email': 'no-route@icloud.com', 'status': 'available'})
+        pool_id = other_records.create_butler_mailbox( {'email': 'no-route@icloud.com', 'status': 'available'})
         self.assertTrue(local_imports.delete_butler_email('no-route@icloud.com'))
         self.assertEqual(self.events()[0]['state'], 'blocked')
         self.assertFalse(sync.dispatch_once())
@@ -204,12 +205,12 @@ class EmailServiceFactsTests(PostgresTestCase):
         with patch.object(client, '_request') as request:
             sync.dispatch_once()
         request.assert_not_called()
-        self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, pool_id)['status'], 'tombstone')
+        self.assertEqual(other_records.snapshot_butler_mailbox( pool_id)['status'], 'tombstone')
 
     def test_api_rejects_manual_pending_status_bypass_and_omits_route(self):
         row = self.stage()
-        store.patch_row(store.GENERIC_API_POOL, row['id'], {'status': 'pending_sync'})
-        store.patch_row(store.EMAIL_SERVICE_SYNC, self.events()[0]['id'], {'state': 'pending'})
+        other_records.update_generic_api_mailbox( row['id'], {'status': 'pending_sync'})
+        other_records.update_email_service_sync( self.events()[0]['id'], {'state': 'pending'})
         web = create_app(auth_code='fixture-auth').test_client()
         headers = {'X-Auth-Code': 'fixture-auth'}
         response = web.post('/api/outlook/status', json={'email': row['email'], 'source': 'generic_api', 'status': 'available'}, headers=headers)
@@ -222,7 +223,7 @@ class EmailServiceFactsTests(PostgresTestCase):
 
     def test_inbound_read_uses_original_remote_handoff_and_fixed_connection(self):
         row = self.butler_row()
-        store.patch_row(store.EMAIL_BUTLER_POOL, row['id'], {
+        other_records.update_butler_mailbox( row['id'], {
             'provider': 'icloud_hme', 'recipient_mode': 'forwarded_exact_v1', 'strict_family': True,
             'local_acquisition_id': 'unrelated-local-task'})
         account = client.restore_local_account(row['email'])

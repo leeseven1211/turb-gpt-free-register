@@ -13,6 +13,8 @@ from core.teams.errors import TeamError
 from tests.support_pg import PostgresTestCase
 from tests.teams.test_http_routes import _assert_response_contract
 from webui.routes.teams import create_teams_blueprint
+from tests.storage_support import other_records
+from tests.storage_support import delete_team_facts as db_facts
 
 
 class TeamDeleteTests(PostgresTestCase):
@@ -28,7 +30,7 @@ class TeamDeleteTests(PostgresTestCase):
         operations.reset_ready()
         operations.init()
         repository.init()
-        self.accounts = self.seed(records.ACCOUNTS, [
+        self.accounts = other_records.seed_accounts( [
             {"email": f"team-delete-{index}@example.test"} for index in range(3)
         ])
         app = Flask(__name__)
@@ -46,9 +48,7 @@ class TeamDeleteTests(PostgresTestCase):
             probe_id=probe["id"], probe_revision=probe["revision"], planned_member_limit=3,
         )
         self.assertTrue(repository.get_probe(probe["id"]))
-        with postgres.connect() as conn:
-            conn.execute(f"UPDATE {postgres.qualified('team_outbox')} SET status='completed' WHERE id=%s",
-                         (bound["outbox"]["id"],))
+        db_facts.bind_fixture(bound)
         return bound["team"]
 
     def delete(self, team, *, revision=None, key="team-delete-request-0001"):
@@ -103,7 +103,7 @@ class TeamDeleteTests(PostgresTestCase):
         self.assertIsNotNone(repository.get_team(other["id"]))
         self.assertEqual(history, operations.get_task(task["id"]))
         for account_id in self.accounts:
-            self.assertIsNotNone(records.get_row(records.ACCOUNTS, account_id))
+            self.assertIsNotNone(other_records.snapshot_account( account_id))
         with postgres.connect() as conn:
             for name, column, identity in (
                 ("team_members", "team_id", team["id"]),
@@ -193,11 +193,7 @@ class TeamDeleteTests(PostgresTestCase):
     def test_recovery_does_not_restart_interrupted_tasks_for_deleted_team(self):
         team = self.bind()
         task = self.create_task(team)
-        with postgres.connect() as conn:
-            conn.execute(f"UPDATE {postgres.qualified('operation_tasks')} SET status='interrupted' WHERE id=%s",
-                         (task["id"],))
-            conn.execute(f"UPDATE {postgres.qualified('operation_runs')} SET status='interrupted' WHERE id=%s",
-                         (task["run"]["id"],))
+        db_facts.recovery_does_not_restart_interrupted_tasks_for_deleted_team_fixture(task)
         history = operations.get_task(task["id"])
         self.assertEqual(200, self.delete(team).status_code)
         execution.reconcile_execution_projections(recover=True)
@@ -207,10 +203,7 @@ class TeamDeleteTests(PostgresTestCase):
         team = self.bind()
         task = self.create_task(team)
         operations.request_run_cancel(task["run"]["id"])
-        with postgres.connect() as conn:
-            conn.execute(f"INSERT INTO {postgres.qualified('team_invitations')} "
-                         "(team_id,target_key,execution_status,last_run_id) VALUES (%s,'projection','queued',%s)",
-                         (team["id"], task["run"]["id"]))
+        db_facts.projection_cleanup_holds_team_lock_before_updating_invitation_fixture(task, team)
         started, release = Event(), Event()
         update = repository.update_invitation
 

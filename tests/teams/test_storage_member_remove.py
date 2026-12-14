@@ -5,6 +5,7 @@ from core.storage import records
 from core.storage.teams import repository as store
 from tests.support_pg import PostgresTestCase
 from tests.teams import test_storage_member_leave as leave_fixture
+from tests.storage_support import other_records
 
 
 class TeamMemberRemoveStorageTests(PostgresTestCase):
@@ -25,7 +26,7 @@ class TeamMemberRemoveStorageTests(PostgresTestCase):
 
     def test_deactivated_target_is_removed_without_target_authentication(self):
         invitation = self.invitation()
-        records.patch_row(records.ACCOUNTS, self.accounts[1], {'account_status': 'deactivated'})
+        other_records.update_account( self.accounts[1], {'account_status': 'deactivated'})
         result = self.apply()
         self.assertEqual('left', result['member']['membership_state'])
         self.assertTrue(result['local_binding_released'])
@@ -36,7 +37,7 @@ class TeamMemberRemoveStorageTests(PostgresTestCase):
         self.assertFalse(saved['seat_reserved'])
         self.assertEqual('left', saved['membership_state'])
         self.assertEqual(0, store.get_team(self.team['id'])['confirmed_member_count'])
-        self.assertTrue(records.get_row(records.ACCOUNTS, self.accounts[1]))
+        self.assertTrue(other_records.snapshot_account( self.accounts[1]))
 
     def external(self):
         store.apply_sync_snapshot(

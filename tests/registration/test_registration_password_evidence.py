@@ -8,6 +8,7 @@ from core.accounts.password_evidence import password_is_confirmed, registration_
 from core.registration.postprocess import summarize_postprocess
 from core.storage import records, registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class RegistrationPasswordEvidenceTests(PostgresTestCase):
@@ -22,7 +23,7 @@ class RegistrationPasswordEvidenceTests(PostgresTestCase):
                     aid, email=email, password="Candidate-original", state="confirmed",
                     run_id=int(run["id"]), execution_id=email, account={"email_source": "generic_api"})
                 registration.advance_checkpoint(aid, checkpoint)
-                account = records.get_row(records.ACCOUNTS, int(saved["account_id"]))
+                account = other_records.snapshot_account( int(saved["account_id"]))
                 self.assertEqual("", account["access_token"])
                 self.assertEqual("candidate", json.loads(account["extra_json"])["account_password_state"])
                 self.assertFalse(password_is_confirmed(account))
@@ -39,7 +40,7 @@ class RegistrationPasswordEvidenceTests(PostgresTestCase):
         result = registration.persist_core_account(
             aid, access_token="fixture-at", run_id=int(second["id"]), execution_id="second",
             account={"extra_json": json.dumps({"registration_checkpoint": "core_persisted"})})
-        account = records.get_row(records.ACCOUNTS, int(result["account_id"]))
+        account = other_records.snapshot_account( int(result["account_id"]))
         self.assertEqual("Candidate-original", json.loads(account["extra_json"])["account_password"])
         self.assertFalse(password_is_confirmed(account))
         plan = completion_plan(account, {"password_enabled": True, "plan_check_enabled": False,

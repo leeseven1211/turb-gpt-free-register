@@ -10,6 +10,8 @@ from core.email.email_butler import client as butler
 from core.storage import postgres as postgres_store, records as record_store
 from core.email.icloud_hide import client as hme
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import email_usage_reports_facts as db_facts
 
 
 ADDRESS = "usage-fixture@icloud.com"
@@ -21,7 +23,7 @@ class EmailUsageReportsTests(PostgresTestCase):
         self.env = patch.dict(os.environ, {"USAGE_FIXTURE_KEY": "fixture-only"})
         self.env.start()
         self.addCleanup(self.env.stop)
-        self.profile_id = record_store.insert_row(record_store.EMAIL_INBOX_PROFILES, {
+        self.profile_id = other_records.create_email_inbox_profile( {
             "inbox_key": butler._hme_profile_key(ADDRESS), "revision": 1, "state": "active",
             "connector": "forward_butler", "credential_ref": "USAGE_FIXTURE_KEY",
             "inbox_locator": {"api_base": "https://fixed.example/v1", "mailbox_email": "final@example.test"},
@@ -83,7 +85,7 @@ class EmailUsageReportsTests(PostgresTestCase):
 
     def test_legacy_retry_preserves_original_operation_without_remote_request(self):
         event = self.enqueue()
-        record_store.patch_row(record_store.EMAIL_USAGE_REPORTS, event['id'], {'state': 'pending'})
+        other_records.update_email_usage_report( event['id'], {'state': 'pending'})
         with patch.object(butler, "_request") as request:
             self.assertTrue(self.reports().dispatch_once())
         request.assert_not_called()
@@ -96,7 +98,7 @@ class EmailUsageReportsTests(PostgresTestCase):
 
     def test_concurrent_workers_archive_original_event_once_without_sending(self):
         event = self.enqueue()
-        record_store.patch_row(record_store.EMAIL_USAGE_REPORTS, event['id'], {'state': 'pending'})
+        other_records.update_email_usage_report( event['id'], {'state': 'pending'})
         with patch.object(butler, "_request") as request, ThreadPoolExecutor(2) as pool:
             futures = [pool.submit(self.reports().dispatch_once) for _ in range(2)]
             self.assertEqual(sum(bool(future.result(timeout=10)) for future in futures), 1)
@@ -106,10 +108,9 @@ class EmailUsageReportsTests(PostgresTestCase):
     def test_expired_lease_is_recovered_and_stale_completion_is_fenced(self):
         reports = self.reports()
         event = self.enqueue()
-        record_store.patch_row(record_store.EMAIL_USAGE_REPORTS, event['id'], {'state': 'pending'})
+        other_records.update_email_usage_report( event['id'], {'state': 'pending'})
         original = reports._claim_next()
-        with record_store.transaction() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres_store.qualified(record_store.EMAIL_USAGE_REPORTS.name)} SET lease_until = NOW() - INTERVAL '1 second'")
+        db_facts.expired_lease_is_recovered_and_stale_completion_is_fenced_fixture()
         takeover = reports._claim_next()
         self.assertEqual(original["operation_id"], takeover["operation_id"])
         self.assertNotEqual(original["lease_owner"], takeover["lease_owner"])
@@ -120,7 +121,7 @@ class EmailUsageReportsTests(PostgresTestCase):
 
     def test_legacy_auth_block_is_archived_without_leaking_details(self):
         event = self.enqueue()
-        record_store.patch_row(record_store.EMAIL_USAGE_REPORTS, event['id'], {'state': 'blocked', 'last_error': 'http_401'})
+        other_records.update_email_usage_report( event['id'], {'state': 'blocked', 'last_error': 'http_401'})
         with patch.object(butler, "_request") as request:
             self.reports().dispatch_once()
         request.assert_not_called()
@@ -140,7 +141,7 @@ class EmailUsageReportsTests(PostgresTestCase):
 
     def test_legacy_allocation_and_report_share_transaction_and_success_is_final(self):
         reports = self.reports()
-        allocation_id = record_store.insert_row(record_store.EMAIL_ADDRESS_ALLOCATIONS, {
+        allocation_id = other_records.create_email_address_allocation( {
             "address": ADDRESS, "address_norm": ADDRESS, "parent_address": "parent@icloud.com",
             "source": "icloud_hide", "parent_id": 1, "parent_kind": "icloud_hme", "inbox_profile_id": self.profile_id,
             "state": "reserved", "strategy": "plus_tag", "tag": "fixture",
@@ -148,10 +149,10 @@ class EmailUsageReportsTests(PostgresTestCase):
         with patch.object(reports, "enqueue", side_effect=RuntimeError("queue unavailable")):
             with self.assertRaisesRegex(RuntimeError, "queue unavailable"):
                 reports.record_legacy_result(ADDRESS, status="used", source="icloud_hide")
-        self.assertEqual(record_store.get_row(record_store.EMAIL_ADDRESS_ALLOCATIONS, allocation_id)["state"], "reserved")
+        self.assertEqual(other_records.snapshot_email_address_allocation( allocation_id)["state"], "reserved")
         self.assertTrue(reports.record_legacy_result(ADDRESS, status="used", source="icloud_hide"))
         self.assertTrue(reports.record_legacy_result(ADDRESS, status="retired", source="icloud_hide"))
-        self.assertEqual(record_store.get_row(record_store.EMAIL_ADDRESS_ALLOCATIONS, allocation_id)["state"], "used")
+        self.assertEqual(other_records.snapshot_email_address_allocation( allocation_id)["state"], "used")
         self.assertEqual(len(self.rows()), 1)
 
     def test_ordinary_task_result_does_not_release_remote_read_permission(self):
@@ -174,18 +175,18 @@ class EmailUsageReportsTests(PostgresTestCase):
     def test_local_result_rolls_back_if_enqueue_fails_and_late_failure_is_ignored(self):
         from core.email.inventory import record_outcome
         reports = self.reports()
-        pool_id = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {**self.row, "status": "reserved"})
+        pool_id = other_records.create_icloud_mailbox( {**self.row, "status": "reserved"})
         with patch.object(reports, "enqueue", side_effect=RuntimeError("queue unavailable")):
             with self.assertRaisesRegex(RuntimeError, "queue unavailable"):
                 record_outcome(ADDRESS, source="icloud_hide", status="used")
-        self.assertEqual(record_store.get_row(record_store.ICLOUD_HIDE_POOL, pool_id)["status"], "reserved")
+        self.assertEqual(other_records.snapshot_icloud_mailbox( pool_id)["status"], "reserved")
         for status in ("request_unknown", "unknown", "available"):
             self.assertTrue(record_outcome(ADDRESS, source="icloud_hide", status=status))
         self.assertEqual(self.rows(), [])
         self.assertTrue(record_outcome(ADDRESS, source="icloud_hide", status="used"))
         self.assertTrue(record_outcome(ADDRESS, source="icloud_hide", status="used"))
         self.assertTrue(record_outcome(ADDRESS, source="icloud_hide", status="failed"))
-        self.assertEqual(record_store.get_row(record_store.ICLOUD_HIDE_POOL, pool_id)["status"], "used")
+        self.assertEqual(other_records.snapshot_icloud_mailbox( pool_id)["status"], "used")
         self.assertEqual(len(self.rows()), 1)
 
     def test_persisted_profile_without_current_secret_still_enqueues_local_success(self):
@@ -199,7 +200,7 @@ class EmailUsageReportsTests(PostgresTestCase):
     def test_inflight_success_prevents_concurrent_local_failure_downgrade(self):
         from core.email.inventory import record_outcome
         reports = self.reports()
-        pool_id = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {**self.row, "status": "used"})
+        pool_id = other_records.create_icloud_mailbox( {**self.row, "status": "used"})
         success_ready, commit_success, checked = threading.Event(), threading.Event(), threading.Event()
         def success():
             with record_store.transaction() as conn, conn.cursor() as cur:
@@ -222,4 +223,4 @@ class EmailUsageReportsTests(PostgresTestCase):
                 commit_success.set()
                 pending_success.result(timeout=10)
                 self.assertTrue(pending_failure.result(timeout=10))
-        self.assertEqual(record_store.get_row(record_store.ICLOUD_HIDE_POOL, pool_id)["status"], "used")
+        self.assertEqual(other_records.snapshot_icloud_mailbox( pool_id)["status"], "used")

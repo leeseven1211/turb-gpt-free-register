@@ -13,6 +13,7 @@ from core.email.cloudflare_domain import client as qq
 from core.storage import records as record_store
 from core.storage.email import address_allocations as allocations
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class EmailDerivationRoutingIntegrationTests(PostgresTestCase):
@@ -24,7 +25,7 @@ class EmailDerivationRoutingIntegrationTests(PostgresTestCase):
             credential_ref="TEST_DERIVATION_HISTORY_SECRET",
             inbox_locator={"server": "imap.history.test", "port": 1993, "email": "historical@example.test", "folder": "INBOX"},
         )
-        self.parent_id = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
+        self.parent_id = other_records.create_icloud_mailbox( {
             "email": self.parent_address, "status": "used", "account_id": "apple-parent", "remote_active": True,
         })
         self.child = allocations.allocate_address(
@@ -84,7 +85,7 @@ class EmailDerivationRoutingIntegrationTests(PostgresTestCase):
         fetch.assert_called_once_with("old+existing@example.test", after_ts=10)
 
     def test_bound_outlook_parent_credentials_filter_child_across_both_protocols(self):
-        parent = record_store.insert_row(record_store.OUTLOOK_POOL, {
+        parent = other_records.create_outlook_mailbox( {
             "email": "parent@outlook.com", "password": "parent-password", "client_id": "parent-client", "refresh_token": "parent-refresh", "status": "used",
         })
         profile = allocations.create_inbox_profile(

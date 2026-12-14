@@ -1,5 +1,6 @@
 """候选集合搜索、归档及明确粘贴解析。"""
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class CandidateTests(PostgresTestCase):
@@ -7,7 +8,7 @@ class CandidateTests(PostgresTestCase):
         from core.storage import records
         from core.storage.teams import repository
         repository.init()
-        self.ids = self.seed(records.ACCOUNTS, [
+        self.ids = other_records.seed_accounts( [
             {"email": "active@example.test", "password": "test-password"},
             {"email": "archived@example.test", "archived": True},
             {"email": "duplicate@example.test"},

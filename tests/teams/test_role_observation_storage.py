@@ -5,12 +5,13 @@ from core.storage import postgres, records
 from core.storage.teams import repository
 from core.teams.errors import TeamError
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class TeamRoleObservationStorageTests(PostgresTestCase):
     def setUp(self):
         repository.init()
-        self.accounts = self.seed(records.ACCOUNTS, [
+        self.accounts = other_records.seed_accounts( [
             {"email": "manager@example.test"},
             {"email": "member@example.test"},
         ])

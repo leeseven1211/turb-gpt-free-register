@@ -5,6 +5,7 @@ from core.storage import records as record_store
 from core.registration import retained_browser
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class BrowserResumeFlowTests(PostgresTestCase):
@@ -12,7 +13,7 @@ class BrowserResumeFlowTests(PostgresTestCase):
         registration.reset_ready()
         registration.init()
         address = "window-resume@example.test"
-        root_id = record_store.insert_row(record_store.JOBS, {
+        root_id = other_records.create_registration_job( {
             "job_uuid": "window-resume-root", "email": address,
             "status": "running", "job_type": "registration",
         })
@@ -26,8 +27,8 @@ class BrowserResumeFlowTests(PostgresTestCase):
             driver_path="/tmp/test-driver", otp_after_ts=123.5,
         )
         registration.finish_run(source_run["id"], status="failed")
-        record_store.patch_row(record_store.JOBS, root_id, {"status": "failed"})
-        child_id = record_store.insert_row(record_store.JOBS, {
+        other_records.update_registration_job( root_id, {"status": "failed"})
+        child_id = other_records.create_registration_job( {
             "job_uuid": "window-resume-child", "email": address,
             "status": "running", "job_type": "registration_resume",
             "parent_job_id": root_id, "root_job_id": root_id, "attempt_id": attempt["id"],

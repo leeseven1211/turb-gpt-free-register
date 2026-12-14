@@ -20,6 +20,7 @@ from core.storage import records
 from core.storage.operations import store as operations
 from tests.support_pg import PostgresTestCase
 from tests.teams import test_execution as team_tests
+from tests.storage_support import other_records
 
 
 class _Workspaces:
@@ -118,7 +119,7 @@ class TeamDispatchProgressTests(PostgresTestCase):
         saved = self.store.get_invitation(team["id"], item["invitation_id"])
         self.assertEqual("observed-remote-invite", saved["remote_invitation_id"])
         self.assertEqual("pending", saved["invitation_state"])
-        self.assertTrue(records.patch_row(records.ACCOUNTS, member, {"account_status": "deactivated"}))
+        self.assertTrue(other_records.update_account( member, {"account_status": "deactivated"}))
         with self.assertRaises(OperationAccountDeactivated), self.store.transaction() as later:
             self.execution._validate_gateway_fence(context, later)
 

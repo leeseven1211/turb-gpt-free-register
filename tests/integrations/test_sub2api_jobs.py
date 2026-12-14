@@ -13,6 +13,7 @@ from core.storage.operations import store as operation
 from core.operations import task_gateway
 from tests.support_pg import PostgresTestCase
 from tests.integrations.sub2api_job_fixture import Sub2ApiJobFixture
+from tests.storage_support import sub2api_jobs_facts as db_facts
 
 
 class Sub2ApiJobTests(Sub2ApiJobFixture, PostgresTestCase):
@@ -242,8 +243,7 @@ class Sub2ApiJobTests(Sub2ApiJobFixture, PostgresTestCase):
             ):
                 self.execute(row["run_id"])
             self.assertFalse(self.jobs._scheduler_ready())
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {postgres.qualified('sub2api_sync_jobs')} SET next_attempt_at=now()")
+            db_facts.explicit_pending_drains_with_global_switches_off_without_repeating_failure_fixture()
             self.assertEqual(0, self.jobs.enqueue_due()["queued"])
             self.jobs.queue_sync(self.filename, remote_account_ids=[41], trigger="manual")
             self.assertEqual("queued", self.rows()[0]["status"])

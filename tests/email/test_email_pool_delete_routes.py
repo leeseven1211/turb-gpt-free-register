@@ -9,6 +9,7 @@ from core.storage.email import bulk_mutations
 from tests.support_pg import PostgresTestCase
 from webui import runtime
 from webui.routes import email_pool
+from tests.storage_support import other_records
 
 
 class EmailPoolDeleteRoutesTests(PostgresTestCase):
@@ -57,7 +58,7 @@ class EmailPoolDeleteRoutesTests(PostgresTestCase):
         for source in self.SOURCES:
             item = {'source': source, 'email': source + '@example.test'}
             self.seed_row(**item)
-            store.insert_row(store.ACCOUNTS, {'email': item['email'], 'access_token': 'fixture-at'})
+            other_records.create_account( {'email': item['email'], 'access_token': 'fixture-at'})
             with self.subTest(source=source):
                 single = self.client.post('/api/outlook/delete', json=item)
                 self.assertEqual(single.status_code, 200)
@@ -83,7 +84,7 @@ class EmailPoolDeleteRoutesTests(PostgresTestCase):
 
     def test_bulk_keeps_success_and_other_skip_reasons(self):
         self.seed_row('outlook', 'success@example.test')
-        store.insert_row(store.ACCOUNTS, {'email': 'success@example.test', 'access_token': 'fixture-at'})
+        other_records.create_account( {'email': 'success@example.test', 'access_token': 'fixture-at'})
         self.seed_row('email_butler', 'unknown@example.test')
         results = self.execute(self.accept([
             {'source': 'outlook', 'email': 'success@example.test'},
@@ -98,8 +99,8 @@ class EmailPoolDeleteRoutesTests(PostgresTestCase):
         item = {'source': 'email_butler', 'email': 'late-success@example.test'}
         row_id = self.seed_row(**item)
         command = self.accept([item])
-        self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row_id)['status'], 'request_unknown')
-        store.insert_row(store.ACCOUNTS, {'email': item['email'], 'access_token': 'late-at'})
+        self.assertEqual(other_records.snapshot_butler_mailbox( row_id)['status'], 'request_unknown')
+        other_records.create_account( {'email': item['email'], 'access_token': 'late-at'})
         result = self.execute(command)[0]
         single = self.client.post('/api/outlook/delete', json=item)
         self.assertEqual((result.status, result.reason_code), ('skipped', 'registration_confirmed'))

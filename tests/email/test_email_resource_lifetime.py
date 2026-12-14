@@ -6,6 +6,7 @@ from core.storage import records as record_store
 from core.storage.email import local_imports as local_email_imports
 from tests.support_pg import PostgresTestCase
 from webui.routes.email_pool import _parse_email_pool_import
+from tests.storage_support import other_records
 
 
 class EmailResourceLifetimeParsingTests(unittest.TestCase):
@@ -78,7 +79,7 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
 
     def test_summary_and_new_claim_exclude_expired_receipt(self):
         from core.email import inventory as inventory
-        record_store.insert_row(record_store.GENERIC_API_POOL, {
+        other_records.create_generic_api_mailbox( {
             'email': 'expired@example.test', 'code_url': 'https://fixture.example.test/code', 'status': 'available',
             'expires_at': '2000-01-01T00:00:00Z', 'expires_at_epoch': 946684800.0,
         })
@@ -88,7 +89,7 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
     def test_summary_excludes_invalid_or_inconsistent_expiry_metadata(self):
         from core.email import inventory as inventory
         for number, expiry in enumerate(['not-a-date', '2000-01-01T00:00:00Z']):
-            record_store.insert_row(record_store.GENERIC_API_POOL, {
+            other_records.create_generic_api_mailbox( {
                 'email': f'invalid-{number}@example.test', 'code_url': 'https://fixture.example.test/code',
                 'status': 'available', 'expires_at': expiry, 'expires_at_epoch': 4070908800.0,
             })
@@ -104,7 +105,7 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
             }], source='generic_api')
             acknowledge()
         original = inventory.claim('generic_api', owner_kind='test', owner_id='held', acquisition_id='held')
-        record_store.patch_row(record_store.GENERIC_API_POOL, original['id'],
+        other_records.update_generic_api_mailbox( original['id'],
             {'expires_at': '2000-01-01T00:00:00Z', 'expires_at_epoch': 946684800.0})
         for action in [
             lambda: inventory.claim('generic_api', owner_kind='test', owner_id='held', acquisition_id='held'),
@@ -112,7 +113,7 @@ class EmailResourceLifetimeStoreTests(PostgresTestCase):
         ]:
             with self.assertRaisesRegex(RuntimeError, 'email_resource_expired'):
                 action()
-        self.assertEqual(record_store.get_row(record_store.GENERIC_API_POOL, original['id'])['status'], 'used')
+        self.assertEqual(other_records.snapshot_generic_api_mailbox( original['id'])['status'], 'used')
         self.assertEqual(record_store.count_rows(record_store.LOCAL_EMAIL_CLAIMS), 1)
 
     def test_cached_generic_context_keeps_original_expiry(self):

@@ -9,6 +9,8 @@ from core.storage.operations import store as operation
 from core.operations import task_gateway
 from tests.support_pg import PostgresTestCase
 from tests.integrations.sub2api_job_fixture import Sub2ApiJobFixture
+from tests.storage_support import other_records
+from tests.storage_support import sub2api_jobs_retry_facts as db_facts
 
 
 class Sub2ApiJobRetryTests(Sub2ApiJobFixture, PostgresTestCase):
@@ -45,8 +47,8 @@ class Sub2ApiJobRetryTests(Sub2ApiJobFixture, PostgresTestCase):
         ):
             self.execute(previous["run_id"])
         renamed = "codex-renamed-sync@example.test-free.json"
-        records.patch_row(records.CODEX_CREDENTIALS, previous["credential_id"], {"filename": renamed})
-        other_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        other_records.update_codex_credential( previous["credential_id"], {"filename": renamed})
+        other_id = other_records.create_codex_credential( {
             "filename": self.filename, "email": self.credential["email"],
             "content": {**self.credential, "access_token": "unrelated-access"},
         })
@@ -69,9 +71,7 @@ class Sub2ApiJobRetryTests(Sub2ApiJobFixture, PostgresTestCase):
             side_effect=self.jobs.client.Sub2ApiSyncError("upload", "sub2api_timeout", "模拟超时"),
         ):
             self.execute(previous["run_id"])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres.qualified('sub2api_sync_jobs')} SET remote_account_id=41 WHERE id=%s",
-                        (previous["id"],))
+        db_facts.task_center_retry_preserves_selected_generic_job_with_duplicate_target_fixture(previous)
         self.store.queue(
             self.filename, backend="backend-a", generation=previous["generation"],
             account_id=self.account_id, credential_id=previous["credential_id"], email=self.credential["email"],

@@ -9,6 +9,7 @@ from core.storage import records as record_store
 from core.storage.operations import store as operation
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 
@@ -43,7 +44,7 @@ class ProtocolPrivateCredentialStorageTests(PostgresTestCase):
                 self._save("started", **changes)
 
     def test_confirmed_account_and_totp_pending_do_not_project_enabled(self):
-        pool_id = record_store.insert_row(record_store.OUTLOOK_POOL, {"email": self.email})
+        pool_id = other_records.create_outlook_mailbox( {"email": self.email})
         self._save("started")
         saved = self._save("confirmed", account={"email_source": "generic_api"})
         self.assertIsNotNone(saved["account_id"])
@@ -53,7 +54,7 @@ class ProtocolPrivateCredentialStorageTests(PostgresTestCase):
             run_id=self.run["id"], execution_id="offline-current")
         account = record_store.get_row_by(record_store.ACCOUNTS, "email", self.email)
         self.assertFalse(account.get("totp_secret"))
-        self.assertFalse(record_store.get_row(record_store.OUTLOOK_POOL, pool_id).get("totp_secret"))
+        self.assertFalse(other_records.snapshot_outlook_mailbox( pool_id).get("totp_secret"))
         extra = json.loads(account["extra_json"]) if isinstance(account["extra_json"], str) else account["extra_json"]
         self.assertTrue(extra["totp_setup_pending"])
         self.assertEqual(extra["twofa"]["status"], "pending")
@@ -61,7 +62,7 @@ class ProtocolPrivateCredentialStorageTests(PostgresTestCase):
             run_id=self.run["id"], execution_id="offline-current")
         account = record_store.get_row_by(record_store.ACCOUNTS, "email", self.email)
         self.assertEqual(account["totp_secret"], "offline-secret")
-        self.assertEqual(record_store.get_row(record_store.OUTLOOK_POOL, pool_id)["totp_secret"], "offline-secret")
+        self.assertEqual(other_records.snapshot_outlook_mailbox( pool_id)["totp_secret"], "offline-secret")
 
     def test_unknown_without_account_recovers_same_attempt_core_and_session(self):
         self._save("started")
@@ -74,6 +75,6 @@ class ProtocolPrivateCredentialStorageTests(PostgresTestCase):
             run_id=self.run["id"], execution_id="offline-current")
         self.assertEqual(result["attempt"]["id"], self.attempt["id"])
         self.assertEqual(result["attempt"]["checkpoint"], "core_persisted")
-        account = record_store.get_row(record_store.ACCOUNTS, result["account_id"])
+        account = other_records.snapshot_account( result["account_id"])
         session = json.loads(account["chatgpt_session"]) if isinstance(account["chatgpt_session"], str) else account["chatgpt_session"]
         self.assertEqual(session["expires"], "offline")

@@ -9,6 +9,8 @@ from core import db
 from core.storage import admin_repository, records as store, registration
 from core.storage.email import bulk_mutations, local_imports
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import email_ownership_backend_facts as db_facts
 
 
 class EmailOwnershipBackendTests(PostgresTestCase):
@@ -27,21 +29,10 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         return store.get_row(source, row_id)
 
     def attempt(self, *, email, snapshot, account_id=None, checkpoint="failed"):
-        with store.transaction() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                INSERT INTO {registration._table('registration_attempts')}
-                    (attempt_uuid,email,email_snapshot,account_id,checkpoint,
-                     remote_account_state,local_account_state)
-                VALUES (%s,%s,%s,%s,%s,'confirmed','none')
-                RETURNING id
-                """,
-                (uuid.uuid4().hex, email, snapshot, account_id, checkpoint),
-            )
-            return int(cur.fetchone()["id"])
+        return db_facts.attempt_facts(account_id, checkpoint, email, snapshot)
 
     def test_stale_pool_account_id_does_not_bind_another_email(self):
-        account_id = store.insert_row(store.ACCOUNTS, {"email": "other@example.test"})
+        account_id = other_records.create_account( {"email": "other@example.test"})
         row = self.pool("owned@example.test", registered_account_id=account_id)
 
         result = admin_repository.list_email_pool(
@@ -55,7 +46,7 @@ class EmailOwnershipBackendTests(PostgresTestCase):
     def test_attempt_retry_success_belongs_only_to_current_attempt_email(self):
         old = self.pool("old@example.test")
         new = self.pool("new@example.test")
-        account_id = store.insert_row(store.ACCOUNTS, {
+        account_id = other_records.create_account( {
             "email": new["email"],
             "access_token": "fixture-token",
             "extra_json": json.dumps({"registration_checkpoint": "registered"}),
@@ -73,8 +64,8 @@ class EmailOwnershipBackendTests(PostgresTestCase):
 
     def test_existing_candidate_account_protects_delete_but_deleted_account_does_not(self):
         candidate = self.pool("candidate@example.test", status="available")
-        candidate_account = store.insert_row(store.ACCOUNTS, {"email": candidate["email"]})
-        store.patch_row(store.OUTLOOK_POOL, candidate["id"], {"registered_account_id": candidate_account})
+        candidate_account = other_records.create_account( {"email": candidate["email"]})
+        other_records.update_outlook_mailbox( candidate["id"], {"registered_account_id": candidate_account})
 
         self.assertFalse(local_imports.delete_butler_email(candidate["email"]))
         self.assertFalse(db.delete_pool_emails("outlook", [candidate["email"]])["deleted"])
@@ -86,7 +77,7 @@ class EmailOwnershipBackendTests(PostgresTestCase):
         completed = self.pool(
             "deleted-account@example.test", source=store.EMAIL_BUTLER_POOL, status="used"
         )
-        completed_account = store.insert_row(store.ACCOUNTS, {
+        completed_account = other_records.create_account( {
             "email": completed["email"],
             "access_token": "fixture-token",
         })
@@ -94,8 +85,8 @@ class EmailOwnershipBackendTests(PostgresTestCase):
                      account_id=completed_account, checkpoint="completed")
         self.assertTrue(db.delete_account(acc_id=completed_account))
         self.assertTrue(local_imports.delete_butler_email(completed["email"]))
-        self.assertEqual("tombstone", store.get_row(
-            store.EMAIL_BUTLER_POOL, completed["id"]
+        self.assertEqual("tombstone", other_records.snapshot_butler_mailbox(
+             completed["id"]
         )["status"])
         status = store.get_row_by(
             store.EMAIL_SERVICE_SYNC, "event_key", f"return:email_butler:{completed['id']}"

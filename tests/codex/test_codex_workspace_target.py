@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from core.storage import accounts, postgres, records
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class CodexWorkspaceClassificationTests(unittest.TestCase):
@@ -31,11 +32,11 @@ class CodexWorkspaceTargetTests(PostgresTestCase):
         records.init()
         schema.reset_ready()
         schema.init()
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": "workspace-member@example.test", "plan_type": "free",
             "chatgpt_session": json.dumps({"account": {"id": "personal-first", "structure": "personal"}}),
         })
-        self.manager_id = records.insert_row(records.ACCOUNTS, {
+        self.manager_id = other_records.create_account( {
             "email": "workspace-owner@example.test", "archived": True,
         })
         with postgres.connect() as conn, conn.cursor() as cur:

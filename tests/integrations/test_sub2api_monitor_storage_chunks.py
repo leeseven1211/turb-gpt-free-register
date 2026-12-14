@@ -8,6 +8,7 @@ from psycopg import Cursor
 
 from core.storage import postgres, records, sub2api, sub2api_monitor
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class Sub2ApiMonitorStorageChunkTests(PostgresTestCase):
@@ -24,9 +25,9 @@ class Sub2ApiMonitorStorageChunkTests(PostgresTestCase):
             )
             self.accounts = sorted(row["id"] for row in cur.fetchall())
         self.owner = self.accounts[0]
-        self.email = records.get_row(records.ACCOUNTS, self.owner)["email"]
+        self.email = other_records.snapshot_account( self.owner)["email"]
         self.filename = "monitor-chunk.json"
-        self.credential_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        self.credential_id = other_records.create_codex_credential( {
             "filename": self.filename, "email": self.email,
             "content": {"email": self.email, "access_token": "isolated-access",
                         "refresh_token": "isolated-refresh"},
@@ -132,7 +133,7 @@ class Sub2ApiMonitorStorageChunkTests(PostgresTestCase):
                     callback(conn)
         self.assertEqual(writes, 2)
         self.assertEqual(self.rows(kind), before, "后块失败不得留下前块写入")
-        self.assertNotIn("wave_note", records.get_row(records.ACCOUNTS, self.owner))
+        self.assertNotIn("wave_note", other_records.snapshot_account( self.owner))
 
     def test_501_repair_updates_have_bounded_payloads_and_keep_replacement_mapping(self):
         states = self.repair_states()

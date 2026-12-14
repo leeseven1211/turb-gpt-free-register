@@ -14,11 +14,12 @@ from core.storage import records as record_store
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
 from tests.support_legacy_derivation import seed_legacy_inventory
+from tests.storage_support import other_records
 
 
 class EmailDerivationIntegrationTests(PostgresTestCase):
     def setUp(self):
-        self.parent_id = self.seed(record_store.ICLOUD_HIDE_POOL, [{
+        self.parent_id = other_records.seed_icloud_mailboxes( [{
             "email": "parent@icloud.com", "status": "used", "account_id": "test-apple",
             "remote_active": True, "forward_to_email": "sink@gmail.com",
         }])[0]

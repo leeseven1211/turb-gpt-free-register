@@ -7,6 +7,7 @@ from core.storage import compat_export
 from core import db
 from core.storage import postgres as postgres_store, records as record_store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class CodexDatabaseOnlyTests(PostgresTestCase):
@@ -95,7 +96,7 @@ class CodexDatabaseOnlyTests(PostgresTestCase):
         self.assert_no_codex_snapshots()
 
     def test_legacy_files_do_not_change_database_or_get_rewritten_or_deleted(self):
-        record_store.insert_row(record_store.CODEX_CREDENTIALS, {
+        other_records.create_codex_credential( {
             "filename": self.filename,
             "email": self.content["email"],
             "account_id": self.content["account_id"],

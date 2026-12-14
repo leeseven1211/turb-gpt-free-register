@@ -11,11 +11,13 @@ from core.storage import records
 from core.storage.codex import bulk_submission as storage
 from core.storage.operations import bulk, bulk_runtime, bulk_submission as shared, cancellation, common, schema, store as operations
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import codex_cancellation_collection_facts as db_facts
 
 
 class CodexCancellationCollectionTests(PostgresTestCase):
     def setUp(self):
-        self.seed(records.ACCOUNTS, [
+        other_records.seed_accounts( [
             {"id": number, "email": f"stop-{number}@example.test"} for number in range(1, 23)
         ])
         schema.init_operation_schema()
@@ -67,15 +69,13 @@ class CodexCancellationCollectionTests(PostgresTestCase):
             counts.append(len(queries))
         self.assertEqual(counts[0], counts[1])
         print(f"Codex 跨批取消 SQL：1 batch={counts[0]}，20 batches={counts[1]}")
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT status,cancelled_count FROM {common._table('operation_batches')}")
-            batches = cur.fetchall()
+        batches = db_facts.cancel_sql_is_bounded_across_twenty_distinct_batches_facts()
         self.assertEqual([("stopped", 1)] * 21, [(row["status"], row["cancelled_count"]) for row in batches])
 
     def test_email_resolution_does_not_cancel_other_accounts_with_the_same_email(self):
         runs = self.create_runs([1, 2])
-        records.patch_row(records.ACCOUNTS, 1, {"email": "Duplicate@example.test"})
-        records.patch_row(records.ACCOUNTS, 2, {"email": "duplicate@example.test"})
+        other_records.update_account( 1, {"email": "Duplicate@example.test"})
+        other_records.update_account( 2, {"email": "duplicate@example.test"})
         result = service.cancel_reauthorization(emails=["duplicate@example.test"])
         self.assertEqual(1, result["stopped_count"])
         self.assertEqual(2, result["stopped"][0]["id"])
@@ -87,15 +87,7 @@ class CodexCancellationCollectionTests(PostgresTestCase):
         runs = self.create_runs([1, 2, 3])
         evidence = {"remote_intent": {"kind": "remote_write", "state": "started"},
                     "remote_receipt": {"state": "request_unknown"}}
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {common._table('operation_runs')} SET status='running',started_at=now(),"
-                        "data=data || %s::jsonb WHERE id=%s", (json.dumps(evidence), runs[1]["run_id"]))
-            cur.execute(f"UPDATE {common._table('operation_tasks')} SET status='running' WHERE id=%s",
-                        (runs[1]["task_id"],))
-            cur.execute(f"INSERT INTO {common._table('account_operation_leases')} "
-                        "(account_id,resource_family,run_id,lease_token,expires_at) "
-                        "VALUES (2,'openai_interactive',%s,'fixture-stop-lease',now()+interval '1 hour')",
-                        (runs[1]["run_id"],))
+        db_facts.mixed_queued_and_active_preserves_remote_evidence_and_flags_existing_leases_fixture(evidence, runs)
         result = service.cancel_reauthorization(account_ids=[1, 2])
         self.assertEqual(2, result["stopped_count"])
         self.assertEqual([False, True], [item["running"] for item in result["stopped"]])
@@ -229,7 +221,7 @@ class CodexCancellationCollectionTests(PostgresTestCase):
                         {"id": item["run_id"], "expected_status": "queued", "reason": "fixture"}
                         for item in original
                     ])
-        self.assertEqual("caller-write", records.get_row(records.ACCOUNTS, 22)["note"])
+        self.assertEqual("caller-write", other_records.snapshot_account( 22)["note"])
         self.assertEqual(["queued", "queued"], [
             operations.get_run(item["run_id"])["status"] for item in original
         ])
@@ -261,9 +253,7 @@ class CodexCancellationCollectionTests(PostgresTestCase):
              patch("core.codex.operation_service._feature_ready", return_value=(True, "")), \
              patch("core.operations.task_gateway.notify_dispatch"):
             self.assertEqual(22, bulk.process_batch(batch["id"], adapters.submit_chunk, limit=100)["submitted"])
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id,source_revision FROM {common._table('operation_batch_target_rounds')} ORDER BY id")
-            before = cur.fetchall()
+        before = db_facts.managed_cancellation_has_bounded_sql_and_updates_only_selected_target_facts_facts()
         execute = Cursor.execute
         counts = []
         for ids in ([1], list(range(2, 22))):
@@ -280,9 +270,7 @@ class CodexCancellationCollectionTests(PostgresTestCase):
         self.assertEqual(counts[0], counts[1])
         self.assertLessEqual(counts[1], 25)
         print(f"受管 Codex 取消 SQL：1 Run={counts[0]}，20 Runs={counts[1]}")
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id,source_revision,chain_state FROM {common._table('operation_batch_target_rounds')} ORDER BY id")
-            after = cur.fetchall()
+        after = db_facts.managed_cancellation_has_bounded_sql_and_updates_only_selected_target_facts_facts_2()
         self.assertEqual([item["source_revision"] + (index < 21) for index, item in enumerate(before)],
                          [item["source_revision"] for item in after])
         self.assertEqual(["closed"] * 21 + ["not_started"], [item["chain_state"] for item in after])

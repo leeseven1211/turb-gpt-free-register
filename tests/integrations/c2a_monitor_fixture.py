@@ -11,6 +11,7 @@ from core import db
 from core.integrations.c2a import client
 from core.storage import postgres, records
 from core.storage.operations import bulk, runtime
+from tests.storage_support import c2a_monitor_fixture_facts as db_facts
 
 
 def at(email, *, issued, expires):
@@ -138,7 +139,4 @@ class C2AMonitorFixture:
         return batch_id, target
 
     def _selection_count(self):
-        selections = postgres.qualified("operation_selections")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) FROM {selections}")
-            return cur.fetchone()[0]
+        return db_facts.selection_count()

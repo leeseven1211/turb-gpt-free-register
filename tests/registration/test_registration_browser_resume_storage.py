@@ -4,6 +4,7 @@ from __future__ import annotations
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class BrowserResumeStorageTests(PostgresTestCase):
@@ -11,7 +12,7 @@ class BrowserResumeStorageTests(PostgresTestCase):
         registration.reset_ready()
         registration.init()
         self.email = "retained-browser@example.test"
-        self.root_id = record_store.insert_row(record_store.JOBS, {
+        self.root_id = other_records.create_registration_job( {
             "job_uuid": "browser-root", "email": self.email,
             "status": "running", "job_type": "registration",
         })
@@ -59,11 +60,11 @@ class BrowserResumeStorageTests(PostgresTestCase):
         self.assertNotIn("private_context", public)
         self.assertNotIn("local-profile", str(public))
         self.assertNotIn("127.0.0.1:9222", str(public))
-        self.assertEqual(record_store.get_row(record_store.JOBS, self.root_id)["account_id"], None)
+        self.assertEqual(other_records.snapshot_registration_job( self.root_id)["account_id"], None)
         self.assertEqual(record_store.list_rows(record_store.ACCOUNTS), [])
 
     def test_current_execution_and_matching_job_email_are_required(self):
-        other_id = record_store.insert_row(record_store.JOBS, {
+        other_id = other_records.create_registration_job( {
             "job_uuid": "other-job", "email": self.email,
             "status": "running", "job_type": "registration",
         })
@@ -83,11 +84,11 @@ class BrowserResumeStorageTests(PostgresTestCase):
         for changes in ({"email": "wrong@example.test"}, {"job_type": "codex_retry"},
                         {"root_job_id": self.root_id + 100}, {"attempt_id": None}):
             with self.subTest(changes=changes):
-                original = record_store.get_row(record_store.JOBS, self.root_id)
-                record_store.patch_row(record_store.JOBS, self.root_id, changes)
+                original = other_records.snapshot_registration_job( self.root_id)
+                other_records.update_registration_job( self.root_id, changes)
                 with self.assertRaises(ValueError):
                     self.save()
-                record_store.patch_row(record_store.JOBS, self.root_id, {
+                other_records.update_registration_job( self.root_id, {
                     key: original.get(key) for key in changes
                 })
         with postgres_store.connect() as conn, conn.cursor() as cur:
@@ -123,7 +124,7 @@ class BrowserResumeStorageTests(PostgresTestCase):
     def test_new_run_of_same_attempt_can_replace_connection(self):
         self.save()
         registration.finish_run(self.run["id"], status="failed")
-        child_id = record_store.insert_row(record_store.JOBS, {
+        child_id = other_records.create_registration_job( {
             "job_uuid": "browser-child", "email": self.email,
             "status": "running", "job_type": "registration_resume",
             "parent_job_id": self.root_id, "root_job_id": self.root_id,

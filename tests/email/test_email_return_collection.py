@@ -6,6 +6,7 @@ from core.storage import records as store, registration
 from core.storage.email import bulk_mutations, collections
 from tests.email.test_email_collection_reads import CursorCounter
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class EmailReturnCollectionTests(PostgresTestCase):
@@ -13,7 +14,7 @@ class EmailReturnCollectionTests(PostgresTestCase):
         store.init()
         registration.reset_ready()
         registration.init()
-        self.profile = store.insert_row(store.EMAIL_INBOX_PROFILES, {
+        self.profile = other_records.create_email_inbox_profile( {
             'inbox_key': 'collection-return', 'revision': 1, 'connector': 'forward_butler',
             'state': 'active', 'credential_ref': 'TEST_ONLY',
             'inbox_locator': {'api_base': 'https://fixture.test/v2'}})
@@ -62,11 +63,11 @@ class EmailReturnCollectionTests(PostgresTestCase):
                     [f"email_butler:{row['email']}" for row in rows], conn=conn)
                 raise RuntimeError('before receipt')
         self.assertEqual(store.list_rows(store.EMAIL_SERVICE_SYNC), [])
-        self.assertTrue(all(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'] == 'available'
+        self.assertTrue(all(other_records.snapshot_butler_mailbox( row['id'])['status'] == 'available'
                             for row in rows))
         first, _ = self.delete(rows)
         events = store.list_rows(store.EMAIL_SERVICE_SYNC)
-        store.patch_row(store.EMAIL_BUTLER_POOL, rows[0]['id'], {
+        other_records.update_butler_mailbox( rows[0]['id'], {
             'butler_handoff': {'lease_id': 'changed-lease', 'acquisition_id': 'changed-acquisition'}})
         replay, _ = self.delete(rows)
         self.assertEqual(store.list_rows(store.EMAIL_SERVICE_SYNC), events)
@@ -74,9 +75,9 @@ class EmailReturnCollectionTests(PostgresTestCase):
 
     def test_each_target_keeps_its_existing_success_active_and_unknown_result(self):
         rows = self.rows(4)
-        store.insert_row(store.ACCOUNTS, {'email': rows[0]['email'], 'access_token': 'test-at'})
-        store.insert_row(store.JOBS, {'email': rows[1]['email'], 'status': 'running'})
-        store.insert_row(store.JOBS, {'email': rows[2]['email'], 'status': 'failed'})
+        other_records.create_account( {'email': rows[0]['email'], 'access_token': 'test-at'})
+        other_records.create_registration_job( {'email': rows[1]['email'], 'status': 'running'})
+        other_records.create_registration_job( {'email': rows[2]['email'], 'status': 'failed'})
         results, _ = self.delete(rows)
         self.assertEqual(results[0].reason_code, 'registration_confirmed')
         self.assertEqual([result.data['sync']['error_code'] for result in results[1:]],

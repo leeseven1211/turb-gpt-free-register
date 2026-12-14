@@ -9,6 +9,7 @@ from core.codex import oauth
 from core.codex.workspace_policy import CodexWorkspaceError, workspace_target_scope
 from core.storage import records
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 def member_credential(email):
@@ -81,7 +82,7 @@ class CodexTaskMemberPersistenceTests(PostgresTestCase):
         old_filename = "codex-member-a@example.test-team.json"
         db.save_codex_credential_record(old_filename, member_credential("member-a@example.test"))
         before = records.get_row_by(records.CODEX_CREDENTIALS, "filename", old_filename)
-        records.patch_row(records.CODEX_CREDENTIALS, before["id"], {
+        other_records.update_codex_credential( before["id"], {
             "sub2api_account_id": 321,
             "sub2api_backend_identity": "synthetic-backend",
             "sub2_uploaded_count": 3,

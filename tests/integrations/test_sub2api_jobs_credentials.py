@@ -7,6 +7,7 @@ from unittest.mock import patch
 from core.storage import codex, records
 from tests.support_pg import PostgresTestCase
 from tests.integrations.sub2api_job_fixture import Sub2ApiJobFixture
+from tests.storage_support import other_records
 
 
 class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
@@ -86,7 +87,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
         new_name = "codex-sync-job@example.test-plus.json"
 
         def rename_during_upload(*args, **kwargs):
-            records.patch_row(records.CODEX_CREDENTIALS, original["id"], {"filename": new_name})
+            other_records.update_codex_credential( original["id"], {"filename": new_name})
             return {"uploaded": True, "enabled": True, "sub2api_account_id": 42,
                     "backend_identity": "backend-a"}
 
@@ -99,7 +100,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
                 checkpoint=lambda: None, assert_lease=lambda: None,
             )
         self.assertEqual("success", result["status"])
-        current = records.get_row(records.CODEX_CREDENTIALS, original["id"])
+        current = other_records.snapshot_codex_credential( original["id"])
         self.assertEqual(1, current["sub2_uploaded_count"])
         self.assertEqual(new_name, self.store.list_jobs()[0]["filename"])
 
@@ -170,7 +171,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
         self.assertFalse(codex.list_codex_accounts()[0].get("sub2_sync_error"))
 
     def test_archived_account_keeps_active_credential_dispatchable(self):
-        records.patch_row(records.ACCOUNTS, self.account_id, {"archived": True})
+        other_records.update_account( self.account_id, {"archived": True})
         result = self.jobs.queue_sync(self.filename, remote_account_ids=[41])
         self.assertEqual("queued", result["items"][0]["status"])
         with patch.object(self.jobs.client, "update_and_enable_configured_account",
@@ -181,7 +182,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
 
     def test_account_archived_after_dispatch_does_not_stop_worker(self):
         result = self.jobs.queue_sync(self.filename, remote_account_ids=[41])
-        records.patch_row(records.ACCOUNTS, self.account_id, {"archived": True})
+        other_records.update_account( self.account_id, {"archived": True})
         with patch.object(self.jobs.client, "update_and_enable_configured_account",
                           return_value={"uploaded": True, "enabled": True, "sub2api_account_id": 41}) as update:
             self.assertTrue(self.execute(result["run_id"])["ok"])
@@ -210,7 +211,7 @@ class Sub2ApiJobCredentialTests(Sub2ApiJobFixture, PostgresTestCase):
         row = self.rows()[0]
         credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
         new_name = "codex-sync-job@example.test-plus.json"
-        records.patch_row(records.CODEX_CREDENTIALS, credential["id"], {"filename": new_name})
+        other_records.update_codex_credential( credential["id"], {"filename": new_name})
         with patch.object(
             self.jobs.client,
             "update_and_enable_configured_account",

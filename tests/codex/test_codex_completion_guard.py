@@ -15,6 +15,7 @@ from core.storage.operations import store as operation
 from core.operations import run_log as task_run_log
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import other_records
 
 
 class CodexCompletionRegistrationGuardTests(PostgresTestCase):
@@ -35,7 +36,7 @@ class CodexCompletionRegistrationGuardTests(PostgresTestCase):
         operation.init()
         install_native_settlement_fixture(self)
         self.email = "completion-codex@example.test"
-        self.account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": self.email,
             "account_status": "active",
         })

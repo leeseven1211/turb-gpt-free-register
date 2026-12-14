@@ -11,6 +11,7 @@ from tests.support_pg import PostgresTestCase
 from tests.teams import test_execution as execution_support
 from tests.teams.test_http_routes import _assert_response_contract
 from webui.routes.teams import create_teams_blueprint
+from tests.storage_support import other_records
 
 
 class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
@@ -105,7 +106,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
                 "remote_user_id": "member", "email": "execution-1@example.test", "role": "member",
             }], invitations=[], members_complete=True, invitations_complete=True,
         )
-        records.patch_row(records.ACCOUNTS, self.accounts[0], {"account_status": "deactivated"})
+        other_records.update_account( self.accounts[0], {"account_status": "deactivated"})
         receipt = service.sync_team(team["id"], {}, "availability-local-manager-dead-0001")
         remote = _UnavailableRemote(self.accounts)
         with patch.object(execution_common, "remote_adapter", return_value=remote):
@@ -147,7 +148,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
         receipt = service.sync_team(team["id"], {}, "availability-manager-admission-race-0001")
         self.run_task("team_sync", receipt["run_id"])
         child = self.child(receipt["task_id"], "team_sync")
-        records.patch_row(records.ACCOUNTS, self.accounts[0], {"account_status": "deactivated"})
+        other_records.update_account( self.accounts[0], {"account_status": "deactivated"})
         self.assertEqual(self.run_task("team_sync", child["last_run_id"])["status"], "deactivated")
         self.ready(receipt["run_id"])
         remote = _UnavailableRemote(self.accounts)
@@ -163,7 +164,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
         receipt = service.sync_team(team["id"], {}, "availability-changed-manager-race-0001")
         self.run_task("team_sync", receipt["run_id"])
         old_child = self.child(receipt["task_id"], "team_sync")
-        records.patch_row(records.ACCOUNTS, self.accounts[0], {"account_status": "deactivated"})
+        other_records.update_account( self.accounts[0], {"account_status": "deactivated"})
         with self.store.transaction() as conn:
             conn.execute(
                 f"UPDATE {self.store.table('team_workspaces')} "

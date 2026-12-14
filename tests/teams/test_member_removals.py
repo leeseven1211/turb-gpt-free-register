@@ -11,6 +11,8 @@ from core.teams import member_remove, service
 from core.teams.errors import TeamError
 from tests.support_pg import PostgresTestCase
 from tests.teams import test_execution as fixture
+from tests.storage_support import other_records
+from tests.storage_support import member_removals_facts as db_facts
 
 
 class TeamMemberRemovalTests(PostgresTestCase):
@@ -60,7 +62,7 @@ class TeamMemberRemovalTests(PostgresTestCase):
 
     def test_deactivated_target_uses_manager_identity_and_confirms_three_receipts(self):
         team, members = self.team_members()
-        records.patch_row(records.ACCOUNTS, self.accounts[1], {"account_status": "deactivated"})
+        other_records.update_account( self.accounts[1], {"account_status": "deactivated"})
         submitted = self.submit(team, [members["user-1"]])
         self.assertEqual(submitted, self.submit(team, [members["user-1"]]))
         remote = _RemoveRemote()
@@ -114,7 +116,7 @@ class TeamMemberRemovalTests(PostgresTestCase):
         remote = _RemoveRemote()
         with patch.object(self.store, "apply_member_remove_receipt", side_effect=TeamError("team_save_failed", "替身保存失败")):
             self.assertEqual("failed", self.drive(submitted, remote)["status"])
-        records.patch_row(records.ACCOUNTS, self.accounts[0], {"account_status": "deactivated"})
+        other_records.update_account( self.accounts[0], {"account_status": "deactivated"})
         retried = self.retry(submitted)
         self.assertEqual("success", self.drive(retried, remote)["status"])
         self.assertEqual(1, len(remote.calls))
@@ -142,9 +144,7 @@ class TeamMemberRemovalTests(PostgresTestCase):
     def test_identity_changed_after_submission_is_not_removed(self):
         team, members = self.team_members()
         submitted = self.submit(team, [members["user-1"]])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres.qualified('team_members')} SET remote_user_id=%s WHERE id=%s",
-                        ("changed-user", members["user-1"]["id"]))
+        db_facts.identity_changed_after_submission_is_not_removed_fixture(members)
         remote = _RemoveRemote()
         self.assertEqual("failed", self.drive(submitted, remote)["status"])
         self.assertEqual([], remote.calls)

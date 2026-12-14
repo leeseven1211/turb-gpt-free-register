@@ -11,6 +11,7 @@ from core.auth.browser.browser_submission import unresolved_submission_ids
 from core.registration import roxy
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class RegistrationProxyResumeTests(PostgresTestCase):
@@ -23,7 +24,7 @@ class RegistrationProxyResumeTests(PostgresTestCase):
     def seed_resume(self):
         address = "held+abc123@example.test"
         password = "OriginalSavedPassword123!"
-        root_id = record_store.insert_row(record_store.JOBS, {
+        root_id = other_records.create_registration_job( {
             "job_uuid": "route-resume-root", "email": address,
             "email_source": "icloud_hide", "status": "running", "job_type": "registration",
             "data": {"config_snapshot": {"registration_driver": "roxy", "proxy_country": "US"}},
@@ -44,7 +45,7 @@ class RegistrationProxyResumeTests(PostgresTestCase):
         registration.advance_checkpoint(attempt["id"], "account_request_started", target_status="request_unknown")
         registration.finish_run(original["id"], status="failed")
         db.update_job(root_id, status="failed", error="request_unknown")
-        child_id = record_store.insert_row(record_store.JOBS, {
+        child_id = other_records.create_registration_job( {
             "job_uuid": "route-resume-child", "email": address,
             "email_source": "icloud_hide", "status": "pending", "job_type": "registration_resume",
             "parent_job_id": root_id, "root_job_id": root_id, "attempt_id": attempt["id"],

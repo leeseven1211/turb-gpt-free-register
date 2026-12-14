@@ -5,6 +5,7 @@ from core import account_task_store, db, operation_task_store
 from core.storage import records as record_store
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class FailedRegistrationResumeStorageTests(PostgresTestCase):
@@ -18,7 +19,7 @@ class FailedRegistrationResumeStorageTests(PostgresTestCase):
     def _pending_resume(self, checkpoint="manual_reconcile"):
         job = db.create_job("outlook")
         address = "resume@example.test"
-        account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        account_id = other_records.create_account( {
             "email": address, "access_token": "",
             "extra_json": {"registration_checkpoint": "email_verification_pending"},
         })
@@ -76,7 +77,7 @@ class FailedRegistrationResumeStorageTests(PostgresTestCase):
                 account={"id": account_id, "email": "resume@example.test"},
                 run_id=run["id"], execution_id="current-resume")
         self.assertEqual(registration.get_attempt(attempt_id)["target_status"], "deactivated")
-        self.assertEqual(record_store.get_row(record_store.ACCOUNTS, account_id)["access_token"], "")
+        self.assertEqual(other_records.snapshot_account( account_id)["access_token"], "")
 
     def test_postprocessing_checkpoint_still_cannot_be_rewound(self):
         attempt_id, account_id, run = self._pending_resume("postprocessing")

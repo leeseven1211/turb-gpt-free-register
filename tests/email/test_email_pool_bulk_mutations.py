@@ -11,6 +11,7 @@ from core.operations.bulk_mutations import execute_chunked_bulk
 from core.storage import records as store, registration
 from tests.support_pg import PostgresTestCase
 from webui.routes import email_pool
+from tests.storage_support import other_records
 
 
 def mutations():
@@ -30,7 +31,7 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
             'email_butler': store.EMAIL_BUTLER_POOL}
         payload = {'email': email, 'status': 'available', **changes}
         if source == 'email_butler':
-            profile = store.insert_row(store.EMAIL_INBOX_PROFILES, {
+            profile = other_records.create_email_inbox_profile( {
                 'inbox_key': uuid.uuid4().hex, 'revision': 1, 'connector': 'forward_butler',
                 'state': 'active', 'credential_ref': 'BULK_TEST_KEY',
                 'inbox_locator': {'api_base': 'https://fixture.test/v2'}})
@@ -84,7 +85,7 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         unused = self.row('email_butler', 'unused@example.test')
         unknown = self.row('email_butler', 'unknown@example.test', status='request_unknown')
         protected = self.row('generic_api', 'registered@example.test')
-        store.insert_row(store.ACCOUNTS, {'email': 'registered@example.test', 'access_token': 'fixture-at'})
+        other_records.create_account( {'email': 'registered@example.test', 'access_token': 'fixture-at'})
         targets = ['email_butler:unused@example.test', 'email_butler:unknown@example.test',
             'generic_api:registered@example.test', 'outlook:missing@example.test']
         result = mutations().delete_many(targets)
@@ -125,7 +126,7 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         first = self.row('outlook', 'Case@example.test')
         second = self.row('outlook', 'case@example.test')
         parent = self.row('icloud_hide', 'parent@example.test', password='recovery-material')
-        child = store.insert_row(store.EMAIL_ADDRESS_ALLOCATIONS, {
+        child = other_records.create_email_address_allocation( {
             'address': 'parent+child@example.test', 'address_norm': 'parent+child@example.test',
             'source': 'icloud_hide', 'parent_kind': 'pool', 'parent_id': parent[1],
             'parent_address': 'parent@example.test', 'inbox_profile_id': 1,
@@ -137,7 +138,7 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         self.assertEqual((row['status'], row['password'], row['derivation_policy']['enabled']),
             ('disabled', 'recovery-material', False))
         self.assertTrue(row['pool_deleted_at'])
-        self.assertEqual(store.get_row(store.EMAIL_ADDRESS_ALLOCATIONS, child)['account_id'], 42)
+        self.assertEqual(other_records.snapshot_email_address_allocation( child)['account_id'], 42)
 
     def test_committed_email_chunk_can_refresh_compatibility_outputs(self):
         import os
@@ -157,14 +158,14 @@ class EmailPoolBulkMutationTests(PostgresTestCase):
         ids = []
         for number, payload in enumerate(({'state': 'available'}, {'state': 'used', 'account_id': 7},
                                          {'state': 'retired'})):
-            ids.append(store.insert_row(store.EMAIL_ADDRESS_ALLOCATIONS, {
+            ids.append(other_records.create_email_address_allocation( {
                 'address': f'child{number}@example.test', 'address_norm': f'child{number}@example.test',
                 'source': 'outlook', 'parent_kind': 'pool', 'parent_id': 1,
                 'parent_address': 'parent@example.test', 'inbox_profile_id': 1,
                 'strategy': 'plus_tag', 'tag': str(number), **payload}))
         results = mutations().update_derivation_status_many(ids + [ids[0], 9999], 'disabled')
         self.assertEqual([item.status for item in results], ['updated', 'skipped', 'skipped', 'skipped'])
-        self.assertEqual([store.get_row(store.EMAIL_ADDRESS_ALLOCATIONS, row_id)['state'] for row_id in ids],
+        self.assertEqual([other_records.snapshot_email_address_allocation( row_id)['state'] for row_id in ids],
             ['disabled', 'used', 'retired'])
 
 

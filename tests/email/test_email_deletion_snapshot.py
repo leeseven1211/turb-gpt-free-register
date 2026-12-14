@@ -9,6 +9,8 @@ import uuid
 from core.storage import postgres as pg, records as store, registration
 from core.storage.email import deletion, local_imports
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import email_deletion_snapshot_facts as db_facts
 
 
 class EmailDeletionSnapshotTests(PostgresTestCase):
@@ -23,9 +25,9 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
         return importlib.import_module(name).load_snapshot(targets, conn=conn)
 
     def pool(self, address, **fields):
-        row_id = store.insert_row(store.EMAIL_BUTLER_POOL, {
+        row_id = other_records.create_butler_mailbox( {
             'email': address, 'status': 'available', 'used_at': None, **fields})
-        return store.get_row(store.EMAIL_BUTLER_POOL, row_id)
+        return other_records.snapshot_butler_mailbox( row_id)
 
     def attempt(self, address, **fields):
         with store.transaction() as conn, conn.cursor() as cur:
@@ -80,22 +82,18 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
                 else:
                     fields.update(email='rebound@example.test',
                         original_email_line=address.upper() + '----fixture', email_change_status='success')
-                account_id = store.insert_row(store.ACCOUNTS, fields)
+                account_id = other_records.create_account( fields)
                 if kind == 'linked_account':
                     row['registered_account_id'] = account_id
             elif kind == 'service_import':
-                store.insert_row(store.EMAIL_SERVICE_SYNC, {'event_key': address, 'kind': 'import',
+                other_records.create_email_service_sync( {'event_key': address, 'kind': 'import',
                     'source': 'email_butler', 'address_norm': address, 'state': 'local_only', 'as_registered': True})
             elif kind.startswith('attempt'):
                 self.attempt(address, **({'local_account_state': 'persisted'} if kind == 'attempt_local'
                     else {'checkpoint': 'token_obtained'}))
             else:
                 attempt_id = self.attempt(address, email='current@example.test', email_snapshot=address.upper())
-                with store.transaction() as conn, conn.cursor() as cur:
-                    cur.execute(f"""INSERT INTO {pg.qualified('registration_events')}
-                        (event_uuid,attempt_id,checkpoint,event_type,detail)
-                        VALUES (%s,%s,'failed','core_persisted',%s::jsonb)""",
-                        (uuid.uuid4().hex, attempt_id, json.dumps({'email': address})))
+                db_facts.confirmed_registration_evidence_matches_existing_single_address_checks_fixture(address, attempt_id)
             rows.append(row)
         expected = [
             (False, False, 'registration_result_unverified')
@@ -113,30 +111,30 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
             address = kind + '@example.test'
             row = self.pool(address)
             if kind == 'placeholder':
-                store.insert_row(store.ACCOUNTS, {'email': address, 'password': 'fixture',
+                other_records.create_account( {'email': address, 'password': 'fixture',
                     'extra_json': 'invalid-json', 'refresh_token': 'mailbox-only'})
             elif kind == 'job':
-                store.insert_row(store.JOBS, {'email': address.upper(), 'status': 'failed'})
+                other_records.create_registration_job( {'email': address.upper(), 'status': 'failed'})
             elif kind == 'usage':
-                store.insert_row(store.EMAIL_USAGE_REPORTS, {'event_key': address, 'operation_id': address,
+                other_records.create_email_usage_report( {'event_key': address, 'operation_id': address,
                     'address_norm': address, 'source': 'email_butler', 'result': 'ok', 'state': 'delivered'})
             elif kind == 'otp':
                 self.otp(address, active=False)
             elif kind == 'local_claim':
-                store.insert_row(store.LOCAL_EMAIL_CLAIMS, {'acquisition_id': address, 'owner_kind': 'test',
+                other_records.create_local_email_claim( {'acquisition_id': address, 'owner_kind': 'test',
                     'owner_id': address, 'source': 'email_butler', 'pool_id': row['id'],
                     'address_norm': address, 'status': 'failed'})
             elif kind == 'batch_claim':
-                store.insert_row(store.REGISTRATION_BATCH_EMAIL_CLAIMS, {'claim_key': address,
+                other_records.create_registration_batch_email_claim( {'claim_key': address,
                     'batch_id': 'fixture', 'email': address, 'email_source': 'email_butler',
                     'claimed_at': '2026-11-01T00:00:00'})
             elif kind == 'allocation':
-                store.insert_row(store.EMAIL_ADDRESS_ALLOCATIONS, {'address': address, 'address_norm': address,
+                other_records.create_email_address_allocation( {'address': address, 'address_norm': address,
                     'source': 'email_butler', 'parent_kind': 'pool', 'parent_id': row['id'],
                     'parent_address': 'parent@example.test', 'inbox_profile_id': 1, 'strategy': 'plus_tag',
                     'tag': 'fixture', 'state': 'failed'})
             elif kind.endswith('claim_intent'):
-                store.insert_row(store.EMAIL_BUTLER_CLAIM_INTENTS, {'acquisition_id': address,
+                other_records.create_butler_claim_intent( {'acquisition_id': address,
                     'owner_kind': 'test', 'owner_id': address, 'status': 'claimed',
                     'address_norm': '' if kind.startswith('empty') else address,
                     'api_base': 'https://fixture.test', 'credential_ref': 'FIXTURE_KEY',
@@ -144,13 +142,13 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
             elif kind == 'attempt':
                 self.attempt(address, checkpoint='account_confirmed', remote_account_state='confirmed')
             else:
-                store.insert_row(store.GENERIC_API_POOL, {'email': address,
+                other_records.create_generic_api_mailbox( {'email': address,
                     'status': 'used' if kind == 'duplicate_used' else 'available', 'used_at': None})
             rows.append(row)
         self.assert_equivalent(rows, expected=[(False, False, 'registration_result_unverified')] * len(rows))
 
     def otp(self, address, *, active):
-        store.insert_row(store.EMAIL_OTP_REQUESTS, {'address_key': address, 'owner_kind': 'test',
+        other_records.create_email_otp_request( {'address_key': address, 'owner_kind': 'test',
             'owner_id': address, 'challenge_id': 'fixture', 'send_generation': 1,
             'requested_at': '2026-11-01T00:00:00', 'send_state': 'sent',
             'state': 'active' if active else 'expired', 'submission_state': 'result_unknown',
@@ -163,15 +161,12 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
             address = kind + '@example.test'
             row = self.pool(address)
             if kind == 'job_active':
-                store.insert_row(store.JOBS, {'email': address, 'status': 'pending'})
+                other_records.create_registration_job( {'email': address, 'status': 'pending'})
             elif kind == 'otp_active':
                 self.otp(address.upper(), active=True)
             elif kind == 'run_active':
                 attempt_id = self.attempt(address)
-                with store.transaction() as conn, conn.cursor() as cur:
-                    cur.execute(f"""INSERT INTO {pg.qualified('registration_runs')}
-                        (run_uuid,attempt_id,run_no,status) VALUES (%s,%s,1,'running')""",
-                        (uuid.uuid4().hex, attempt_id))
+                db_facts.active_execution_and_unused_inventory_keep_original_precedence_fixture(attempt_id)
             elif kind == 'used_at':
                 row['used_at'] = '2026-11-01T00:00:00'
             elif kind == 'linked_missing':
@@ -187,7 +182,7 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
     def test_full_address_identity_does_not_block_sibling_and_empty_address_remains_unverified(self):
         used = self.pool('same+used@example.test')
         sibling = self.pool('same+untouched@example.test')
-        store.insert_row(store.EMAIL_USAGE_REPORTS, {'event_key': 'sibling-fixture', 'operation_id': 'fixture',
+        other_records.create_email_usage_report( {'event_key': 'sibling-fixture', 'operation_id': 'fixture',
             'address_norm': used['email'], 'source': 'email_butler', 'result': 'ok', 'state': 'delivered'})
         self.assert_equivalent([used, sibling, {'email': ''}], expected=[
             (False, False, 'registration_result_unverified'), (False, False, ''),
@@ -196,17 +191,14 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
     def test_optional_event_run_and_attempt_tables_can_be_absent(self):
         row = self.pool('optional@example.test')
         self.attempt(row['email'], checkpoint='completed')
-        with store.transaction() as conn, conn.cursor() as cur:
-            for table in ('registration_events', 'registration_runs'):
-                cur.execute(f'DROP TABLE {pg.qualified(table)} CASCADE')
+        db_facts.optional_event_run_and_attempt_tables_can_be_absent_fixture()
         self.assert_equivalent([row], expected=[(True, False, 'registration_confirmed')])
-        with store.transaction() as conn, conn.cursor() as cur:
-            cur.execute(f"DROP TABLE {pg.qualified('registration_attempts')} CASCADE")
+        db_facts.optional_event_run_and_attempt_tables_can_be_absent_fixture_2()
         self.assert_equivalent([row], expected=[(False, False, '')])
 
     def test_pool_token_precedes_active_but_empty_address_precedes_token_for_return(self):
         row = self.pool('active-with-token@example.test', access_token='fixture-pool-token')
-        store.insert_row(store.JOBS, {'email': row['email'], 'status': 'running'})
+        other_records.create_registration_job( {'email': row['email'], 'status': 'running'})
         self.assert_equivalent([row, {'email': '', 'access_token': 'fixture-pool-token'}],
             expected=[(True, True, 'registration_confirmed'), (True, False, 'registration_result_unverified')])
 

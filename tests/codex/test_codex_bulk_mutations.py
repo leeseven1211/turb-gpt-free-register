@@ -15,6 +15,7 @@ from tests.support_pg import PostgresTestCase
 from webui.routes import codex
 from webui.routes.codex_routes import exports
 from webui.runtime import WebUIContext
+from tests.storage_support import other_records
 
 
 class CodexBulkMutationTests(PostgresTestCase):
@@ -23,7 +24,7 @@ class CodexBulkMutationTests(PostgresTestCase):
 
         self.bulk = bulk_mutations
         self.names = ["codex-first.json", "codex-second.json"]
-        self.seed(record_store.CODEX_CREDENTIALS, [
+        other_records.seed_codex_credentials( [
             {
                 "filename": name, "content": {"email": f"{index}@example.test"},
                 "exported_count": 3, "exported_at": "previous",

@@ -12,6 +12,7 @@ from core.registration import roxy
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
 from tests.registration import test_registration_proxy_resume as resume_fixture
+from tests.storage_support import other_records
 
 
 ADDRESS = "held+abc123@example.test"
@@ -114,7 +115,7 @@ class CloudflareWorkerRotationTests(PostgresTestCase):
         address, password, attempt_id, root_id, child_id = resume_fixture.RegistrationProxyResumeTests.seed_resume(self)
         account_id = None
         if with_account:
-            account_id = record_store.insert_row(record_store.ACCOUNTS, {
+            account_id = other_records.create_account( {
                 "email": address, "created_at": "2026-01-01T00:00:00", "updated_at": "2026-01-01T00:00:00",
                 "email_source": "icloud_hide", "registration_proxy_provider": "original-provider",
                 "registration_proxy_region": "CA",

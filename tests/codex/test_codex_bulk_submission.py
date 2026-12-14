@@ -8,6 +8,8 @@ from core.operations import task_gateway
 from core.codex import operation_service, token_refresh_service
 from core.integrations.sub2api import client, manual_upload
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import codex_bulk_submission_facts as db_facts
 
 
 class CodexBulkSubmissionTests(PostgresTestCase):
@@ -20,10 +22,10 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.ids = []
         for index in range(20):
             email = f"bulk-{index}@example.test"
-            self.ids.append(records.insert_row(records.ACCOUNTS, {"email": email, "codex_status": "success"}))
+            self.ids.append(other_records.create_account( {"email": email, "codex_status": "success"}))
             name = f"codex-{index}.json"
             self.names.append(name)
-            records.insert_row(records.CODEX_CREDENTIALS, {
+            other_records.create_codex_credential( {
                 "filename": name, "email": email,
                 "content": {
                     "email": email, "account_id": f"workspace-{index}", "chatgpt_user_id": f"member-{index}",
@@ -69,22 +71,10 @@ class CodexBulkSubmissionTests(PostgresTestCase):
 
     def test_mixed_submission_keeps_skipped_facts_and_partial_batch_status(self):
         result = self.service.submit_reauthorization(account_ids=[self.ids[0], 999999])
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT skipped_count,queued_count,status "
-                f"FROM {operations._table('operation_batches')} WHERE id=%s",
-                (result["batch_id"],),
-            )
-            batch = cur.fetchone()
+        batch = db_facts.mixed_submission_keeps_skipped_facts_and_partial_batch_status_facts(result)
         self.assertEqual(dict(batch), {"skipped_count": 1, "queued_count": 1, "status": "queued"})
         operations.finish_run(result["started"][0]["run_id"], status="success", result_summary={"ok": True})
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT status,skipped_count,success_count,queued_count "
-                f"FROM {operations._table('operation_batches')} WHERE id=%s",
-                (result["batch_id"],),
-            )
-            batch = cur.fetchone()
+        batch = db_facts.mixed_submission_keeps_skipped_facts_and_partial_batch_status_facts_2(result)
         self.assertEqual(dict(batch), {
             "status": "partial_success", "skipped_count": 1, "success_count": 1, "queued_count": 0,
         })
@@ -111,7 +101,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.assertEqual(result["started_count"], 2)
         self.assertEqual(len(result["skipped"]), 1)
         self.assertLess(len(queries), 25, queries)
-        account = records.get_row(records.ACCOUNTS, self.ids[0])
+        account = other_records.snapshot_account( self.ids[0])
         self.assertEqual(account["codex_status"], "success")
         self.assertEqual(account["codex_execution_status"], "queued")
 
@@ -166,8 +156,8 @@ class CodexBulkSubmissionTests(PostgresTestCase):
             self.assertEqual(cur.fetchone()["n"], 0)
 
     def test_busy_missing_deactivated_and_refresh_unknown_are_stable_skips(self):
-        records.patch_row(records.ACCOUNTS, self.ids[1], {"account_status": "deactivated"})
-        records.patch_row(records.CODEX_CREDENTIALS, 3, {"oauth_refresh_error": token_refresh_service.REQUEST_UNKNOWN})
+        other_records.update_account( self.ids[1], {"account_status": "deactivated"})
+        other_records.update_codex_credential( 3, {"oauth_refresh_error": token_refresh_service.REQUEST_UNKNOWN})
         operations.create_runtime_task(task_type="plan_check", account_id=self.ids[0], email="bulk-0@example.test")
         result = self.service.submit_refresh([*self.names[:4], self.names[3], "codex-missing.json", "../bad.json"])
         self.assertEqual(result["started_count"], 1)
@@ -178,9 +168,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
     def test_refresh_durable_unknown_fence_blocks_without_local_marker(self):
         prior = operations.create_runtime_task(task_type="codex_token_refresh", account_id=self.ids[0],
                                                email="bulk-0@example.test")
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operations._table('operation_tasks')} SET status='attention_required' WHERE id=%s", (prior["id"],))
-            cur.execute(f"UPDATE {operations._table('operation_runs')} SET status='attention_required' WHERE id=%s", (prior["run"]["id"],))
+        db_facts.refresh_durable_unknown_fence_blocks_without_local_marker_fixture(prior)
         result = self.service.submit_refresh(self.names[:1])
         self.assertEqual(result["started_count"], 0)
         self.assertEqual(result["skipped"][0]["reason_code"], "refresh_reconciliation_required")
@@ -193,7 +181,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         with operations._connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT COUNT(*) AS n FROM {operations._table('operation_batches')}")
             self.assertEqual(cur.fetchone()["n"], 0)
-        self.assertFalse(records.get_row(records.ACCOUNTS, self.ids[0]).get("codex_execution_status"))
+        self.assertFalse(other_records.snapshot_account( self.ids[0]).get("codex_execution_status"))
 
     def test_cancel_reauthorization_prefetches_runs_and_cancels_only_selected(self):
         first = operations.create_runtime_task(
@@ -202,8 +190,8 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         second = operations.create_runtime_task(
             task_type="codex_retry", account_id=self.ids[1], email="bulk-1@example.test",
         )
-        records.patch_row(records.ACCOUNTS, self.ids[0], {"codex_active_run_id": first["run"]["id"]})
-        records.patch_row(records.ACCOUNTS, self.ids[1], {"codex_active_run_id": second["run"]["id"]})
+        other_records.update_account( self.ids[0], {"codex_active_run_id": first["run"]["id"]})
+        other_records.update_account( self.ids[1], {"codex_active_run_id": second["run"]["id"]})
         result = self.service.cancel_reauthorization(account_ids=[self.ids[0], self.ids[1], 999999])
         self.assertEqual(result["stopped_count"], 2)
         self.assertEqual({item["run_id"] for item in result["stopped"]},
@@ -211,8 +199,8 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.assertEqual(result["skipped"][0]["reason_code"], "account_missing")
         self.assertEqual(operations.get_run(first["run"]["id"])["status"], "cancelled")
         self.assertEqual(operations.get_run(second["run"]["id"])["status"], "cancelled")
-        self.assertEqual(records.get_row(records.ACCOUNTS, self.ids[0])["codex_execution_status"], "empty")
-        self.assertIsNone(records.get_row(records.ACCOUNTS, self.ids[0])["codex_active_run_id"])
+        self.assertEqual(other_records.snapshot_account( self.ids[0])["codex_execution_status"], "empty")
+        self.assertIsNone(other_records.snapshot_account( self.ids[0])["codex_active_run_id"])
 
     def test_cancel_reauthorization_skips_other_task_types_sources_and_unselected_runs(self):
         created = [
@@ -239,7 +227,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         from core.storage.operations import cancellation
         queued = operations.create_runtime_task(task_type="codex_retry", account_id=self.ids[0],
                                                email="bulk-0@example.test")
-        records.patch_row(records.ACCOUNTS, self.ids[0], {"codex_active_run_id": queued["run"]["id"]})
+        other_records.update_account( self.ids[0], {"codex_active_run_id": queued["run"]["id"]})
         cancel = cancellation.cancel_runs_many
 
         def finish_before_cancel(conn, expected_runs, **kwargs):
@@ -255,10 +243,10 @@ class CodexBulkSubmissionTests(PostgresTestCase):
             result = self.service.cancel_reauthorization(account_ids=self.ids[:1])
         self.assertEqual(result["stopped_count"], 0)
         self.assertEqual(result["skipped"][0]["reason_code"], "run_state_changed")
-        self.assertEqual(records.get_row(records.ACCOUNTS, self.ids[0])["codex_last_run_status"], "success")
+        self.assertEqual(other_records.snapshot_account( self.ids[0])["codex_last_run_status"], "success")
 
     def test_upload_uses_content_email_for_original_credential_identity(self):
-        records.patch_row(records.CODEX_CREDENTIALS, 1, {
+        other_records.update_codex_credential( 1, {
             "content": {"email": "bulk-1@example.test", "access_token": "private-at", "refresh_token": "private-rt"},
         })
         result = manual_upload.queue_filenames(self.names[:1])
@@ -269,11 +257,11 @@ class CodexBulkSubmissionTests(PostgresTestCase):
         self.assertEqual(bound["filename"], self.names[0])
 
     def test_refresh_and_retry_fall_back_to_content_email_for_legacy_rows(self):
-        records.patch_row(records.CODEX_CREDENTIALS, 1, {"email": ""})
+        other_records.update_codex_credential( 1, {"email": ""})
         result = self.service.submit_refresh(self.names[:1])
         self.assertEqual(result["started_count"], 1)
         self.assertEqual(result["started"][0]["account_id"], self.ids[0])
-        records.patch_row(records.CODEX_CREDENTIALS, 2, {"email": ""})
+        other_records.update_codex_credential( 2, {"email": ""})
         result = self.service.submit_reauthorization(filenames=self.names[1:2])
         self.assertEqual(result["started_count"], 1)
         self.assertEqual(result["started"][0]["account_id"], self.ids[1])
@@ -287,9 +275,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
     def test_reused_refresh_keeps_original_batch_and_frozen_snapshot(self):
         first = self.service.submit_refresh(self.names[:1])
         queued = first["started"][0]
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operations._table('operation_runs')} SET status='cancelled' WHERE id=%s", (queued["run_id"],))
-            cur.execute(f"UPDATE {operations._table('operation_tasks')} SET status='cancelled' WHERE id=%s", (queued["task_id"],))
+        db_facts.reused_refresh_keeps_original_batch_and_frozen_snapshot_fixture(queued)
         with patch.object(token_refresh_service, "_snapshot_for_submission",
                           return_value={"revision": 2, "CODEX_REQUEST_TIMEOUT": 45}):
             second = self.service.submit_refresh(self.names[:1])

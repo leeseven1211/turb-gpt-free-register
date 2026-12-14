@@ -13,6 +13,7 @@ from core.storage import records
 from core.storage.operations import store as operations
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import other_records
 
 
 EMAIL = "selected-member@example.test"
@@ -43,12 +44,12 @@ def credential(workspace=TEAM, *, email=EMAIL, user=MEMBER, generation=1, plan=N
 
 class CodexSelectedWorkspaceTests(PostgresTestCase):
     def setUp(self):
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": EMAIL, "codex_status": "success", "codex_credential_state": "valid",
             "chatgpt_session": json.dumps({"account": {"id": PERSONAL, "structure": "personal"}}),
         })
-        self.team_id = records.insert_row(records.CODEX_CREDENTIALS, credential())
-        self.personal_id = records.insert_row(records.CODEX_CREDENTIALS, credential(PERSONAL))
+        self.team_id = other_records.create_codex_credential( credential())
+        self.personal_id = other_records.create_codex_credential( credential(PERSONAL))
         for context in (
             patch.object(task_gateway, "notify_dispatch"),
             patch.object(operation_service, "_config_snapshot", return_value={"oauth_driver": "protocol"}),
@@ -106,7 +107,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
             self.assertNotIn("access_token", json.dumps(row["data"]))
 
         rotated = credential(email=EMAIL.upper(), generation=2)
-        records.patch_row(records.CODEX_CREDENTIALS, self.team_id, rotated)
+        other_records.update_codex_credential( self.team_id, rotated)
         with patch("core.codex.workspace_target.resolve_workspace_target") as resolve:
             run = self.execute(run_id)
         resolve.assert_not_called()
@@ -114,8 +115,8 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
             "kind": "team", "workspace_id": TEAM, "user_id": MEMBER,
         })
         self.assertEqual(run["result_summary"]["cause_code"], "codex_workspace_missing")
-        self.assertEqual(records.get_row(records.CODEX_CREDENTIALS, self.team_id)["content"], rotated["content"])
-        self.assertEqual(records.get_row(records.CODEX_CREDENTIALS, self.personal_id)["content"], credential(PERSONAL)["content"])
+        self.assertEqual(other_records.snapshot_codex_credential( self.team_id)["content"], rotated["content"])
+        self.assertEqual(other_records.snapshot_codex_credential( self.personal_id)["content"], credential(PERSONAL)["content"])
 
     def test_mixed_spaces_for_same_account_are_all_skipped(self):
         result = self.submit(TEAM_FILENAME, PERSONAL_FILENAME, account_ids=[self.account_id])
@@ -131,7 +132,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
 
     def test_duplicate_rows_for_same_identity_use_first_explicit_credential(self):
         duplicate = {**credential(), "filename": "codex-synthetic-duplicate.json"}
-        records.insert_row(records.CODEX_CREDENTIALS, duplicate)
+        other_records.create_codex_credential( duplicate)
         result = self.submit(TEAM_FILENAME, duplicate["filename"], account_ids=[self.account_id])
         self.assertEqual(result["started_count"], 1)
         self.assertEqual(result["skipped"], [])
@@ -140,7 +141,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
         self.assertEqual(operations.get_run(started["run_id"])["data"].get(TARGET_KEY, {}).get("credential_id"), self.team_id)
 
     def test_unconfirmed_workspace_is_skipped_without_an_implicit_account_target(self):
-        records.patch_row(records.CODEX_CREDENTIALS, self.team_id, credential(workspace=""))
+        other_records.update_codex_credential( self.team_id, credential(workspace=""))
         result = self.submit(TEAM_FILENAME, account_ids=[self.account_id])
         self.assertEqual(result["started_count"], 0)
         self.assertEqual([item["reason_code"] for item in result["skipped"]], ["codex_workspace_unconfirmed"])
@@ -148,7 +149,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
     def test_selected_credential_identity_conflict_is_skipped(self):
         conflicting = credential()
         conflicting["content"]["email"] = "other@example.test"
-        records.patch_row(records.CODEX_CREDENTIALS, self.team_id, conflicting)
+        other_records.update_codex_credential( self.team_id, conflicting)
         result = self.submit(TEAM_FILENAME)
         self.assertEqual(result["started_count"], 0)
         self.assertEqual(result["skipped"][0]["reason_code"], "codex_workspace_mismatch")
@@ -156,7 +157,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
     def test_same_filename_cannot_replace_deleted_original_credential(self):
         run_id = self.submit(TEAM_FILENAME)["started"][0]["run_id"]
         records.delete_rows(records.CODEX_CREDENTIALS, [self.team_id])
-        replacement = records.insert_row(records.CODEX_CREDENTIALS, credential())
+        replacement = other_records.create_codex_credential( credential())
         self.assertNotEqual(self.team_id, replacement)
 
         run = self.execute(run_id)
@@ -171,9 +172,9 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
             credential("new-team"), credential(email="other@example.test"), credential(user="other-user"),
         ):
             with self.subTest(replacement=replacement["content"]["email"], workspace=replacement["account_id"]):
-                records.patch_row(records.CODEX_CREDENTIALS, self.team_id, credential())
+                other_records.update_codex_credential( self.team_id, credential())
                 run_id = self.submit(TEAM_FILENAME)["started"][0]["run_id"]
-                records.patch_row(records.CODEX_CREDENTIALS, self.team_id, replacement)
+                other_records.update_codex_credential( self.team_id, replacement)
 
                 run = self.execute(run_id)
 
@@ -184,7 +185,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
 
     def test_changed_kind_fails_before_network(self):
         run_id = self.submit(TEAM_FILENAME)["started"][0]["run_id"]
-        records.patch_row(records.CODEX_CREDENTIALS, self.team_id, credential(plan="free"))
+        other_records.update_codex_credential( self.team_id, credential(plan="free"))
 
         run = self.execute(run_id)
 

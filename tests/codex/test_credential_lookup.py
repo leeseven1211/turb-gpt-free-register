@@ -7,12 +7,13 @@ from core.codex import token_refresh_service
 from core.integrations.sub2api import manual_upload, client
 from core.operations import task_gateway
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class CredentialLookupTests(PostgresTestCase):
     def setUp(self):
         records.init()
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": "lookup@example.test", "codex_status": "success"})
         codex.save_codex_credential_record("codex-lookup-free.json", {
             "email": "lookup@example.test", "refresh_token": "synthetic-refresh", "access_token": "synthetic-access"})

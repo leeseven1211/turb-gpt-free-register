@@ -5,6 +5,7 @@ from unittest.mock import patch
 from core import db
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class ICloudHidePoolTests(PostgresTestCase):
@@ -210,7 +211,7 @@ class ICloudHidePoolTests(PostgresTestCase):
         self.assertEqual(grouped["acc-b"]["disabled"], 1)
 
     def test_registered_alias_is_not_released(self):
-        rs.insert_row(rs.ACCOUNTS, {"email": "bound@example.com"})
+        other_records.create_account( {"email": "bound@example.com"})
         self.sync_aliases([{"email": "bound@example.com", "active": True}], "acc-1")
         self.assertEqual(db.get_icloud_hide_email_by_email("bound@example.com")["status"], "used")
         self.assertFalse(db.release_unconsumed_icloud_hide_email("bound@example.com"))
@@ -232,7 +233,7 @@ class ICloudHidePoolTests(PostgresTestCase):
         self.assertEqual(missing["disabled_reason"], "remote_missing")
 
     def test_active_sync_reactivates_legacy_route_disabled_alias(self):
-        rs.insert_row(rs.ICLOUD_HIDE_POOL, {
+        other_records.create_icloud_mailbox( {
             "email": "relay@example.com",
             "status": "disabled",
             "account_id": "acc-1",

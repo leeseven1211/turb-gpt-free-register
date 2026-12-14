@@ -13,6 +13,7 @@ from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from webui import runtime
+from tests.storage_support import other_records
 
 
 class RegistrationNativeSetupTests(PostgresTestCase):
@@ -33,7 +34,7 @@ class RegistrationNativeSetupTests(PostgresTestCase):
         store.reset_ready()
         store.init()
         install_native_settlement_fixture(self)
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": "required-password@example.test", "access_token": "fixture-at",
             "totp_secret": "fixture-totp", "plan_check_status": "success",
         })

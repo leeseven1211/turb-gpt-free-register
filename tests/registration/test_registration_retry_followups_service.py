@@ -11,6 +11,8 @@ from core.storage.operations import store
 from core.storage.operations import legacy_task_store
 from core.storage.registration import retry_followups
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import registration_retry_followups_service_facts as db_facts
 
 
 class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
@@ -21,7 +23,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
 
     def source(self, index, *, action, linked=True):
         email = f"retry-service-{index}@example.test"
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = other_records.create_account( {
             "email": email, "access_token": "fixture-private-at",
             "codex_status": "failed" if action == "codex" else "success",
             "plan_check_status": "failed" if action == "plan_check" else "success",
@@ -39,7 +41,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
             row = db._new_job_row(email_source="outlook", email=email, account_id=account_id,
                                   data={"config_snapshot": snapshot})
             row["status"] = "partial_success"
-            job = {"id": records.insert_row(records.JOBS, row)}
+            job = {"id": other_records.create_registration_job( row)}
         return db.get_job(job["id"])
 
     def retry(self, sources):
@@ -105,11 +107,7 @@ class RegistrationRetryFollowupsServiceTests(PostgresTestCase):
         source = self.source(1, action="twofa")
         first, _ = self.retry([source])
         first_result = first[source["id"]]
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='failed' WHERE id=%s",
-                        (first_result["run_id"],))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed' WHERE id=%s",
-                        (first_result["operation_task_id"],))
+        db_facts.setup_terminal_retries_append_to_the_original_task_fixture(first_result)
         second, _ = self.retry([db.get_job(source["id"])])
         second_result = second[source["id"]]
         self.assertTrue(second_result["ok"], second_result)

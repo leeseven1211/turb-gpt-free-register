@@ -6,6 +6,7 @@ from core.storage import records as record_store
 from core.email.supply import email_supply_summary
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import other_records
 
 
 class EmailSupplyTests(PostgresTestCase):
@@ -27,7 +28,7 @@ class EmailSupplyTests(PostgresTestCase):
                 'api_base': 'https://butler.test/v1', 'mailbox_email': 'final@example.test'})
 
     def seed(self, email, **changes):
-        return record_store.insert_row(record_store.ICLOUD_HIDE_POOL,
+        return other_records.create_icloud_mailbox(
             {'email': email, 'status': 'available', 'remote_active': True,
              'butler_handoff': {'version': 1, 'state': 'issued', 'owner_kind': 'local_inventory',
                  'owner_id': 'supply-test', 'acquisition_id': 'handoff:' + email, 'identity_id': 'identity:' + email},

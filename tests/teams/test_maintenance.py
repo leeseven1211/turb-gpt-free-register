@@ -14,6 +14,7 @@ from core.storage.teams import notifications, repository
 from core.teams import maintenance, outbox
 from tests.support_pg import PostgresTestCase
 from tests.teams import test_execution as fixtures
+from tests.storage_support import maintenance_facts as db_facts
 
 
 def receive(listener, timeout=.2):
@@ -74,8 +75,7 @@ class NotificationTests(PostgresTestCase):
         self.assertLess(notifications.next_delay(kinds, ceiling=30), .5)
         event, = repository.claim_outbox(lease_seconds=8)
         self.assertTrue(0 < notifications.next_delay(kinds, ceiling=30) <= 8)
-        with repository.transaction() as conn:
-            conn.execute(f"UPDATE {repository.table('team_outbox')} SET lease_until = now() - interval '1 second'")
+        db_facts.pending_and_expired_lease_use_database_time_fixture()
         self.assertLess(notifications.next_delay(kinds, ceiling=30), .5)
         newer, = repository.claim_outbox()
         self.assertFalse(repository.complete_outbox(event['id'], event['lease_token']))
@@ -224,8 +224,7 @@ class MaintenanceTests(PostgresTestCase):
         self.bind()
         self.assertEqual(outbox.process_pending_outbox(admitted=lambda: False), 0)
         self.assertEqual(self.count('operation_tasks'), 0)
-        with repository.transaction() as conn:
-            conn.execute(f"UPDATE {repository.table('team_outbox')} SET lease_until = now() - interval '1 second'")
+        db_facts.admission_closed_before_processing_leaves_claim_for_lease_recovery_fixture()
         self.assertEqual(outbox.process_pending_outbox(), 1)
         self.assertEqual(self.count('operation_tasks'), 1)
 
@@ -272,9 +271,7 @@ class MaintenanceTests(PostgresTestCase):
         with patch.object(logs, '_contains_event', wraps=logs._contains_event) as scans:
             self.assertEqual(self.run_task('team_outbox_drain', old['run_id'])['status'], 'success')
         self.assertTrue(any(call.args[1] >= before for call in scans.call_args_list))
-        with repository.transaction() as conn:
-            row = conn.execute(f"""SELECT * FROM {repository.table('operation_settlement_cleanup')}
-                WHERE run_id=%s AND action_kind='run_log'""", (old['run_id'],)).fetchone()
+        row = db_facts.legacy_terminal_skips_existing_history_and_retry_writes_once_facts(old)
         self.assertEqual(row['state'], 'done')
         logs.append_log_once(row, row['payload'], row['disposition'])
         with path.open('rb') as handle:

@@ -8,6 +8,7 @@ from core.integrations.sub2api import monitor, monitor_collections
 from core.storage import postgres, records, sub2api, sub2api_monitor
 from core.storage.operations import store as operations
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class Sub2ApiMonitorReplacementTests(PostgresTestCase):
@@ -18,11 +19,11 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
         sub2api.init()
         self.backend = "monitor-replacement-backend"
         self.email = "replacement@example.test"
-        self.account_id = records.insert_row(records.ACCOUNTS, {"email": self.email})
+        self.account_id = other_records.create_account( {"email": self.email})
         self.filename = "replacement.json"
         content = {"email": self.email, "account_id": "provider-identity", "user_id": "provider-member",
                    "access_token": "isolated-access", "refresh_token": "isolated-refresh"}
-        self.credential_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        self.credential_id = other_records.create_codex_credential( {
             "filename": self.filename, "email": self.email, "content": content})
         self.generation = sub2api.credential_generation(content)
 
@@ -50,7 +51,7 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
                 dispatch_requested=FALSE WHERE id=%s""", (status, status, json.dumps(scope), row["id"]))
 
     def scan(self):
-        accounts = {self.account_id: records.get_row(records.ACCOUNTS, self.account_id)}
+        accounts = {self.account_id: other_records.snapshot_account( self.account_id)}
         facts = sub2api_monitor.snapshot(self.backend, [self.account_id])
         return monitor_collections.Scan(self.backend, accounts, facts)
 

@@ -10,6 +10,8 @@ from core.storage.operations import store as operation_store
 from core.storage.registration import bulk_retry
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import other_records
+from tests.storage_support import registration_retry_bulk_facts as db_facts
 
 
 class RegistrationRetryBulkTests(PostgresTestCase):
@@ -47,25 +49,12 @@ class RegistrationRetryBulkTests(PostgresTestCase):
         assert created
         db.update_job(previous["id"], status="failed")
         self._finish(previous)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            captures = postgres.qualified("retry_insert_capture")
-            fn = postgres.qualified("record_retry_insert")
-            cur.execute(f"CREATE TABLE {captures} (n int)")
-            cur.execute(f"""CREATE FUNCTION {fn}() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN INSERT INTO {captures} SELECT count(*) FROM inserted; RETURN NULL; END $$""")
-            cur.execute(f"""CREATE TRIGGER capture_retry_insert AFTER INSERT ON
-                {postgres.qualified("registration_jobs")} REFERENCING NEW TABLE AS inserted
-                FOR EACH STATEMENT EXECUTE FUNCTION {fn}()""")
+        db_facts.one_insert_admits_distinct_roots_and_reuses_their_active_child_fixture()
         try:
             body = self._request([previous["id"], first["id"], second["id"]])
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT n FROM {captures}")
-                assert [row[0] for row in cur.fetchall()] == [2]
+            assert db_facts.inserted_retry_counts() == [2]
         finally:
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"DROP TRIGGER capture_retry_insert ON {postgres.qualified('registration_jobs')}")
-                cur.execute(f"DROP FUNCTION {fn}()")
-                cur.execute(f"DROP TABLE {captures}")
+            db_facts.drop_retry_capture()
 
         assert body["skipped"] == []
         first_retry, second_retry = [item["job"] for item in body["started"]]
@@ -105,10 +94,7 @@ class RegistrationRetryBulkTests(PostgresTestCase):
 
         def change_before_write(plans):
             db.update_job(changed["id"], status="running")
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"""INSERT INTO {postgres.qualified('email_pool_outlook')}
-                                (email,status,created_at,updated_at) VALUES (%s,'tombstone',%s,%s)""",
-                            ("deleted@example.test", deleted["created_at"], deleted["created_at"]))
+            db_facts.change_before_write_fixture(deleted)
             return admit(plans)
 
         with patch.object(bulk_retry, "admit", side_effect=change_before_write):
@@ -123,11 +109,7 @@ class RegistrationRetryBulkTests(PostgresTestCase):
 
     def test_resume_uses_original_attempt_and_appends_to_resume_projection(self):
         root = self._root("resume@example.test", "resume")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {postgres.qualified('registration_attempts')}
-                            SET checkpoint='password_confirmed',private_context=%s
-                            WHERE id=%s""",
-                        ('{"password":"fixture-password"}', root["attempt_id"]))
+        db_facts.resume_uses_original_attempt_and_appends_to_resume_projection_fixture(root)
         body = self._request([root["id"]])
         assert body["skipped"] == []
         [item] = body["started"]
@@ -145,9 +127,7 @@ class RegistrationRetryBulkTests(PostgresTestCase):
 
     def test_bulk_prefetch_preserves_existing_attempt_email_identity(self):
         root = self._root("unlinked-address@example.test", "prefetch")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {postgres.qualified('registration_attempts')}
-                            SET email=NULL WHERE id=%s""", (root["attempt_id"],))
+        db_facts.bulk_prefetch_preserves_existing_attempt_email_identity_fixture(root)
         body = self._request([root["id"]])
         assert body["started_count"] == 1
         attempt = registration.get_attempt(root["attempt_id"])
@@ -224,7 +204,7 @@ class RegistrationRetryBulkTests(PostgresTestCase):
                 data={"config_snapshot": {"registration_driver": "protocol_oss_2", "proxy_country": "JP"}},
             )
             row["status"] = "failed"
-            row["id"] = records.insert_row(records.JOBS, row)
+            row["id"] = other_records.create_registration_job( row)
             roots.append(db.get_job(row["id"]))
         plans = [bulk_retry.RetryAdmission(
             source=root, root=root, attempt=None, action="registration", email=root["email"],
@@ -251,9 +231,7 @@ class RegistrationRetryBulkTests(PostgresTestCase):
 
     def test_missing_projection_is_backfilled_without_single_item_fallback(self):
         root = self._root("projection-gap@example.test", "projection-gap")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {postgres.qualified('operation_tasks')}")
-            cur.execute(f"DELETE FROM {postgres.qualified('operation_batches')}")
+        db_facts.missing_projection_is_backfilled_without_single_item_fallback_fixture()
         with patch.object(db, "create_retry_job", side_effect=AssertionError("unexpected single-item fallback")):
             body = self._request([root["id"]])
         assert body["started_count"] == 1, body
@@ -266,7 +244,7 @@ class RegistrationRetryBulkTests(PostgresTestCase):
         row = db._new_job_row(email_source="outlook", email="legacy-rollback@example.test",
                               batch_id="legacy-rollback", data={"config_snapshot": {"registration_driver": "protocol_oss_2"}})
         row["status"] = "failed"
-        source_id = records.insert_row(records.JOBS, row)
+        source_id = other_records.create_registration_job( row)
         source = db.get_job(source_id)
         plan = bulk_retry.RetryAdmission(
             source=source, root=source, attempt=None, action="registration", email=source["email"],
@@ -276,17 +254,13 @@ class RegistrationRetryBulkTests(PostgresTestCase):
         with patch.object(bulk_retry, "_insert_facts", side_effect=RuntimeError("injected retry write failure")):
             with self.assertRaisesRegex(RuntimeError, "injected retry write failure"):
                 bulk_retry.admit([plan])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            for table in ("registration_attempts", "registration_runs", "operation_tasks", "operation_batches"):
-                cur.execute(f"SELECT count(*) FROM {postgres.qualified(table)}")
-                assert cur.fetchone()[0] == 0, table
+        for table, count in db_facts.legacy_retry_fact_counts().items():
+            assert count == 0, table
         assert db.get_job(source_id)["attempt_id"] is None
 
     def test_historical_attempt_with_only_root_job_id_keeps_run_sequence(self):
         root = self._root("root-id-only@example.test", "root-id-only")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {postgres.qualified('registration_attempts')}
-                SET source_root_job_id=NULL WHERE id=%s""", (root["attempt_id"],))
+        db_facts.historical_attempt_with_only_root_job_id_keeps_run_sequence_fixture(root)
         body = self._request([root["id"]])
         assert body["started_count"] == 1, body
         [item] = body["started"]
@@ -297,11 +271,7 @@ class RegistrationRetryBulkTests(PostgresTestCase):
 
     def test_historical_root_id_only_attempt_with_active_run_is_not_retried(self):
         root = self._root("root-id-active@example.test", "root-id-active")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {postgres.qualified('registration_attempts')}
-                SET source_root_job_id=NULL WHERE id=%s""", (root["attempt_id"],))
-            cur.execute(f"""UPDATE {postgres.qualified('registration_runs')}
-                SET status='running',completed_at=NULL WHERE attempt_id=%s""", (root["attempt_id"],))
+        db_facts.historical_root_id_only_attempt_with_active_run_is_not_retried_fixture(root)
         body = self._request([root["id"]])
         assert body["started_count"] == 0, body
         assert "Attempt" in body["skipped"][0]["reason"]

@@ -16,12 +16,13 @@ from tests.support_pg import PostgresTestCase
 from webui.routes import codex
 from webui.routes.codex_routes import exports
 from webui.runtime import WebUIContext
+from tests.storage_support import other_records
 
 
 class CodexBulkReadTests(PostgresTestCase):
     def setUp(self):
         self.names = ["codex-first.json", "codex-second.json"]
-        self.seed(records.CODEX_CREDENTIALS, [
+        other_records.seed_codex_credentials( [
             {"filename": name, "email": f"{index}@example.test",
              "content": {"email": f"{index}@example.test", "access_token": f"synthetic-{index}"},
              "exported_count": 0, "archived": index == 1}
@@ -46,7 +47,7 @@ class CodexBulkReadTests(PostgresTestCase):
         return response, queries
 
     def test_local_bulk_reads_once_and_preserves_order_duplicates_and_partial_errors(self):
-        records.insert_row(records.CODEX_CREDENTIALS, {
+        other_records.create_codex_credential( {
             "filename": "codex-corrupt.json", "content": ["invalid-json-shape"],
         })
         response, queries = self.request_reads("/api/codex/download-bulk", [

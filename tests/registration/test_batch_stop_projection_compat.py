@@ -7,6 +7,8 @@ from core.storage import records
 from core.storage.operations import common, projection, store
 from core.storage.registration import batch_stop
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import batch_stop_projection_compat_facts as db_facts
 
 
 class BatchStopProjectionCompatibilityTests(PostgresTestCase):
@@ -18,20 +20,15 @@ class BatchStopProjectionCompatibilityTests(PostgresTestCase):
     def _source(self, *, email, batch_id, **changes):
         row = db._new_job_row(email_source="outlook", email=email, batch_id=batch_id)
         row.update(status="running", **changes)
-        ident = records.insert_row(records.JOBS, row)
-        return records.get_row(records.JOBS, ident)
+        ident = other_records.create_registration_job( row)
+        return other_records.snapshot_registration_job( ident)
 
     def _snapshot(self, task_id):
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""SELECT batch_id,parent_task_id,root_task_id,attempt_id,account_id,
-                    email_snapshot,status,target_status,current_stage,last_run_id,next_actions,
-                    error_category,error_code,error_message,completed_at,data
-                FROM {store._table('operation_tasks')} WHERE id=%s""", (task_id,))
-            return dict(cur.fetchone())
+        return db_facts._snapshot_facts(task_id)
 
     def test_existing_task_without_source_run_gets_original_binding_updates(self):
         email = "stop-stale-task@example.test"
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = other_records.create_account( {
             "email": email, "access_token": "isolated-test-at", "codex_status": "failed",
         })
         source = self._source(email=email, batch_id="stale-binding", account_id=account_id,
@@ -62,11 +59,7 @@ class BatchStopProjectionCompatibilityTests(PostgresTestCase):
         root = self._source(email=f"stop-prior-{old_state}@example.test", batch_id=f"prior-{old_state}")
         projection.sync_registration_job(root["id"])
         task = store.find_task_by_source("registration_jobs", str(root["id"]), include_runs=True)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status=%s WHERE id=%s",
-                        (old_state, task["last_run_id"]))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status=%s WHERE id=%s",
-                        (old_state, task["id"]))
+        db_facts._same_root_last_run_fixture(old_state, task)
         records.patch_row(records.JOBS, root["id"], changes={"status": old_state})
         selected = self._source(
             email=root["email"], batch_id=f"prior-{old_state}", root_job_id=root["id"],

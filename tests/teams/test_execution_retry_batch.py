@@ -9,6 +9,8 @@ from core.teams import execution_common
 from core.storage import postgres, records
 from core.storage.operations import store as operations
 from tests.teams import test_execution as execution_support
+from tests.storage_support import other_records
+from tests.storage_support import execution_retry_batch_facts as db_facts
 
 
 class TeamBatchRetryTests(execution_support.PostgresTestCase):
@@ -41,7 +43,7 @@ class TeamBatchRetryTests(execution_support.PostgresTestCase):
             self.assertEqual("success", self.run_task("team_invite", invite["last_run_id"])["status"])
             self.ready(original["run_id"])
             self.assertEqual("success", self.run_task("team_join", original["run_id"])["status"])
-            self.seed(records.ACCOUNTS, [{"email": "friend@example.test", "password": "test-only-password"}])
+            other_records.seed_accounts( [{"email": "friend@example.test", "password": "test-only-password"}])
             retried = self.execution.retry_task(
                 operations.get_task(original["task_id"]), request_key="external-task-center-retry-0001",
             )
@@ -113,13 +115,7 @@ class TeamBatchRetryTests(execution_support.PostgresTestCase):
         new_items = self.store.list_join_items(team["id"], new_request_id)["items"]
         self.assertEqual(len(new_items), 1)
         self.assertEqual(original_item["account_id"], new_items[0]["account_id"])
-        with postgres.connect() as conn:
-            row = conn.execute(
-                f"SELECT email_snapshot,input_invitation_id "
-                f"FROM {postgres.qualified('team_join_request_items')} "
-                "WHERE request_id=%s AND ordinal=%s",
-                (int(new_request_id), new_items[0]["ordinal"]),
-            ).fetchone()
+        row = db_facts.parent_retry_creates_new_request_without_rewriting_old_items_facts(new_items, new_request_id)
         self.assertEqual("execution-1@example.test", row[0])
         self.assertEqual(original_item["invitation_id"], row[1])
         self.run_task("team_join_request", new_request["run_id"])

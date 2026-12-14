@@ -13,6 +13,7 @@ from core.storage.operations import store as operation
 from core.storage.operations import legacy_task_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import other_records
 
 
 class Sub2ApiManualUploadTests(PostgresTestCase):
@@ -24,7 +25,7 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
         operation.reset_ready()
         operation.init()
         task_gateway.init()
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": "manual-upload@example.test", "codex_status": "success",
             "created_at": "2026-11-05", "updated_at": "2026-11-05",
         })
@@ -134,7 +135,7 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
             (item["remote_account_id"], item["status"], item["dispatch_requested"])
             for item in sub2api_store.list_jobs(filename=self.filename)
         ])
-        reference = records.get_row(records.CODEX_CREDENTIALS, credential_id)
+        reference = other_records.snapshot_codex_credential( credential_id)
         self.assertEqual(2, reference["exported_count"])
         self.assertEqual(3, reference["sub2_uploaded_count"])
 
@@ -195,7 +196,7 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
             self.execute(result)
         upload.assert_not_called()
         self.assertEqual("sub2api_credential_missing", operation.get_run(result["run_id"])["result_summary"]["error_code"])
-        self.assertEqual(0, records.get_row(records.CODEX_CREDENTIALS, replacement["id"])["exported_count"])
+        self.assertEqual(0, other_records.snapshot_codex_credential( replacement["id"])["exported_count"])
 
     def test_remote_success_cannot_increment_new_generation_or_same_name_replacement(self):
         for replace_row in (False, True):

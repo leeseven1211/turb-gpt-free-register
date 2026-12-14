@@ -6,6 +6,8 @@ from core.storage.operations import store as operations
 from core.storage.teams import repository
 from core.teams import service
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import work_unit_transactions_facts as db_facts
 
 
 class TeamWorkUnitTransactionTests(PostgresTestCase):
@@ -13,15 +15,11 @@ class TeamWorkUnitTransactionTests(PostgresTestCase):
         operations.reset_ready()
         operations.init()
         repository.init()
-        self.account = self.seed(records.ACCOUNTS, [{"email": "scope-manager@example.test"}])[0]
+        self.account = other_records.seed_accounts( [{"email": "scope-manager@example.test"}])[0]
         self.payload = {"manager_account_id": str(self.account)}
 
     def counts(self):
-        names = ('team_binding_probes', 'operation_tasks', 'operation_runs',
-                 'team_outbox', 'team_request_receipts')
-        with postgres.connect() as connection:
-            return [connection.execute(f'SELECT count(*) FROM {postgres.qualified(name)}').fetchone()[0]
-                    for name in names]
+        return db_facts.counts_facts()
 
     def test_failed_request_receipt_rolls_back_probe_task_run_and_outbox(self):
         with patch.object(repository, 'save_request_receipt', side_effect=RuntimeError('合成回执失败')):

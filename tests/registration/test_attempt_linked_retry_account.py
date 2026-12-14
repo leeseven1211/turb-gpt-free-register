@@ -5,11 +5,12 @@ from core import db
 from core.registration import service
 from core.storage import records, registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class AttemptLinkedRetryAccountTests(PostgresTestCase):
     def job(self, *, email="linked@example.test", batch="linked-batch", **fields):
-        return records.insert_row(records.JOBS, {
+        return other_records.create_registration_job( {
             "email": email, "email_source": "email_butler", "batch_id": batch,
             "status": "failed", "job_type": "registration", "created_at": "2026-11-06T00:00:00+00:00",
             "updated_at": "2026-11-06T00:00:00+00:00", **fields,
@@ -21,7 +22,7 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
             "linked@example.test", root_job_id=root_id, email_source="email_butler", driver="protocol_oss_2",
         )
         attempt_id = int(attempt["id"])
-        records.patch_row(records.JOBS, root_id, {"attempt_id": attempt_id})
+        other_records.update_registration_job( root_id, {"attempt_id": attempt_id})
         run = registration.start_run(attempt_id, job_id=root_id, initial_status="running", execution_id="fixture-execution")
         saved = registration.save_password_checkpoint(
             attempt_id, email="linked@example.test", password="fixture-original", state="confirmed",
@@ -56,7 +57,7 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
 
     def test_wrong_email_or_explicit_account_conflict_cannot_fall_back(self):
         root_id, child_id, _attempt_id, _account_id = self.linked_placeholder()
-        other_account = records.insert_row(records.ACCOUNTS, {"email": "other@example.test", "access_token": "fixture-at"})
+        other_account = other_records.create_account( {"email": "other@example.test", "access_token": "fixture-at"})
         original = db.get_job(child_id)
         for changed in (
             {"email": "other@example.test"},
@@ -70,13 +71,13 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
 
     def test_wrong_account_email_is_rejected_even_for_matching_ids(self):
         root_id, child_id, _attempt_id, account_id = self.linked_placeholder()
-        records.patch_row(records.ACCOUNTS, account_id, {"email": "changed@example.test"})
+        other_records.update_account( account_id, {"email": "changed@example.test"})
         child = db.get_job(child_id)
         self.assertIsNone(service._account_for_job(child))
         self.assertNotIn(child_id, db.get_accounts_for_jobs([db.get_job(root_id), child]))
 
     def test_independent_jobs_with_same_batch_email_still_cannot_claim_account(self):
-        records.insert_row(records.ACCOUNTS, {"email": "linked@example.test", "access_token": "fixture-at"})
+        other_records.create_account( {"email": "linked@example.test", "access_token": "fixture-at"})
         first, second = self.job(), self.job()
         jobs = [db.get_job(first), db.get_job(second)]
         self.assertTrue(all(service._account_for_job(job) is None for job in jobs))
@@ -85,7 +86,7 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
     def test_missing_explicit_account_does_not_take_another_email_match(self):
         _root_id, child_id, _attempt_id, account_id = self.linked_placeholder()
         records.delete_rows_where_returning(records.ACCOUNTS, where="id=%s", params=(account_id,))
-        records.insert_row(records.ACCOUNTS, {"email": "linked@example.test", "access_token": "fixture-other-at"})
+        other_records.create_account( {"email": "linked@example.test", "access_token": "fixture-other-at"})
         child = db.get_job(child_id)
         self.assertIsNone(service._account_for_job(child))
         self.assertEqual({}, db.get_accounts_for_jobs([child]))
@@ -95,8 +96,8 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
         attempt = registration.create_attempt(
             "linked@example.test", root_job_id=root_id, email_source="email_butler", driver="protocol_oss_2",
         )
-        records.patch_row(records.JOBS, root_id, {"attempt_id": int(attempt["id"])})
-        records.insert_row(records.ACCOUNTS, {"email": "linked@example.test", "access_token": "fixture-other-at"})
+        other_records.update_registration_job( root_id, {"attempt_id": int(attempt["id"])})
+        other_records.create_account( {"email": "linked@example.test", "access_token": "fixture-other-at"})
         root = db.get_job(root_id)
         self.assertIsNone(service._account_for_job(root))
         self.assertEqual({}, db.get_accounts_for_jobs([root]))
@@ -144,7 +145,7 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
         ]
         jobs_list = []
         for idx, (email, status, acc_fields) in enumerate(cases):
-            acc_id = records.insert_row(records.ACCOUNTS, {"email": email, **acc_fields})
+            acc_id = other_records.create_account( {"email": email, **acc_fields})
             jid = self.job(email=email, status=status, account_id=acc_id, batch=f"eq-{idx}")
             jobs_list.append(db.get_job(jid))
 

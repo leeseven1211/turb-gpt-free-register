@@ -15,6 +15,8 @@ from core.operations import task_gateway
 from core.storage import c2a as repairs, postgres, records
 from core.storage.operations import common, runtime, schema
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
+from tests.storage_support import c2a_monitor_submission_facts as db_facts
 
 
 class C2AMonitorSubmissionTests(PostgresTestCase):
@@ -31,7 +33,7 @@ class C2AMonitorSubmissionTests(PostgresTestCase):
         values = []
         for number in range(size):
             account = {"email": f"monitor-{number}@example.test", "access_token": f"synthetic-secret-{number}"}
-            account["id"] = records.insert_row(records.ACCOUNTS, account)
+            account["id"] = other_records.create_account( account)
             target = {"state": "pending", "key": None, "next_attempt_at": 0}
             remote_id = f"remote-{number}"
             row = {"account_id": account["id"], "email": account["email"], "stage": "sync_wait",
@@ -44,9 +46,7 @@ class C2AMonitorSubmissionTests(PostgresTestCase):
         return {"reasons": Counter(), "diagnostics": [], "child_tasks": [], "sync_queued": 0}
 
     def tasks(self):
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {common._table('operation_tasks')} ORDER BY id")
-            return [dict(row) for row in cur.fetchall()]
+        return db_facts.tasks_facts()
 
     def test_monitor_persists_many_uploads_in_one_admission_transaction(self):
         submissions = self.submissions(24)

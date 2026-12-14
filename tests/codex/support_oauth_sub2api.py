@@ -13,6 +13,7 @@ from core.storage import codex as codex_store, records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
+from tests.storage_support import other_records
 
 
 class OAuthSub2ApiCase(PostgresTestCase):
@@ -33,7 +34,7 @@ class OAuthSub2ApiCase(PostgresTestCase):
         operation.init()
         install_native_settlement_fixture(self)
         self.email = "oauth-sub2api@example.test"
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": self.email, "account_status": "active",
         })
         self.filename = "codex-oauth-sub2api@example.test-free.json"

@@ -4,6 +4,7 @@ from core.storage import postgres, records, sub2api as store
 from core.storage import sub2api_monitor as monitor_store
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class Sub2ApiPassiveReplacementTests(PostgresTestCase):
@@ -15,11 +16,11 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
             "email": self.email, "account_id": "fixture-openai",
             "access_token": "fixture-access", "refresh_token": "fixture-refresh",
         }
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = other_records.create_account( {
             "email": self.email,
             "extra_json": {"sub2api_account_id": 318, "sub2api_backend_identity": self.backend, "note": 4},
         })
-        self.credential_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        self.credential_id = other_records.create_codex_credential( {
             "email": self.email, "filename": self.filename, "content": self.content,
             "sub2_uploaded_count": 2, "sub2api_account_id": 318, "sub2api_backend_identity": self.backend,
         })
@@ -68,9 +69,9 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         self.assertFalse(jobs[320]["dispatch_requested"])
         self.assertEqual([320], [row["remote_account_id"] for row in store.list_association_targets(self.backend)])
 
-        row = records.get_row(records.CODEX_CREDENTIALS, self.credential_id)
+        row = other_records.snapshot_codex_credential( self.credential_id)
         self.assertEqual((320, 2, self.content), (row["sub2api_account_id"], row["sub2_uploaded_count"], row["content"]))
-        extra = records.get_row(records.ACCOUNTS, self.account_id)["extra_json"]
+        extra = other_records.snapshot_account( self.account_id)["extra_json"]
         self.assertEqual({"sub2api_account_id": 320, "sub2api_backend_identity": self.backend, "note": 4}, extra)
         state = store.get_repair(self.backend, self.account_id)
         self.assertEqual(("idle", [320], {"318": 320}), (state["stage"], state["remote_account_ids"], state["superseded_targets"]))
@@ -98,7 +99,7 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         self.assertEqual([320], [row["remote_account_id"] for row in store.list_association_targets(self.backend)])
 
         new_content = {**self.content, "access_token": "new-generation"}
-        records.patch_row(records.CODEX_CREDENTIALS, self.credential_id, {"content": new_content})
+        other_records.update_codex_credential( self.credential_id, {"content": new_content})
         updated_generation = store.credential_generation(new_content)
         self.assertEqual("cancelled", self._queue(320, generation=updated_generation)["status"])
         with records.transaction() as conn:
@@ -145,7 +146,7 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         self.assertFalse(self._reconcile())
         self.assertEqual([318], list(self._jobs()))
         self.assertEqual(before, store.get_repair(self.backend, self.account_id))
-        self.assertEqual(318, records.get_row(records.CODEX_CREDENTIALS, self.credential_id)["sub2api_account_id"])
+        self.assertEqual(318, other_records.snapshot_codex_credential( self.credential_id)["sub2api_account_id"])
 
     def test_locked_old_job_defers_entire_migration(self):
         old = self._queue(318)
@@ -158,23 +159,23 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
 
         self.assertEqual([318], list(self._jobs()))
         self.assertEqual(before, store.get_repair(self.backend, self.account_id))
-        self.assertEqual(318, records.get_row(records.CODEX_CREDENTIALS, self.credential_id)["sub2api_account_id"])
+        self.assertEqual(318, other_records.snapshot_codex_credential( self.credential_id)["sub2api_account_id"])
 
     def test_other_targets_and_backend_keep_existing_jobs(self):
         self._set_job(self._queue(318), status="success")
         self._queue(319)
         self._queue(318, backend="other-backend")
         self._repair(remote_account_ids=[318, 319], stage="sync_wait")
-        records.patch_row(records.ACCOUNTS, self.account_id, {
+        other_records.update_account( self.account_id, {
             "extra_json": {"sub2api_account_id": 318, "sub2api_backend_identity": "other-backend"},
         })
-        records.patch_row(records.CODEX_CREDENTIALS, self.credential_id, {"sub2api_backend_identity": "other-backend"})
+        other_records.update_codex_credential( self.credential_id, {"sub2api_backend_identity": "other-backend"})
 
         self.assertTrue(self._reconcile())
         self.assertEqual("pending", self._jobs()[319]["status"])
         self.assertEqual("pending", self._jobs("other-backend")[318]["status"])
-        self.assertEqual(318, records.get_row(records.CODEX_CREDENTIALS, self.credential_id)["sub2api_account_id"])
-        self.assertEqual(318, records.get_row(records.ACCOUNTS, self.account_id)["extra_json"]["sub2api_account_id"])
+        self.assertEqual(318, other_records.snapshot_codex_credential( self.credential_id)["sub2api_account_id"])
+        self.assertEqual(318, other_records.snapshot_account( self.account_id)["extra_json"]["sub2api_account_id"])
         state = store.get_repair(self.backend, self.account_id)
         self.assertEqual(("sync_wait", [320, 319]), (state["stage"], state["remote_account_ids"]))
 
@@ -197,11 +198,11 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         records.patch_row(records.CODEX_CREDENTIALS, self.credential_id, {},
                           remove_data_keys=("sub2api_backend_identity",))
         extra = {"sub2api_account_id": 318, "note": 4}
-        records.patch_row(records.ACCOUNTS, self.account_id, {"extra_json": extra})
+        other_records.update_account( self.account_id, {"extra_json": extra})
 
         self.assertTrue(self._reconcile())
-        self.assertEqual(318, records.get_row(records.CODEX_CREDENTIALS, self.credential_id)["sub2api_account_id"])
-        self.assertEqual(extra, records.get_row(records.ACCOUNTS, self.account_id)["extra_json"])
+        self.assertEqual(318, other_records.snapshot_codex_credential( self.credential_id)["sub2api_account_id"])
+        self.assertEqual(extra, other_records.snapshot_account( self.account_id)["extra_json"])
         self.assertEqual([318], store.get_repair("other-backend", self.account_id)["remote_account_ids"])
 
     def test_confirmed_target_reuses_terminal_job_from_older_generation(self):
@@ -215,11 +216,11 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         self.assertEqual((new["id"], "success", self.generation, False), (
             job["id"], job["status"], job["generation"], job["dispatch_requested"],
         ))
-        self.assertEqual(2, records.get_row(records.CODEX_CREDENTIALS, self.credential_id)["sub2_uploaded_count"])
+        self.assertEqual(2, other_records.snapshot_codex_credential( self.credential_id)["sub2_uploaded_count"])
 
     def test_stale_generation_keeps_old_association(self):
         self._set_job(self._queue(318), status="success")
-        records.patch_row(records.CODEX_CREDENTIALS, self.credential_id, {
+        other_records.update_codex_credential( self.credential_id, {
             "content": {**self.content, "access_token": "new-generation"},
         })
 

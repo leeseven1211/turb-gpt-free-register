@@ -9,6 +9,7 @@ from core.registration import service as service
 from core.auth.browser.browser_submission import unresolved_submission_ids
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class PrivatePasswordResumeFlowTests(PostgresTestCase):
@@ -24,7 +25,7 @@ class PrivatePasswordResumeFlowTests(PostgresTestCase):
     def test_two_unknown_resumes_reuse_private_password_and_can_persist_core(self):
         address = "automatic-resume@example.test"
         password = "OriginalSavedPassword123!"
-        root_id = record_store.insert_row(record_store.JOBS, {
+        root_id = other_records.create_registration_job( {
             "job_uuid": "automatic-resume-root", "email": address,
             "email_source": "icloud_hide", "status": "running", "job_type": "registration",
             "batch_id": "automatic-resume-batch", "batch_index": 1, "batch_size": 1,

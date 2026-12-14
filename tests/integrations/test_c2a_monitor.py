@@ -8,6 +8,7 @@ from core.storage import postgres
 from core.storage.operations import bulk, runtime
 from tests.support_pg import PostgresTestCase
 from tests.integrations.c2a_monitor_fixture import C2AMonitorFixture, remote
+from tests.storage_support import c2a_monitor_facts as db_facts
 
 
 class C2AMonitorTests(C2AMonitorFixture, PostgresTestCase):
@@ -33,9 +34,7 @@ class C2AMonitorTests(C2AMonitorFixture, PostgresTestCase):
         intent = self.store.list_repairs(self.backend)[0]
         old_id = bulk.find_selection_request(f"{intent['refresh_key']}:selection")["id"]
         bulk.freeze_selection(old_id)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres.qualified('operation_selections')} "
-                        "SET expires_at=now()-interval '1 second' WHERE id=%s", (old_id,))
+        db_facts._assert_scan_recovers_expired_refresh_selection_fixture(old_id)
         if cleaned:
             self.assertEqual(bulk.expire_selections(), 1)
 

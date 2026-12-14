@@ -14,6 +14,7 @@ from core.storage import records as record_store
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
 from tests.support_legacy_derivation import seed_legacy_inventory
+from tests.storage_support import other_records
 
 
 class ButlerInboxProfileTests(PostgresTestCase):
@@ -34,7 +35,7 @@ class ButlerInboxProfileTests(PostgresTestCase):
             EMAIL_BUTLER_API_BASE="https://first.example.test/v1", EMAIL_BUTLER_API_KEY="first-test-key")
         self.config.start()
         self.addCleanup(self.config.stop)
-        self.parent = record_store.insert_row(record_store.ICLOUD_HIDE_POOL, {
+        self.parent = other_records.create_icloud_mailbox( {
             "email": "alias@icloud.com", "status": "used", "account_id": "apple-test",
             "remote_active": True, "forward_to_email": "relay@example.test"})
 

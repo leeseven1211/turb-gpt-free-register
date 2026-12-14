@@ -6,6 +6,7 @@ from core.storage.email import local_imports
 from core.email.email_butler import service_facts
 from tests.support_pg import PostgresTestCase
 from tests.email.test_email_collection_reads import CursorCounter
+from tests.storage_support import other_records
 
 
 class EmailCollectionImportsTests(PostgresTestCase):
@@ -16,8 +17,8 @@ class EmailCollectionImportsTests(PostgresTestCase):
         self.addCleanup(self.consumer.stop)
 
     def test_generic_import_uses_bounded_sql_and_keeps_cross_source_history(self):
-        store.insert_row(store.OUTLOOK_POOL, {'email': 'duplicate@example.test', 'status': 'tombstone'})
-        store.insert_row(store.EMAIL_SERVICE_SYNC, {'event_key': 'old-import', 'kind': 'import',
+        other_records.create_outlook_mailbox( {'email': 'duplicate@example.test', 'status': 'tombstone'})
+        other_records.create_email_service_sync( {'event_key': 'old-import', 'kind': 'import',
             'source': 'generic_api', 'address_norm': 'historical@example.test', 'pool_id': 99,
             'state': 'local_only', 'attempts': 0})
         records = [{'email': f'fresh{number}@example.test', 'code_url': 'fixture-url'} for number in range(20)]
@@ -35,7 +36,7 @@ class EmailCollectionImportsTests(PostgresTestCase):
         self.assertEqual((row['status'], row['service_sync_state'], row['service_fact_permanent']), ('available', 'local_only', True))
 
     def test_registered_import_is_collective_and_inherits_invalid_fact(self):
-        store.insert_row(store.GENERIC_API_POOL, {'email': 'existing@example.test', 'status': 'used',
+        other_records.create_generic_api_mailbox( {'email': 'existing@example.test', 'status': 'used',
             'email_invalid': True, 'email_invalid_reason': '测试失效', 'email_invalid_source': 'manual'})
         records = [{'email': 'existing@example.test', 'code_url': 'fixed', 'access_token': 'fixture-at'}]
         records += [{'email': f'reg{number}@example.test', 'code_url': 'fixed'} for number in range(12)]
@@ -54,8 +55,8 @@ class EmailCollectionImportsTests(PostgresTestCase):
     def test_enqueue_import_many_is_idempotent_and_transactional(self):
         rows = []
         for number in range(4):
-            row_id = store.insert_row(store.OUTLOOK_POOL, {'email': f'event{number}@example.test', 'status': 'available'})
-            rows.append(store.get_row(store.OUTLOOK_POOL, row_id))
+            row_id = other_records.create_outlook_mailbox( {'email': f'event{number}@example.test', 'status': 'available'})
+            rows.append(other_records.snapshot_outlook_mailbox( row_id))
         with self.assertRaisesRegex(RuntimeError, '回滚'):
             with store.transaction() as conn:
                 service_facts.enqueue_import_many('outlook', rows, conn=conn)

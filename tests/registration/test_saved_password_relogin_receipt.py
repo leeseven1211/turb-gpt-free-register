@@ -8,6 +8,7 @@ from core.auth.browser.browser_submission import BrowserSubmissionReceipt, compl
 from core.storage import registration, postgres as postgres_store
 from tests.support_pg import PostgresTestCase
 from tests.registration.test_registration_password_flow import _saved_password_refresh_flow
+from tests.storage_support import saved_password_relogin_receipt_facts as db_facts
 
 
 class SavedPasswordReloginReceiptTests(PostgresTestCase):
@@ -90,9 +91,7 @@ class SavedPasswordReloginReceiptTests(PostgresTestCase):
                            {"endpoint_kind": "otp_submit"}, {"http_method": "GET"},
                            {"run_id": context["run_id"] + 1}):
                 with self.subTest(identifier=identifier, change=change):
-                    with postgres_store.connect() as conn, conn.cursor() as cur:
-                        cur.execute(f"UPDATE {postgres_store.qualified('registration_attempts')} SET private_context=jsonb_set(private_context, '{{submission_facts}}', %s::jsonb) WHERE id=%s",
-                                    (json.dumps([{**fact, **change} if fact['submission_id'] == identifier else fact for fact in original_facts]), context['attempt_id']))
+                    db_facts.non_login_or_cross_run_fact_cannot_be_superseded_fixture(change, context, identifier, original_facts)
                     with self.assertRaises(ValueError):
                         self.resolve(context, old, new)
                     if "run_id" not in change or identifier == new.submission_id:
@@ -104,9 +103,7 @@ class SavedPasswordReloginReceiptTests(PostgresTestCase):
         _, old, new = self.pair(context)
         for action, status in (("registration", "running"), ("registration_resume", "failed")):
             with self.subTest(action=action, status=status):
-                with postgres_store.connect() as conn, conn.cursor() as cur:
-                    cur.execute(f"UPDATE {postgres_store.qualified('registration_runs')} SET action_type=%s, status=%s WHERE id=%s",
-                                (action, status, context['run_id']))
+                db_facts.non_resume_and_finished_run_cannot_resolve_login_fixture(action, context, status)
                 with self.assertRaises(ValueError):
                     self.resolve(context, old, new)
         self.assertIn(old.submission_id, unresolved_submission_ids(self.facts(context)))

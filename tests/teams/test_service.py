@@ -1,5 +1,6 @@
 """Team 服务的持久受理、预检及窄响应。"""
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import other_records
 
 
 class TeamServiceTests(PostgresTestCase):
@@ -8,7 +9,7 @@ class TeamServiceTests(PostgresTestCase):
         from core.storage import records
         repository.init()
         self.repository = repository
-        self.account_id = self.seed(records.ACCOUNTS, [{
+        self.account_id = other_records.seed_accounts( [{
             "email": "manager@example.test", "password": "test-only-password",
             "access_token": "test-only-token", "archived": True,
         }])[0]
@@ -66,7 +67,7 @@ class TeamServiceTests(PostgresTestCase):
             {"enabled": False, "reason_code": "team_limit_required"},
             service.get_team(team["id"])["actions"]["join"],
         )
-        member_id = self.seed(records.ACCOUNTS, [{
+        member_id = other_records.seed_accounts( [{
             "email": "member@example.test", "password": "test-only-password",
         }])[0]
         payload = {"account_ids": [str(member_id), str(member_id)]}
@@ -86,7 +87,7 @@ class TeamServiceTests(PostgresTestCase):
         team = self.bind()["team"]
         service.update_team(team["id"], {"expected_revision": team["revision"],
                                         "planned_member_limit": 4}, "team-patch-key-0001")
-        member_id = self.seed(records.ACCOUNTS, [{
+        member_id = other_records.seed_accounts( [{
             "email": "member@example.test", "password": "test-only-password",
         }])[0]
         result = service.submit_join(team["id"], {
@@ -110,7 +111,7 @@ class TeamServiceTests(PostgresTestCase):
         team = self.bind()["team"]
         service.update_team(team["id"], {"expected_revision": team["revision"],
                                         "planned_member_limit": 4}, "team-patch-key-http")
-        member_id = self.seed(records.ACCOUNTS, [{
+        member_id = other_records.seed_accounts( [{
             "email": "http-member@example.test", "password": "test-only-password",
         }])[0]
         app = Flask(__name__)
