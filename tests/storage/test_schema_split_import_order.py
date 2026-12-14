@@ -8,7 +8,7 @@ import pytest
 
 @pytest.mark.parametrize("module", [
     "postgres_connections", "postgres_guards", "legacy_snapshots",
-    "legacy_job_projection", "legacy_domain_exports",
+    "legacy_job_projection", "legacy_domain_exports", "accounts.manual_import_materials",
 ])
 def test_storage_helper_can_be_imported_first(module):
     result = subprocess.run(
@@ -17,7 +17,7 @@ def test_storage_helper_can_be_imported_first(module):
             "__import__('sys').argv[1]); from core import db; "
             "from core.storage import db_legacy; assert db is db_legacy"
         ), module],
-        env={**os.environ, "TURB_DISABLE_DOTENV": "1"},
+        env={**os.environ, "PYTHON_DOTENV_DISABLED": "1"},
         capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stderr
