@@ -4,13 +4,10 @@ from __future__ import annotations
 import logging
 
 from core import db
+from core.storage.operations.retry_work import retry_work, legacy_refresh_scope
 from core.codex import token_refresh_service as refresh
 from core.operations import task_gateway
-from core.storage import records
-from core.storage.codex import bulk_submission as codex_storage
 from core.storage.codex.repository import codex_public_row, validate_codex_filename
-from core.storage.operations import schema, task_center_legacy_refresh
-from core.storage.operations.bulk_submission import create_specs
 
 _TRIGGER = "manual_task_center_retry"
 _CHUNK_SIZE = 500
@@ -46,25 +43,28 @@ def _busy(filename: str, email: str, active: dict) -> dict:
 
 
 def _mark_deactivated(conn, accounts: dict[int, dict]) -> None:
+    conn = retry_work(conn)
     if not accounts:
         return
     now = refresh._iso_utc(refresh._utc_now())
     rows = [{"email": str(row.get("email") or "").strip().lower(),
              "reason": str(row.get("account_status_reason") or "account_deactivated").strip()[:500]}
             for row in accounts.values() if str(row.get("email") or "").strip()]
-    task_center_legacy_refresh.mark_credentials_deactivated(conn, rows, now)
+    conn.mark_credentials_deactivated(rows, now)
 
 
 def _project_queued(conn, rows: list[dict]) -> None:
+    conn = retry_work(conn)
     values = [{"account_id": row["account_id"], "run_id": row["run_id"]}
               for row in rows if not row.get("reused")]
     if not values:
         return
-    task_center_legacy_refresh.project_queued(conn, values)
+    conn.project_refresh_queued(values)
 
 
 def resolve_account_ids(conn, tasks: dict[int, dict]) -> set[int]:
     """只解析候选实际账号，不锁行；统一入口随后按全序锁完整账号集合。"""
+    conn = retry_work(conn)
     filenames = []
     for task in tasks.values():
         name = _filename(task)
@@ -76,15 +76,16 @@ def resolve_account_ids(conn, tasks: dict[int, dict]) -> set[int]:
     names = list(dict.fromkeys(filenames))
     resolved = set()
     for offset in range(0, len(names), _CHUNK_SIZE):
-        credentials = codex_storage.credentials(conn, filenames=names[offset:offset + _CHUNK_SIZE])
+        credentials = conn.credentials(filenames=names[offset:offset + _CHUNK_SIZE])
         emails = sorted({email for row in credentials
                          if (email := str(codex_public_row(row).get("email") or "").strip().lower())})
-        resolved.update(int(row["id"]) for row in codex_storage.accounts(conn, emails=emails, for_update=False))
+        resolved.update(int(row["id"]) for row in conn.credential_accounts(emails=emails, for_update=False))
     return resolved
 
 
 def _prepare_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snapshot,
                    locked_account_ids: set[int] | None) -> dict:
+    conn = retry_work(conn)
     output, valid = {}, {}
     for task_id, task in tasks.items():
         account = accounts.get(int(task.get("account_id") or 0))
@@ -102,19 +103,17 @@ def _prepare_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snap
                 valid[task_id] = name
     if not valid:
         return {"specs": {}, "replies": output, "resolved": {}, "deactivated": {}}
-    credentials = {row["filename"]: row for row in codex_storage.credentials(
-        conn, filenames=list(dict.fromkeys(valid.values())))}
+    credentials = {row["filename"]: row for row in conn.credentials(filenames=list(dict.fromkeys(valid.values())))}
     # 原入口按凭证邮箱定位本地账号；凭证的 provider account_id 不是本地账号 ID。
     credential_emails = sorted({email for row in credentials.values()
         if (email := str(codex_public_row(row).get("email") or "").strip().lower())})
-    selected = codex_storage.accounts(conn, emails=credential_emails, for_update=locked_account_ids is None)
+    selected = conn.credential_accounts(emails=credential_emails, for_update=locked_account_ids is None)
     if locked_account_ids is not None:
         unlocked = {int(row["id"]) for row in selected} - locked_account_ids
         if unlocked:
             raise ResolvedAccountsChanged(unlocked)
     by_email = {str(row.get("email") or "").strip().lower(): row for row in selected}
-    active = task_center_legacy_refresh.active_runs(
-        conn, [int(row["id"]) for row in selected], refresh.RESOURCE_FAMILY, _ACTIVE)
+    active = conn.active_refresh_runs([int(row["id"]) for row in selected], refresh.RESOURCE_FAMILY, _ACTIVE)
     specs, resolved, deactivated = {}, {}, {}
     captured = task_gateway.normalize_config_snapshot(snapshot, allowlist=refresh._CONFIG_ALLOWLIST)
     for task_id, name in valid.items():
@@ -165,6 +164,7 @@ def _prepare_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snap
 def prepare_legacy(conn, tasks: dict[int, dict], accounts: dict[int, dict], snapshot=None,
                    *, locked_account_ids: set[int] | None = None) -> dict:
     """同连接预检，不创建或去重候选；调用方按原选择顺序统一仲裁资源族。"""
+    conn = retry_work(conn)
     prepared = {"specs": {}, "replies": {}, "resolved": {}}
     if not tasks:
         return prepared
@@ -183,8 +183,7 @@ def prepare_legacy(conn, tasks: dict[int, dict], accounts: dict[int, dict], snap
     marked = list(deactivated.items())
     for offset in range(0, len(marked), _CHUNK_SIZE):
         try:
-            with conn.transaction():
-                _mark_deactivated(conn, dict(marked[offset:offset + _CHUNK_SIZE]))
+            _mark_deactivated(conn, dict(marked[offset:offset + _CHUNK_SIZE]))
         except Exception:
             logger.exception("批量同步停用账号到 Codex OAuth 凭据失败")
     return prepared
@@ -192,6 +191,7 @@ def prepare_legacy(conn, tasks: dict[int, dict], accounts: dict[int, dict], snap
 
 def project_prepared(conn, selected_specs: list[dict], created: list[dict]) -> None:
     """只投影本叶已受理的新 Run，与调用方的集合落库共用事务。"""
+    conn = retry_work(conn)
     rows = [{**receipt, "account_id": spec["account_id"]}
             for spec, receipt in zip(selected_specs, created, strict=True)
             if receipt.get("accepted") and not receipt.get("busy")]
@@ -214,6 +214,7 @@ def format_prepared(prepared: dict, created_by_task: dict[int, dict]) -> dict[in
 
 
 def _submit_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snapshot) -> tuple[dict, bool]:
+    conn = retry_work(conn)
     prepared = prepare_legacy(conn, tasks, accounts, snapshot)
     selected, pending, duplicates = {}, {}, {}
     for task_id, spec in prepared["specs"].items():
@@ -223,7 +224,7 @@ def _submit_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snaps
         else:
             pending[family] = task_id
             selected[task_id] = spec
-    created = create_specs(list(selected.values()), conn=conn)
+    created = conn.create_specs(list(selected.values()))
     project_prepared(conn, list(selected.values()), created)
     created_by_task = dict(zip(selected, created, strict=True))
     for task_id, winner in duplicates.items():
@@ -236,13 +237,11 @@ def submit_legacy(tasks: dict[int, dict], accounts: dict[int, dict]) -> dict[int
     """保持旧任务人工重试未知结果的许可；外部 grant 仍由已装配的 Worker 执行。"""
     if not tasks:
         return {}
-    records.init()
-    schema.init_operation_schema()
     output, created = {}, False
     try:
         snapshot = refresh._snapshot_for_submission()
         rows = list(tasks.items())
-        with records.transaction() as conn:
+        with legacy_refresh_scope() as conn:
             for offset in range(0, len(rows), _CHUNK_SIZE):
                 chunk, fresh = _submit_chunk(conn, dict(rows[offset:offset + _CHUNK_SIZE]), accounts, snapshot)
                 output.update(chunk)

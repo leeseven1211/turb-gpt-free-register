@@ -4,13 +4,9 @@ from __future__ import annotations
 import uuid
 
 from core import db
+from core.storage.operations.retry_work import retry_work
 from core.accounts import bulk_submission as account_submission
 from core.operations import run_log, task_gateway
-from core.storage import records
-from core.storage.email.bulk_mutations import _patch_many
-from core.storage.operations import bulk_submission
-from core.storage.operations import task_center_legacy_retry as legacy_storage
-from core.storage.registration import operation_sources
 
 _OPERATIONS = {
     "live_check": "live", "token_refresh": "token", "plan_check": "plan",
@@ -51,7 +47,8 @@ def select_retries(tasks, *, excluded=()):
 
 
 def read_sources(conn, selected):
-    return legacy_storage.read_sources(conn, selected)
+    conn = retry_work(conn)
+    return conn.read_sources(selected)
 
 
 def classify_sources(sources, accounts):
@@ -89,25 +86,26 @@ def _stage_busy(stage):
 
 def create_specs_many(conn, specifications):
     """大集合每条写入语句最多 500 项，所有分块仍属于调用方同一事务。"""
+    conn = retry_work(conn)
     rows, created = list(specifications), []
     for offset in range(0, len(rows), _CHUNK_SIZE):
-        created.extend(bulk_submission.create_specs(rows[offset:offset + _CHUNK_SIZE], conn=conn))
+        created.extend(conn.create_specs(rows[offset:offset + _CHUNK_SIZE]))
     return created
 
 
 def prepare_regular(conn, tasks, accounts, logger):
     """完成原 submit 资格检查；阶段被拒绝项不能预占资源族。"""
+    conn = retry_work(conn)
     output, specs, captures = {}, {}, {}
     if not tasks:
         return {"specs": specs, "replies": output}
     account_ids = sorted({int(row["account_id"]) for row in tasks.values()})
-    active = legacy_storage.active_runs_by_resource(conn, account_ids)
+    active = conn.active_runs_by_resource(account_ids)
     complete = {int(row["account_id"]) for row in tasks.values() if row["task_type"] == "account_completion"}
     registration_ids, registration_emails = set(), set()
     if complete:
         emails = [str(accounts[number].get("email") or "").strip().lower() for number in complete if number in accounts]
-        registration_ids, registration_emails = operation_sources.active_completion_registration(
-            conn, sorted(complete), emails)
+        registration_ids, registration_emails = conn.active_completion_registration(sorted(complete), emails)
     for task_id, task in tasks.items():
         account = accounts.get(int(task["account_id"]))
         if not account:
@@ -138,7 +136,7 @@ def prepare_regular(conn, tasks, accounts, logger):
         candidates = [spec["account_id"] for spec in specs.values() if _stage(spec) == stage]
         if not candidates:
             continue
-        allowed = legacy_storage.available_stage_accounts(conn, stage, candidates)
+        allowed = conn.available_stage_accounts(stage, candidates)
         for task_id, spec in list(specs.items()):
             if _stage(spec) == stage and spec["account_id"] not in allowed:
                 output[task_id] = _stage_busy(stage)
@@ -148,6 +146,7 @@ def prepare_regular(conn, tasks, accounts, logger):
 
 def commit_regular(conn, selected, accounts):
     """仅为统一仲裁选中的赢家集合写入阶段和 Task/Run。"""
+    conn = retry_work(conn)
     output, eligible = {}, {}
     for stage in ("plan_check", "live_check", None):
         candidates = {task_id: spec for task_id, spec in selected.items() if _stage(spec) == stage}
@@ -155,7 +154,7 @@ def commit_regular(conn, selected, accounts):
             continue
         allowed = {spec["account_id"] for spec in candidates.values()}
         if stage is not None:
-            allowed = legacy_storage.queue_stage(conn, stage, candidates.values())
+            allowed = conn.queue_stage(stage, candidates.values())
         for task_id, spec in candidates.items():
             if spec["account_id"] in allowed:
                 eligible[task_id] = spec
@@ -174,8 +173,8 @@ def commit_regular(conn, selected, accounts):
                 "codex_active_run_id": item["run_id"], "codex_status": status}
     patches = list(changes.items())
     for offset in range(0, len(patches), _CHUNK_SIZE):
-        _patch_many(conn, records.ACCOUNTS, dict(patches[offset:offset + _CHUNK_SIZE]))
-    logs = legacy_storage.run_log_paths(conn, [row["run_id"] for row in created]) if created else []
+        conn.project_codex_accounts(dict(patches[offset:offset + _CHUNK_SIZE]))
+    logs = conn.run_log_paths([row["run_id"] for row in created]) if created else []
     return output, logs
 
 

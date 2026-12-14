@@ -1,12 +1,12 @@
 """任务中心直接重试统一预检，按用户选择顺序集合受理账号资源。"""
 from __future__ import annotations
 
-from psycopg.errors import SerializationFailure
+from core.storage.operations.retry_work import retry_scope
+from core.storage.operations.retry_work import RetryWaveConflict as SerializationFailure
 
 from core.operations import task_center_legacy_retry as legacy
 from core.operations import task_center_retry as native
 from core.operations import task_gateway
-from core.storage.operations import bulk_retry_tasks, store, task_center_retry_reads
 
 
 def _busy(winner=None):
@@ -21,7 +21,6 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
     from core.operations import action_service
     from core.operations import task_center_legacy_codex_refresh as refresh
     from core.registration import retry_wave as registration_wave
-    from core.storage.registration import retry_followups
 
     if request_key and len(request_key) > 128:
         return {}
@@ -44,7 +43,7 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
     selected = set(selected_native) | set(selected_legacy) | set(selected_registration)
     for attempt in range(3):
         try:
-            with store._connect() as conn:
+            with retry_scope() as conn:
                 sources = legacy.read_sources(conn, selected_legacy)
                 refresh_sources = {task_id: row for task_id, row in sources.items()
                     if row and row["task_type"] == "codex_token_refresh"}
@@ -53,11 +52,11 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
                 account_ids.update(refresh.resolve_account_ids(conn, refresh_sources) if refresh_sources else ())
                 account_ids.update(int(plan.account["id"]) for plan in registration.followups)
                 # 所有父上下文锁必须先于账号和子 Task 锁。
-                registration_contexts = retry_followups.resolve_followup_context_task_ids(conn, registration.followups)
-                parent_versions = bulk_retry_tasks.lock_retry_parents_many(conn, selected_native,
+                registration_contexts = conn.resolve_followup_context_task_ids(registration.followups)
+                parent_versions = conn.lock_retry_parents(selected_native,
                     additional_parent_task_ids=registration_contexts)
-                retry_followups.prelock_followup_sources(conn, registration.followups)
-                accounts, occupied = task_center_retry_reads.lock_accounts(conn, account_ids)
+                conn.prelock_followup_sources(registration.followups)
+                accounts, occupied = conn.lock_accounts(account_ids)
                 if occupied:
                     # 旧单项可能先持账号再收口父 Run；不能持父锁等待账号。
                     # 整波退出并释放父锁后重读，不把临时锁占用冒充账号缺失。
@@ -65,12 +64,12 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
                 groups = legacy.classify_sources(sources, accounts)
                 prepared_native = native.prepare_retries(conn, selected_native,
                     operation_logger=logger, accounts=accounts)
-                native_facts = bulk_retry_tasks.prepare_retry_tasks_many(conn, prepared_native["specs"],
+                native_facts = conn.prepare_retry_tasks(prepared_native["specs"],
                     selected_parents=parent_versions)
                 prepared_regular = legacy.prepare_regular(conn, groups["regular"], accounts, logger)
                 prepared_refresh = refresh.prepare_legacy(conn, groups["refresh"], accounts,
                     locked_account_ids=set(accounts))
-                prepared_registration = retry_followups.prepare_followups(conn, registration.followups,
+                prepared_registration = conn.prepare_followups(registration.followups,
                     locked_parent_contexts=parent_versions)
                 registration_results = {}
                 replies = {**groups["replies"], **prepared_native["replies"],
@@ -101,7 +100,7 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
                         if identity[0]:
                             pending[identity] = task_id
                 native_rows = [spec for kind, spec in winners.values() if kind == "native"]
-                created = bulk_retry_tasks.commit_retry_tasks_many(conn, native_rows)
+                created = conn.commit_retry_tasks(native_rows)
                 regular_specs = {task_id: spec for task_id, (kind, spec) in winners.items() if kind == "regular"}
                 regular_created, logs = legacy.commit_regular(conn, regular_specs, accounts)
                 created.update(regular_created)
@@ -110,7 +109,7 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
                 refresh.project_prepared(conn, list(refresh_specs.values()), refresh_rows)
                 created.update(dict(zip(refresh_specs, refresh_rows, strict=True)))
                 registration_ids = [spec["source_job_id"] for kind, spec in winners.values() if kind == "registration"]
-                registration_receipts = retry_followups.commit_followups(conn, prepared_registration,
+                registration_receipts = conn.commit_followups(prepared_registration,
                     winner_source_ids=registration_ids)
                 for source_id, receipt in registration_receipts.items():
                     created[registration_tasks[source_id]] = receipt

@@ -4,14 +4,14 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
+from core.storage.operations.retry_work import retry_work, retry_scope
 from core.accounts import operation_settings
 from core.accounts.completion import completion_plan
 from core.accounts.liveness import service as liveness
 from core.accounts.plans import service as plans
 from core.codex import operation_service as codex
 from core.operations import run_log, task_gateway
-from core.storage.operations import store, task_center_retry_reads
-from core.storage.registration import operation_sources
+from core.storage.operations import store
 
 
 def _data(task: Mapping) -> dict:
@@ -73,22 +73,23 @@ def select_retries(tasks: dict[int, dict], *, excluded=()) -> dict:
 
 def prepare_retries(conn, selected: dict, *, operation_logger=None, accounts=None) -> dict:
     """捕获领域配置并集合预检；不追加 Run、不写账号排队投影。"""
+    conn = retry_work(conn)
     from core.operations import action_service
 
     output, specs, kinds = {}, [], {}
     logger = operation_logger or action_service.action_logger
     if accounts is None:
         account_ids = sorted({int(task.get("account_id") or 0) for task, _ in selected.values()})
-        accounts = task_center_retry_reads.read_accounts(conn, [value for value in account_ids if value > 0])
+        accounts = conn.read_accounts([value for value in account_ids if value > 0])
     codex_accounts = [int(task.get("account_id") or 0) for task, kind in selected.values() if kind == "codex"]
-    active = task_center_retry_reads.active_codex_runs(conn, codex_accounts)
+    active = conn.active_codex_runs(codex_accounts)
     shared = {}
     job_ids = sorted({int(_data(task).get("source_job_id") or 0)
         for task, kind in selected.values()
         if kind == "runtime" and task.get("task_type") == "registration_resume"})
     job_ids = [value for value in job_ids if value > 0]
     if job_ids:
-        shared["registration_sources"] = operation_sources.retry_source_jobs(conn, job_ids)
+        shared["registration_sources"] = conn.retry_source_jobs(job_ids)
     for task_id, (task, kind) in selected.items():
         account = accounts.get(int(task.get("account_id") or 0))
         if kind == "runtime" and store._account_is_deactivated(account):
@@ -121,13 +122,12 @@ def accept_retries(tasks: dict[int, dict], *, excluded=(), request_key=None, ope
         return output
     logger = operation_logger or action_service.action_logger
     try:
-        with store._connect() as conn:
+        with retry_scope() as conn:
             prepared = prepare_retries(conn, selected, operation_logger=logger)
             output.update(prepared["replies"])
             specs, kinds = prepared["specs"], prepared["kinds"]
             if specs:
-                from core.storage.operations.bulk_retry_tasks import retry_tasks_many
-                replies = retry_tasks_many(conn, specs)
+                replies = conn.retry_tasks(specs)
             else:
                 replies = {}
     except Exception:

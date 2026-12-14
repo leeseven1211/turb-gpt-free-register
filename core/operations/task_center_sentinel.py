@@ -1,10 +1,10 @@
 """Sentinel 维护重跑按缓存身份集合互斥，不触碰执行期文件租约。"""
 from __future__ import annotations
 
+from core.storage.operations.retry_work import retry_scope
 from core.maintenance import sentinel
 from core.operations import task_gateway
-from core.storage.email.collections import lock_keys
-from core.storage.operations import bulk_retry_tasks, common, sentinel_checks
+from core.storage.operations import common, sentinel_checks
 
 
 def accept_retries(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
@@ -37,11 +37,11 @@ def accept_retries(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
 
 def _submit_groups(groups):
     output = {}
-    with common._connect() as conn:
-        lock_keys(conn, ["sentinel-maintenance:" + key for key in groups])
-        active = sentinel_checks.active_checks_many(conn, list(groups))
+    with retry_scope() as conn:
+        conn.lock_sentinel_groups(groups)
+        active = conn.active_sentinel_checks(list(groups))
         pending = [(key, member) for key, members in groups.items() if key not in active for member in members]
-        results = bulk_retry_tasks.retry_tasks_many(conn, [
+        results = conn.retry_tasks([
             {"task_id": task_id, "trigger": "manual_retry", "data": {"retry_action": "manual_retry"},
              "group_key": key}
             for key, task_id in pending])
