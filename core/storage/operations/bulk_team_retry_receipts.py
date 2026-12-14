@@ -1,5 +1,16 @@
 """Team 批量内联重跑的会话锁与逐项回执。"""
+
 from __future__ import annotations
+
+import json
+
+from sqlalchemy import select, update, func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationMutationCommand as Command,
+    OperationMutationReceipt as Receipt,
+)
 
 from collections.abc import Mapping
 from contextlib import contextmanager
@@ -11,14 +22,11 @@ def inline_task_retry_items(command_id: int) -> dict[int, dict]:
     from core.storage.operations import bulk_mutations as commands
 
     with commands.common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT items FROM {commands.common._table(commands._RECEIPTS)} WHERE command_id=%s ORDER BY chunk_index",
-            (int(command_id),),
+        orm_result = orm.execute(
+            cur,
+            select(Receipt.items).where(Receipt.command_id == int(command_id)).order_by(Receipt.chunk_index),
         )
-        return {
-            int(item["key"]): dict(item)
-            for row in cur.fetchall() for item in row["items"]
-        }
+        return {int(item["key"]): dict(item) for row in orm_result.fetchall() for item in row["items"]}
 
 
 @contextmanager
@@ -43,7 +51,10 @@ def _lock_inline_task_retry(cur, command_id: int) -> dict:
     """仅 HTTP 内联接缝可以不使用 Worker execution fence。"""
     from core.storage.operations import bulk_mutations as commands
 
-    cur.execute(f"SELECT * FROM {commands.common._table(commands._COMMANDS)} WHERE id=%s FOR UPDATE", (int(command_id),))
+    cur.execute(
+        f"SELECT * FROM {commands.common._table(commands._COMMANDS)} WHERE id=%s FOR UPDATE",
+        (int(command_id),),
+    )
     row = cur.fetchone()
     if row is None or row["operation"] != "task_center_team_retry" or row["task_id"] is not None:
         raise ValueError("inline_task_retry_command_invalid")
@@ -56,12 +67,17 @@ def save_inline_task_retry_item(command_id: int, ordinal: int, item: Mapping[str
 
     with commands.common._connect() as conn, conn.cursor() as cur:
         commands._lock_inline_task_retry(cur, command_id)
-        cur.execute(
-            f"""INSERT INTO {commands.common._table(commands._RECEIPTS)}
-                (command_id,chunk_index,execution_id,items,outcome)
-                VALUES (%s,%s,'task_center_http',%s::jsonb,%s)
-                ON CONFLICT (command_id,chunk_index) DO NOTHING""",
-            (int(command_id), int(ordinal), commands._json([dict(item)]), str(item["status"])),
+        orm.execute(
+            cur,
+            pg_insert(Receipt)
+            .values(
+                command_id=int(command_id),
+                chunk_index=int(ordinal),
+                execution_id="task_center_http",
+                items=json.loads(commands._json([dict(item)])),
+                outcome=str(item["status"]),
+            )
+            .on_conflict_do_nothing(index_elements=[Receipt.command_id, Receipt.chunk_index]),
         )
 
 
@@ -73,14 +89,16 @@ def finish_inline_task_retry(command_id: int, result: Mapping[str, Any]) -> dict
         command = commands._lock_inline_task_retry(cur, command_id)
         if command["result"] is not None:
             return dict(command["result"])
-        cur.execute(
-            f"SELECT COUNT(*) AS n FROM {commands.common._table(commands._RECEIPTS)} WHERE command_id=%s",
-            (int(command_id),),
+        orm_result = orm.execute(
+            cur,
+            select(func.count().label("n")).select_from(Receipt).where(Receipt.command_id == int(command_id)),
         )
-        if int(cur.fetchone()["n"]) != len(command["targets"]):
+        if int(orm_result.fetchone()["n"]) != len(command["targets"]):
             raise ValueError("inline_task_retry_receipts_incomplete")
-        cur.execute(
-            f"UPDATE {commands.common._table(commands._COMMANDS)} SET result=%s::jsonb,completed_at=now() WHERE id=%s",
-            (commands._json(result), int(command_id)),
+        orm_result = orm.execute(
+            cur,
+            update(Command)
+            .values(result=json.loads(commands._json(dict(result))), completed_at=func.now())
+            .where(Command.id == int(command_id)),
         )
         return dict(result)

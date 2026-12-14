@@ -1,9 +1,19 @@
 """批量终止的不可变 Run 范围；实际安全结算不借用此仓储事务。"""
+
 from __future__ import annotations
+
+from sqlalchemy import select, update, func, case, and_, or_, cast, BigInteger, Text, literal
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationMutationReceipt as Receipt,
+    OperationTerminateTarget as TerminateTarget,
+)
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
+from core.storage.orm.record_entities import AccountIdentity as Account
+
 
 import json
 
-from core.storage import records
 from core.operations.control_policy import supports_task_center_termination
 from core.storage.operations import bulk_facts, bulk_mutations as commands, common
 
@@ -32,46 +42,87 @@ def freeze(command_id, task_ids, *, conn):
         rows = []
         for ordinal, task_id in enumerate(task_ids):
             task = tasks.get(task_id) or {}
-            active = next((run for run in reversed(task.get("runs") or [])
-                           if run["status"] in common._ACTIVE_RUN_STATUSES), None)
+            active = next(
+                (
+                    run
+                    for run in reversed(task.get("runs") or [])
+                    if run["status"] in common._ACTIVE_RUN_STATUSES
+                ),
+                None,
+            )
             state = str(task.get("status") or "")
-            reason = "task_not_found" if not task else (
-                "target_not_running" if not supports_task_center_termination(task)
-                or state not in common._ACTIVE_RUN_STATUSES or state == "queued" or not active else None)
-            rows.append({
-                "ordinal": ordinal, "task_id": task_id, "run_id": active["id"] if active else None,
-                "task_type": task.get("task_type") or "", "source_system": task.get("source_system") or "",
-                "initial_status": state, "reason_code": reason,
-            })
-        cur.execute(f"""INSERT INTO {common._table(TABLE)}
+            reason = (
+                "task_not_found"
+                if not task
+                else (
+                    "target_not_running"
+                    if not supports_task_center_termination(task)
+                    or state not in common._ACTIVE_RUN_STATUSES
+                    or state == "queued"
+                    or not active
+                    else None
+                )
+            )
+            rows.append(
+                {
+                    "ordinal": ordinal,
+                    "task_id": task_id,
+                    "run_id": active["id"] if active else None,
+                    "task_type": task.get("task_type") or "",
+                    "source_system": task.get("source_system") or "",
+                    "initial_status": state,
+                    "reason_code": reason,
+                }
+            )
+        cur.execute(
+            f"""INSERT INTO {common._table(TABLE)}
             (command_id,ordinal,task_id,run_id,task_type,source_system,initial_status,reason_code)
             SELECT %s,s.ordinal,s.task_id,s.run_id,s.task_type,s.source_system,s.initial_status,s.reason_code
             FROM jsonb_to_recordset(%s::jsonb) AS s(ordinal INTEGER,task_id BIGINT,run_id BIGINT,
                 task_type TEXT,source_system TEXT,initial_status TEXT,reason_code TEXT)""",
-            (command_id, json.dumps(rows, ensure_ascii=False)))
+            (command_id, json.dumps(rows, ensure_ascii=False)),
+        )
 
 
 def targets(command_id):
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {common._table(TABLE)} WHERE command_id=%s ORDER BY ordinal", (command_id,))
-        return [dict(row) for row in cur.fetchall()]
+        orm_result = orm.execute(
+            cur,
+            orm.all_columns(TerminateTarget)
+            .where(TerminateTarget.command_id == command_id)
+            .order_by(TerminateTarget.ordinal),
+        )
+        return [dict(row) for row in orm_result.fetchall()]
 
 
 def read_target(task_id, run_id):
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT r.*,t.last_run_id,t.task_type,t.source_system AS task_source,t.parent_task_id,t.email_snapshot
-            FROM {common._table('operation_runs')} r
-            JOIN {common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.id=%s AND t.id=%s""", (run_id, task_id))
-        row = cur.fetchone()
+        orm_result = orm.execute(
+            cur,
+            select(
+                *orm.columns(Run),
+                Task.last_run_id,
+                Task.task_type,
+                Task.source_system.label("task_source"),
+                Task.parent_task_id,
+                Task.email_snapshot,
+            )
+            .join(Task, Task.id == Run.task_id)
+            .where(Run.id == run_id, Task.id == task_id),
+        )
+        row = orm_result.fetchone()
         return dict(row) if row else None
 
 
 def receipt_items(command_id):
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT chunk_index,items FROM {common._table(commands._RECEIPTS)}
-            WHERE command_id=%s ORDER BY chunk_index""", (command_id,))
-        return {int(row["chunk_index"]): row["items"][0] for row in cur.fetchall()}
+        orm_result = orm.execute(
+            cur,
+            select(Receipt.chunk_index, Receipt.items)
+            .where(Receipt.command_id == command_id)
+            .order_by(Receipt.chunk_index),
+        )
+        return {int(row["chunk_index"]): row["items"][0] for row in orm_result.fetchall()}
 
 
 def assert_owner(command_id, *, run_id, execution_id):
@@ -85,27 +136,62 @@ def project_codex(run):
     state = str(run["status"])
     terminal = state not in common._ACTIVE_RUN_STATUSES
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)} a SET
-            codex_execution_status=%s,
-            codex_last_run_status=CASE WHEN %s THEN %s ELSE a.codex_last_run_status END,
-            codex_active_run_id=CASE WHEN %s THEN NULL ELSE %s END,
-            codex_status=CASE
-                WHEN LOWER(COALESCE(a.codex_credential_state,''))='valid' THEN 'success'
-                WHEN LOWER(COALESCE(a.codex_credential_state,''))='pending_confirmation' THEN 'pending_confirmation'
-                WHEN LOWER(COALESCE(a.codex_credential_state,''))='deactivated' OR %s='deactivated' THEN 'deactivated'
-                WHEN LOWER(COALESCE(a.codex_status,''))<>'success' AND %s=ANY(%s)
-                    THEN CASE WHEN %s='cancelled' THEN 'stopped' ELSE %s END
-                WHEN LOWER(COALESCE(a.codex_status,''))<>'success' AND %s=ANY(%s) THEN 'retrying'
-                ELSE a.codex_status END,
-            data=a.data || jsonb_build_object('codex_error','用户手动终止 Codex 补跑'),
-            updated_at=CURRENT_TIMESTAMP::text
-            WHERE (a.id=%s OR (%s::bigint IS NULL AND LOWER(a.email)=LOWER(%s)))
-              AND (a.codex_active_run_id IS NULL OR a.codex_active_run_id=%s)
-              AND NOT EXISTS (SELECT 1 FROM {common._table('operation_runs')} r
-                  WHERE r.account_id=a.id AND r.id<>%s AND r.resource_family='openai_interactive'
-                    AND r.status=ANY(%s))""",
-            ("empty" if terminal else state, terminal, state, terminal, int(run["id"]),
-             state, state, ["failed", "cancelled", "interrupted", "attention_required"], state, state,
-             "empty" if terminal else state, ["queued", "running", "cancelling"],
-             run.get("account_id"), run.get("account_id"), run.get("email_snapshot") or "",
-             int(run["id"]), int(run["id"]), list(common._ACTIVE_RUN_STATUSES)))
+        orm.execute(
+            cur,
+            update(Account)
+            .values(
+                codex_execution_status="empty" if terminal else state,
+                codex_last_run_status=case((literal(terminal), state), else_=Account.codex_last_run_status),
+                codex_active_run_id=case((literal(terminal), None), else_=int(run["id"])),
+                codex_status=case(
+                    (func.lower(func.coalesce(Account.codex_credential_state, "")) == "valid", "success"),
+                    (
+                        func.lower(func.coalesce(Account.codex_credential_state, ""))
+                        == "pending_confirmation",
+                        "pending_confirmation",
+                    ),
+                    (
+                        or_(
+                            func.lower(func.coalesce(Account.codex_credential_state, "")) == "deactivated",
+                            literal(state) == "deactivated",
+                        ),
+                        "deactivated",
+                    ),
+                    (
+                        and_(
+                            func.lower(func.coalesce(Account.codex_status, "")) != "success",
+                            literal(state).in_(["failed", "cancelled", "interrupted", "attention_required"]),
+                        ),
+                        "stopped" if state == "cancelled" else state,
+                    ),
+                    (
+                        and_(
+                            func.lower(func.coalesce(Account.codex_status, "")) != "success",
+                            literal("empty" if terminal else state).in_(["queued", "running", "cancelling"]),
+                        ),
+                        "retrying",
+                    ),
+                    else_=Account.codex_status,
+                ),
+                data=Account.data.op("||")({"codex_error": "用户手动终止 Codex 补跑"}),
+                updated_at=cast(func.current_timestamp(), Text),
+            )
+            .where(
+                or_(
+                    Account.id == run.get("account_id"),
+                    and_(
+                        literal(run.get("account_id"), BigInteger).is_(None),
+                        func.lower(Account.email) == func.lower(run.get("email_snapshot") or ""),
+                    ),
+                ),
+                or_(Account.codex_active_run_id.is_(None), Account.codex_active_run_id == int(run["id"])),
+                ~select(Run.id)
+                .where(
+                    Run.account_id == Account.id,
+                    Run.id != int(run["id"]),
+                    Run.resource_family == "openai_interactive",
+                    Run.status.in_(common._ACTIVE_RUN_STATUSES),
+                )
+                .exists(),
+            ),
+        )
