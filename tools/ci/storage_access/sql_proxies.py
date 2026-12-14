@@ -14,6 +14,7 @@ class ProxyIndex:
         self.methods = defaultdict(set)
         self.families = defaultdict(set)
         self.definitions = []
+        self.mapped_parameters = {}
         self.expressions = {}
         for path in sorted((root / 'core/storage').rglob('*.py')):
             if path.is_symlink():
@@ -63,6 +64,50 @@ class ProxyIndex:
                     changed = True
             if not changed:
                 break
+
+    def prove_parameters(self):
+        observations = defaultdict(list)
+        for module, expressions in self.expressions.items():
+            expressions.proxies = self
+            for call in (node for node in ast.walk(expressions.tree) if isinstance(node, ast.Call)):
+                name = qualified(call.func, expressions.imports)
+                if "." not in name:
+                    name = module + "." + name
+                if name in self.proxies:
+                    observations[name].append((expressions, call))
+        for _ in range(len(observations) + 1):
+            changed = False
+            for module, function, imports, owner in self.definitions:
+                key = (owner or module) + "." + function.name
+                callers = observations.get(key, [])
+                if not callers:
+                    continue
+                parameters = [arg.arg for arg in (*function.args.posonlyargs, *function.args.args)]
+                if owner:
+                    parameters = parameters[1:]
+                proven = self.mapped_parameters.setdefault(key, set())
+                for index in self.proxies.get(key, set()):
+                    if index < len(parameters) and parameters[index] not in proven and all(
+                            index < len(call.args) and expressions.mapped(call.args[index])
+                            for expressions, call in callers):
+                        proven.add(parameters[index])
+                        changed = True
+            if not changed:
+                break
+
+    def parameter_proven(self, node, module, parents):
+        function = owner = None
+        while node in parents:
+            node = parents[node]
+            if function is None and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                function = node
+            elif isinstance(node, ast.ClassDef):
+                owner = node.name
+                break
+        if function is None:
+            return set()
+        key = ".".join([module, *([owner] if owner else []), function.name])
+        return self.mapped_parameters.get(key, set())
 
     def arguments(self, target, module, imports, owner=""):
         if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {'self', 'cls'}:

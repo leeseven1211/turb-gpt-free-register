@@ -11,6 +11,7 @@ from pathlib import Path
 from .model import Finding, fingerprint
 from .sql_expressions import Expressions
 from .sql_proxies import ProxyIndex
+from .sql_fingerprints import owner_fingerprint
 
 REGISTRY = "special_sql_operations.json"
 METHODS = {"execute", "executemany", "executescript", "exec_driver_sql", "scalar", "scalars"}
@@ -31,12 +32,13 @@ class Operation:
         return (self.path, self.function, self.kind, self.site, self.statement, self.owner)
 
 
-def operations(path: str, source: str, root: Path | None = None, *, proxies=None) -> list[Operation]:
+def operations(path: str, source: str, root: Path | None = None, *, proxies=None, sources=None) -> list[Operation]:
     """只分析 AST，不导入生产模块，不执行 SQL 或数据库对象。"""
     tree = ast.parse(source)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     expressions = Expressions(tree, parents, root, module=path[:-3].replace("/", "."), proxies=proxies)
     result = []
+    owners = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -57,31 +59,24 @@ def operations(path: str, source: str, root: Path | None = None, *, proxies=None
         scope = node
         while scope in parents and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             scope = parents[scope]
-        result.append(Operation(path, ".".join(reversed(names)) or "<module>", node.lineno,
-                                kind, _site(node, parents, scope), fingerprint(node), _owner_fingerprint(scope, tree)))
-    return result
-
-
-def _owner_fingerprint(scope, tree):
-    # 指纹同时固定被执行函数使用的模块内SQL常量/构造函数；改外置SQL不能沿用旧登记。
-    names = {node.id for node in ast.walk(scope) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
-    dependencies = []
-    visited = set()
-    while names - visited:
-        current = names - visited
-        visited.update(current)
-        for node in tree.body:
-            targets = []
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                targets = [node.name]
-            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
-                assigned = node.targets if isinstance(node, ast.Assign) else [node.target]
-                targets = [target.id for target in assigned if isinstance(target, ast.Name)]
-            if current.intersection(targets) and node is not scope and node not in dependencies:
-                dependencies.append(node)
-                names.update(child.id for child in ast.walk(node) if isinstance(child, ast.Name)
-                             and isinstance(child.ctx, ast.Load))
-    return fingerprint(ast.Module(body=[scope, *dependencies], type_ignores=[]))
+        result.append((node, kind, scope, names))
+    statements = {}
+    for node, _, scope, _ in result:
+        indices = proxies.arguments(node.func, expressions.module, expressions.imports,
+                                     expressions.class_scope(node)) if proxies else set()
+        if not indices:
+            indices = {1 if expressions.qualified(node.func).startswith("core.storage.orm.") else 0}
+        arguments = [node.args[index] for index in indices if index < len(node.args)]
+        arguments.extend(keyword.value for keyword in node.keywords if keyword.arg == "statement")
+        statements.setdefault(scope, []).extend(arguments)
+    operations_found = []
+    for node, kind, scope, names in result:
+        if scope not in owners:
+            owners[scope] = owner_fingerprint(scope, tree, root, path[:-3].replace("/", "."), sources,
+                                               executions=statements[scope])
+        operations_found.append(Operation(path, ".".join(reversed(names)) or "<module>", node.lineno,
+                                kind, _site(node, parents, scope), fingerprint(node), owners[scope]))
+    return operations_found
 
 
 def _site(node, parents, scope):
@@ -145,12 +140,14 @@ def scan_special_sql(root: Path, *, registry: list[dict] | None = None, require_
     found = Counter()
     folder = root / "core/storage"
     proxies = ProxyIndex(root)
+    proxies.prove_parameters()
+    sources = {}
     for file in sorted(folder.rglob("*.py")):
         if file.is_symlink():
             continue
         path = file.relative_to(root).as_posix()
         try:
-            rows = operations(path, file.read_text(encoding="utf-8"), root, proxies=proxies)
+            rows = operations(path, file.read_text(encoding="utf-8"), root, proxies=proxies, sources=sources)
         except (SyntaxError, UnicodeError, OSError, RecursionError):
             findings.append(Finding(path, 1, "<module>", "invalid-storage-python", fingerprint(path)))
             continue

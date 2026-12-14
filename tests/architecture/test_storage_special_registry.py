@@ -1,7 +1,6 @@
 """可信检查器同时核对工作树登记，不允许删除或篡改审阅元数据。"""
 from dataclasses import asdict
 import json
-from pathlib import Path
 import subprocess
 import sys
 
@@ -138,3 +137,51 @@ def test_unrelated_same_named_method_is_not_a_sql_proxy(tmp_path):
     (folder / 'proxy.py').write_text('class SqlRunner:\n    def run(self, statement):\n        self.cur.execute(statement)\n')
     (folder / 'pure.py').write_text('class Pure:\n    def run(self, value):\n        return value\n    def work(self):\n        return self.run(1)\n')
     assert all(row.path != 'core/storage/pure.py' for row in scan_special_sql(tmp_path, registry=[]))
+
+
+def test_changing_imported_query_builder_invalidates_owner_registration(tmp_path):
+    from tools.ci.storage_access.special_sql import scan_special_sql
+    folder = tmp_path / 'core/storage'
+    folder.mkdir(parents=True)
+    helper = folder / 'helper.py'
+    helper.write_text("def query():\n    return 'SELECT pg_advisory_xact_lock(%s)'\n")
+    text = 'from .helper import query\ndef lock(conn):\n    conn.execute(query(), (1,))\n'
+    (folder / 'caller.py').write_text(text)
+    row = operations('core/storage/caller.py', text, tmp_path)[0]
+    entry = {**asdict(row), 'category': 'postgres-capability', 'reason': '事务锁',
+             'tables': 'pg_catalog.pg_locks', 'transaction': '调用者原事务',
+             'regression': 'tests/architecture/test_storage_special_registry.py'}
+    assert scan_special_sql(tmp_path, registry=[entry]) == []
+    helper.write_text("def query():\n    return 'SELECT id FROM users'\n")
+    assert scan_special_sql(tmp_path, registry=[entry])
+
+
+def test_all_orm_adapter_callers_must_prove_expression_input(tmp_path):
+    from tools.ci.storage_access.special_sql import scan_special_sql
+    folder = tmp_path / 'core/storage'
+    folder.mkdir(parents=True)
+    text = 'from sqlalchemy import select\ndef run(conn, statement):\n    return conn.execute(statement)\ndef safe(conn, model):\n    return run(conn, select(model.id))\n'
+    path = folder / 'caller.py'
+    path.write_text(text)
+    assert scan_special_sql(tmp_path, registry=[]) == []
+    path.write_text(text + "def unsafe(conn):\n    return run(conn, 'SELECT id FROM users')\n")
+    findings = scan_special_sql(tmp_path, registry=[])
+    assert any(row.function == 'unsafe' for row in findings)
+    assert any(row.function == 'run' for row in findings)
+
+
+def test_sql_validator_dependency_is_bound_even_without_return_value(tmp_path):
+    from tools.ci.storage_access.special_sql import scan_special_sql
+    folder = tmp_path / 'core/storage'
+    folder.mkdir(parents=True)
+    helper = folder / 'helper.py'
+    helper.write_text('def validate(source):\n    if ";" in source:\n        raise ValueError()\n')
+    text = 'from .helper import validate\ndef execute(conn, source):\n    validate(source)\n    conn.execute(source)\n'
+    (folder / 'caller.py').write_text(text)
+    row = operations('core/storage/caller.py', text, tmp_path)[0]
+    entry = {**asdict(row), 'category': 'connection-adapter', 'reason': '既有校验代理',
+             'tables': '调用方所选关系', 'transaction': '原调用者事务',
+             'regression': 'tests/architecture/test_storage_special_registry.py'}
+    assert scan_special_sql(tmp_path, registry=[entry]) == []
+    helper.write_text('def validate(source):\n    pass\n')
+    assert scan_special_sql(tmp_path, registry=[entry])

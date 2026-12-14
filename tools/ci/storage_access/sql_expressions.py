@@ -113,6 +113,8 @@ class Expressions:
             values = self.values(node)
             if not values and node.id in self.bindings:
                 return self.bindings[node.id]
+            if not values and self.proxies and node.id in self.proxies.parameter_proven(node, self.module, self.parents):
+                return True
             initial = [value for value in values if not any(isinstance(child, ast.Name) and child.id == node.id
                        for child in ast.walk(value))]
             updates = [value for value in values if value not in initial]
