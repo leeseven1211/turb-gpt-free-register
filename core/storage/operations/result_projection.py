@@ -20,4 +20,3 @@ def public_result_status_sql(
         f"THEN CASE WHEN {partial} THEN 'partial_success' ELSE 'failed' END "
         f"ELSE LOWER(BTRIM(COALESCE(({expression})::text,''))) END"
     )
-

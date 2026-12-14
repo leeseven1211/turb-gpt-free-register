@@ -79,5 +79,3 @@ def remove_native_task_logs(log_files, *, archive=None) -> int:
             except OSError:
                 break
     return removed
-
-

@@ -144,7 +144,7 @@ def _spec(values: Sequence[str]) -> dict[str, Any]:
 
 
 def _new_query_sql(values: Sequence[str]) -> tuple[str, list[Any]]:
-    from core.accounts.query import compile_query
+    from core.storage.accounts.query import compile_query
 
     return compile_query(_spec(values), strict=False)
 

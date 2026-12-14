@@ -44,4 +44,3 @@ def operation_log_context(context: Any, *, stage: str = "runtime"):
         _LOG_SCOPE.reset(scope_token)
         root_logger.removeHandler(handler)
         handler.close()
-

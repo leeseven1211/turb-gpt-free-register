@@ -259,5 +259,3 @@ def _write_archive(metadata, sections, *, archive_root=None, check_cancel=None, 
     if logs.sources:
         receipt['log_archive'] = {'version': 1, 'verified': True, 'entries': logs.entries}
     return receipt
-
-

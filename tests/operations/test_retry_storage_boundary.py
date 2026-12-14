@@ -13,4 +13,3 @@ class RetryStorageBoundaryTests(unittest.TestCase):
                 source = inspect.getsource(module)
                 for forbidden in ('._connect(', '.transaction(', 'from psycopg', '_patch_many', 'records.'):
                     self.assertNotIn(forbidden, source)
-

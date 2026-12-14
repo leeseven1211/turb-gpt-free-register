@@ -23,4 +23,3 @@ def find_active_registration(account_id: int, email: str) -> dict | None:
         return None
     job = jobs[0]
     return {"id": job["id"], "status": job.get("status"), "job_type": job.get("job_type") or "registration"}
-

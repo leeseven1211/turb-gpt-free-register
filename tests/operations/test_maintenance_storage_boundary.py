@@ -12,4 +12,3 @@ class MaintenanceStorageBoundaryTests(unittest.TestCase):
             with self.subTest(module=module.__name__):
                 for forbidden in ('._connect(', '.cursor(', '_cur(', 'common._', 'revisions._'):
                     self.assertNotIn(forbidden, source)
-
