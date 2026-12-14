@@ -1,12 +1,12 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
-from unittest.mock import patch
 from tests.storage_support import settlement_proxy_expiry_facts as facts
 from core.operations.settlement_contracts import OperationSettlementFenced, seal_intent
-from core.storage import postgres
-from core.storage.operations import common, settlements
+from core.storage.operations import settlements
 from core.storage.proxy import pool
 from tests.operations.test_settlement_resource_faults import TransactionFault
+from tests.storage_support import settlement_proxy_expiry_terminal_permit_owner_cases_isolated_facts as isolated_facts
+from tests.storage_support import settlement_faults as faults
 
 
 class ProxyExpirySettlementPostgresTestsPart4:
@@ -88,12 +88,8 @@ class ProxyExpirySettlementPostgresTestsPart4:
                 self.assertEqual(proxy_before, self._proxy_snapshot())
                 self.assertEqual(business_before, self._business_snapshot(case))
         finally:
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"""UPDATE {common._table('operation_settlement_dispositions')}
-                    SET disposition_kind='orphan_recovery' WHERE id=%s""",
-                    (original["id"],),
-                )
+            with isolated_facts.transaction_1():
+                isolated_facts.read_or_mutate_1(original)
 
     def test_resource_commit_ack_loss_retries_readback_without_rewriting_result_or_release(self):
         case = self._case()
@@ -101,13 +97,9 @@ class ProxyExpirySettlementPostgresTestsPart4:
         self._terminal(case)
         proxy_before = self._proxy_snapshot()
         business_before = self._business_snapshot(case)
-        fault = TransactionFault(
-            common._connect,
-            lambda query, params: query.startswith("UPDATE") and '"operation_resources"' in query,
-            ack_losses=1,
-        )
+        fault = faults.resource_fault(ack_losses=1)
         with self._owner_state("exited"), self._passive_only():
-            with patch.object(common, "_connect", side_effect=fault.connect):
+            with faults.operation_fault(fault):
                 first = self._run_resource(case)
             self.assertEqual("pending", first["state"])
             self.assertEqual(1, fault.events.count("committed_ack_lost"))
@@ -127,25 +119,17 @@ class ProxyExpirySettlementPostgresTestsPart4:
         resource_before = self._operation_resource(case)
         proxy_before = self._proxy_snapshot()
         business_before = self._business_snapshot(case)
-        fault = TransactionFault(
-            common._connect,
-            lambda query, params: query.startswith("UPDATE") and '"operation_resources"' in query,
-            rollbacks=1,
-        )
+        fault = faults.resource_fault(rollbacks=1)
         with self._owner_state("exited"), self._passive_only():
-            with patch.object(common, "_connect", side_effect=fault.connect):
+            with faults.operation_fault(fault):
                 first = self._run_resource(case)
             self.assertEqual("pending", first["state"])
             self.assertEqual("settlement_storage_unavailable", first["error_code"])
             self.assertFalse(first["blocked"])
             failed_job = self._resource_job(case)
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"SELECT EXTRACT(EPOCH FROM (next_attempt_at-now())) "
-                    f"FROM {common._table('operation_settlement_cleanup')} WHERE id=%s",
-                    (failed_job["id"],),
-                )
-                self.assertLessEqual(float(cur.fetchone()[0]), 5.0)
+            with isolated_facts.transaction_2():
+                observed_database_3 = isolated_facts.read_or_mutate_3(failed_job)
+                self.assertLessEqual(float(observed_database_3[0]), 5.0)
             self.assertGreater(first["retry_after_seconds"], 0)
             self.assertEqual(["40001"], fault.sqlstates)
             self.assertEqual(1, fault.events.count("sql_rollback"))

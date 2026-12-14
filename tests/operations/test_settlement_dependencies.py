@@ -23,6 +23,7 @@ from tests.storage_support import bulk_lifecycle_facts as lifecycle
 from tests.operations.settlement_dependencies_support import (
     existing_child_obligation,
 )
+from tests.storage_support import settlement_dependency_probes as probes
 
 class SettlementDependencyShapeTests(SettlementDependencyShapeTestsPart1, unittest.TestCase):
     pass
@@ -126,21 +127,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             if not self.contexts:
                 return
             domain = self.contexts[0].settlement_domain
-            permit_table = (
-                f"{postgres.quote_identifier(domain.permit_schema)}."
-                f"{postgres.quote_identifier('operation_execution_permits')}"
-            )
-            scope_table = (
-                f"{postgres.quote_identifier(domain.permit_schema)}."
-                f"{postgres.quote_identifier('operation_execution_permit_scopes')}"
-            )
-            with common.settlement_scope(domain), common._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT permit_id,execution_id,execution_key,run_id,metadata,released_at "
-                            f"FROM {permit_table} ORDER BY permit_id")
-                rows = [dict(row) for row in cur.fetchall()]
-                cur.execute(f"SELECT permit_id,scope_kind,scope_key,units,limit_snapshot "
-                            f"FROM {scope_table} ORDER BY permit_id,scope_kind,scope_key")
-                scopes = [dict(row) for row in cur.fetchall()]
+            rows, scopes = probes.permit_ledger(domain)
             expected = {execution.permit_id: execution for execution in self.contexts}
             self.assertEqual(set(expected), {row["permit_id"] for row in rows}, stage)
             self.assertEqual(set(expected), {row["permit_id"] for row in scopes}, stage)
@@ -193,16 +180,11 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             return intent, receipt
 
         def _jobs(self, execution, *, kind=None):
-            with common.settlement_scope(execution.settlement_domain), common._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT * FROM {common._table('operation_settlement_cleanup')} WHERE permit_id=%s ORDER BY id",
-                    (execution.permit_id,))
-                rows = [dict(row) for row in cur.fetchall()]
+            rows = probes.cleanup_jobs(execution)
             return [row for row in rows if kind is None or row["action_kind"] == kind]
 
         def _due(self, execution):
-            with common.settlement_scope(execution.settlement_domain), common._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {common._table('operation_settlement_cleanup')} SET next_attempt_at=now() WHERE permit_id=%s AND state='pending'",
-                    (execution.permit_id,))
+            probes.make_cleanup_due(execution)
 
         def _drain_cleanup(self, execution, *, maximum=16):
             results = []

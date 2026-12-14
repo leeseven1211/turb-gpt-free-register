@@ -1,17 +1,15 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 from types import SimpleNamespace
 import uuid
 from unittest.mock import patch
 from tests.storage_support import settlement_proxy_expiry_facts as facts
-import psycopg
-from psycopg import sql
 from core.operations import settlement
 from core.operations.settlement_contracts import OperationSettlementFenced
-from core.storage import postgres
-from core.storage.operations import common, settlements
+from core.storage.operations import settlements
 from core.storage.proxy import pool
+from tests.storage_support import proxy_expiry_role as roles
 
 
 class ProxyExpirySettlementPostgresTestsPart5:
@@ -21,26 +19,7 @@ class ProxyExpirySettlementPostgresTestsPart5:
             if not observed_11[0]:
                 self.skipTest("exclusive disposable PostgreSQL CREATEROLE required")
         role = "proxy_expiry_denied_" + uuid.uuid4().hex[:12]
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
-            cur.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(role)))
-            cur.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(role)))
-            cur.execute(sql.SQL("GRANT UPDATE ON {}.operation_settlement_cleanup TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(role)))
-            for table_name in (
-                "operation_execution_permits", "operation_runs", "operation_tasks",
-            ):
-                cur.execute(sql.SQL("GRANT UPDATE ON {}.{} TO {}").format(
-                    sql.Identifier(self.schema), sql.Identifier(table_name), sql.Identifier(role)))
-            # A row lock requires UPDATE privilege on at least one column.
-            # Grant an unrelated column so the genuine state/detail CAS,
-            # rather than an earlier ownership lock, raises SQLSTATE 42501.
-            cur.execute(sql.SQL("GRANT UPDATE(provider) ON {}.operation_resources TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(role)))
-            cur.execute(sql.SQL("GRANT UPDATE(provider) ON {}.proxy_leases TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(role)))
+        roles.create_restricted_role(role)
         self.addCleanup(self._drop_role, role)
         case = self._case()
         pool.release(case.child, reason="original_business_finished")
@@ -48,22 +27,11 @@ class ProxyExpirySettlementPostgresTestsPart5:
         resource_before = self._operation_resource(case)
         proxy_before = self._proxy_snapshot()
         business_before = self._business_snapshot(case)
-        original = common._connect
         sqlstates = []
 
-        @contextmanager
-        def denied():
-            try:
-                with original() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
-                    yield conn
-            except psycopg.Error as exc:
-                sqlstates.append(exc.sqlstate)
-                raise
 
         with self._owner_state("exited"), self._passive_only():
-            with patch.object(common, "_connect", side_effect=denied):
+            with roles.denied_resource_writes(role, sqlstates):
                 result = self._run_resource(case)
             self.assertEqual("reconciliation_required", result["state"])
             self.assertIn("42501", sqlstates)
@@ -125,10 +93,4 @@ class ProxyExpirySettlementPostgresTestsPart5:
             self.assertEqual(proxy_before, self._proxy_snapshot())
             self._close_receipt(case)
 
-    def _drop_role(self, role):
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA {} FROM {}").format(
-                sql.Identifier(self.schema), sql.Identifier(role)))
-            cur.execute(sql.SQL("REVOKE ALL ON SCHEMA {} FROM {}").format(
-                sql.Identifier(self.schema), sql.Identifier(role)))
-            cur.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+    _drop_role = staticmethod(roles.drop_restricted_role)

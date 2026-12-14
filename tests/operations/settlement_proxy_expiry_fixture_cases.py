@@ -6,16 +6,16 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 import uuid
 from unittest.mock import patch
-from psycopg.rows import dict_row
 from core.operations import settlement
 from core.operations.settlement_contracts import seal_intent
 from core.proxy.provider import ProxyLease
-from core.storage import postgres, records
-from core.storage.operations import common, legacy_task_store, permits, settlements, store
+from core.storage.operations import legacy_task_store, permits, settlements, store
 from core.storage.proxy import leases as proxy_leases
 from core.storage.proxy import pool
 from tests.storage_support import proxy_expiry_snapshots as snapshots
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import settlement_proxy_expiry_fixture_cases_isolated_facts as isolated_facts
+from tests.storage_support import proxy_expiry_probes as probes
 
 
 class ProxyExpirySettlementPostgresTestsPart1:
@@ -129,14 +129,8 @@ class ProxyExpirySettlementPostgresTestsPart1:
             "ticket_id": uuid.uuid4().hex, "owner": dict(self.owner),
             "lease_requirement": "accountless",
         }
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""INSERT INTO {permits._permit_table(self.schema)}
-                (permit_id,execution_key,execution_id,run_id,task_type,owner,metadata)
-                VALUES (%s,%s,%s,%s,'plan_check',%s::jsonb,%s::jsonb)""",
-                (origin["permit_id"], f"operation_run:{run['id']}", execution_id, run["id"],
-                 settlements._json(self.owner), settlements._json({"settlement_ticket": origin})),
-            )
+        with isolated_facts.transaction_1():
+            isolated_facts.read_or_mutate_1(execution_id, self.owner, self.schema, origin, run)
         slot, anchor = shared_pool or self._seed_ready_pool(ttl_seconds=ttl_seconds)
         child = pool.claim(
             slot["profile_key"], min_ttl=min_ttl, allow_reuse=True, reuse_limit=100,
@@ -147,7 +141,7 @@ class ProxyExpirySettlementPostgresTestsPart1:
         self.assertEqual(slot["resource_id"], child.metadata["pool_resource_id"])
         self.assertEqual(anchor.lease_id, child.metadata["pool_anchor_id"])
         self.assertTrue(pool.mark_delivered(child))
-        child_row = records.get_row_by(records.PROXY_LEASES, "lease_id", child.lease_id)
+        child_row = probes.child_lease(child.lease_id)
         binding = {
             "version": 1, "domain_id": self.domain.domain_id,
             "task_id": task["id"], "run_id": run["id"], "run_uuid": run["run_uuid"],
@@ -201,20 +195,8 @@ class ProxyExpirySettlementPostgresTestsPart1:
             message="synthetic already recovered original",
             result_summary={"outcome": "interrupted", "fixture_business_count": 1},
         )
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""SELECT event_uuid FROM {common._table('operation_events')}
-                WHERE run_id=%s AND event_type='run.interrupted' ORDER BY id DESC LIMIT 1""",
-                (case.run["id"],),
-            )
-            event = cur.fetchone()
+        with probes.orphan_disposition(case) as disposition:
+            event = disposition.interrupted_event()
             self.assertIsNotNone(event)
-            case.disposition = settlements.write_disposition(
-                cur, ticket=case.origin,
-                result={"status": "interrupted", "event_uuid": event["event_uuid"],
-                        "result_summary": {"outcome": "interrupted", "fixture_business_count": 1},
-                        "original_intent_committed": False,
-                        "recovery_reason": "worker_exit_confirmed",
-                        "resource_disposition": "cleanup_pending"},
-            )
+            case.disposition = disposition.write(event)
         return case.disposition

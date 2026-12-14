@@ -2,11 +2,10 @@
 from __future__ import annotations
 import os
 import uuid
-from unittest.mock import patch
 from tests.storage_support import bulk_record_facts
 from core.operations import settlement, task_gateway as gateway
-from core.storage import postgres
-from core.storage.operations import common, settlements, store
+from core.storage.operations import settlements, store
+from tests.storage_support import settlement_faults as faults
 
 
 class ResourceFaultNativePostgresTestsPart3:
@@ -44,7 +43,7 @@ class ResourceFaultNativePostgresTestsPart3:
         receipt = settlements.read_receipt(item.intent, domain=execution.settlement_domain)
         self.assertEqual("success", receipt["status"])
         fault = self._lease_fault(handle, rollbacks=3, ack_losses=1)
-        with patch.object(common, "_connect", side_effect=fault.connect):
+        with faults.operation_fault(fault):
             for expected in (1, 2, 3):
                 self._progress_once(execution)
                 self.assertEqual(expected, fault.events.count("sql_rollback"))
@@ -61,7 +60,7 @@ class ResourceFaultNativePostgresTestsPart3:
         # confirmation tick can proceed from cleanup into permit release.
         permit_fault = self._permit_fault(execution)
         original_permit = self._permit_row(execution)
-        with patch.object(postgres, "connect", side_effect=permit_fault.connect):
+        with faults.permit_connection_fault(permit_fault):
             self._until(execution, lambda: "sql_rollback" in permit_fault.events)
             self.assertTrue(handle.released)
             self.assertIn("sql_rollback", permit_fault.events)

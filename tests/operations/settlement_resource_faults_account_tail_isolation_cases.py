@@ -8,12 +8,13 @@ from unittest.mock import patch
 from tests.storage_support import bulk_record_facts
 from tests.storage_support import settlement_resource_faults_facts as facts
 from cryptography.fernet import Fernet
-from psycopg.rows import dict_row
 from config.concurrency import policy_values
 from core.operations import concurrency, settlement, task_gateway as gateway
-from core.storage import postgres, runtime_config
-from core.storage.operations import common, permits, settlements, store, legacy_task_store
+from core.storage import runtime_config
+from core.storage.operations import store, legacy_task_store
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import settlement_resource_faults_account_tail_isolation_cases_isolated_facts as isolated_facts
+from tests.storage_support import settlement_resource_tail as tail
 
 
 class ResourceFaultNativePostgresTestsPart1:
@@ -114,11 +115,9 @@ class ResourceFaultNativePostgresTestsPart1:
         return task, admitted.context
 
     def _permit_row(self, execution):
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {permits._permit_table(self.schema)} "
-                        "WHERE permit_id=%s AND execution_id=%s",
-                        (execution.permit_id, execution.execution_id))
-            return dict(cur.fetchone())
+        with isolated_facts.transaction_1():
+            observed_database_1 = isolated_facts.read_or_mutate_1(execution, self.schema)
+            return dict(observed_database_1)
 
     def test_account_tail_isolation_checks_original_permit_scope_and_resources(self):
         task, execution = self._create()
@@ -127,9 +126,8 @@ class ResourceFaultNativePostgresTestsPart1:
         account_id = execution.claimed_run["account_id"]
         family = execution.claimed_run["resource_family"]
 
-        def isolated(ticket=ticket, account_id=account_id, family=family, conn=None):
-            return settlements.account_tail_isolated(ticket, domain=execution.settlement_domain,
-                account_id=account_id, resource_family=family, deadline=time.monotonic() + 2, conn=conn)
+        def isolated(ticket=ticket, account_id=account_id, family=family):
+            return tail.isolated(execution, ticket=ticket, account_id=account_id, family=family)
 
         self.assertTrue(isolated())
         self.assertFalse(isolated(account_id=account_id + 1))
@@ -141,46 +139,35 @@ class ResourceFaultNativePostgresTestsPart1:
         store.release_resource(resource["id"], state="completed")
         self.assertTrue(isolated())
         # 用另一个连接复查事务边界：未提交的附加账号必须只在原连接可见。
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            scopes = postgres.qualified('operation_execution_permit_scopes')
-            cur.execute(f"INSERT INTO {scopes} (permit_id,scope_kind,scope_key,units,limit_snapshot) "
-                        "VALUES (%s,'account',%s,1,1)", (execution.permit_id, f"{account_id}:other"))
-            self.assertFalse(isolated(conn=conn))
+        with tail.scope(execution, dictionary_rows=True) as probe:
+            probe.add_foreign_scope()
+            self.assertFalse(probe.isolated())
             self.assertTrue(isolated())
-            conn.rollback()
+            probe.rollback()
         self.assertTrue(isolated())
 
     def test_requeued_account_tail_requires_original_defer_receipt_and_no_successor(self):
         task, execution = self._create()
         run_id = task["run"]["id"]
-        runs = common._table('operation_runs')
-        receipts = common._table('operation_settlement_receipts')
 
-        def isolated(conn):
-            return settlements.account_tail_isolated(execution.settlement_ticket,
-                domain=execution.settlement_domain, account_id=execution.claimed_run["account_id"],
-                resource_family=execution.claimed_run["resource_family"], conn=conn)
 
         def callback():
             context = gateway.OperationHandlerContext(execution.claimed_run, execution_id=execution.execution_id)
             self.handler_contexts[execution.execution_id] = context
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {runs} SET status='queued',execution_id=NULL WHERE id=%s", (run_id,))
-                self.assertFalse(isolated(conn))
-                conn.rollback()
+            with tail.scope(execution) as probe:
+                probe.requeue_without_receipt(run_id)
+                self.assertFalse(probe.isolated())
+                probe.rollback()
                 deferred = context.defer(delay_seconds=30, reason="等待下次调度")
                 self.assertEqual(deferred["database_status"], "queued")
-                cur.execute(f"SELECT status,execution_id FROM {runs} WHERE id=%s", (run_id,))
-                self.assertEqual(cur.fetchone(), ("queued", None))
-                self.assertTrue(isolated(conn))
-
-                cur.execute(f"UPDATE {receipts} SET ticket_id='other' WHERE permit_id=%s", (execution.permit_id,))
-                self.assertEqual(cur.rowcount, 1)
-                self.assertFalse(isolated(conn))
-                conn.rollback()
-                cur.execute(f"UPDATE {runs} SET status='running',execution_id='successor' WHERE id=%s", (run_id,))
-                self.assertFalse(isolated(conn))
-                conn.rollback()
+                self.assertEqual(probe.run_identity(run_id), ("queued", None))
+                self.assertTrue(probe.isolated())
+                self.assertEqual(probe.foreign_ticket(), 1)
+                self.assertFalse(probe.isolated())
+                probe.rollback()
+                probe.successor(run_id)
+                self.assertFalse(probe.isolated())
+                probe.rollback()
 
         gateway.execute_admitted(execution, callback)
 
@@ -195,19 +182,13 @@ class ResourceFaultNativePostgresTestsPart1:
             context.finish(status="success")
             store.release_resource(resource["id"], state="completed")
             # 物理资源已归还，仍须等原收据里的释放义务得到确认。
-            with postgres.connect() as conn, conn.cursor() as cur:
-                jobs = common._table('operation_settlement_cleanup')
+            with tail.scope(execution) as probe:
                 for state in ('pending', 'claimed', 'reconciliation_required', 'done', 'superseded'):
                     with self.subTest(state=state):
-                        cur.execute(f"UPDATE {jobs} SET state=%s WHERE permit_id=%s AND "
-                                    "execution_id=%s AND action_kind='resource_release'",
-                                    (state, execution.permit_id, execution.execution_id))
-                        self.assertEqual(cur.rowcount, 1)
-                        isolated = settlements.account_tail_isolated(execution.settlement_ticket,
-                            domain=execution.settlement_domain, account_id=execution.claimed_run["account_id"],
-                            resource_family=execution.claimed_run["resource_family"], conn=conn)
+                        self.assertEqual(probe.cleanup_state(state), 1)
+                        isolated = probe.isolated()
                         self.assertEqual(isolated, state in ('done', 'superseded'))
-                conn.rollback()
+                probe.rollback()
 
         gateway.execute_admitted(execution, callback)
 

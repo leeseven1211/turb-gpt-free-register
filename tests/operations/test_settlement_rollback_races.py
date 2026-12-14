@@ -1,7 +1,7 @@
 """S15 rollback/start contention, offline first and root-exclusive native PG."""
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 import os
 from types import SimpleNamespace
 import threading
@@ -13,6 +13,7 @@ from core.operations import settlement, task_gateway
 from core.operations.settlement_contracts import (
     OperationSettlementConflict, OperationSettlementPending, seal_intent,
 )
+from tests.storage_support import settlement_dependency_probes as probes, settlement_rollback_fault as rollback_fault
 
 
 def contend_callback_and_rollback(execution):
@@ -163,62 +164,9 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
 
     class SettlementRollbackRacePostgresTests(_SettlementNativePostgresFixture):
         def _snapshot(self, task, execution):
-            with common.settlement_scope(execution.settlement_domain), common._connect() as conn, conn.cursor() as cur:
-                snapshot = {}
-                for table, where, params in (
-                    ("operation_tasks", "id=%s", (task["id"],)),
-                    ("operation_runs", "id=%s", (task["run"]["id"],)),
-                    ("operation_events", "run_id=%s", (task["run"]["id"],)),
-                    ("operation_resources", "run_id=%s", (task["run"]["id"],)),
-                    ("account_operation_leases", "run_id=%s", (task["run"]["id"],)),
-                    ("operation_settlement_receipts", "permit_id=%s", (execution.permit_id,)),
-                    ("operation_settlement_cleanup", "permit_id=%s", (execution.permit_id,)),
-                    ("operation_execution_permits", "permit_id=%s", (execution.permit_id,)),
-                    ("operation_execution_permit_scopes", "permit_id=%s", (execution.permit_id,)),
-                ):
-                    cur.execute(f"SELECT * FROM {common._table(table)} WHERE {where}", params)
-                    snapshot[table] = [dict(row) for row in cur.fetchall()]
-            return snapshot
+            return probes.rollback_snapshot(task, execution)
 
-        @contextmanager
-        def _fail_sql_after_run_update(self):
-            original = common._connect
-            observed = []
-            class CursorProxy:
-                def __init__(self, cursor):
-                    self.cursor = cursor
-                def __getattr__(self, name):
-                    return getattr(self.cursor, name)
-                def __enter__(self):
-                    self.cursor.__enter__()
-                    return self
-                def __exit__(self, *args):
-                    return self.cursor.__exit__(*args)
-                def execute(self, query, params=None, **kwargs):
-                    sql = " ".join(str(query).split())
-                    if not observed and sql.startswith("UPDATE") and '"operation_tasks"' in sql:
-                        # The prior native Run UPDATE is already visible inside
-                        # this transaction. Abort through a real PostgreSQL SQL
-                        # error before the Task projection can be applied.
-                        self.cursor.execute(f"SELECT status,execution_id FROM {common._table('operation_runs')}")
-                        observed.extend(dict(row) for row in self.cursor.fetchall())
-                        self.cursor.execute("SELECT 1 / 0")
-                        raise AssertionError("PostgreSQL division by zero did not fail")
-                    self.cursor.execute(query, params, **kwargs)
-                    return self
-            class ConnectionProxy:
-                def __init__(self, connection):
-                    self.connection = connection
-                def __getattr__(self, name):
-                    return getattr(self.connection, name)
-                def cursor(self, *args, **kwargs):
-                    return CursorProxy(self.connection.cursor(*args, **kwargs))
-            @contextmanager
-            def connect():
-                with original() as connection:
-                    yield ConnectionProxy(connection)
-            with patch.object(common, "_connect", side_effect=connect):
-                yield observed
+        _fail_sql_after_run_update = staticmethod(rollback_fault.fail_after_run_update)
 
         def test_s15_unstarted_rollback_internal_sql_failure_rolls_back_original_transaction(self):
             task = self._new_task("plan_check")

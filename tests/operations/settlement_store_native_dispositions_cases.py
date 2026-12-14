@@ -4,9 +4,9 @@ from __future__ import annotations
 from unittest.mock import patch
 from core.operations.settlement_contracts import seal_intent
 from core.storage.operations import common, settlements, settlement_cleanup_worker
-from core.storage.operations import store, permits
-from core.storage import postgres
-from psycopg.rows import dict_row
+from core.storage.operations import store
+from tests.storage_support import settlement_store_native_dispositions_cases_isolated_facts as isolated_facts
+from tests.storage_support import settlement_domain_probes as probes
 
 
 class NativeDispositionCases:
@@ -42,12 +42,7 @@ class NativeDispositionCases:
 
         # 在隔离 schema 中模拟后续诊断修订，保留同一业务终态。
         revised = {**original["diagnostic"], "origin": "correction", "primary": None}
-        with common.settlement_scope(self.domain), common._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {common._table('operation_runs')} "
-                "SET diagnostic=%s::jsonb, diagnostic_revision=2, diagnostic_updated_at=now() WHERE id=%s",
-                (settlements._json(revised), int(run["id"])),
-            )
+        probes.correct_diagnostic(self.domain, run["id"], revised)
         current = store.get_run(run["id"])
         self.assertEqual(2, current["diagnostic_revision"])
         self.assertEqual(revised, current["diagnostic"])
@@ -96,9 +91,9 @@ class NativeDispositionCases:
         with patch.object(settlement_cleanup_worker,'_execute_cleanup',side_effect=OSError('local store unavailable')):
             result=settlements.run_cleanup_once(domain=self.domain,permit_id=origin['permit_id'],execution_id=origin['execution_id'])
             self.assertEqual('pending',result['state'])
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f"UPDATE {permits._permit_table(self.schema)} SET released_at=now(),state='released' WHERE permit_id=%s",(origin['permit_id'],))
-            cur.execute(f"UPDATE {common._table('operation_settlement_cleanup')} SET next_attempt_at=now() WHERE permit_id=%s",(origin['permit_id'],))
+        with isolated_facts.transaction_1():
+            isolated_facts.read_or_mutate_1(self.schema, origin)
+            isolated_facts.read_or_mutate_2(origin)
         with patch.object(settlement,'cleanup_handoff_ready',return_value=False), \
              patch.object(settlement_cleanup_worker,'_execute_cleanup',return_value=None) as apply:
             result=settlements.run_cleanup_once(domain=self.domain)

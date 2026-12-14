@@ -5,8 +5,8 @@ from unittest.mock import patch
 from core.operations.settlement_contracts import OperationSettlementConflict
 from core.storage.operations import common, settlements
 from core.storage.operations import store, schema, permits
-from core.storage import postgres
 import uuid
+from tests.storage_support import settlement_store_native_sms_cases_isolated_facts as isolated_facts
 
 
 class NativeSmsCases:
@@ -58,11 +58,8 @@ class NativeSmsCases:
         owner = {**origin['owner'], 'pid': 1073741823,
                  'process_start': 'sms-completed-exited-fixture'}
         origin['owner'] = owner
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f'''UPDATE {permits._permit_table(self.schema)}
-                    SET owner=%s::jsonb,metadata=%s::jsonb WHERE permit_id=%s''',
-                (settlements._json(owner),
-                 settlements._json({'settlement_ticket': origin}), origin['permit_id']))
+        with isolated_facts.transaction_1():
+            isolated_facts.read_or_mutate_1(self.schema, origin, owner)
         self.assertEqual('exited', permits.owner_liveness(owner))
         resource = store.register_resource(
             run['id'], resource_type='sms_activation', provider='grizzly',
@@ -97,11 +94,8 @@ class NativeSmsCases:
         owner = {**origin['owner'], 'pid': 1073741823,
                  'process_start': 'sms-exact-cleanup-exited-fixture'}
         origin['owner'] = owner
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f'''UPDATE {permits._permit_table(self.schema)}
-                    SET owner=%s::jsonb,metadata=%s::jsonb WHERE permit_id=%s''',
-                (settlements._json(owner),
-                 settlements._json({'settlement_ticket': origin}), origin['permit_id']))
+        with isolated_facts.transaction_2():
+            isolated_facts.read_or_mutate_3(self.schema, origin, owner)
         self.assertEqual('exited', permits.owner_liveness(owner))
         resource = store.register_resource(
             run['id'], resource_type='sms_activation', provider='grizzly',
@@ -170,9 +164,8 @@ class NativeSmsCases:
                 if released:
                     store.release_resource(resource['id'], state=state)
                 else:
-                    with postgres.connect() as conn, conn.cursor() as cur:
-                        cur.execute(f'''UPDATE {common._table('operation_resources')}
-                                SET state=%s WHERE id=%s''', (state, resource['id']))
+                    with isolated_facts.transaction_3():
+                        isolated_facts.read_or_mutate_5(resource, state)
                 job = {'action_kind': 'resource_release', 'run_id': run['id'],
                        'payload': {'resource_id': resource['id'],
                                    'resource_uuid': resource['resource_uuid'],

@@ -3,13 +3,12 @@ from __future__ import annotations
 
 from unittest.mock import patch
 from core.operations.settlement_contracts import OperationSettlementConflict
-from core.storage.operations import common, settlements
+from core.storage.operations import settlements
 from core.storage.operations import settlement_receipts
 from core.storage.operations import store
-from core.storage import postgres
-from psycopg.rows import dict_row
 import uuid
 from tests.storage_support import record_fixtures
+from tests.storage_support import settlement_store_native_generations_cases_isolated_facts as isolated_facts
 
 
 class NativeGenerationCases:
@@ -74,13 +73,9 @@ class NativeGenerationCases:
         old_intent=self._intent(origin,status='success',result_summary={'observed':'old result'})
         new_execution=uuid.uuid4().hex
         new_token=uuid.uuid4().hex
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            # Explicit authoritative generation replacement for a fence
-            # probe, not an inferred old-commit or business replay.
-            cur.execute(f"UPDATE {common._table('operation_runs')} SET execution_id=%s WHERE id=%s",
-                        (new_execution,run['id']))
-            cur.execute(f"UPDATE {common._table('account_operation_leases')} SET lease_token=%s WHERE run_id=%s",
-                        (new_token,run['id']))
+        with isolated_facts.transaction_1():
+            isolated_facts.read_or_mutate_1(new_execution, run)
+            isolated_facts.read_or_mutate_2(new_token, run)
         store.register_resource(run['id'],resource_type='browser',external_id='successor-browser',
             detail={'execution_id':new_execution})
         before=self._execution_snapshot(task['id'],run['id'])
@@ -111,16 +106,14 @@ class NativeGenerationCases:
         intent = self._intent(origin)
         receipt = settlements.submit_intent(intent,domain=self.domain)
         self.assertEqual('deleted_exact_token',receipt['lease_disposition'])
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) n FROM {common._table('account_operation_leases')} WHERE lease_token=%s",(token,))
-            self.assertEqual(0,cur.fetchone()['n'])
-            cur.execute(f'''INSERT INTO {common._table('account_operation_leases')}
-                    (account_id,resource_family,run_id,lease_token,expires_at)
-                    VALUES (%s,'unit',%s,'successor-token',now()+interval '10 minutes')''',(account_id,run['id']))
+        with isolated_facts.transaction_2():
+            observed_database_4 = isolated_facts.read_or_mutate_4(token)
+            self.assertEqual(0,observed_database_4['n'])
+            isolated_facts.read_or_mutate_5(account_id, run)
         settlements.submit_intent(intent,domain=self.domain)
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f"SELECT lease_token FROM {common._table('account_operation_leases')} WHERE run_id=%s",(run['id'],))
-            self.assertEqual('successor-token',cur.fetchone()['lease_token'])
+        with isolated_facts.transaction_3():
+            observed_database_7 = isolated_facts.read_or_mutate_7(run)
+            self.assertEqual('successor-token',observed_database_7['lease_token'])
 
     def test_old_child_receipt_cannot_publish_dependency_for_new_current_run(self):
         parent=store.create_runtime_task(task_type='account_setup_retry',account_id=None,
@@ -133,16 +126,14 @@ class NativeGenerationCases:
         intent=self._intent(origin)
         receipt=settlements.submit_intent(intent,domain=self.domain)
         store.retry_runtime_task(child['id'])
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f'''SELECT * FROM {common._table('operation_settlement_cleanup')}
-                    WHERE receipt_id=%s AND action_kind='dependency_ready' ''',(receipt['receipt_id'],))
-            job=dict(cur.fetchone())
+        with isolated_facts.transaction_4():
+            observed_database_9 = isolated_facts.read_or_mutate_9(receipt)
+            job=dict(observed_database_9)
         outcome=settlements._execute_cleanup(job,domain=self.domain)
         self.assertEqual('superseded',outcome['state'])
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f'''SELECT status FROM {common._table('operation_task_dependencies')}
-                    WHERE child_source_id=%s''',(str(child['id']),))
-            self.assertEqual('waiting',cur.fetchone()['status'])
+        with isolated_facts.transaction_5():
+            observed_database_11 = isolated_facts.read_or_mutate_11(child)
+            self.assertEqual('waiting',observed_database_11['status'])
 
     def test_disposition_blocks_later_original_resource_but_not_new_run_resource(self):
         from core.operations import settlement

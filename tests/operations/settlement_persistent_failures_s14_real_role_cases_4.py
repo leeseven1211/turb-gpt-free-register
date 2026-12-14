@@ -8,14 +8,13 @@ from unittest.mock import patch
 import psycopg
 from core.operations import concurrency, settlement
 from core.operations.settlement_contracts import OperationSettlementPending
-from core.storage import postgres
-from core.storage.operations import common, settlements
-from contextlib import contextmanager
+from core.storage.operations import settlements
 from cryptography.fernet import Fernet
-from psycopg import sql
 from core.operations import task_gateway
 from core.storage.operations import store
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import settlement_persistent_failures_s14_real_role_cases_4_isolated_facts as isolated_facts
+from tests.storage_support import proxy_expiry_role as roles
 
 
 class PersistentSettlementPermissionPostgresTestsPart1:
@@ -50,18 +49,10 @@ class PersistentSettlementPermissionPostgresTestsPart1:
         lifecycle.reset_operation_readiness()
         lifecycle.initialize_operation_store()
         lifecycle.initialize_execution_permits()
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname=current_user")
-            if not cur.fetchone()[0]:
-                self.skipTest("actual S14 role test requires exclusive disposable DB CREATEROLE")
-            cur.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(self.role)))
-            self.role_created = True
-            cur.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(self.role)))
-            cur.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(self.role)))
-            cur.execute(sql.SQL("GRANT UPDATE ON {}.operation_execution_permits TO {}").format(
-                sql.Identifier(self.schema), sql.Identifier(self.role)))
+        if not roles.role_creation_available():
+            self.skipTest("actual S14 role test requires exclusive disposable DB CREATEROLE")
+        roles.create_permit_only_role(self.role)
+        self.role_created = True
 
     def cleanup_exact_test_resources(self):
         if self.execution is not None and not self.execution.released:
@@ -85,12 +76,7 @@ class PersistentSettlementPermissionPostgresTestsPart1:
         self.assertFalse(settlement._SCAN_BLOCKED)
         self.assertFalse(settlement._THREAD is not None and settlement._THREAD.is_alive())
         if self.role_created:
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA {} FROM {}").format(
-                    sql.Identifier(self.schema), sql.Identifier(self.role)))
-                cur.execute(sql.SQL("REVOKE ALL ON SCHEMA {} FROM {}").format(
-                    sql.Identifier(self.schema), sql.Identifier(self.role)))
-                cur.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(self.role)))
+            roles.drop_restricted_role(self.role)
 
     def test_s14_real_role_permission_denial_preserves_original_run_then_explicitly_recovers(self):
         from config.concurrency import policy_values
@@ -102,16 +88,9 @@ class PersistentSettlementPermissionPostgresTestsPart1:
         self.execution = task_gateway.admit_operation_run(store.get_run(created["run"]["id"])).context
         self.assertIsNotNone(self.execution)
         callback_count, native_sqlstates = [], []
-        original_connect = common._connect
-        @contextmanager
-        def denied_connection():
-            with original_connect() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(self.role)))
-                yield conn
         def submit_as_denied_role(intent, *, domain, deadline=None):
             try:
-                with patch.object(common, "_connect", denied_connection):
+                with roles.denied_resource_writes(self.role, []):
                     return self.original_submit(intent, domain=domain, deadline=deadline)
             except psycopg.Error as exc:
                 native_sqlstates.append(exc.sqlstate)
@@ -130,15 +109,11 @@ class PersistentSettlementPermissionPostgresTestsPart1:
         self.assertEqual([1], callback_count)
         self.assertFalse(self.execution.released)
         self.assertEqual("running", store.get_run(self.execution.claimed_run["id"])["status"])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) FROM {common._table('operation_settlement_receipts')} "
-                        "WHERE permit_id=%s AND execution_id=%s",
-                        (self.execution.permit_id, self.execution.execution_id))
-            self.assertEqual(0, cur.fetchone()[0])
-            cur.execute(f"SELECT released_at FROM {postgres.qualified('operation_execution_permits')} "
-                        "WHERE permit_id=%s AND execution_id=%s",
-                        (self.execution.permit_id, self.execution.execution_id))
-            self.assertIsNone(cur.fetchone()[0])
+        with isolated_facts.transaction_1():
+            observed_database_1 = isolated_facts.read_or_mutate_1(self.execution)
+            self.assertEqual(0, observed_database_1[0])
+            observed_database_2 = isolated_facts.read_or_mutate_2(self.execution)
+            self.assertIsNone(observed_database_2[0])
         intent = item.intent
         settlement.settle(self.execution, intent,
             lambda frozen, deadline: self.original_submit(
@@ -152,8 +127,6 @@ class PersistentSettlementPermissionPostgresTestsPart1:
         self.assertEqual([1], callback_count)
         self.assertEqual(["42501"], native_sqlstates)
         self.assertEqual("success", store.get_run(self.execution.claimed_run["id"])["status"])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) FROM {common._table('operation_settlement_receipts')} "
-                        "WHERE permit_id=%s AND execution_id=%s",
-                        (self.execution.permit_id, self.execution.execution_id))
-            self.assertEqual(1, cur.fetchone()[0])
+        with isolated_facts.transaction_2():
+            observed_database_4 = isolated_facts.read_or_mutate_4(self.execution)
+            self.assertEqual(1, observed_database_4[0])

@@ -4,26 +4,19 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import call, patch
 from core.operations import concurrency, settlement, task_gateway
-from core.storage import postgres
-from core.storage.operations import common, permits, settlements, store
+from core.storage.operations import settlements, store
+from tests.storage_support import settlement_borrowed_scope as probes
 
 
 class SettlementClaimReadinessTestsPart1:
     def test_scope_sql_timeout_releases_claim_admission_lock(self):
         candidate = self.create_run(1)
         entered = Event()
-        actual = settlements.account_tail_isolated
-
-        def observe_scope(*args, **kwargs):
-            if kwargs.get("conn") is not None:
-                entered.set()
-            return actual(*args, **kwargs)
 
         with self.pending_settlement(settlements, "mark_cleanup_handoff", "resource_pending"):
-            with postgres.connect() as blocker, blocker.cursor() as cur:
-                cur.execute(f"LOCK TABLE {common._table('operation_resources')} IN ACCESS EXCLUSIVE MODE")
+            with probes.block_resources() as blocker:
                 with patch.object(settlement, "_ATTEMPT_SECONDS", .1), \
-                        patch.object(settlements, "account_tail_isolated", observe_scope), \
+                        probes.observe_borrowed_tail(entered), \
                         ThreadPoolExecutor(1) as pool:
                     result = pool.submit(task_gateway.admit_operation_run, candidate)
                     try:
@@ -31,12 +24,9 @@ class SettlementClaimReadinessTestsPart1:
                         with self.assertRaises(concurrency.ConcurrencyStoreUnavailable) as failure:
                             result.result(timeout=1)
                         self.assertIn(getattr(failure.exception.__cause__, "sqlstate", None), {"55P03", "57014"})
-                        with postgres.connect() as observer, observer.cursor() as check:
-                            check.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))",
-                                          (f"operation-execution-admission:{permits._settlement_domain().permit_schema}",))
-                            self.assertIs(check.fetchone()[0], True)
+                        self.assertIs(probes.admission_lock_available(), True)
                     finally:
-                        blocker.rollback()
+                        blocker.release()
                         try:
                             result.result(timeout=2)
                         except concurrency.ConcurrencyStoreUnavailable:
@@ -46,55 +36,31 @@ class SettlementClaimReadinessTestsPart1:
 
     def test_scope_sql_restores_existing_transaction_timeouts(self):
         with self.pending_settlement(settlements, "mark_cleanup_handoff", "resource_pending") as execution:
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute("SELECT set_config('statement_timeout','2s',true), "
-                            "set_config('lock_timeout','1500ms',true), txid_current()")
-                before = cur.fetchone()
-                self.assertTrue(settlements.account_tail_isolated(
-                    execution.settlement_ticket, domain=execution.settlement_domain,
-                    account_id=execution.claimed_run["account_id"],
-                    resource_family=execution.claimed_run["resource_family"],
-                    deadline=settlement.time.monotonic() + .1, conn=conn))
-                cur.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout'), "
-                            "txid_current(), pg_sleep(.15)")
-                self.assertEqual(before, cur.fetchone()[:3])
+            with probes.borrowed_scope() as probe:
+                before = probe.set_scope_timeouts()
+                self.assertTrue(probe.isolate_tail(execution, deadline=settlement.time.monotonic() + .1))
+                self.assertEqual(before, probe.after_scope_timeouts())
 
     def test_scope_sql_timeout_preserves_borrowed_transaction(self):
         entered = Event()
-        actual = settlements.account_tail_isolated
-
-        def observe_scope(*args, **kwargs):
-            entered.set()
-            return actual(*args, **kwargs)
 
         with self.pending_settlement(settlements, "mark_cleanup_handoff", "resource_pending") as execution:
             def read_scope():
-                from psycopg import Error
-
-                with postgres.connect() as conn, conn.cursor() as cur:
-                    cur.execute("SELECT set_config('statement_timeout','2s',true), "
-                                "set_config('lock_timeout','1500ms',true), txid_current()")
-                    before = cur.fetchone()
-                    with self.assertRaises(Error) as failure:
-                        observe_scope(
-                            execution.settlement_ticket, domain=execution.settlement_domain,
-                            account_id=execution.claimed_run["account_id"],
-                            resource_family=execution.claimed_run["resource_family"],
-                            deadline=settlement.time.monotonic() + .1, conn=conn)
+                with probes.borrowed_scope() as probe:
+                    before = probe.set_scope_timeouts()
+                    with self.assertRaises(probes.Error) as failure:
+                        probe.isolate_tail(execution, deadline=settlement.time.monotonic() + .1, entered=entered)
                     self.assertIn(failure.exception.sqlstate, {"55P03", "57014"})
-                    cur.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout'), "
-                                "txid_current(), pg_sleep(.15)")
-                    self.assertEqual(before, cur.fetchone()[:3])
+                    self.assertEqual(before, probe.after_scope_timeouts())
 
-            with postgres.connect() as blocker, blocker.cursor() as cur:
-                cur.execute(f"LOCK TABLE {common._table('operation_resources')} IN ACCESS EXCLUSIVE MODE")
+            with probes.block_resources() as blocker:
                 with ThreadPoolExecutor(1) as pool:
                     result = pool.submit(read_scope)
                     try:
                         self.assertTrue(entered.wait(2))
                         result.result(timeout=1)
                     finally:
-                        blocker.rollback()
+                        blocker.release()
 
     def test_stale_candidate_account_rolls_back_claimed_run_and_task(self):
         actual = self.create_run(1)

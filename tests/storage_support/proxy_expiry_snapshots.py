@@ -45,3 +45,20 @@ def business_state(task_id, run_id):
             cur.execute(f"SELECT * FROM {common._table(name)} WHERE {field}=%s ORDER BY id", (value,))
             result[name] = [dict(row) for row in cur.fetchall()]
         return result
+
+
+def execution_snapshot(task_id, run_id, permit_schema):
+    require_isolated()
+    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        result = {}
+        for key, statement, args in (
+            ("task", f"SELECT * FROM {common._table('operation_tasks')} WHERE id=%s", (task_id,)),
+            ("run", f"SELECT * FROM {common._table('operation_runs')} WHERE id=%s", (run_id,)),
+            ("events", f"SELECT * FROM {common._table('operation_events')} WHERE run_id=%s ORDER BY id", (run_id,)),
+            ("leases", f"SELECT * FROM {common._table('account_operation_leases')} WHERE run_id=%s ORDER BY lease_token", (run_id,)),
+            ("resources", f"SELECT * FROM {common._table('operation_resources')} WHERE run_id=%s ORDER BY id", (run_id,)),
+            ("permits", f"SELECT * FROM {permits._permit_table(permit_schema)} WHERE run_id=%s ORDER BY permit_id", (run_id,)),
+        ):
+            cur.execute(statement, args)
+            result[key] = list(cur.fetchall())
+        return result

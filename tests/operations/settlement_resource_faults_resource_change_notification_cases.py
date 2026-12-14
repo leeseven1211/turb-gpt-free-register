@@ -6,11 +6,11 @@ from unittest.mock import patch
 from core.operations import permit_lifecycle
 from tests.storage_support import settlement_resource_faults_facts as facts
 from core.operations import concurrency, settlement, task_gateway as gateway
-from core.storage import postgres
-from core.storage.operations import common, permits, settlements, store
+from core.storage.operations import permits, settlements, store
 from tests.operations.settlement_resource_faults_support import (
     TransactionFault,
 )
+from tests.storage_support import settlement_faults as faults
 
 
 class ResourceFaultNativePostgresTestsPart2:
@@ -38,11 +38,7 @@ class ResourceFaultNativePostgresTestsPart2:
         with self.assertRaises(gateway.OperationSettlementConflict):
             gateway.rollback_admission(execution, reason="future_retry_must_not_replay")
 
-    def _lease_fault(self, handle, *, rollbacks, ack_losses):
-        return TransactionFault(common._connect, lambda sql, params:
-            sql.startswith("DELETE") and '"account_operation_leases"' in sql
-            and tuple(params or ()) == (handle.run_id, handle.token),
-            rollbacks=rollbacks, ack_losses=ack_losses)
+    _lease_fault = staticmethod(faults.lease_fault)
 
     def test_resource_change_notification_covers_committed_state(self):
         task, execution = self._create()
@@ -72,12 +68,7 @@ class ResourceFaultNativePostgresTestsPart2:
         self.assertEqual([None, 'acquired', 'acquired', 'pending'], seen)
         self.assertEqual('released', read_state())
 
-    def _permit_fault(self, execution):
-        return TransactionFault(postgres.connect, lambda sql, params:
-            sql.startswith("UPDATE") and '"operation_execution_permits"' in sql
-            and "SET released_at=now()" in sql
-            and tuple(params or ())[-2:] == (execution.permit_id, execution.execution_id),
-            rollbacks=1, ack_losses=1)
+    _permit_fault = staticmethod(faults.permit_fault)
 
     def _one_terminal(self, execution):
         with facts.scope_5():
@@ -89,7 +80,7 @@ class ResourceFaultNativePostgresTestsPart2:
     def _finish_permit_faults(self, execution):
         fault = self._permit_fault(execution)
         original_row = self._permit_row(execution)
-        with patch.object(postgres, "connect", side_effect=fault.connect):
+        with faults.permit_connection_fault(fault):
             self._until(execution, lambda: "sql_rollback" in fault.events)
             self.assertIn("sql_rollback", fault.events)
             self.assertEqual(original_row, self._permit_row(execution))
@@ -153,16 +144,12 @@ class ResourceFaultNativePostgresTestsPart2:
             lease = context.acquire_lease(scope_kind="step")
             captured["lease"] = lease
             self.handles.append(lease)
-            with patch.object(common, "_connect", side_effect=fault.connect):
+            with faults.operation_fault(fault):
                 context.release_lease()
             next_steps.append("must never resume")
 
         # Match identity only after native acquisition has supplied it.
-        fault = TransactionFault(common._connect, lambda sql, params:
-            sql.startswith("DELETE") and '"account_operation_leases"' in sql
-            and captured.get("lease") is not None
-            and tuple(params or ()) == (captured["lease"].run_id, captured["lease"].token),
-            rollbacks=3, ack_losses=1)
+        fault = faults.receipt_fault(rollbacks=3, ack_losses=1)
         with self.assertRaises(gateway.OperationSettlementPending):
             gateway.execute_admitted(execution, callback)
         handle, context = captured["lease"], captured["context"]
@@ -173,7 +160,7 @@ class ResourceFaultNativePostgresTestsPart2:
             context.acquire_lease()
         with self.assertRaises(ValueError):
             store.retry_runtime_task(task["id"], trigger="test_pending_must_not_replay")
-        with patch.object(common, "_connect", side_effect=fault.connect):
+        with faults.operation_fault(fault):
             self._pending_negative_entries(execution, state="terminal_unconfirmed")
             for expected in (2, 3):
                 self._progress_once(execution)

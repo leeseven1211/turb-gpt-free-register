@@ -6,13 +6,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from core.operations import concurrency, permit_lifecycle, settlement, task_gateway
-from core.storage import postgres
 from core.storage.operations import permits, store
-from core.storage.operations import common as operation_common
 from tests.storage_support import execution_permits_scenario
 from tests.operations.execution_permits_support import (
     _compete_for_last_slot,
 )
+from tests.storage_support import execution_permit_probes as probes
 
 
 class ExecutionPermitTestsPart2:
@@ -220,16 +219,10 @@ class ExecutionPermitTestsPart2:
             self.assertEqual({(execution.permit_id, execution.execution_id)}, set(permit_attempts))
             self.assertEqual("success", receipt["actual_result"]["status"])
             self.assertTrue(resource.release_confirmed)
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT count(*) FROM {operation_common._table('operation_settlement_receipts')} "
-                            "WHERE permit_id=%s AND execution_id=%s", (execution.permit_id, execution.execution_id))
-                self.assertEqual(1, cur.fetchone()[0])
-                cur.execute(f"SELECT count(*) FROM {operation_common._table('operation_events')} "
-                            "WHERE run_id=%s AND event_type='run.success'", (execution.claimed_run["id"],))
-                self.assertEqual(1, cur.fetchone()[0])
-                cur.execute(f"SELECT released_at IS NOT NULL FROM {postgres.qualified('operation_execution_permits')} "
-                            "WHERE permit_id=%s AND execution_id=%s", (execution.permit_id, execution.execution_id))
-                self.assertTrue(cur.fetchone()[0])
+            with probes.settlement_snapshot(execution) as snapshot:
+                self.assertEqual(1, snapshot.receipt_count())
+                self.assertEqual(1, snapshot.success_events(execution.claimed_run["id"]))
+                self.assertTrue(snapshot.permit_released())
         finally:
             allow_resource.set()
             permits.clear_execution_exit(execution.permit_id, execution.execution_id)

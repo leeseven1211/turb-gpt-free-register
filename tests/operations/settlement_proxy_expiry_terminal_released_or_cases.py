@@ -6,9 +6,9 @@ import time
 from tests.storage_support import bulk_record_facts
 from tests.storage_support import settlement_proxy_expiry_facts as facts
 from core.accounts import operation_results
-from core.storage import postgres, records
-from core.storage.operations import common, permits, settlements
+from core.storage.operations import permits, settlements
 from core.storage.proxy import pool
+from tests.storage_support import proxy_expiry_probes as probes
 
 
 class ProxyExpirySettlementPostgresTestsPart2:
@@ -75,20 +75,7 @@ class ProxyExpirySettlementPostgresTestsPart2:
         Never write a cleanup job's done flag or invent a callback handoff.
         """
         for case in reversed(self.cases):
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"""UPDATE {common._table('operation_resources')}
-                    SET detail=detail || %s::jsonb WHERE id=%s""",
-                    (settlements._json({"execution_id": case.origin["execution_id"],
-                                        "proxy_pool_child": case.binding}), case.resource["id"]),
-                )
-                cur.execute(
-                    f"""UPDATE {common._table('operation_settlement_cleanup')}
-                    SET payload=%s::jsonb WHERE permit_id=%s AND execution_id=%s
-                    AND action_kind='resource_release'""",
-                    (settlements._json(self._payload(case)),
-                     case.origin["permit_id"], case.origin["execution_id"]),
-                )
+            probes.restore_original(case, self._payload(case))
             route = SimpleNamespace(
                 lease=case.child, provider=case.child.provider,
                 release=lambda reason=None, fault=False, child=case.child:
@@ -119,7 +106,7 @@ class ProxyExpirySettlementPostgresTestsPart2:
                 case = self._case()
                 pool.release(case.child, reason="original_business_finished")
                 if child_state == "recent":
-                    row = records.get_row_by(records.PROXY_LEASES, "lease_id", case.child.lease_id)
+                    row = probes.child_lease(case.child.lease_id)
                     bulk_record_facts.update_proxy_lease( row["id"], {
                         "state": "recent", "exit_ip": None, "endpoint_owner": False,
                         "recent_until": (datetime.now() + timedelta(minutes=2)).isoformat(),

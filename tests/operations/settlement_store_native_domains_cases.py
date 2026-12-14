@@ -5,13 +5,13 @@ import os
 import time
 from unittest.mock import patch
 from core.storage.operations import common, settlements
-from core.storage.operations import settlement_receipts
 from core.storage.operations import store
 from core.storage import postgres
-from psycopg.rows import dict_row
 import uuid
 from tests.storage_support import record_fixtures
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import settlement_store_native_domains_cases_isolated_facts as isolated_facts
+from tests.storage_support import settlement_domain_probes as probes
 
 
 class NativeDomainCases:
@@ -36,10 +36,7 @@ class NativeDomainCases:
                     self.assertEqual(operation_schema, common._schema_name())
                     self.assertEqual(self.schema, postgres.schema_name())
                     self.assertIsNotNone(record_fixtures.snapshot_account(account_id))
-                with postgres.connect() as conn:
-                    # Supplied tuple-row connection must be supported.
-                    self.assertTrue(settlements.cleanup_blocks_permit(
-                        origin['permit_id'],origin['execution_id'],domain=self.domain,conn=conn))
+                self.assertTrue(probes.borrowed_cleanup_blocks(origin, self.domain))
                 self.assertEqual(receipt['receipt_id'],settlements.read_receipt(intent,domain=self.domain)['receipt_id'])
 
     def test_original_managed_target_lock_and_single_fact_after_bulk_domain_change(self):
@@ -59,39 +56,31 @@ class NativeDomainCases:
             batch = bulk.create_batch(request_key=uuid.uuid4().hex,selection_id=selection['id'],
                 selection_revision=1,operation_key='plan_check',parameters={},config_revision='test-v1',
                 max_concurrency=1)
-            bulk.process_batch(batch['id'],lambda conn,targets,context:
-                BulkStorageTests.submitter(self,conn,targets,context))
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f'''UPDATE {common._table('operation_runs')} run
-                    SET data=run.data || jsonb_build_object('bulk_target_round_id',link.target_round_id)
-                    FROM {common._table('operation_batch_run_links')} link
-                    WHERE link.run_id=run.id AND run.batch_id=%s''',(batch['id'],))
-            cur.execute(f'''SELECT task.*,link.target_round_id FROM {common._table('operation_tasks')} task
-                    JOIN {common._table('operation_batch_run_links')} link ON link.task_id=task.id
-                    WHERE task.batch_id=%s''',(batch['id'],))
-            task = dict(cur.fetchone())
+            probes.process_batch(batch["id"])
+        with isolated_facts.transaction_1():
+            isolated_facts.read_or_mutate_1(batch)
+            observed_database_2 = isolated_facts.read_or_mutate_2(batch)
+            task = dict(observed_database_2)
         task,run,origin = self._claim(task)
         target_id = int(task['target_round_id'])
         intent = self._intent(origin)
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f"SELECT source_revision FROM {common._table('operation_batch_target_rounds')} WHERE id=%s",(target_id,))
-            before = int(cur.fetchone()['source_revision'])
+        with isolated_facts.transaction_2():
+            observed_database_4 = isolated_facts.read_or_mutate_4(target_id)
+            before = int(observed_database_4['source_revision'])
         with patch.object(bulk_schema,'_READY_KEY','another-domain-is-now-initialized'):
-            with postgres.connect(row_factory=dict_row) as locker,locker.cursor() as cur:
-                cur.execute(f"SELECT id FROM {common._table('operation_batch_target_rounds')} WHERE id=%s FOR UPDATE",(target_id,))
+            with probes.target_lock(target_id):
                 with self.assertRaises((LockNotAvailable,QueryCanceled,TimeoutError)):
                     settlements.submit_intent(intent,domain=self.domain,deadline=time.monotonic()+0.15)
             first = settlements.submit_intent(intent,domain=self.domain)
             again = settlements.submit_intent(intent,domain=self.domain)
         self.assertEqual(first['receipt_id'],again['receipt_id'])
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f"SELECT source_revision,chain_state FROM {common._table('operation_batch_target_rounds')} WHERE id=%s",(target_id,))
-            target = cur.fetchone()
+        with isolated_facts.transaction_3():
+            observed_database_6 = isolated_facts.read_or_mutate_6(target_id)
+            target = observed_database_6
             self.assertEqual(before+1,int(target['source_revision']))
             self.assertEqual('closed',target['chain_state'])
-            cur.execute(f'''SELECT count(*) n FROM {common._table('operation_projection_outbox')}
-                    WHERE target_round_id=%s AND source_revision=%s AND event_kind='fact_changed' ''',(target_id,before+1))
-            self.assertEqual(1,cur.fetchone()['n'])
+            observed_database_7 = isolated_facts.read_or_mutate_7(before, target_id)
+            self.assertEqual(1,observed_database_7['n'])
 
     def test_settlement_stale_record_ready_never_initializes_under_business_locks(self):
         from core.storage import records
@@ -113,29 +102,22 @@ class NativeDomainCases:
         ready=threading.Event()
         output=[]
         errors=[]
-        real_fence=settlements._permit_fence
-        def fence(cur,*args,**kwargs):
-            result=real_fence(cur,*args,**kwargs)
-            worker_pid.append(cur.connection.info.backend_pid)
-            ready.set()
-            return result
         def worker():
             try:
                 output.append(settlements.submit_intent(intent,domain=self.domain,deadline=time.monotonic()+5))
             except BaseException as error:
                 errors.append(error)
-        with postgres.connect(row_factory=dict_row) as cancellation,cancellation.cursor() as cur:
-            cur.execute(f"SELECT id FROM {common._table('operation_runs')} WHERE id=%s FOR UPDATE",(run['id'],))
-            with patch.object(settlement_receipts,'_permit_fence',side_effect=fence):
+        with probes.cancellation_lock(run["id"]) as cancellation:
+            with probes.observe_permit_fence(worker_pid, ready):
                 thread=threading.Thread(target=worker)
                 thread.start()
                 self.assertTrue(ready.wait(2),'settlement did not enter original permit fence')
                 waiting=False
                 until=time.monotonic()+2
-                with postgres.connect(row_factory=dict_row) as observer,observer.cursor() as inspect:
+                with isolated_facts.transaction_5():
                     while time.monotonic()<until:
-                        inspect.execute("SELECT wait_event_type FROM pg_stat_activity WHERE pid=%s",(worker_pid[0],))
-                        activity=inspect.fetchone()
+                        observed_database_11 = isolated_facts.read_or_mutate_11(worker_pid)
+                        activity=observed_database_11
                         if activity and activity['wait_event_type']=='Lock':
                             waiting=True
                             break
@@ -143,7 +125,7 @@ class NativeDomainCases:
                 self.assertTrue(waiting,'settlement did not wait on held native Run lock')
                 # Native cancellation already owns Run and now needs Task.
                 # Task-first settlement would hold this and form a cycle.
-                cur.execute(f"SELECT id FROM {common._table('operation_tasks')} WHERE id=%s FOR UPDATE NOWAIT",(task['id'],))
+                cancellation.task_lock(task["id"])
             # Commit cancellation's lock scope before joining settlement.
         thread.join(6)
         self.assertFalse(thread.is_alive(),'settlement retained a native lock wait')
@@ -154,8 +136,8 @@ class NativeDomainCases:
     def test_startup_capability_and_actual_versions_fail_closed(self):
         from core.operations.settlement_contracts import OperationSettlementFenced
         self.assertEqual(1,settlements.verify_domain(self.domain)['schema_version'])
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f"UPDATE {common._table('operation_settlement_domains')} SET schema_version=999 WHERE domain_id=%s",(self.domain.domain_id,))
+        with isolated_facts.transaction_4():
+            isolated_facts.read_or_mutate_9(self.domain)
         with self.assertRaises(OperationSettlementFenced):
             settlements.verify_domain(self.domain)
 
@@ -176,7 +158,4 @@ class NativeDomainCases:
             created=store.create_runtime_task(task_type='plan_check',account_id=account_id,
                 email='scoped-create@example.test',idempotency_key='scoped-native-create')
         self.assertEqual(account_id,created['run']['account_id'])
-        with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-            cur.execute(f'SELECT account_id FROM "{operation_schema}"."operation_tasks" WHERE id=%s',
-                        (created['id'],))
-            self.assertEqual(account_id,cur.fetchone()['account_id'])
+        self.assertEqual(account_id, probes.split_task_account(operation_schema, created["id"]))

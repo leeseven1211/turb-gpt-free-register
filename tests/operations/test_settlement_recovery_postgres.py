@@ -3,16 +3,15 @@ from __future__ import annotations
 import os
 import uuid
 from unittest.mock import patch
-from core.storage.operations import common, permits, recovery, settlements
+from core.storage.operations import permits, recovery, settlements
 from core.storage.operations import bulk, bulk_schema
 from core.storage.operations import store
-from core.storage import postgres
-from psycopg.rows import dict_row
 from tests.operations.support_recovery_postgres import RecoveryPostgresFixture
 from tests.storage_support import record_fixtures
 from tests.storage_support import settlement_recovery_postgres_scenario
 from tests.storage_support import settlement_recovery_postgres_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import settlement_recovery_postgres_isolated_facts as isolated_facts
 
 
 if os.getenv("SETTLEMENT_DB_TESTS") == "1":
@@ -95,9 +94,8 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                     ticket = self._claim_dead()
                     store.terminate_run(ticket["run_id"], reason="测试执行身份保护")
                     if changed == "execution":
-                        with postgres.connect() as conn, conn.cursor() as cur:
-                            cur.execute(f"UPDATE {common._table('operation_runs')} SET execution_id='successor' WHERE id=%s",
-                                        (ticket["run_id"],))
+                        with isolated_facts.transaction_2():
+                            isolated_facts.read_or_mutate_5(ticket)
                         recovery.recover_participating_executions()
                     else:
                         with patch.object(permits, "owner_liveness", return_value="alive"):
@@ -208,17 +206,15 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
 
             worker = threading.Thread(target=recover, name="test-unmanaged-recovery-order", daemon=True)
             with patch.object(settlements, "_lock_origin", side_effect=lock_origin):
-                with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                    cur.execute(f"SELECT id FROM {common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-                                (ticket["run_id"],))
+                with isolated_facts.transaction_1():
+                    isolated_facts.read_or_mutate_1(ticket)
                     worker.start()
                     self.assertTrue(started.wait(2))
                     self.assertFalse(done.wait(0.1))
                     # A native cancellation already holding Run must still be
                     # able to take Task; reversed recovery would block this.
-                    cur.execute("SET LOCAL lock_timeout='500ms'")
-                    cur.execute(f"SELECT id FROM {common._table('operation_tasks')} WHERE id=%s FOR UPDATE",
-                                (ticket["task_id"],))
+                    isolated_facts.read_or_mutate_2()
+                    isolated_facts.read_or_mutate_3(ticket)
                 worker.join(timeout=5)
             self.assertFalse(worker.is_alive())
             self.assertEqual([], errors)

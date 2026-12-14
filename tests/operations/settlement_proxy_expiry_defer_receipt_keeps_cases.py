@@ -4,10 +4,10 @@ from contextlib import contextmanager
 import uuid
 from unittest.mock import patch
 from tests.storage_support import settlement_proxy_expiry_facts as facts
-from psycopg import sql
-from core.storage import postgres
-from core.storage.operations import common, permits, settlements
+from core.storage.operations import permits, settlements
 from core.storage.proxy import pool
+from tests.storage_support import settlement_proxy_expiry_defer_receipt_keeps_cases_isolated_facts as isolated_facts
+from tests.storage_support import proxy_expiry_probes as probes
 
 
 class ProxyExpirySettlementPostgresTestsPart3:
@@ -45,42 +45,11 @@ class ProxyExpirySettlementPostgresTestsPart3:
             ("anchor_changed", "data.pool_anchor_id", "different-anchor"),
         )
         with self._owner_state("exited"), self._passive_only():
-            with common.settlement_scope(self.domain), common._connect() as conn, conn.cursor() as cur:
+            with probes.child_mutations(case, self.domain) as probe:
                 for label, field, replacement in changes:
-                    with self.subTest(change=label):
-                        cur.execute("SAVEPOINT proxy_child_bad_input")
-                        try:
-                            if field is None:
-                                cur.execute(
-                                    f"DELETE FROM {postgres.qualified('proxy_leases')} WHERE lease_id=%s",
-                                    (case.child.lease_id,),
-                                )
-                            elif field.startswith("data."):
-                                key = field.split(".", 1)[1]
-                                cur.execute(
-                                    f"""UPDATE {postgres.qualified('proxy_leases')}
-                                    SET data=data || %s::jsonb WHERE lease_id=%s""",
-                                    (settlements._json({key: replacement}), case.child.lease_id),
-                                )
-                            else:
-                                cur.execute(
-                                    sql.SQL("UPDATE {} SET {}=%s WHERE lease_id=%s").format(
-                                        sql.SQL(postgres.qualified("proxy_leases")), sql.Identifier(field),
-                                    ),
-                                    (replacement, case.child.lease_id),
-                                )
-                            self.assertFalse(proxy_resources.reconcile_proxy_resource(
-                                cur, resource=original_resource, binding=case.binding,
-                                origin=case.origin, domain=self.domain,
-                            ))
-                            cur.execute(
-                                f"SELECT * FROM {common._table('operation_resources')} WHERE id=%s",
-                                (case.resource["id"],),
-                            )
-                            self.assertEqual(original_resource, dict(cur.fetchone()))
-                        finally:
-                            cur.execute("ROLLBACK TO SAVEPOINT proxy_child_bad_input")
-                            cur.execute("RELEASE SAVEPOINT proxy_child_bad_input")
+                    with self.subTest(change=label), probe.mutation(label, replacement):
+                        self.assertFalse(probe.reconcile(original_resource))
+                        self.assertEqual(original_resource, probe.operation_resource())
         self.assertEqual(original_proxy, self._proxy_snapshot())
         self.assertIsNone(self._permit(case)["released_at"])
 
@@ -121,13 +90,8 @@ class ProxyExpirySettlementPostgresTestsPart3:
         finally:
             # Undo only the deliberate claim corruption.  This is not an
             # elapsed 30-second timeout test and never forges job completion.
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"""UPDATE {common._table('operation_settlement_cleanup')}
-                    SET state='pending',claim_token=NULL,claim_until=NULL,next_attempt_at=now()
-                    WHERE permit_id=%s AND execution_id=%s AND state='claimed' AND claim_token=%s""",
-                    (case.origin["permit_id"], case.origin["execution_id"], stolen_token),
-                )
+            with isolated_facts.transaction_2():
+                isolated_facts.read_or_mutate_3(case, stolen_token)
         with self._owner_state("exited"), self._passive_only():
             self.assertEqual("done", self._run_resource(case)["state"])
             self._close_receipt(case)
@@ -149,11 +113,8 @@ class ProxyExpirySettlementPostgresTestsPart3:
                 else:
                     detail = {"execution_id": case.origin["execution_id"],
                               "proxy_pool_child": case.binding}
-                with postgres.connect() as conn, conn.cursor() as cur:
-                    cur.execute(
-                        f"UPDATE {common._table('operation_resources')} SET detail=%s::jsonb WHERE id=%s",
-                        (settlements._json(detail), case.resource["id"]),
-                    )
+                with isolated_facts.transaction_4():
+                    isolated_facts.read_or_mutate_7(case, detail)
                 self._terminal(case, payload=payload)
                 proxy_before = self._proxy_snapshot()
                 business_before = self._business_snapshot(case)
@@ -201,16 +162,10 @@ class ProxyExpirySettlementPostgresTestsPart3:
             "pid": 1073741822,
             "process_start": "different-fixture-start",
         }[field]
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {permits._permit_table(self.schema)} SET owner=%s::jsonb WHERE permit_id=%s",
-                (settlements._json(changed), case.origin["permit_id"]),
-            )
+        with isolated_facts.transaction_1():
+            isolated_facts.read_or_mutate_1(case, changed, self.schema)
         try:
             yield
         finally:
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"UPDATE {permits._permit_table(self.schema)} SET owner=%s::jsonb WHERE permit_id=%s",
-                    (settlements._json(self.owner), case.origin["permit_id"]),
-                )
+            with isolated_facts.transaction_3():
+                isolated_facts.read_or_mutate_5(case, self.owner, self.schema)

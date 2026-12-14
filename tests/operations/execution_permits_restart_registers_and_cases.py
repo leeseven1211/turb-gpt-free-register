@@ -2,14 +2,14 @@
 from __future__ import annotations
 import threading
 import time
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from core.operations import concurrency, task_gateway
-from core.storage import postgres, runtime_config
+from core.storage import runtime_config
 from core.storage.operations import store
-from core.storage.operations import common as operation_common
 from tests.storage_support import bulk_record_facts
+from tests.storage_support import execution_permit_probes as probes
 
 
 class ExecutionPermitTestsPart4:
@@ -193,30 +193,21 @@ class ExecutionPermitTestsPart4:
                                            source_system="webui_runtime", resource_family="completion_coordinator")
         run_id, task_id = parent["run"]["id"], parent["id"]
 
-        @contextmanager
-        def callback_connection():
-            with postgres.connect(row_factory=dict_row) as conn:
-                conn.execute("SET application_name TO 'permit-dependency-lock-test'")
-                yield conn
 
-        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(operation_common, "_connect", callback_connection):
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT id FROM {postgres.qualified('operation_runs')} WHERE id=%s FOR UPDATE", (run_id,))
+        with ThreadPoolExecutor(max_workers=1) as pool, probes.dependency_callback_connections():
+            with probes.hold_parent_run(run_id) as lock_probe:
                 result = pool.submit(store.apply_task_dependency_result,
                                      parent_source_system="webui_runtime", parent_source_id=str(task_id),
                                      child_status="failed", expected_parent_run_id=run_id)
                 deadline, waiting = time.monotonic() + 5, False
                 while time.monotonic() < deadline:
-                    with postgres.connect() as probe, probe.cursor() as probe_cur:
-                        probe_cur.execute("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='permit-dependency-lock-test' AND wait_event_type='Lock')")
-                        waiting = bool(probe_cur.fetchone()[0])
+                    waiting = lock_probe.callback_waiting()
                     if waiting:
                         break
                     time.sleep(.02)
                 self.assertTrue(waiting)
                 # 回调正等 Run，此时不能已持 Task；准入认领可沿 Run→Task 继续。
-                cur.execute(f"SELECT id FROM {postgres.qualified('operation_tasks')} WHERE id=%s FOR UPDATE NOWAIT", (task_id,))
-                self.assertEqual(task_id, cur.fetchone()[0])
+                self.assertEqual(task_id, lock_probe.try_task_lock(task_id))
             self.assertIsNotNone(result.result(timeout=5))
 
     def test_old_dependency_result_never_overwrites_a_retried_parent_generation(self):

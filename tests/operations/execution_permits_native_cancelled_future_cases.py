@@ -6,12 +6,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from core.operations import concurrency, operation_run_dispatcher, settlement, task_gateway
-from core.storage import postgres
 from core.storage.operations import store
-from core.storage.operations import common as operation_common
 from tests.storage_support import execution_permits_scenario
 from tests.storage_support import execution_permits_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import execution_permit_probes as probes
 
 
 class ExecutionPermitTestsPart3:
@@ -67,13 +66,9 @@ class ExecutionPermitTestsPart3:
             self.assertEqual(1, len({intent.transition_id for intent in transitions}))
             self.assertTrue(all(intent is transitions[0] for intent in transitions))
             self.assertEqual("queued", store.get_run(row["id"])["status"])
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"SELECT count(*),min(transition_kind) FROM {operation_common._table('operation_settlement_receipts')} "
-                            "WHERE permit_id=%s AND execution_id=%s", (execution.permit_id, execution.execution_id))
-                self.assertEqual((1, "defer"), cur.fetchone())
-                cur.execute(f"SELECT count(*) FROM {operation_common._table('operation_events')} "
-                            "WHERE run_id=%s AND event_type='run.running'", (row["id"],))
-                self.assertEqual(1, cur.fetchone()[0])
+            with probes.settlement_snapshot(execution) as snapshot:
+                self.assertEqual((1, "defer"), snapshot.receipt_count_and_kind())
+                self.assertEqual(1, snapshot.running_events(row["id"]))
         finally:
             allow_submit.set()
             task_gateway.release_dispatch(row["id"])

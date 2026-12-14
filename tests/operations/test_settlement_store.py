@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from core.operations.settlement_contracts import SettlementDomain, seal_intent
-from core.storage.operations import common, settlements
+from core.storage.operations import settlements
 from tests.operations.settlement_store_offline_support import _UNIT_DOMAIN_ID
 from tests.operations.settlement_store_offline_receipts_cases import OfflineReceiptCases
 from tests.operations.settlement_store_offline_cleanup_cases import OfflineCleanupCases
@@ -18,6 +18,8 @@ from tests.storage_support import record_fixtures
 from tests.storage_support import settlement_store_facts as facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
 from tests.storage_support import settlement_orm_boundary as offline_orm
+from tests.storage_support import settlement_store_isolated_facts as isolated_facts
+from tests.storage_support import proxy_expiry_snapshots as snapshots
 
 
 class SettlementStoreOfflineTests(OfflineReceiptCases, OfflineCleanupCases, OfflineContextCases, unittest.TestCase):
@@ -75,12 +77,8 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
                 'permit_schema':self.domain.permit_schema,'run_id':int(run['id']),'run_uuid':run['run_uuid'],
                 'task_id':int(run['task_id']),'execution_id':execution,'permit_id':permit_id,
                 'ticket_id':uuid.uuid4().hex,'owner':permits.current_owner()}
-            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-                cur.execute(f'''INSERT INTO {permits._permit_table(self.domain.permit_schema)}
-                    (permit_id,execution_key,execution_id,run_id,task_type,owner,metadata)
-                    VALUES (%s,%s,%s,%s,'plan_check',%s::jsonb,%s::jsonb)''',
-                    (permit_id,permit_id,execution,int(run['id']),settlements._json(ticket['owner']),
-                     settlements._json({'settlement_ticket':ticket})))
+            with isolated_facts.transaction_1():
+                isolated_facts.read_or_mutate_1(execution, self.domain, permit_id, run, ticket)
             return task,run,{**ticket,'lease_requirement':'accountless' if run.get('account_id') is None else 'not_acquired'}
 
         def _intent(self, origin, *, kind='terminal', **payload):
@@ -97,20 +95,7 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
             return task,run,{**origin,'lease_token':token,'lease_requirement':'final'}
 
         def _execution_snapshot(self, task_id, run_id):
-            """Exact current generation facts; excludes mutable DB statistics."""
-            with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
-                result={}
-                for key,sql,args in (
-                    ('task',f"SELECT * FROM {common._table('operation_tasks')} WHERE id=%s",(task_id,)),
-                    ('run',f"SELECT * FROM {common._table('operation_runs')} WHERE id=%s",(run_id,)),
-                    ('events',f"SELECT * FROM {common._table('operation_events')} WHERE run_id=%s ORDER BY id",(run_id,)),
-                    ('leases',f"SELECT * FROM {common._table('account_operation_leases')} WHERE run_id=%s ORDER BY lease_token",(run_id,)),
-                    ('resources',f"SELECT * FROM {common._table('operation_resources')} WHERE run_id=%s ORDER BY id",(run_id,)),
-                    ('permits',f"SELECT * FROM {permits._permit_table(self.domain.permit_schema)} WHERE run_id=%s ORDER BY permit_id",(run_id,)),
-                ):
-                    cur.execute(sql,args)
-                    result[key]=list(cur.fetchall())
-                return result
+            return snapshots.execution_snapshot(task_id, run_id, self.domain.permit_schema)
 
         def _transition_counts(self, run_id):
             with facts.scope_1():
