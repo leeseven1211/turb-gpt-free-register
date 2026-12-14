@@ -3,7 +3,6 @@
 # 运行依赖从 requirements.txt 继承。
 -r requirements.txt
 build==1.6.1
-greenlet==3.5.5
 iniconfig==2.3.0
 packaging==26.3
 pip-tools==7.6.1

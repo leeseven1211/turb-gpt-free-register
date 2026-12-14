@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.runtime_config import encrypt_private_text
+from core.storage.orm.device_snapshots import registration_rows
 from core.storage.accounts.device_snapshot_codec import (
     DeviceSnapshotError, DeviceSnapshotConflict, _canonical, _capture_time,
     _decode, _digest, _metadata, _snapshot,
@@ -113,7 +114,14 @@ def _rows(account_id: int, email: str, *, capture_kind=None, driver=None, conn=N
 
 def load_registration_snapshot(account_id: int, email: str, *, registration_driver=None, conn=None) -> dict | None:
     """Return the immutable registration evidence for the current email."""
-    rows = _rows(account_id, email, capture_kind="registration", driver=registration_driver, conn=conn)
+    normalized = str(email or "").strip().lower()
+    if not normalized:
+        return None
+    if conn is None:
+        init()
+    context = nullcontext(conn) if conn is not None else postgres_store.connect()
+    with context as connection:
+        rows = registration_rows(connection, int(account_id), normalized, registration_driver)
     if not rows:
         return None
     snapshot = _decode(rows[0], int(account_id), str(email or "").strip().lower())
