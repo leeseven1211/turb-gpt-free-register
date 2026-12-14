@@ -1,5 +1,8 @@
 """执行许可的心跳、精确释放和所有者退出恢复。"""
 from __future__ import annotations
+from sqlalchemy import func, select, update
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.execution_entities import ExecutionPermit as Permit
 
 import json
 from collections.abc import Mapping
@@ -64,12 +67,11 @@ def heartbeat(permit_id: str, execution_id: str, *, state: str | None = None, th
     from core.storage.operations import permits as repository
 
     with repository.postgres.connect(database_url) as conn, conn.cursor() as cur:
-        cur.execute(f"""UPDATE {repository._permit_table(schema)}
-            SET heartbeat_at=now(), state=COALESCE(%s,state), verification_state='alive',
-                owner=owner || %s::jsonb
-            WHERE permit_id=%s AND execution_id=%s AND released_at IS NULL""",
-                    (state, json.dumps({"thread_id": thread_id} if thread_id is not None else {}), permit_id, execution_id))
-        return cur.rowcount > 0
+        entity_count = entities.change(conn, update(Permit).where(Permit.permit_id == permit_id,
+            Permit.execution_id == execution_id, Permit.released_at.is_(None)).values(heartbeat_at=func.now(),
+            state=func.coalesce(state, Permit.state), verification_state='alive',
+            owner=Permit.owner.op('||')({"thread_id": thread_id} if thread_id is not None else {})), permit_schema=schema)
+        return entity_count > 0
 
 
 def release(permit_id: str, execution_id: str, *, reason: str = "worker_exit",
@@ -88,10 +90,10 @@ def release(permit_id: str, execution_id: str, *, reason: str = "worker_exit",
         relation = cur.fetchone()
         if (relation.get("relation") if isinstance(relation, Mapping) else relation[0]) is None:
             return False
-        cur.execute(f"""SELECT permit_id,execution_id,owner,metadata,released_at
-            FROM {repository._permit_table(target_schema)} WHERE permit_id=%s AND execution_id=%s""",
-                    (permit_id, execution_id))
-        row = cur.fetchone()
+        entity_row = entities.first(conn, select(Permit.permit_id, Permit.execution_id, Permit.owner,
+            Permit.metadata_payload.label('metadata'), Permit.released_at).where(Permit.permit_id == permit_id,
+            Permit.execution_id == execution_id), permit_schema=target_schema)
+        row = entity_row
         if row is None:
             return False
         from core.operations.concurrency import local_renewal_pending
@@ -104,10 +106,10 @@ def release(permit_id: str, execution_id: str, *, reason: str = "worker_exit",
                 return False
             if repository._cleanup_blocks_permit(row, conn=conn, database_url=target_url, schema=target_schema):
                 return False
-        cur.execute(f"""UPDATE {repository._permit_table(target_schema)}
-            SET released_at=now(), release_reason=%s, state='released'
-            WHERE permit_id=%s AND execution_id=%s AND released_at IS NULL""", (reason, permit_id, execution_id))
-        return cur.rowcount > 0
+        entity_count = entities.change(conn, update(Permit).where(Permit.permit_id == permit_id,
+            Permit.execution_id == execution_id, Permit.released_at.is_(None)).values(released_at=func.now(),
+            release_reason=reason, state='released'), permit_schema=target_schema)
+        return entity_count > 0
 
 
 def recover_execution_permits() -> dict[str, int]:
@@ -115,8 +117,9 @@ def recover_execution_permits() -> dict[str, int]:
 
     repository.ensure_tables()
     with repository.postgres.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT permit_id, execution_id, owner, metadata FROM {repository.postgres.qualified('operation_execution_permits')} WHERE released_at IS NULL")
-        rows = list(cur.fetchall())
+        entity_rows = entities.rows(conn, select(Permit.permit_id, Permit.execution_id, Permit.owner,
+            Permit.metadata_payload.label('metadata')).where(Permit.released_at.is_(None)))
+        rows = list(entity_rows)
     result = {"released": 0, "alive": 0, "unverified": 0}
     for row in rows:
         from core.operations.concurrency import local_renewal_pending
@@ -134,5 +137,6 @@ def recover_execution_permits() -> dict[str, int]:
         if state != "exited":
             result[state] += 1
             with repository.postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {repository.postgres.qualified('operation_execution_permits')} SET verification_state=%s WHERE permit_id=%s AND execution_id=%s AND released_at IS NULL", (state, row["permit_id"], row["execution_id"]))
+                entities.change(conn, update(Permit).where(Permit.permit_id == row["permit_id"], Permit.execution_id == row["execution_id"],
+                    Permit.released_at.is_(None)).values(verification_state=state))
     return result

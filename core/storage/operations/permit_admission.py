@@ -1,5 +1,11 @@
 """执行许可的容量检查、公平排队和原子准入。"""
 from __future__ import annotations
+from datetime import timedelta
+from sqlalchemy import delete, exists, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.execution_entities import ExecutionPermit as Permit, ExecutionScope as Scope, ExecutionRequest as Request, ExecutionDispatchCursor as Cursor
+from core.storage.orm.operation_entities import OperationTask as Task
 
 import json
 from collections.abc import Callable, Mapping
@@ -18,17 +24,12 @@ def _capacity_reasons(scopes, counts) -> list[str]:
 def _record_request(cur, *, execution_key, task_type, batch_key, scopes, reasons=(), observed_only=False):
     from core.storage.operations import permits as repository
 
-    cur.execute(f"""INSERT INTO {repository.postgres.qualified('operation_execution_requests')}
-        (execution_key,task_type,batch_key,scopes,blocked_by,observed_only)
-        VALUES (%s,%s,%s,%s::jsonb,%s::jsonb,%s)
-        ON CONFLICT (execution_key) DO UPDATE SET task_type=EXCLUDED.task_type,
-            batch_key=EXCLUDED.batch_key,scopes=EXCLUDED.scopes,
-            blocked_by=EXCLUDED.blocked_by,
-            observed_only=EXCLUDED.observed_only,seen_at=now()
-        WHERE {repository.postgres.qualified('operation_execution_requests')}.observed_only IS TRUE
-           OR EXCLUDED.observed_only IS FALSE""",
-                (execution_key,task_type,batch_key,json.dumps(scopes),
-                 json.dumps(list(dict.fromkeys(reasons))),bool(observed_only)))
+    statement = insert(Request).values(execution_key=execution_key, task_type=task_type, batch_key=batch_key,
+        scopes=json.loads(json.dumps(scopes)), blocked_by=list(dict.fromkeys(reasons)), observed_only=bool(observed_only))
+    entities.change(cur.connection, statement.on_conflict_do_update(index_elements=[Request.execution_key],
+        set_={**{key: getattr(statement.excluded, key) for key in
+        ('task_type', 'batch_key', 'scopes', 'blocked_by', 'observed_only')}, 'seen_at': func.now()},
+        where=or_(Request.observed_only.is_(True), statement.excluded.observed_only.is_(False))))
 
 
 def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[tuple[list[dict], int, list[str]]]]) -> list[dict]:
@@ -47,12 +48,12 @@ def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[t
         if len(policies) != len(requests):
             raise ValueError("等待观察策略未覆盖全部执行")
         counts = repository.occupied(cur)
-        cur.execute(f"SELECT execution_key FROM {repository.postgres.qualified('operation_execution_permits')} "
-                    "WHERE execution_key=ANY(%s) AND released_at IS NULL", (keys,))
-        active = {row["execution_key"] for row in cur.fetchall()}
-        cur.execute(f"SELECT *,seen_at < now()-interval '15 seconds' AS renew "
-                    f"FROM {repository.postgres.qualified('operation_execution_requests')} WHERE execution_key=ANY(%s)", (keys,))
-        existing = {row["execution_key"]: row for row in cur.fetchall()}
+        entity_rows = entities.rows(conn, select(Permit.execution_key).where(
+            entities.any_values(Permit.execution_key, keys), Permit.released_at.is_(None)))
+        active = {row["execution_key"] for row in entity_rows}
+        entity_rows = entities.rows(conn, select(*entities.columns(Request),
+            (Request.seen_at < func.now() - timedelta(seconds=15)).label('renew')).where(entities.any_values(Request.execution_key, keys)))
+        existing = {row["execution_key"]: row for row in entity_rows}
         changed, cleared, results = [], [], []
         for request, (scopes, _revision, blocks) in zip(requests, policies):
             key = str(request["execution_key"])
@@ -72,19 +73,15 @@ def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[t
                 changed.append(row)
             results.append({"blocked_by": reasons})
         if cleared:
-            cur.execute(f"DELETE FROM {repository.postgres.qualified('operation_execution_requests')} "
-                        "WHERE execution_key=ANY(%s) AND observed_only IS TRUE", (cleared,))
+            entities.change(conn, delete(Request).where(entities.any_values(Request.execution_key, cleared), Request.observed_only.is_(True)))
         if changed:
-            target = repository.postgres.qualified('operation_execution_requests')
-            cur.execute(f"""INSERT INTO {target}
-                (execution_key,task_type,batch_key,scopes,blocked_by,observed_only)
-                SELECT execution_key,task_type,batch_key,scopes,blocked_by,TRUE
-                FROM jsonb_to_recordset(%s::jsonb) AS item(execution_key text,task_type text,
-                    batch_key text,scopes jsonb,blocked_by jsonb)
-                ON CONFLICT(execution_key) DO UPDATE SET task_type=EXCLUDED.task_type,
-                    batch_key=EXCLUDED.batch_key,scopes=EXCLUDED.scopes,
-                    blocked_by=EXCLUDED.blocked_by,seen_at=now()
-                WHERE {target}.observed_only IS TRUE""", (json.dumps(changed),))
+            source = entities.recordset(json.loads(json.dumps(changed)), text='execution_key task_type batch_key', json_fields='scopes blocked_by')
+            statement = insert(Request).from_select(['execution_key', 'task_type', 'batch_key', 'scopes', 'blocked_by', 'observed_only'],
+                select(source.c.execution_key, source.c.task_type, source.c.batch_key, source.c.scopes, source.c.blocked_by, literal(True)),
+                include_defaults=False)
+            entities.change(conn, statement.on_conflict_do_update(index_elements=[Request.execution_key],
+                set_={**{key: getattr(statement.excluded, key) for key in ('task_type', 'batch_key', 'scopes', 'blocked_by')},
+                      'seen_at': func.now()}, where=Request.observed_only.is_(True)))
         return results
 
 
@@ -110,31 +107,28 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
     domain = repository._settlement_domain() if participates else None
     repository.ensure_tables()
     target_schema = domain.permit_schema if domain else repository.postgres.schema_name()
-    def table(name):
-        return f"{repository.postgres.quote_identifier(target_schema)}.{repository.postgres.quote_identifier(name)}"
     connection = repository.postgres.connect(domain.database_url, row_factory=dict_row) if domain else repository.postgres.connect(row_factory=dict_row)
     with connection as conn, conn.cursor(row_factory=dict_row) as cur:
         repository.admission_lock(conn, schema=target_schema)
-        cur.execute(f"INSERT INTO {table('operation_execution_dispatch_cursor')} (id) VALUES (1) ON CONFLICT DO NOTHING")
+        entities.change(conn, insert(Cursor).values(id=1).on_conflict_do_nothing(), permit_schema=target_schema)
         scopes, revision, policy_blocks = policy(conn)
         repository._record_request(cur,execution_key=execution_key,task_type=task_type,batch_key=batch_key,
                         scopes=scopes)
         counts = repository.occupied(cur)
         reasons = list(policy_blocks) + repository._capacity_reasons(scopes, counts)
-        cur.execute(f"SELECT 1 FROM {table('operation_execution_permits')} WHERE execution_key=%s AND released_at IS NULL", (execution_key,))
-        if cur.fetchone():
+        entity_row = entities.first(conn, select(Permit.permit_id).where(Permit.execution_key == execution_key,
+            Permit.released_at.is_(None)), permit_schema=target_schema)
+        if entity_row:
             reasons.append("execution_active")
         if not reasons:
-            cur.execute(f"SELECT task_type, batches FROM {table('operation_execution_dispatch_cursor')} WHERE id=1")
-            cursor = cur.fetchone()
+            entity_row = entities.first(conn, select(Cursor.task_type, Cursor.batches).where(Cursor.id == 1), permit_schema=target_schema)
+            cursor = entity_row
             # 失去调度器的候选仅退出公平竞争，绝不据此回收活动许可。
-            cur.execute(f"""SELECT execution_key,task_type,batch_key,scopes,blocked_by
-                FROM {table('operation_execution_requests')} request
-                WHERE seen_at > now() - interval '5 seconds' AND observed_only IS FALSE AND NOT EXISTS (
-                    SELECT 1 FROM {table('operation_execution_permits')} active
-                    WHERE active.execution_key=request.execution_key AND active.released_at IS NULL)
-                ORDER BY created_at,execution_key""")
-            ready = [row for row in cur.fetchall() if not repository._capacity_reasons(row["scopes"], counts)
+            active = exists(select(Permit.permit_id).where(Permit.execution_key == Request.execution_key, Permit.released_at.is_(None)))
+            entity_rows = entities.rows(conn, select(Request.execution_key, Request.task_type, Request.batch_key, Request.scopes,
+                Request.blocked_by).where(Request.seen_at > func.now() - timedelta(seconds=5), Request.observed_only.is_(False),
+                ~active).order_by(Request.created_at, Request.execution_key), permit_schema=target_schema)
+            ready = [row for row in entity_rows if not repository._capacity_reasons(row["scopes"], counts)
                      and (row["execution_key"] == execution_key or not set(row["blocked_by"]) & {"account_busy", "not_claimable", "batch_paused"})]
             types = sorted({row["task_type"] for row in ready})
             last_type = str(cursor["task_type"] or "")
@@ -148,7 +142,8 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
                 if batch_key != next_batch:
                     reasons.append("fairness_turn")
         if reasons:
-            cur.execute(f"UPDATE {table('operation_execution_requests')} SET blocked_by=%s::jsonb WHERE execution_key=%s", (json.dumps(list(dict.fromkeys(reasons))), execution_key))
+            entities.change(conn, update(Request).where(Request.execution_key == execution_key).values(
+                blocked_by=list(dict.fromkeys(reasons))), permit_schema=target_schema)
             return {"blocked_by": list(dict.fromkeys(reasons))}
         try:
             with conn.transaction():
@@ -156,10 +151,11 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
                 if claimed is None:
                     raise repository._ClaimRejected()
         except repository.ClaimUnavailable as exc:
-            cur.execute(f"UPDATE {table('operation_execution_requests')} SET blocked_by=%s::jsonb WHERE execution_key=%s", (json.dumps([exc.code]), execution_key))
+            entities.change(conn, update(Request).where(Request.execution_key == execution_key).values(
+                blocked_by=[exc.code]), permit_schema=target_schema)
             return {"blocked_by": [exc.code]}
         except repository._ClaimRejected:
-            cur.execute(f"DELETE FROM {table('operation_execution_requests')} WHERE execution_key=%s", (execution_key,))
+            entities.change(conn, delete(Request).where(Request.execution_key == execution_key), permit_schema=target_schema)
             return {"blocked_by": ["not_claimable"]}
         permit_id = repository.uuid.uuid4().hex
         settlement_ticket = None
@@ -170,9 +166,9 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
                 raise ValueError("participating execution requires original Run and Task identity")
             task_uuid = claimed_data.get("task_uuid")
             if not task_uuid:
-                task_table = f"{repository.postgres.quote_identifier(domain.operation_schema)}.{repository.postgres.quote_identifier('operation_tasks')}"
-                cur.execute(f"SELECT task_uuid FROM {task_table} WHERE id=%s", (claimed_data["task_id"],))
-                task_row = cur.fetchone()
+                entity_row = entities.first(conn, select(Task.task_uuid).where(Task.id == claimed_data["task_id"]),
+                    operation_schema=domain.operation_schema)
+                task_row = entity_row
                 task_uuid = task_row["task_uuid"] if task_row else None
             if not task_uuid:
                 raise ValueError("participating execution requires original Task UUID")
@@ -195,16 +191,15 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
                 "owner": dict(owner),
             }
             metadata = {**dict(metadata), "settlement_ticket": settlement_ticket}
-        cur.execute(f"""INSERT INTO {table('operation_execution_permits')}
-            (permit_id,execution_key,execution_id,run_id,task_type,owner,policy_revision,metadata)
-            VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb)""",
-                    (permit_id, execution_key, execution_id, run_id, task_type, json.dumps(dict(owner)), revision, json.dumps(dict(metadata))))
+        entities.change(conn, insert(Permit).values(permit_id=permit_id, execution_key=execution_key, execution_id=execution_id,
+            run_id=run_id, task_type=task_type, owner=json.loads(json.dumps(dict(owner))), policy_revision=revision,
+            metadata_payload=json.loads(json.dumps(dict(metadata)))), permit_schema=target_schema)
         for scope in scopes:
-            cur.execute(f"INSERT INTO {table('operation_execution_permit_scopes')} (permit_id,scope_kind,scope_key,units,limit_snapshot) VALUES (%s,%s,%s,%s,%s)", (permit_id, scope["kind"], scope["key"], int(scope.get("units", 1)), int(scope["limit"])))
-        cur.execute(f"""UPDATE {table('operation_execution_dispatch_cursor')}
-            SET task_type=%s,batches=batches || %s::jsonb WHERE id=1""",
-                    (task_type, json.dumps({task_type: batch_key})))
-        cur.execute(f"DELETE FROM {table('operation_execution_requests')} WHERE execution_key=%s", (execution_key,))
+            entities.change(conn, insert(Scope).values(permit_id=permit_id, scope_kind=scope["kind"], scope_key=scope["key"],
+                units=int(scope.get("units", 1)), limit_snapshot=int(scope["limit"])), permit_schema=target_schema)
+        entities.change(conn, update(Cursor).where(Cursor.id == 1).values(task_type=task_type,
+            batches=Cursor.batches.op('||')({task_type: batch_key})), permit_schema=target_schema)
+        entities.change(conn, delete(Request).where(Request.execution_key == execution_key), permit_schema=target_schema)
         return {"permit_id": permit_id, "execution_id": execution_id, "policy_revision": revision,
                 "claimed_run": dict(claimed), "blocked_by": [],
                 "settlement_ticket": repository._freeze_ticket(settlement_ticket) if settlement_ticket else None,

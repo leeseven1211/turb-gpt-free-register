@@ -151,7 +151,11 @@ def ensure_tables() -> None:
                 id SMALLINT PRIMARY KEY CHECK (id=1), task_type TEXT NOT NULL DEFAULT '',
                 batches JSONB NOT NULL DEFAULT '{{}}'
             )""")
-            cur.execute(f"INSERT INTO {postgres.qualified('operation_execution_dispatch_cursor')} (id) VALUES (1) ON CONFLICT DO NOTHING")
+            from sqlalchemy.dialects.postgresql import insert
+            from core.storage.orm import runtime_access as entities
+            from core.storage.orm.execution_entities import ExecutionDispatchCursor
+            entities.change(conn, insert(ExecutionDispatchCursor).values(id=1).on_conflict_do_nothing())
+
         _READY.add(key)
 
 
