@@ -80,13 +80,6 @@ def _forward_profile() -> dict:
     )
 
 
-def _outlook_profile(parent: dict, conn) -> dict:
-    return store.create_inbox_profile(
-        inbox_key=f"outlook-pool:{int(parent['id'])}", connector="outlook",
-        credential_ref=f"parent:outlook:{int(parent['id'])}",
-        inbox_locator={"parent_id": int(parent["id"]), "email": str(parent.get("email") or "")},
-        data={"evidence_rules_version": 1}, conn=conn,
-    )
 
 
 def acquire_address(
@@ -259,13 +252,8 @@ def fetch_bound_otp(address: str, *, after_ts: float, **kwargs) -> str:
     raise RuntimeError("原子地址收件连接器尚未支持精确取码")
 
 
-def parent_has_allocations(source: str, parent_id: int, *, conn=None) -> bool:
-    return bool(store.list_allocations(source=source, parent_id=int(parent_id), limit=1, conn=conn))
-
-
-def mark_registered(address: str, account_id: int, *, conn) -> int | None:
-    binding = store.find_allocation(address=address, conn=conn)
-    if binding is None:
-        return None
-    store.mark_allocation_state(int(binding["id"]), "used", account_id=int(account_id), conn=conn)
-    return int(binding["id"])
+from core.storage.email.allocation_reads import parent_has_allocations as parent_has_allocations
+from core.storage.email.allocation_registration import (
+    mark_registered as mark_registered,
+    outlook_profile as _outlook_profile,
+)
