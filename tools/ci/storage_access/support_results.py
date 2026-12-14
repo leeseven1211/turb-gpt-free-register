@@ -24,6 +24,17 @@ def finite_model(root, full, trail=()):
     target, model = canonical(root, full)
     if not isinstance(model, ast.ClassDef) or wrapper_error(model):
         return False
+    from .returns import raw_result
+    module = target.rpartition('.')[0]
+    for method in model.body:
+        if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) or method.name.startswith('_'):
+            continue
+        for returned in ast.walk(method):
+            if not isinstance(returned, (ast.Return, ast.Yield)) or not isinstance(returned.value, ast.Call):
+                continue
+            origin = assignment_reference(root, module, returned.value.func)
+            if origin.split('.')[0] in DRIVERS or raw_result(root, origin):
+                return False
     for base in model.bases:
         if isinstance(base, ast.Name) and base.id == 'object':
             continue

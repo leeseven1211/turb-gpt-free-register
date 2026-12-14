@@ -258,3 +258,9 @@ def test_support_context_protocol_does_not_allow_raw_or_private_access(tmp_path)
     assert scan(tmp_path) == []
     write(tmp_path, 'from tests.storage_support.probe import scope\nmanager = scope()\nmanager._connection.commit()\n', 'tests/test_probe.py')
     assert scan(tmp_path)
+
+
+def test_support_finite_model_cannot_return_driver_from_public_method(tmp_path):
+    from tools.ci.storage_access.support_results import finite_model
+    write(tmp_path, 'import psycopg\nclass Probe:\n def commit(self):\n  return psycopg.connect()\n', 'tests/storage_support/probe.py')
+    assert not finite_model(tmp_path, 'tests.storage_support.probe.Probe')
