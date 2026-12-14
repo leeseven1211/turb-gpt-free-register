@@ -1,4 +1,5 @@
 """真实隔离 PostgreSQL 下的协议改密与失败重跑闭环。"""
+import base64
 import json
 from contextlib import ExitStack
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from tests.accounts.test_password_change_completion_store import (
 from tests.accounts.test_password_reset_protocol import _ResetSession, _Response
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import password_reset_p1_facts
 
 
 def _object(value):
@@ -25,11 +27,17 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
     make_owner = store_fixtures.PasswordChangeCompletionStoreTests.make_owner
     end_owner = store_fixtures.PasswordChangeCompletionStoreTests.end_owner
 
-    def run_reset(self, *, business_ok=True):
+    def seed_failed_liveness(self):
+        return password_reset_p1_facts.seed_failed_liveness(self.account_id)
+
+    def token_filter_state(self):
+        return password_reset_p1_facts.token_filter_state(self.account_id)
+
+    def run_reset(self, *, business_ok=True, token="fresh-token"):
         response_session = _ResetSession([_Response(200, {"page": {"type": "new_password"}}), _Response(200)])
         auth = {
             "ok": True, "password_auth_status": "verified", "auth_method": "password_mfa",
-            "access_token": "fresh-token", "session": matching_session(self.email),
+            "access_token": token, "session": matching_session(self.email, token),
             "_protocol_session": protocol_session(),
         }
         observed_tokens = []
@@ -80,6 +88,56 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
         self.assertEqual("fresh-token", account["access_token"])
         self.assertEqual(protocol_session(), protocol_sessions.load_session(self.account_id, self.email))
         self.assertFalse(password_recovery.resume_manual_password_change(**self.owner).completion_pending)
+
+    def test_successful_reset_replaces_failed_token_state_after_business_verification(self):
+        previous = self.seed_failed_liveness()
+        payload = base64.urlsafe_b64encode(json.dumps({"exp": 4070908800}).encode()).decode().rstrip("=")
+        token = f"e30.{payload}.fixture"
+        password_reset_p1_facts.seed_unrelated_failures(self.account_id)
+
+        result, _, _ = self.run_reset(token=token)
+
+        self.assertTrue(result["ok"], result)
+        account = record_fixtures.snapshot_account(self.account_id)
+        self.assertEqual("live", account["live_check_status"])
+        self.assertTrue(account["live_check_ok"])
+        self.assertEqual(200, account["live_check_http_status"])
+        self.assertIsNone(account["live_check_error"])
+        self.assertFalse(account["token_expired"])
+        self.assertEqual("2099-01-01T00:00:00Z", account["token_expires_at"])
+        self.assertEqual("fixture_plan_failure", account["plan_check_error"])
+        self.assertEqual("fixture_codex_failure", account["codex_error"])
+        self.assertNotEqual(previous["live_checked_at"], account["live_checked_at"])
+        self.assertEqual("has", self.token_filter_state())
+
+    def test_failed_business_verification_preserves_previous_token_failure(self):
+        previous = self.seed_failed_liveness()
+
+        result, _, _ = self.run_reset(business_ok=False)
+
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["password_confirmed"])
+        self.assertTrue(result["completion_pending"])
+        account = record_fixtures.snapshot_account(self.account_id)
+        self.assertEqual(previous, {key: account.get(key) for key in previous})
+        self.assertEqual("invalid_401", self.token_filter_state())
+
+    def test_live_state_write_failure_keeps_password_completion_pending(self):
+        self.assert_live_state_write_rolls_back(raises=True)
+
+    def test_live_state_no_update_keeps_password_completion_pending(self):
+        self.assert_live_state_write_rolls_back(raises=False)
+
+    def assert_live_state_write_rolls_back(self, *, raises):
+        previous = self.seed_failed_liveness()
+        with password_reset_p1_facts.failed_live_state_write(raises=raises):
+            result, _, _ = self.run_reset()
+
+        self.assertFalse(result["ok"])
+        self.assertEqual("credential_completion", result["stage"])
+        self.assertTrue(password_recovery.resume_manual_password_change(**self.owner).completion_pending)
+        account = record_fixtures.snapshot_account(self.account_id)
+        self.assertEqual(previous, {key: account.get(key) for key in previous})
 
     def test_business_failure_then_new_run_only_completes_existing_password(self):
         result, reset_count, _ = self.run_reset(business_ok=False)
