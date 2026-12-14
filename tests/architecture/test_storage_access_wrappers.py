@@ -219,3 +219,13 @@ def test_synthetic_database_cannot_inherit_real_driver_connection(tmp_path):
     write(tmp_path, 'import psycopg\nclass Memory(psycopg.Connection):\n pass\ndef observe():\n return Memory()\n', 'tests/storage_support/probe.py')
     write(tmp_path, 'from tests.storage_support.probe import observe\ndef run():\n return observe()\n', 'tests/test_probe.py')
     assert scan(tmp_path)
+
+
+def test_adapter_guard_resolves_function_local_import(tmp_path):
+    from tools.ci.storage_access.catalog_flow import unit_adapter
+    write(tmp_path, 'class Work:\n def save(self):\n  return True\nclass Chunk:\n @property\n def work(self):\n  return Work()\n', 'core/storage/units.py')
+    write(tmp_path, 'from core.storage.units import Work\ndef adapt(value):\n from core.storage.units import Chunk\n if isinstance(value, Chunk):\n  return value.work\n return value if isinstance(value, Work) else Work(value)\n', 'core/storage/adapters.py')
+    assert unit_adapter(tmp_path, 'core.storage.adapters.adapt')
+    write(tmp_path, 'class Work:\n def execute(self, sql):\n  return self.connection.execute(sql)\nclass Chunk:\n @property\n def work(self):\n  return self.connection\n', 'core/storage/unsafe.py')
+    write(tmp_path, 'from core.storage.unsafe import Work\ndef adapt(value):\n from core.storage.unsafe import Chunk\n if isinstance(value, Chunk):\n  return value.work\n return value if isinstance(value, Work) else Work(value)\n', 'core/storage/unsafe_adapter.py')
+    assert not unit_adapter(tmp_path, 'core.storage.unsafe_adapter.adapt')

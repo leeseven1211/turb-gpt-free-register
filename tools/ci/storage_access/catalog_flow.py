@@ -90,14 +90,19 @@ def unit_factory(root, full, seen=None):
 
 @lru_cache(maxsize=4096)
 def unit_adapter(root, full):
-    from .symbols import canonical, declarations
+    from .symbols import canonical, declarations, relative_module
     target, node = canonical(root, full)
     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return False
     active = [item for item in node.body if not isinstance(item, (ast.ImportFrom, ast.Import)) and not (isinstance(item, ast.Expr) and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str))]
     if not active or not isinstance(active[-1], ast.Return):
         return False
-    bindings = declarations(root, target.rpartition(".")[0])
+    module = target.rpartition(".")[0]
+    bindings = dict(declarations(root, module))
+    for declaration in node.body:
+        if isinstance(declaration, ast.ImportFrom):
+            origin = relative_module(declaration.module or '', declaration.level, module.rpartition('.')[0])
+            bindings.update({alias.asname or alias.name: origin + '.' + alias.name for alias in declaration.names})
     for prefix in active[:-1]:
         if not isinstance(prefix, ast.If) or prefix.orelse or not isinstance(prefix.test, ast.Call) or not isinstance(prefix.test.func, ast.Name) or prefix.test.func.id != "isinstance" or len(prefix.test.args) != 2:
             return False
@@ -120,7 +125,6 @@ def unit_adapter(root, full):
         return False
     if not isinstance(expression.orelse, ast.Call) or not isinstance(expression.orelse.func, ast.Name):
         return False
-    bindings = declarations(root, target.rpartition(".")[0])
     candidate = bindings.get(expression.orelse.func.id)
     if isinstance(candidate, str):
         _, candidate = canonical(root, candidate)
