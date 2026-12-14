@@ -56,6 +56,7 @@ def backup_case(tmp_path):
         "elif 'pg_dump' in args:\n"
         "    print('数据库备份测试内容')\n"
         "elif 'pg_restore' in args:\n"
+        "    if os.getenv('TURB_TEST_FAIL_RESTORE'): raise SystemExit(92)\n"
         "    sys.stdin.read()\n"
         "    print('备份目录测试内容')\n"
         "else:\n"
@@ -130,3 +131,13 @@ def test_root_service_can_record_commit_for_another_owner(backup_case):
     assert result.returncode == 0, result.stderr
     completed = next(backup_case[1].glob("*/COMPLETE"))
     assert len((completed.parent / "commit.txt").read_text().strip()) == 40
+
+
+def test_invalid_archive_keeps_pending_file_without_completion(backup_case):
+    backup_case[2]["TURB_TEST_FAIL_RESTORE"] = "1"
+    result, calls = _run_backup(backup_case)
+    assert result.returncode != 0
+    assert any("pg_restore" in call for call in calls)
+    assert not list(backup_case[1].glob("*/COMPLETE"))
+    assert not list(backup_case[1].glob("*/database.dump"))
+    assert len(list(backup_case[1].glob("*/database.dump.pending"))) == 1
