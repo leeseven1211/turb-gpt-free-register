@@ -90,7 +90,9 @@ def submit_targets(target_round_ids, submitter) -> list[dict]:
             )
             cur.fetchall()
             context["operation_key"] = context["action_key"]
-            receipts = list(submitter(conn, ready, context))
+            from core.storage.operations.bulk_execution_work import execution_scope
+            with execution_scope(conn) as work:
+                receipts = list(submitter(work, ready, context))
             expected = {x["id"]: x for x in ready}
             if {int(x["target_round_id"]) for x in receipts} != set(expected) or len(receipts) != len(expected):
                 raise runtime.BulkError("invalid_submission_receipts", "领域提交未为每个固定目标返回唯一回执", 500)

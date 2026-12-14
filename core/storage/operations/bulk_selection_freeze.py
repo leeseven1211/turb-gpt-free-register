@@ -203,7 +203,14 @@ def freeze_selection(
                 targets = [dict(value) for value in cur.fetchall()]
                 if not targets:
                     break
-                checks = list(preflight(targets, conn))
+                if row['action_key'] == 'team_join':
+                    from core.storage.teams.work_unit import _scope
+                    with _scope(conn, read_only=True) as work:
+                        checks = list(preflight(targets, work))
+                else:
+                    from core.storage.operations.bulk_execution_work import execution_scope
+                    with execution_scope(conn, read_only=True) as work:
+                        checks = list(preflight(targets, work))
                 identities = {int(value["id"]) for value in targets}
                 if len(checks) != len(targets) or {int(value["target_id"]) for value in checks} != identities:
                     raise BulkError("invalid_preflight_receipts", "预检未返回完整目标回执", 500)

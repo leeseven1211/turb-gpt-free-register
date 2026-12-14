@@ -3,15 +3,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-from functools import partial
 
 from core.accounts.completion import completion_plan
 from core.accounts.liveness import submission as live_submission
 from core.accounts.plans import submission as plan_submission
 from core.bulk_operations.catalog import normalize_parameters
 from core.bulk_operations import preflight_policy
-from core.storage import records
-from core.storage.operations import bulk_execution, bulk_preflight, store
+from core.storage.operations import store
+from core.storage.operations.bulk_execution_work import execution_work
 
 
 _STAGE_SUBMISSIONS = {"plan_check": plan_submission, "token_refresh": live_submission}
@@ -41,14 +40,15 @@ def _key(context: Mapping) -> str:
 
 def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, preflight_only: bool = False) -> list[dict]:
     """三次集合查询读取账号、活跃 Run 和注册占用；返回材料仅在调用栈使用。"""
+    conn = execution_work(conn)
     account_ids = sorted({_identity(target) for target in targets if _identity(target) > 0})
     if not account_ids:
         return [{"target": dict(target), "disposition": "not_executable", "reason_code": "account_missing"} for target in targets]
     key, snapshot = _key(context), _settings(context)
     if preflight_only and key == "plan_check":
-        return bulk_preflight.prepare_plan_check(targets, settings=snapshot, conn=conn)
-    accounts, active, jobs = bulk_preflight.execution_facts(
-        conn, account_ids, narrow_accounts=preflight_only and key in {"token_refresh", "codex_retry"},
+        return conn.plan_preflight(targets, settings=snapshot)
+    accounts, active, jobs = conn.execution_facts(
+        account_ids, narrow_accounts=preflight_only and key in {"token_refresh", "codex_retry"},
         ordered_runs=key == "plan_check")
     busy_accounts = {int(row.get("account_id") or 0) for row in jobs}
     busy_emails = {str(row.get("email") or "").strip().lower() for row in jobs}
@@ -136,6 +136,7 @@ def _task_data(key: str, item: Mapping) -> dict:
 
 def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dict]:
     """调用者持 control/target/account 锁；本函数不提交事务、不唤醒或执行远端。"""
+    conn = execution_work(conn)
     key, snapshot = _key(context), _settings(context)
     context = {**context, "parameters": normalize_parameters(key, context.get("parameters"))}
     stage = _STAGE_SUBMISSIONS.get(key)
@@ -146,15 +147,13 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
     retries = [item for item in prepared if item["disposition"] == "ready" and item["target"].get("source_task_id")]
     retry_receipts = {}
     if retries:
-        from core.storage.operations.bulk_retry_native import retry_native_many
         retry_specs = [{
             "target_round_id": _target_round_id(item["target"]), "task_id": int(item["target"]["source_task_id"]),
             "account_id": int(item["account"]["id"]), "account": item["account"],
             "data": {**_task_data(key, item), "config_snapshot": snapshot},
         } for item in retries]
-        retry_receipts = retry_native_many(
-            conn, retry_specs, operation_key=key,
-            claim_stage=partial(stage.claim_many, retry=True) if stage else None,
+        retry_receipts = conn.retry_native(
+            retry_specs, operation_key=key, stage=bool(stage),
         )
     for item in prepared:
         target = item["target"]
@@ -172,30 +171,30 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
             receipts.append(receipt)
             continue
         try:
-            with conn.transaction():
+            with conn.retry_item():
                 account = item["account"]
                 data = _task_data(key, item)
                 source_task_id = int(target["source_task_id"])
                 account_id = int(account["id"])
                 queued_at = datetime.now(timezone.utc).isoformat()
                 if stage:
-                    claimed, queued_data = stage.claim_retry_fallback(conn, account_id, queued_at=queued_at)
+                    claimed, queued_data = conn.claim_retry_stage(key, account_id, queued_at=queued_at)
                     if not claimed:
                         raise _ItemWaiting(stage.STAGE_BUSY_REASON)
                     data.update(queued_data)
-                run = store.retry_runtime_task(
+                run = conn.retry_runtime_task(
                     source_task_id, trigger="manual_bulk_retry",
-                    data={**data, "config_snapshot": snapshot}, conn=conn,
+                    data={**data, "config_snapshot": snapshot},
                 )
                 run_id = int(run["id"])
                 now = datetime.now(timezone.utc).isoformat()
                 if stage:
-                    stage.restore_retry_marker(conn, account_id, queued_at=queued_at, submitted_at=now)
+                    conn.restore_retry_marker(key, account_id, queued_at=queued_at, submitted_at=now)
                 elif key == "codex_retry":
                     changes = {"codex_execution_status": "queued", "codex_active_run_id": run_id, "updated_at": now}
                     if account.get("codex_status") != "success" and account.get("codex_credential_state") not in {"valid", "pending_confirmation"}:
                         changes["codex_status"] = "retrying"
-                    records.patch_row(records.ACCOUNTS, int(account["id"]), changes=changes, conn=conn)
+                    conn.project_codex_retry(int(account["id"]), changes)
                 receipt.update(disposition="created", task_id=source_task_id, run_id=run_id, reason_code=None)
         except _ItemWaiting as exc:
             receipt.update(disposition="waiting_account", reason_code=str(exc))
@@ -214,8 +213,8 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
     stage = _STAGE_SUBMISSIONS.get(key)
     queued_data = {}
     if stage:
-        allowed, busy_reason, queued_data = stage.claim_many(
-            conn, [int(item["account"]["id"]) for item in eligible], queued_at=now,
+        allowed, busy_reason, queued_data = conn.claim_stage(
+            key, [int(item["account"]["id"]) for item in eligible], queued_at=now,
         )
         for item in eligible:
             if int(item["account"]["id"]) not in allowed:
@@ -233,7 +232,7 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
             "source_id": f"bulk:{context['batch_id']}:{target.get('canonical_target_id') or target.get('member_target_id') or _target_round_id(target)}:{key}",
             "resource_family": "completion_coordinator" if key == "account_completion" else "openai_interactive",
             "data": {**_task_data(key, item), **queued_data, "config_snapshot": snapshot}})
-    submitted = store.create_runtime_tasks_many(specs, conn=conn)
+    submitted = conn.create_runtime_tasks(specs)
     for item, receipt in zip(eligible, submitted, strict=True):
         target_id = _target_round_id(item["target"])
         output[target_id] = {"target_round_id": target_id, "disposition": "idempotent_owned" if receipt.get("reused") else "created",
@@ -242,7 +241,7 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
     if key == "codex_retry" and eligible:
         # 账号队列投影与Run同事务，资产态及旧成功结论独立保存。
         changes = [{"account_id": int(item["account"]["id"]), "run_id": receipt["run_id"]} for item, receipt in zip(eligible, submitted, strict=True)]
-        bulk_execution.project_codex_queued(conn, changes, now)
+        conn.project_codex_queued(changes, now)
     return output
 
 
