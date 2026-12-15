@@ -66,6 +66,20 @@ python tools/test_isolated.py --local-schedule --timing --profile all -- tests/s
 
 连接端口优先取显式值，其次取 `PGPORT`，最后使用 5432。受管命令拒绝无法确认目标的 libpq service。混合范围取最严格级别，不因 `-k` 或 profile 放宽。排队先到先服务，等待期间可取消。测试进程继承名额，父进程异常退出也不会让尚在运行的 pytest 提前释放名额。禁止嵌套启动受管测试。锁目录 `~/.turb-validation-locks` 必须由本人私有，运行中不要移动或删除锁文件。若无法安全加锁，先核对权限和正在运行的进程。回退时等受管测试全部结束，再省略该选项并手工串行安排重测。
 
+### PostgreSQL 夹具试验
+
+`tests/storage/test_fixture_trial.py` 只在本测试类新建的独立 schema 中对照普通行读写。先执行正式初始化。对照轮沿用全表清空、缓存复位和强制初始化，试验轮校验表清单与迁移版本，保留迁移记录，清空其余表并复位所属序列和独立观测序列。两条路径都隔离导出，检查进度和集合缓存、异常重跑及后台写入。用下面的命令查看逐轮清理、初始化和整轮耗时。
+
+```sh
+python tools/test_isolated.py --local-schedule --profile all -- tests/storage/test_fixture_trial.py -q -s
+```
+
+计时只覆盖该场景，首次建表准备及测试类退出不计入逐轮时间。试验仅协调自己持有的后台写入，不能据此放宽通用夹具、迁移、并发、结算恢复或显式初始化用例的重置要求。停止试验时沿用原有用例即可。独占核对结算恢复时，确认其他未受管测试已经结束，再单独运行下列命令，并核对实际收集数。
+
+```sh
+SETTLEMENT_DB_TESTS=1 python tools/test_isolated.py --local-schedule --profile all -- tests/operations/test_settlement_recovery_postgres.py -q
+```
+
 ### 隔离环境与前端依赖
 
 数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。真实建数、锁、SQL 观测及独立数据库断言归 `tests/storage_support/`，普通测试通过有限场景接口编排；详见[测试数据归属](../architecture/storage-architecture.md#工具ci-与测试数据归属)。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
