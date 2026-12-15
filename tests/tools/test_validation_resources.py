@@ -43,3 +43,34 @@ def test_nested_execution_rejected_before_probe(tmp_path, monkeypatch):
     monkeypatch.setenv("TURB_VALIDATION_PARENT", "1")
     monkeypatch.setattr(runner, "_probe_database", lambda env: pytest.fail("不应探库"))
     assert runner.main(["--local-schedule", "--", NORMAL]) == 2
+
+
+@pytest.mark.parametrize("port,pgport,service,expected", [
+    ("", "55432", "", 55432),
+    (":55432", "5432", "", 55432),
+    ("", "", "", 5432),
+    ("", "invalid", "", None),
+    ("", "", "unknown", None),
+])
+def test_effective_port_before_probe(tmp_path, monkeypatch, port, pgport, service, expected):
+    from contextlib import nullcontext
+
+    seen = []
+    monkeypatch.setattr(runner, "__file__", str(tmp_path / "tools/test_isolated.py"))
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://127.0.0.1{port}/turb_test")
+    monkeypatch.setenv("PGPORT", pgport)
+    monkeypatch.setenv("PGSERVICE", service)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+
+    def observe(kind, *, port):
+        seen.append(port)
+        return nullcontext(object())
+
+    monkeypatch.setattr(runner, "reserve", observe)
+    monkeypatch.setattr(runner, "_probe_database", lambda env: seen.append("probe"))
+    monkeypatch.setattr(runner, "run_child", lambda *args: 0)
+    result = runner.main(["--local-schedule", "--", NORMAL])
+    if expected is None:
+        assert result == 2 and not seen
+    else:
+        assert result == 0 and seen == [expected, "probe"]

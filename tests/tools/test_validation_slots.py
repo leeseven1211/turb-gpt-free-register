@@ -151,3 +151,29 @@ def test_refuses_shared_directory(tmp_path, monkeypatch):
     directory.chmod(0o777)
     with pytest.raises(ScheduleError), reserve("normal"):
         pytest.fail("不应使用非私有目录")
+
+
+def test_cancellation_waits_for_remaining_group_members(tmp_path):
+    from tools.local_validation.slots import Reservation, run_child
+
+    # 组长立即退出，子进程不继承描述符，用额外时间完成收尾。
+    finished = tmp_path / "finished"
+    member = """
+import os, signal, sys, time
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+os.kill(int(sys.argv[1]), signal.SIGTERM)
+time.sleep(0.5)
+Path(sys.argv[2]).touch()
+"""
+    leader = """
+import subprocess, sys, time
+subprocess.Popen([sys.executable, '-c', *sys.argv[1:]], close_fds=True)
+time.sleep(8)
+"""
+    result = run_child(
+        [sys.executable, "-c", leader, member, str(os.getpid()), str(finished)],
+        tmp_path, dict(os.environ), Reservation(),
+    )
+    assert result == 128 + signal.SIGTERM
+    assert finished.exists()

@@ -139,3 +139,10 @@ def test_real_pytest_still_runs_after_success(tmp_path, monkeypatch):
     assert runner.main(args) == 1
     report = overlap.read_report([tmp_path / "logs/run/diagnostics/validation"])
     assert report["starts"] == 2 and report["counts"] == {"green_then_red": 1}
+
+
+def test_settlement_collection_switch_changes_selection(monkeypatch):
+    monkeypatch.delenv("SETTLEMENT_DB_TESTS", raising=False)
+    first = summary(1)
+    monkeypatch.setenv("SETTLEMENT_DB_TESTS", "1")
+    assert reasons(first, summary(2)) == []

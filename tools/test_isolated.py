@@ -27,7 +27,7 @@ if __name__ == "__main__":
 from tools.isolated_env_keys import TestEnvironmentError, _SAFE_IDENTIFIER, collect_application_env_keys
 from tools.local_validation.env_index import scan_keys
 from tools.local_validation.resources import classify_targets
-from tools.local_validation.slots import ScheduleError, reserve, run_child
+from tools.local_validation.slots import ScheduleError, instance_port, reserve, run_child
 from tools.local_validation.timing import RunTiming
 from tools.test_profiles import PROFILES, apply_profile
 
@@ -248,7 +248,7 @@ def _execute(args: argparse.Namespace, root: Path, timing: RunTiming, stack: Exi
             kind = classify_targets(args.pytest_args)
             if environment.get("PYTEST_ADDOPTS") or environment.get("PYTEST_PLUGINS"):
                 kind = "exclusive"
-            port = int(parse_conninfo(environment["DATABASE_URL"]).get("port") or 5432)
+            port = instance_port(parse_conninfo(environment["DATABASE_URL"]), environment)
             timing.phases["resource"] = kind
             with timing.phase("queue_ms"):
                 lease = stack.enter_context(reserve(kind, port=port))

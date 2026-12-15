@@ -80,7 +80,8 @@ def fingerprint(args: Sequence[str]) -> tuple[tuple[tuple[str, ...], ...], str |
             return (), None
         prefix = [path.as_posix(), *parts]
         targets.append(tuple(_digest("::".join(prefix[:n])) for n in range(1, len(prefix) + 1)))
-    return tuple(targets), _digest(json.dumps(filters))
+    settlement = os.environ.get("SETTLEMENT_DB_TESTS") == "1"
+    return tuple(targets), _digest(json.dumps([filters, settlement]))
 
 
 class RunTiming:

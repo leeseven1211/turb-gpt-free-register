@@ -26,6 +26,19 @@ class Reservation:
     fds: tuple[int, ...] = ()
 
 
+def instance_port(params: dict[str, str], environment: dict[str, str]) -> int:
+    """只管理 libpq 最终端点可以确定的本机实例。"""
+    if params.get("service") or environment.get("PGSERVICE"):
+        raise ScheduleError("请显式指定本机连接，受管测试不解析 libpq service")
+    address = params.get("hostaddr") or environment.get("PGHOSTADDR")
+    if address and address not in {"127.0.0.1", "::1"}:
+        raise ScheduleError("受管测试要求本机数据库地址")
+    raw = params.get("port") or environment.get("PGPORT") or "5432"
+    if not re.fullmatch("[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
+        raise ScheduleError("无法确认本机数据库端口")
+    return int(raw)
+
+
 def _open(directory: int, name: str, stack: ExitStack) -> int:
     flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
     fd = os.open(name, flags, mode=0o600, dir_fd=directory)
@@ -136,6 +149,19 @@ def reserve(kind: str, *, port: int = 55432):
         yield lease
 
 
+def _stop_group(proc: subprocess.Popen, signum: int) -> None:
+    # 组长可能先于清理中的子进程退出。等待整组，超时只终止这个新会话中的进程组。
+    deadline = time.monotonic() + 5
+    with suppress(ProcessLookupError):
+        os.killpg(proc.pid, signum)
+        while time.monotonic() < deadline:
+            proc.poll()
+            os.killpg(proc.pid, 0)
+            time.sleep(0.05)
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
 def run_child(command: list[str], root: Path, environment: dict[str, str], lease: Reservation) -> int:
     """只向本次子进程组转交取消信号，直到回收子进程才归还名额。"""
     if os.name != "posix":
@@ -161,12 +187,5 @@ def run_child(command: list[str], root: Path, environment: dict[str, str], lease
                 return proc.wait(timeout=0.2)
             except subprocess.TimeoutExpired:
                 continue
-        with suppress(ProcessLookupError):
-            os.killpg(proc.pid, pending[0])
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            with suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
+        _stop_group(proc, pending[0])
         return 128 + pending[0]
