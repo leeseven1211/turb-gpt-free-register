@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.accounts.email_change import execution, service
+from core.accounts.email_change import execution, followup, mailbox, service
 from core.operations import task_gateway
 from core.storage import accounts
 from core.storage.accounts import device_profiles, protocol_sessions
@@ -70,6 +70,23 @@ def test_failed_recording_of_duplicate_target_never_returns_it_to_inventory(same
         assert service._handle_email_change(case.context).status == "failed"
         case.release.assert_not_called()
         case.proxy.assert_not_called()
+
+
+def test_receipt_and_cleanup_errors_do_not_expose_mailbox_or_exception(caplog):
+    secret = "private-inventory-detail"
+    with scenario() as case, patch.object(
+        followup, "_enqueue_live_check_child", side_effect=RuntimeError(secret),
+    ):
+        result = service._handle_email_change(case.context)
+        assert result.status == "success"
+        assert "new_email" not in result.summary
+        assert "new@example.test" not in str(result.summary)
+        assert secret not in str(result.summary)
+    with patch.object(mailbox.email_provider, "release_email", side_effect=RuntimeError(secret)):
+        status = mailbox._finalize_consumed_email("new@example.test", 7, "outlook")
+    assert status["status"] == "failed"
+    assert "new@example.test" not in caplog.text
+    assert secret not in caplog.text
 
 
 class ExecutionGuardStorageTests(EmailChangeGuardCase):
