@@ -23,6 +23,13 @@ def _digest(*parts):
     return sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
 
 
+def unresolved(row):
+    # 上线前的待核验记录可能没有操作摘要，同样不可被重新领取。
+    return bool(row.get("email_change_pending_op") or _norm(row.get("email_change_status")) in (
+        "attention_required", "request_unknown",
+    ))
+
+
 def _version(row):
     value = row.get("email_binding_version", 0)
     if type(value) is not int or value < 0:
@@ -125,11 +132,16 @@ def prepare(account_id, changes, fence, request_id):
         return True
 
 
-def _receipt(op, *, committed):
+def _receipt(op, *, committed, begin=False):
     intent, receipt = op.data.get("remote_intent"), op.data.get("remote_receipt")
+    if not isinstance(intent, dict) or not isinstance(receipt, dict):
+        return None
+    action = "change_email.begin" if begin else _ACTION
+    request = intent.get("request_id") if begin else op.request_id
+    if not isinstance(request, str) or not request.strip():
+        return None
     for record in (intent, receipt):
-        if (not isinstance(record, dict) or record.get("action") != _ACTION
-                or record.get("request_id") != op.request_id):
+        if record.get("action") != action or record.get("request_id") != request:
             return None
     state = receipt.get("receipt_state")
     if (intent.get("kind") != "remote_write" or intent.get("receipt_state") != state
@@ -141,28 +153,64 @@ def _receipt(op, *, committed):
             or owner["account_id"] != op.account_id or not isinstance(detail, dict)):
         return None
     remote = detail.get("remote_result_confirmed")
+    if state == "not_submitted":
+        if (detail.get("response_observed") is True or detail.get("mutation_submitted") is not False
+                or detail.get("action_dispatched") is not False):
+            return None
+    elif any(detail.get(key) is False for key in ("response_observed", "mutation_submitted", "action_dispatched")):
+        return None
     if not committed and (state == "confirmed" or any(detail.get(key) for key in (
             "local_business_writeback_confirmed", "local_writeback_confirmed", "local_commit_confirmed",
             "local_readback_confirmed", "local_readback"))):
         return None
     if state in ("response_received", "local_commit_required", "confirmed") and remote is True:
         return "confirmed"
+    if state == "rejected" and detail.get("response_observed") is not True:
+        return None
     if state in ("rejected", "not_submitted") and (remote is None or remote is False):
         if not any(detail.get(key) for key in ("remote_response_confirmed", "remote_confirmed")):
             return "rejected"
     return None
 
 
-def check_binding(operation, row, *, target, source, ok):
+def _failure_allowed(op, row, target, source, *, pending):
+    """失败只能收口本次占用。待核验保留占用，不授权返还邮箱。"""
+    if (not source or row.get("email_change_status") not in ("queued", "running")
+            or row.get("email_change_claim_op") != op.claim_ref(row, source)
+            or _norm(row.get("email_change_source")) != source):
+        return False
+    evidence = op.data.get(_EVIDENCE)
+    before_request = "remote_intent" not in op.data and "remote_receipt" not in op.data
+    expected_target = _norm(row.get("email_change_target"))
+    if not row.get("email_change_pending_op"):
+        # 领取失败等发生在准备前。手动重跑可能带有上一 Run 的旧凭据摘要。
+        inherited = isinstance(evidence, dict) and evidence.get("run_id") != op.run_id
+        return (before_request and (evidence is None or inherited)
+                and (not expected_target or expected_target == target))
+    original = _norm(row.get("email"))
+    if (not target or target == original or target != expected_target
+            or row["email_change_pending_op"] != op.reference
+            or evidence != op.evidence(original, target, source, _version(row))):
+        return False
+    if pending or before_request:
+        return True
+    intent = op.data.get("remote_intent")
+    begin = isinstance(intent, dict) and intent.get("action") == "change_email.begin"
+    return _receipt(op, committed=False, begin=begin) == "rejected"
+
+
+def check_binding(operation, row, *, target, source, ok, pending=False):
     """True 为同代已提交，False 为拒写，None 只允许继续首次提交。"""
     original, target, source = _norm(row.get("email")), _norm(target), _norm(source)
     if operation is None:
-        if (row.get("email_change_claim_op") or row.get("email_change_pending_op") or row.get("email_change_committed_op")
+        if (row.get("email_change_claim_op") or unresolved(row) or row.get("email_change_committed_op")
                 or (target and original == target)
                 or (not ok and row.get("email_change_status") == "success")):
             return False
         return None
 
+    if not ok:
+        return None if _failure_allowed(operation, row, target, source, pending=pending) else False
     evidence = operation.data.get(_EVIDENCE)
     if not isinstance(evidence, dict) or not source or not target:
         return False
@@ -182,7 +230,7 @@ def check_binding(operation, row, *, target, source, ok):
             or evidence != operation.evidence(original, target, source, version)
             or _norm(row.get("email_change_target")) != target or _norm(row.get("email_change_source")) != source):
         return False
-    if state != ("confirmed" if ok else "rejected"):
+    if state != "confirmed":
         return False
     return None
 

@@ -1,7 +1,6 @@
 """换绑执行中的账号占用、远端确认及本地账号写回。"""
 from __future__ import annotations
 
-from core.accounts.email_change import mailbox
 from core.accounts.email_change.mailbox import _acquire_email_change_target, _finalize_consumed_email
 from core.accounts.email_change.protocol import EmailChangeProtocol
 from core.accounts.email_change.reauth import begin_change_with_optional_reauth, _remote_request_id, _safe_remote_error_detail
@@ -35,7 +34,10 @@ def execute_change(
     current_email, token, source, snapshot, data,
 ) -> task_gateway.OperationResult | None:
     context.checkpoint()
-    if not db.claim_account_email_change(account_id, source, str(context.run.get("trigger") or "manual")):
+    state.verify_request_id = _remote_request_id(context, "verify")
+    if not db.claim_account_email_change(
+        account_id, source, str(context.run.get("trigger") or "manual"), **state.ownership(context),
+    ):
         context.report(stage="email", state="failed", message="账号已有邮箱换绑状态")
         return task_gateway.OperationResult.failed("账号已有邮箱换绑状态")
     state.account_claimed = True
@@ -47,23 +49,26 @@ def execute_change(
     )
     if acquisition_failure is not None:
         reason = acquisition_failure.message
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email or None,
-            source=source,
-            error=reason,
-        )
+        if not state.finish_failure(context, source, reason):
+            return task_gateway.OperationResult.request_unknown("领取结果写回待核验")
         context.report(
             stage="email", state="failed", message=reason,
             detail=dict(acquisition_failure.summary),
         )
         return acquisition_failure
+    state.target_acquired = True
     from core.auth.email_guard import checkpoint as email_auth_checkpoint, email_auth_session
 
     state.target_auth = target_auth_stack.enter_context(email_auth_session(state.new_email))
-    db.mark_account_email_change_running(account_id, state.new_email, source=source)
-    context.report(stage="email", state="success", message=f"新邮箱已领取：{state.new_email}")
+    if not db.mark_account_email_change_running(
+        account_id, state.new_email, source=source, **state.ownership(context),
+    ):
+        message = "邮箱换绑准备未通过，未提交远端请求"
+        context.report(stage="email", state="failed", message=message)
+        if not state.finish_failure(context, source, message, release=True):
+            return task_gateway.OperationResult.request_unknown("邮箱换绑占用归属待核验")
+        return task_gateway.OperationResult.failed(message)
+    context.report(stage="email", state="success", message="新邮箱已领取")
     state.active_stage = "network"
     context.report(stage="network", state="running", message="分配邮箱换绑线路")
     state.route = acquire_account_proxy(
@@ -109,7 +114,7 @@ def execute_change(
         context.report(stage="login_password", state="skipped", message="现有 AT 满足重认证要求")
     context.checkpoint()
     state.active_stage = "email_otp"
-    context.report(stage="email_otp", state="running", message=f"等待新邮箱验证码：{state.new_email}")
+    context.report(stage="email_otp", state="running", message="等待新邮箱验证码")
     try:
         otp = email_provider.wait_for_otp(
             state.new_email,
@@ -126,14 +131,7 @@ def execute_change(
             stage="email_otp", state="failed",
             message=_safe_local_failure_message("新邮箱验证码获取失败", exc),
         )
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email,
-            source=source,
-            error=f"{type(exc).__name__}: {str(exc)[:300]}",
-            outcome="request_unknown",
-        )
+        state.finish_failure(context, source, _safe_local_failure_message("验证码获取失败", exc), pending=True)
         return task_gateway.OperationResult.request_unknown(
             "begin 已发送验证码，但新邮箱结果待核验",
             diagnostic=email_change_diagnostic("otp", exc=exc),
@@ -143,7 +141,6 @@ def execute_change(
     state.active_stage = "submit_email"
     protocol = EmailChangeProtocol()
     prepared_verify = protocol.prepare_verify(state.session, token, state.new_email, otp)
-    state.verify_request_id = _remote_request_id(context, "verify")
     context.remote_request_started(
         "change_email.verify",
         request_id=state.verify_request_id,
@@ -168,14 +165,8 @@ def execute_change(
                 **_safe_remote_error_detail(exc),
             },
         )
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email,
-            source=source,
-            error=str(exc),
-        )
-        mailbox._release_unconsumed(state.new_email, account_id, str(exc))
+        if not state.finish_failure(context, source, str(exc), release=True):
+            return task_gateway.OperationResult.request_unknown("邮箱换绑拒绝回执待核验")
         context.report(stage="submit_email", state="failed", message="新邮箱验证码未通过", detail=_safe_remote_error_detail(exc))
         return task_gateway.OperationResult.failed(
             "新邮箱验证码未通过", {"error_code": "email_otp_rejected"},
@@ -194,14 +185,7 @@ def execute_change(
                 **_safe_remote_error_detail(exc),
             },
         )
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email,
-            source=source,
-            error=f"{type(exc).__name__}: {str(exc)[:300]}",
-            outcome="request_unknown",
-        )
+        state.finish_failure(context, source, _safe_local_failure_message("换绑结果待核验", exc), pending=True)
         return task_gateway.OperationResult.request_unknown(
             "verify 请求结果待核验",
             diagnostic=email_change_diagnostic(
@@ -231,6 +215,7 @@ def execute_change(
         source=source,
         material_line=material_line,
         access_token=token,
+        **state.ownership(context),
     )
     if writeback_saved:
         state.closeout_boundary = "readback"

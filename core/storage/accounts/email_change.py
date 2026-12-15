@@ -100,7 +100,7 @@ def claim_account_email_change(
     with record_store.transaction() as conn:
         operation = email_change_guard.check_execution(conn, int(acc_id), execution_fence, verify_request_id)
         row = _locked_account_by_id(conn, int(acc_id))
-        if row is None or row.get("email_change_pending_op"):
+        if row is None or email_change_guard.unresolved(row):
             return False
         if operation is None and (row.get("email_change_claim_op") or row.get("email_change_committed_op")):
             return False
@@ -167,7 +167,7 @@ def finish_account_email_change(
     """
     target = str(new_email or "").strip()
     status = "success" if ok else str(outcome or "failed").strip().lower()
-    if status not in {"success", "failed", "attention_required", "request_unknown"}:
+    if not ok and status not in {"failed", "attention_required", "request_unknown"}:
         status = "failed"
     now = _now()
     from core.storage.accounts import email_change_guard
@@ -183,7 +183,10 @@ def finish_account_email_change(
         row = _locked_account_by_id(conn, int(acc_id))
         if row is None:
             return False
-        decision = email_change_guard.check_binding(operation, row, target=target, source=source, ok=ok)
+        pending = status in {"request_unknown", "attention_required"}
+        decision = email_change_guard.check_binding(
+            operation, row, target=target, source=source, ok=ok, pending=pending,
+        )
         if decision is not None:
             return decision
         old_email = str(row.get("email") or "").strip()
@@ -199,9 +202,12 @@ def finish_account_email_change(
             changes["email_change_target"] = target
         if not ok:
             if operation is not None:
-                # 只有执行归属匹配且远端明确拒绝的操作可解除待核验状态。
-                changes["email_change_claim_op"] = None
-                changes["email_change_pending_op"] = None
+                if pending:
+                    # 领取结果未知时可能还无目标，也须拦截迟到任务及重复下单。
+                    changes["email_change_pending_op"] = operation.reference
+                else:
+                    changes["email_change_claim_op"] = None
+                    changes["email_change_pending_op"] = None
             return record_store.patch_row(record_store.ACCOUNTS, int(acc_id), changes, conn=conn)
         if not target:
             raise ValueError("邮箱换绑成功写回缺少新邮箱")

@@ -17,7 +17,7 @@ from tests.storage_support.orm_rows import mapped_operations
 from tests.support_pg import PostgresTestCase
 
 
-class EmailChangeCommitGuardTests(PostgresTestCase):
+class EmailChangeGuardCase(PostgresTestCase):
     def setUp(self):
         key = patch.dict(os.environ, {"TURB_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode()})
         key.start()
@@ -62,6 +62,8 @@ class EmailChangeCommitGuardTests(PostgresTestCase):
         return (row, encrypted_device_payload(self.account_id),
                 protocol_sessions.load_session(self.account_id, row["email"]))
 
+
+class EmailChangeCommitGuardTests(EmailChangeGuardCase):
     def test_concurrent_duplicate_then_newer_credentials_are_preserved(self):
         owner = self.owner(self.first)
         self.prepare(owner, self.second)
