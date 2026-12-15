@@ -46,6 +46,14 @@ Team 的 `read_snapshot()` 使用一条连接和 `REPEATABLE READ READ ONLY`，�
 
 账号封号与恢复、邮箱换绑、查活写回分别使用对应仓储。调用方仍可通过原生命周期入口访问。[兼容入口](../../core/storage/accounts/lifecycle.py) · [封号与恢复](../../core/storage/accounts/deactivation.py) · [换绑](../../core/storage/accounts/email_change.py) · [查活写回](../../core/storage/accounts/liveness.py)
 
+**长期档案与短期会话。** [档案仓储](../../core/storage/accounts/device_profiles.py)按当前账号、规范化邮箱与 v1 密文信封共同校验归属。只读缺表返回空，不负责初始化。历史签名中的 `overwrite=True` 仅允许同源、同 ID 的完整补全或同值命中，`False` 仅首次插入。原行不可读、绑定冲突或内容不一致时保留原行。仅同值命中或显式触碰推进已有完整主档的使用时间。副档案独立保存，同一槽位的不同身份不得覆盖。原位变更保留原信封及审计扩展，读取只投影许可字段。
+
+[显式回填](../../core/storage/accounts/device_profile_backfill.py)由写入方单独调用，已有完整行直接返回副本。优先使用绑定一致的历史会话，其次取账号旧资料中的一组完整字段。只含数字账号 ID 的历史派生记录无法确认归属，跳过。回填不恢复登录态，也不批量更改既有账号。
+
+**邮箱换绑。** [换绑事务](../../core/storage/accounts/email_change.py)核验未完成的密码恢复、邮箱分配及旧池记录的归属。首次成功在同一事务推进账号 `email_binding_version`（缺失按 0），更新凭据、重绑档案并清除旧短期会话。任一写入失败或归属冲突均回滚。未携带操作证据的同邮箱提交、已受控账号的旧式占用或写回均拒绝。
+
+[受控写回](../../core/storage/accounts/email_change_guard.py)要求占用、标记运行和提交传递同一执行身份与请求号。事务中先锁 Run 再锁账号。账号只保存操作摘要和版本，目标与原绑定的校验摘要、操作归属及本地提交标记保存在 Run 的 `email_change_binding` 中。只有匹配的同代已提交回执可只读返回成功。执行失效、矛盾回执、核验材料不足均不得重写账号。此能力目前只在存储层生效，业务执行方尚未接入，旧接口无法判别跨代迟到回执，禁止把旧写入当作自动补偿入口。回退时须隔离旧版本的档案覆盖写入并核实备份可恢复。
+
 ### Team 工作区与加入事实
 
 `team_workspaces` 引用管理账号。成员、邀请、加入请求及逐项结果分别落表。写入口在同一事务中保存关联事实及待派发记录。列表从对应领域表读取，受理回执与成员事实分别查询。[表定义](../../core/storage/teams/schema.py) · [仓储入口](../../core/storage/teams/repository.py) · [工作区写入](../../core/storage/teams/workspace_writes.py) · [绑定探测](../../core/storage/teams/binding_probes.py) · [回执与待派发记录](../../core/storage/teams/request_outbox.py) · [认证上下文](../../core/storage/teams/auth_contexts.py) · [加入事务](../../core/storage/teams/joins.py)
@@ -127,6 +135,9 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 | 操作 | 固定预算与对应约束 |
 | --- | --- |
 | 共享行表单行读取/插入/条件修改/集合修改或删除 | 各 1 条；空 ID 集合删除为 0；[行表映射](../../tests/storage/test_orm_record_rows.py) |
+| 设备档案首次保存 / 读取 / 触碰使用时间 / 首次保存副档 | 初始化后 2 / 1 / 3 / 3 条。原实体组合约束保持 8 条。[实体映射](../../tests/storage/test_orm_account_entities.py) · [档案保护](../../tests/storage/test_device_profile_protection.py) |
+| 旧账号资料回填 / 已有完整档案 | 5 / 2 条。[回填测试](../../tests/storage/test_device_profile_backfill.py) |
+| 旧式换绑成功 / 同邮箱拒写 | 已初始化、含原邮箱池记录且无派生地址的测试场景为 25 / 2 条，均只用一条连接。[事务回归](../../tests/accounts/test_email_change_device_storage.py) · [回执归属](../../tests/accounts/test_email_change_commit_guard.py) |
 | 新设备快照 / 重复保存 / 读取 | 3 / 2 / 1 条，包含账号锁与查重；[快照映射](../../tests/storage/test_orm_device_snapshots.py) |
 | 注册 create_attempt / 无 Job 的 start_run / 单次 get/list/events | 2 / 4 / 1 条；[事实映射](../../tests/storage/test_orm_registration.py) |
 | 无账号运行任务创建 / 4 目标集合创建 / 重复集合提交 | 5 / 5 / 1 条；[运行映射](../../tests/storage/test_orm_operation_runtime.py) |

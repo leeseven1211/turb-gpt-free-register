@@ -223,6 +223,37 @@ class EmailChangeReportingTests(unittest.TestCase):
             self.assertEqual("local_writeback", result.diagnostic["primary"]["location"]["operation"])
             self.assertEqual("save_failed", result.diagnostic["actions"][-1]["local_result"])
 
+    def test_write_or_read_exception_preserves_remote_confirmation_and_email(self):
+        for stage in ("writeback", "readback", "closeout"):
+            with self.subTest(stage=stage), self.scenario() as scenario:
+                failure = RuntimeError("fixture-unavailable")
+                if stage == "writeback":
+                    scenario.db.finish_account_email_change.side_effect = [failure, True]
+                elif stage == "readback":
+                    scenario.readback.side_effect = failure
+                else:
+                    scenario.closeout.side_effect = failure
+                result = service._handle_email_change(scenario.context)
+                self.assertEqual(result.status, "request_unknown")
+                self.assertIn(("submit_email", "success"), self.states(scenario))
+                self.assertNotIn(("complete", "success"), self.states(scenario))
+                scenario.protocol.verify.assert_called_once()
+                scenario.release.assert_not_called()
+                self.assertEqual(scenario.db.finish_account_email_change.call_count, 2)
+                self.assertFalse(scenario.db.finish_account_email_change.call_args.kwargs["ok"])
+                if stage != "closeout":
+                    scenario.closeout.assert_not_called()
+
+    def test_failed_diagnostic_write_cannot_claim_a_durable_receipt(self):
+        with self.scenario() as scenario:
+            scenario.db.finish_account_email_change.side_effect = RuntimeError("fixture-unavailable")
+            with self.assertRaisesRegex(RuntimeError, "fixture-unavailable"):
+                service._handle_email_change(scenario.context)
+            scenario.protocol.verify.assert_called_once()
+            scenario.release.assert_not_called()
+            self.assertEqual(scenario.db.finish_account_email_change.call_count, 2)
+            self.assertEqual(scenario.context.remote_request_receipt.call_args.kwargs["outcome"], "response_received")
+
     def test_confirmed_change_closes_writeback_and_retains_provider_warning(self):
         for closeout in ("success", "failed"):
             with self.subTest(closeout=closeout), self.scenario() as scenario:
