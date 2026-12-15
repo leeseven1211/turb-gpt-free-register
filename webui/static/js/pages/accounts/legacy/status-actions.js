@@ -168,8 +168,8 @@ function _accountsV2MoreMenu(r) {
     {
       title: '检测与同步',
       items: [
-        deactivated ? '' : `<button type="button" onclick="checkSelectedLive([Number('${esc(r.id)}')], this); return false;" title="只在线验证现有 Token；不会发送邮箱验证码或刷新 AT">查活</button>`,
-        deactivated ? '' : `<button type="button" onclick="refreshSelectedToken([Number('${esc(r.id)}')], this); return false;" title="${esc(accountAtRefreshUiSettings().title)}">刷新AT</button>`,
+        deactivated ? '' : `<button type="button" data-account-live-check="${esc(r.id)}" title="只在线验证现有 Token；不会发送邮箱验证码或刷新 AT">查活</button>`,
+        deactivated ? '' : `<button type="button" data-account-refresh-token="${esc(r.id)}" data-account-token-refresh="${esc(r.id)}" title="${esc(accountAtRefreshUiSettings().title)}">刷新AT</button>`,
         _planAction(r),
         _codexAction(r),
         `<button type="button" data-account-email-invalid="${esc(r.id)}" data-invalid="${r.email_invalid === true ? '0' : '1'}" title="仅更新独立邮箱失效标记，不修改 OpenAI 账号状态">${r.email_invalid === true ? '解除邮箱失效' : '标记邮箱失效'}</button>`,

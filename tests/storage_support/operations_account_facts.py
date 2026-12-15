@@ -32,14 +32,18 @@ def account_task_count(account_id):
 
 @contextmanager
 def measure_account_preflight_reads():
-    require_isolated()
+    table = f"{require_isolated()}.{records.ACCOUNTS.name}"
     reads = []
     original_execute = Cursor.execute
 
     def count_reads(cursor, query, *args, **kwargs):
-        if str(query).startswith(f"SELECT * FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY"):
+        result = original_execute(cursor, query, *args, **kwargs)
+        # ORM 展开映射列，按实际预检的数组谓词和锁序识别成功执行的批量读取。
+        sql = " ".join(str(query).replace('"', '').split())
+        if (sql.startswith("SELECT ") and f" FROM {table} WHERE {table}.id = ANY (" in sql
+                and sql.endswith(f" ORDER BY {table}.id FOR UPDATE")):
             reads.append(True)
-        return original_execute(cursor, query, *args, **kwargs)
+        return result
 
     with patch.object(Cursor, "execute", count_reads):
         yield reads

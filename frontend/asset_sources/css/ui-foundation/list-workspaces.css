@@ -27,18 +27,6 @@ main:has(> #tab-accounts[data-module-view="tasks"]:not(.hidden)) {
   min-height: 0;
 }
 
-#tab-accounts #accountsPanelV2 > .accounts-command-deck,
-#tab-accounts #accountsPanelV2 > .column-filter-summary,
-#tab-accounts #accountsPanelV2 > .jobs-v2-pager {
-  flex: 0 0 auto;
-}
-
-#tab-accounts:not([data-module-view="tasks"]) #accountsPanelV2 > .accounts-table-v2-wrap {
-  flex: 1 1 auto;
-  min-height: 0;
-  max-height: none;
-}
-
 /* 批量任务回执独立滚动，避免展开后挤出任务工具栏与表格。 */
 
 .operation-receipts-header-v2 {
@@ -113,29 +101,25 @@ main:has(> #tab-accounts[data-module-view="tasks"]:not(.hidden)) {
 
 /* Make horizontal overflow discoverable on desktop and mobile. */
 .accounts-table-v2-wrap,
-.codex-table-v2-wrap,
-.account-tasks-table-wrap {
+.codex-table-v2-wrap {
   scrollbar-width: auto;
   scrollbar-color: #aeb7c6 #edf0f5;
   scrollbar-gutter: stable;
 }
 
 .accounts-table-v2-wrap::-webkit-scrollbar,
-.codex-table-v2-wrap::-webkit-scrollbar,
-.account-tasks-table-wrap::-webkit-scrollbar {
+.codex-table-v2-wrap::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
 .accounts-table-v2-wrap::-webkit-scrollbar-track,
-.codex-table-v2-wrap::-webkit-scrollbar-track,
-.account-tasks-table-wrap::-webkit-scrollbar-track {
+.codex-table-v2-wrap::-webkit-scrollbar-track {
   background: #edf0f5;
 }
 
 .accounts-table-v2-wrap::-webkit-scrollbar-thumb,
-.codex-table-v2-wrap::-webkit-scrollbar-thumb,
-.account-tasks-table-wrap::-webkit-scrollbar-thumb {
+.codex-table-v2-wrap::-webkit-scrollbar-thumb {
   border: 2px solid #edf0f5;
   border-radius: 999px;
   background: #aeb7c6;

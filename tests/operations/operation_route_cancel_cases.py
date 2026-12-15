@@ -35,8 +35,7 @@ class OperationRouteCancelCases:
         with (
             patch.object(operation, "get_action_tasks_many", create=True, return_value={41: queued}),
             patch.object(task_gateway, "operation_action", return_value=None),
-            patch.object(task_center_cancel.common, "_connect"),
-            patch.object(task_center_cancel.cancellation, "cancel_runs_many", return_value={
+            patch.object(task_center_cancel.cancellation, "cancel_selected_runs", return_value={
                 55: {"id": 55, "status": "running", "cancel_skipped": True,
                      "message": "任务状态已变化，请刷新后重试"},
             }) as cancel_many,
@@ -53,8 +52,7 @@ class OperationRouteCancelCases:
         self.assertEqual(0, payload["accepted_count"])
         self.assertEqual(1, payload["skipped_count"])
         self.assertIn("状态", payload["skipped"][0]["error"])
-        cancel_many.assert_called_once()
-        self.assertEqual(cancel_many.call_args.args[1], [
+        cancel_many.assert_called_once_with([
             {"id": 55, "expected_status": "queued", "reason": "用户手动停止 Codex 补跑"},
         ])
 

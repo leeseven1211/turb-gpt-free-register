@@ -140,3 +140,23 @@ it('保留 page-level 错误边界、卸载清理和 Escape 收起焦点恢复',
   expect(tools.open).toBe(false);expect(document.activeElement).toBe(tools.querySelector('summary'));
   wrapper!.unmount();wrapper=undefined;expect(document.querySelectorAll('#accountsToolbarV2 button')).toHaveLength(0);
 });
+
+it('菜单点击动作立即收起，点击标题区域以外的空白不触发操作', async () => {
+  const f=fixture();
+  await f.flush();
+  for (const [menuId,buttonId] of [
+    ['accountsMoreActionsV2','btnCopySelectedEmailsV2'],
+    ['accountsGlobalToolsV2','btnBulkFromAccountFilters'],
+  ]) {
+    const menu=document.getElementById(menuId) as HTMLDetailsElement;
+    menu.open=true;
+    menu.querySelector<HTMLElement>('.toolbar-overflow-section-title')!.click();
+    expect(menu.open).toBe(true);
+    button(buttonId).click();
+    expect(menu.open).toBe(false);
+    menu.open=true;
+    document.body.click();
+    expect(menu.open).toBe(false);
+  }
+  expect(f.invoke).toHaveBeenCalledTimes(2);
+});

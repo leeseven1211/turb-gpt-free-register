@@ -9,10 +9,8 @@ from webui.app import create_app
 
 
 class FlaskRouteContractTests(unittest.TestCase):
-    # 2026-12-10 与 main 的无数据库应用装配逐行核对：255 条路由仅删除
-    # 26 条提炼/独立支付和 4 条一键巡检接口；清理已废账号接口保持原契约。
-    # 固定文件显式保存全部 225 条路由，不在测试运行时推导期望值。
-    EXPECTED_ROUTE_COUNT = 225
+    # 退役旧账号任务的列表、详情与重跑三个路由。清单保留所有其他方法与端点。
+    EXPECTED_ROUTE_COUNT = 223
     ROUTE_FIXTURE = Path(__file__).with_name("fixtures") / "public-route-map.tsv"
 
     def test_public_route_map_matches_refactor_baseline(self):

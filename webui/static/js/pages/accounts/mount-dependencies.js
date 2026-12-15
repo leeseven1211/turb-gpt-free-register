@@ -70,7 +70,7 @@ function createAccountMountDependencies(bridgeState) {
     },
     callbacks: {
       notify: (message, options) => showToast(message, options),
-      invoke: (action, context, trigger) => invokeAccountAction(action, context, trigger),
+      invoke: invokeAccountAction,
       onStateChange: state => updateAccountSelectionUi(null, state),
       afterRender: () => { applyFeatureGates(); syncAccountsVueTooltip(); },
       closeConsumers: () => closeAccountsVueTooltip(),

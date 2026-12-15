@@ -3,21 +3,21 @@ import {computed, onMounted, ref, watch} from 'vue';
 import RegistrationBatchPanel from './RegistrationBatchPanel.vue';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import DiagnosticPanel from '../tasks/detail/DiagnosticPanel.vue';
-import type {RegistrationDeps} from './contracts';
+import type {RegistrationDeps,RegistrationView} from './contracts';
 import {useRegistration} from './useRegistration';
 import './registration.css';
 
 const props=defineProps<{deps:RegistrationDeps}>();
-const owner=useRegistration({...props.deps,view:'launch'});
+const owner=useRegistration(props.deps);
 const {state}=owner;
 const logDialog=ref<HTMLDialogElement>();
 useNativeDialog(logDialog,()=>state.detail.id!==null,()=>owner.active.value);
 const count=ref(1),workers=ref(3),source=ref(''),debug=ref(false);
-const launch=computed(()=>state.view==='launch');
 const activeCount=computed(()=>state.statusCounts.active??['pending','running','stopping'].reduce((total,key)=>total+Number((Object.keys(state.statusCounts).length?state.statusCounts:state.batch?.status_counts||{})[key]||0),0));
 const manualMode=computed(()=>Boolean(state.meta?.manual_mode));
 const confirmingStart = ref(false);
-const filterSourceOptions=computed(()=>{const values=new Map((state.meta?.sources||[]).map(item=>[String(item.value),{value:String(item.value),label:item.label||String(item.value)}]));const facets=state.facets.email_source;for(const item of Array.isArray(facets)?facets:[]){const value=String(typeof item==='object'?item.value:item);if(!values.has(value))values.set(value,{value,label:typeof item==='object'?item.label||value:value});}return [...values.values()];});
+// 历史批次仍显示已停用来源的名称，新建批次只允许选择可用来源。
+const sourceLabels=computed(()=>new Map((state.meta?.sources||[]).map(item=>[String(item.value),item.label||String(item.value)])));
 const sourceOptions=computed(()=>manualMode.value?[{value:'manual',label:'手动配置邮箱'}]:(state.meta?.sources?.filter(item=>item.enabled===true)||[]));
 const launchBlock=computed(()=>state.metaError || (state.meta && (
   owner.registrationUnavailable.value || (!sourceOptions.value.length
@@ -38,7 +38,7 @@ const inventoryMetrics=computed(()=>[
   {label:'本地失败', value:supplyValue('failed')},
 ]);
 const driverLabel=(value:any)=>state.meta?.registration_drivers?.find(item=>String(item.value)===String(value))?.label||({protocol:'本地优化 Protocol（历史）',protocol_oss:'开源 Protocol（历史）',protocol_oss_2:'开源protocol-2',sentinel_rs:'Rust sentinel-rs',roxy:'本地 Roxy',roxy_oss:'开源 Roxy（历史）'} as Record<string,string>)[String(value||'')]||String(value||'未知');
-const sourceLabel=(value:any)=>filterSourceOptions.value.find(item=>String(item.value)===String(value))?.label||String(value||'-');
+const sourceLabel=(value:unknown)=>sourceLabels.value.get(String(value))||String(value||'-');
 const statusLabel=(value:any)=>({pending:'排队中',queued:'排队中',waiting:'等待中',running:'运行中',stopping:'停止中',success:'成功',failed:'失败',partial_success:'部分成功',cancelled:'已取消',stopped:'已停止',interrupted:'执行中断',request_unknown:'失败',manual_reconcile:'失败',attention_required:'失败',unsupported:'不支持',deactivated:'已停用',debug_paused:'调试暂停',password_confirmation_pending:'失败·密码响应缺失'} as Record<string,string>)[String(value)]||String(value||'等待中');
 function statusTone(job:any):'success'|'danger'|'warning'|'active'|'neutral'{
   const raw=String(job?.debug_state==='paused'?'debug_paused':job?.display_status||job?.status||'');
@@ -50,7 +50,9 @@ function statusTone(job:any):'success'|'danger'|'warning'|'active'|'neutral'{
 }
 const ask=async(message:string)=>props.deps.confirm?await props.deps.confirm(message):window.confirm(message);
 function setVisible(value:boolean){owner.setVisible(value);}
-function setView(value:'launch'|'tasks'){owner.setView(value==='tasks'?'launch':value);}
+function setView(_value:RegistrationView){
+  // 兼容宿主的视图切换调用。旧任务入口由宿主跳转，组件只展示注册启动页。
+}
 function logBackdrop(event:MouseEvent){const dialog=logDialog.value;if(!dialog||event.target!==dialog)return;const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)owner.closeDetail();}
 async function start(){
   if (state.creating || confirmingStart.value) return;
@@ -79,8 +81,8 @@ watch([manualMode,sourceOptions],()=>{if(manualMode.value)source.value='manual';
 onMounted(()=>{void owner.ensureMeta();});
 </script>
 <template>
-  <div class="registration-vue-page" :data-view="state.view">
-    <section v-show="launch" class="registration-launch">
+  <div class="registration-vue-page" data-view="launch">
+    <section class="registration-launch">
       <dl class="registration-summary" aria-label="注册与本地邮箱概览">
         <div v-for="item in inventoryMetrics" :key="item.label">
           <dt>{{ item.label }}</dt>
@@ -113,7 +115,7 @@ onMounted(()=>{void owner.ensureMeta();});
         </form>
       </section>
 
-      <RegistrationBatchPanel v-if="launch" :batch="state.batch" :batches="state.batches" :batch-id="state.batchId"
+      <RegistrationBatchPanel :batch="state.batch" :batches="state.batches" :batch-id="state.batchId"
         :refresh-generation="state.batchRefreshGeneration"
         :active="owner.active.value" :loading="state.loading" :error="state.error" :actions="owner.batchActions.value"
         :mutating="Object.keys(state.pendingActions).length > 0" :status-label="statusLabel" :source-label="sourceLabel"

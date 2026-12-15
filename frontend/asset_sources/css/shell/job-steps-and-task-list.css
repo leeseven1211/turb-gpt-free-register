@@ -1,16 +1,11 @@
 
-    /* ---- 当前注册批次：每个邮箱一张阶段进度卡 ---- */
+    /* 保留任务详情步骤之间的连接箭头。 */
     .account-task-stage-step:not(:last-child)::after {
       content:""; position:absolute; right:-10px; top:50%; width:5px; height:5px;
       border-top:1.5px solid #94a3b8; border-right:1.5px solid #94a3b8;
       transform:translateY(-50%) rotate(45deg); pointer-events:none;
     }
-    @keyframes batchPulse {
-      0%, 100% { box-shadow: 0 0 0 4px rgba(91, 92, 226, .08); }
-      50% { box-shadow: 0 0 0 7px rgba(91, 92, 226, .16); }
-    }
-
-    /* ---- 新版账号表（追加在下方，旧区不改；样式对齐注册页） ---- */
+    /* 账号页与任务中心共用的宿主面板。 */
     .accounts-panel-v2 {
       margin-top: 0;
       border: 1px solid #ebeef5; border-radius: 10px; background: #fff;
@@ -21,98 +16,4 @@
     .account-tasks-panel {
       margin-top: 0; border: 1px solid var(--line); border-radius: 13px; background: #fff;
       box-shadow: var(--shadow-sm); overflow: visible;
-    }
-    .account-tasks-command-deck {
-      position: sticky; top: calc(var(--topbar-height) + var(--module-subnav-height) + 10px); z-index: 42;
-      background: rgba(255,255,255,.98); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    }
-    .account-tasks-toolbar { border-bottom:1px solid #e7eaf0; }
-    .task-count-and-filters { display: flex; align-items: center; min-width: 0; gap: 6px; }
-    .task-count-and-filters > .account-task-refresh-meta { flex: none; }
-    .task-count-and-filters > .column-filter-summary {
-      min-width: 0; flex-wrap: nowrap; overflow-x: auto; padding: 0; border: 0; background: none;
-    }
-    .task-count-and-filters > .column-filter-summary > * { flex: none; white-space: nowrap; }
-    .task-count-and-filters .column-filter-summary-label { display: none; }
-    .account-tasks-toolbar .account-task-search-field { flex: 1 1 270px; max-width: 390px; }
-    .account-tasks-toolbar input, .account-tasks-toolbar select { width:100%; min-width:0; margin:0; }
-    .account-task-refresh-meta, .account-task-timezone-hint { color:#8b93a3; font-size:11.5px; white-space:nowrap; }
-    .account-task-timezone-hint { max-width:220px; white-space:normal; line-height:1.35; }
-    .account-tasks-table-wrap { overflow-x:hidden; }
-    .account-tasks-table { width:100%; min-width:100%; table-layout:fixed; }
-    .account-tasks-table th, .account-tasks-table td { overflow:hidden; text-overflow:ellipsis; }
-    .account-tasks-table tbody tr:not(.list-state-row) > td {
-      vertical-align:middle; padding-block:6px; line-height:18px; white-space:nowrap; text-overflow:ellipsis;
-    }
-    .account-tasks-table .task-cell-two-lines {
-      display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
-      max-height:36px; overflow:hidden; white-space:normal; overflow-wrap:anywhere;
-    }
-    .account-tasks-table :is(.sub-cell, .bulk-link) {
-      display:block; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
-      line-height:18px;
-    }
-    .account-tasks-table .bulk-link { min-height:0; }
-    .account-tasks-table [data-account-task-result-tooltip]:focus-visible {
-      outline:2px solid var(--ui-color-brand); outline-offset:-2px;
-    }
-    .account-tasks-table .task-wait-reasons summary {
-      overflow:hidden; text-overflow:ellipsis; list-style-position:inside; cursor:pointer;
-    }
-    .account-tasks-table td:has(.task-wait-reasons[open]) { overflow:visible; }
-    .account-tasks-table .task-wait-reasons[open] { position:relative; overflow:visible; }
-    .account-tasks-table .task-wait-reasons[open] > div {
-      position:absolute; z-index:2; top:100%; left:0; width:max-content; max-width:min(260px, 70vw);
-      max-height:30vh; overflow:auto; white-space:normal; overflow-wrap:anywhere;
-      padding:6px 8px; background:var(--ui-color-surface); border:1px solid var(--ui-color-border);
-      border-radius:var(--ui-radius-sm); box-shadow:var(--ui-shadow-sm);
-    }
-    .account-tasks-table .task-col-check { width:38px; text-align:center; }
-    .account-tasks-table tbody tr.is-selected { background:#f6f6ff; }
-    .account-tasks-table tbody tr.is-selected td:first-child { box-shadow: inset 3px 0 0 #6264e8; }
-    .account-tasks-table .task-col-id { width:48px; min-width:48px; }
-    .account-tasks-table .task-col-type { width:68px; }
-    .account-tasks-table .task-col-account { width:128px; }
-    .account-tasks-table .task-col-status { width:78px; }
-    .account-tasks-table .task-col-trigger { width:76px; }
-    .account-tasks-table .task-col-method { width:100px; }
-    .account-tasks-table .task-col-route { width:64px; }
-    .account-tasks-table .task-col-duration { width:72px; }
-    .account-tasks-table .task-col-time { width:126px; }
-    .account-tasks-table .task-col-result { width:152px; }
-    .account-tasks-table .task-col-actions { width:108px; }
-    .account-tasks-table .task-col-account,
-    .account-tasks-table .task-col-method,
-    .account-tasks-table .task-col-time,
-    .account-tasks-table .task-col-result { white-space:normal; }
-    .account-tasks-table .jobs-v2-pill {
-      display:inline-flex; align-items:center; justify-content:center; max-width:100%; height:24px; padding:0 8px;
-      border:1px solid transparent; border-radius:999px; box-sizing:border-box; font-size:11.5px; font-weight:700;
-      line-height:1; white-space:nowrap; vertical-align:middle;
-    }
-    .account-tasks-table .jobs-v2-pill--success { color:#168f73; background:#e9faf5; border-color:#a9e5d6; }
-    .account-tasks-table .jobs-v2-pill--failed { color:#c43d3d; background:#fff0f0; border-color:#f3b8b8; }
-    .account-tasks-table .jobs-v2-pill--running { color:#ad6810; background:#fff7e6; border-color:#f5d293; }
-    .account-tasks-table .jobs-v2-pill--muted { color:#737b88; background:#f5f6f8; border-color:#e1e4e9; }
-    .account-tasks-table .task-error { color:#8a6070; }
-    .account-tasks-table .account-task-result-summary {
-      display:block; max-width:100%; min-height:28px; padding:0; border:0; border-radius:3px;
-      background:transparent; color:inherit; font:inherit; text-align:left;
-      white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:help;
-    }
-    .account-tasks-table .account-task-result-summary:focus-visible { outline:2px solid #6366f1; outline-offset:2px; }
-    .account-tasks-table .task-row-actions { display:flex; align-items:center; gap:6px; }
-    .account-tasks-table .task-row-action {
-      min-height:28px; padding:0 10px; border:1px solid #dcdfe6; border-radius:6px;
-      background:#fff; color:#606266; font:inherit; font-size:11px; font-weight:650; cursor:pointer;
-    }
-    .account-tasks-table .task-row-action:hover:not(:disabled) { color:#4f51be; border-color:#c9cafa; background:#f6f6ff; }
-    .account-tasks-table .task-row-action--terminate { color:#b42318; border-color:#f0b4ad; background:#fff8f7; }
-    .account-tasks-table .task-row-action--terminate:hover:not(:disabled) { color:#912018; border-color:#e88b83; background:#fff1ef; }
-    .account-tasks-table .task-row-action--retry { color:#4f51be; border-color:#d8d8fb; background:#f8f8ff; }
-    .account-tasks-table .task-row-action--delete { color:#b42318; border-color:#f0b4ad; background:#fff8f7; }
-    .account-tasks-table .task-row-action--delete:hover:not(:disabled) { color:#912018; border-color:#e88b83; background:#fff1ef; }
-    @media (max-width: 1180px) {
-      .account-tasks-table-wrap { overflow-x:auto; }
-      .account-tasks-table { min-width:1080px; }
     }

@@ -1,108 +1,7 @@
-import {afterEach,describe,expect,it,vi} from 'vitest';
-import {useRegistration} from './useRegistration';
-import type {RegistrationApi} from '../../api/registration';
-const owners:ReturnType<typeof useRegistration>[]=[];
-const makeOwner=(deps:Parameters<typeof useRegistration>[0])=>{const owner=useRegistration(deps);owners.push(owner);return owner;};
-afterEach(()=>{owners.splice(0).forEach(owner=>owner.dispose());});
-function apiFixture():RegistrationApi{
-  return {
-    metadata:vi.fn(async()=>({sources:[],registration_drivers:[],capabilities:{features:{register:{enabled:true}}}})),
-    summary:vi.fn(async()=>({accounts:4,email_supply:{total:2,available:1,used:1,failed:0}})),
-    jobs:vi.fn(async()=>({items:[{id:'9007199254740993'}],total:1})),
-    progress:vi.fn(async(id)=>({ok:true,job:{id}})),
-    create:vi.fn(async()=>({submitted:1,jobs:[{id:'9007199254740993',batch_id:'b-1'}]})),
-    action:vi.fn(async()=>({ok:true,message:'已受理'})),
-    log:vi.fn(async()=>({job:{status:'running'},log:'x'})),
-    debug:vi.fn(async()=>({enabled:false})),
-    diagnostics:vi.fn(async()=>({enabled:false})),
-    compare:vi.fn(async()=>({baseline_job_id:'1',difference_count:0,differences:[]})),
-  };
-}
-describe('registration owner lifecycle',()=>{
-  it('keeps the first jobs read loading until its response arrives',async()=>{
-    const api=apiFixture();let resolve!: (value:any)=>void;
-    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
-    const owner=makeOwner({api,visible:false,view:'tasks'});
-    owner.setVisible(true);
-    expect(owner.state.loading).toBe(true);
-    resolve({items:[],total:0});
-    await Promise.resolve();await Promise.resolve();
-    expect(owner.state.loading).toBe(false);
-    expect(owner.state.jobs).toEqual([]);
-    owner.setVisible(false);
-  });
-  it('keeps an automatic refresh error visible until a later refresh succeeds',async()=>{
-    const api=apiFixture(),owner=makeOwner({api,visible:false,view:'tasks'});
-    owner.setVisible(true);
-    await Promise.resolve();await Promise.resolve();
-    owner.state.error='上一次读取失败';
-    let reject!: (reason:Error)=>void;
-    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}));
-    const failed=owner.load({automatic:true});
-    expect(owner.state.error).toBe('上一次读取失败');
-    reject(new Error('本次读取仍失败'));await failed;
-    expect(owner.state.error).toBe('本次读取仍失败');
-    vi.mocked(api.jobs).mockResolvedValueOnce({items:[{id:'9007199254740993'}],total:1});
-    await owner.load({automatic:true});
-    expect(owner.state.error).toBe('');
-    owner.setVisible(false);
-  });
-  it('恢复同一列表范围时保持旧数据和错误提示稳定',async()=>{
-    const api=apiFixture(),owner=makeOwner({api,visible:false,view:'tasks'});
-    owner.setVisible(true);
-    await Promise.resolve();await Promise.resolve();
-    owner.state.error='上一次读取失败';
-    owner.setVisible(false);
-    let resolve!: (value:{items:any[];total:number})=>void;
-    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
-    owner.setVisible(true);
-    expect(owner.state.loading).toBe(false);
-    expect(owner.state.jobs).toEqual([{id:'9007199254740993'}]);
-    expect(owner.state.error).toBe('上一次读取失败');
-    resolve({items:[{id:'9007199254740993'}],total:1});
-    await Promise.resolve();await Promise.resolve();
-    expect(owner.state.error).toBe('');
-    owner.setVisible(false);
-  });
-  it('首次读取和切换列表范围时仍显示加载状态',async()=>{
-    const api=apiFixture(),owner=makeOwner({api,visible:false,view:'tasks'});
-    let firstResolve!: (value:{items:any[];total:number})=>void;
-    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{firstResolve=done;}));
-    owner.setVisible(true);
-    expect(owner.state.loading).toBe(true);
-    firstResolve({items:[{id:'9007199254740993'}],total:1});
-    await Promise.resolve();await Promise.resolve();
-    let nextResolve!: (value:{progress_batch:{batch_id:string;items:any[]}})=>void;
-    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{nextResolve=done;}));
-    owner.setView('launch');
-    expect(owner.state.loading).toBe(true);
-    nextResolve({progress_batch:{batch_id:'batch-1',items:[]}});
-    await Promise.resolve();await Promise.resolve();
-    let launchResolve!: (value:{progress_batch:{batch_id:string;items:any[]}})=>void;
-    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{launchResolve=done;}));
-    owner.setView('tasks');
-    expect(owner.state.loading).toBe(true);
-    launchResolve({progress_batch:{batch_id:'batch-1',items:[]}});
-    await Promise.resolve();await Promise.resolve();
-    owner.setVisible(false);
-  });
-  it('does not read while hidden and ignores a late response after hiding',async()=>{
-    const api=apiFixture();let resolve!: (value:any)=>void;
-    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
-    const owner=makeOwner({api,visible:false,view:'tasks'});
-    await owner.load();
-    expect(api.jobs).not.toHaveBeenCalled();
-    owner.setVisible(true);
-    const pending=owner.load();
-    owner.setVisible(false);
-    resolve({items:[{id:'9007199254740993'}],total:1});
-    await pending;
-    expect(owner.state.jobs).toEqual([]);
-    owner.setVisible(true);
-    await owner.load();
-    expect(owner.state.jobs[0]?.id).toBe('9007199254740993');
-    owner.setVisible(false);
-  });
+import {describe,expect,it,vi} from 'vitest';
+import {apiFixture,makeOwner} from './registrationTestSupport';
+
+describe('注册页操作与生命周期',()=>{
   it('keeps create acceptance receipt separate from the follow-up read',async()=>{
     const api=apiFixture(),notify=vi.fn(),owner=makeOwner({api,visible:true,notify});
     await owner.ensureMeta();
@@ -157,7 +56,7 @@ describe('registration owner lifecycle',()=>{
   it('并发操作全部结束后才恢复自动轮询',async()=>{
     vi.useFakeTimers();
     try{
-      const api=apiFixture(),owner=makeOwner({api,visible:false,view:'tasks'});
+      const api=apiFixture(),owner=makeOwner({api,visible:false});
       owner.setVisible(true);
       await vi.advanceTimersByTimeAsync(0);
       let first!:()=>void,second!:()=>void;
@@ -169,10 +68,10 @@ describe('registration owner lifecycle',()=>{
       await vi.advanceTimersByTimeAsync(5000);
       expect(api.jobs).toHaveBeenCalledTimes(2);
       second();await two;
-      vi.mocked(api.jobs).mockResolvedValue({items:[{id:2,status:'stopped'}],total:1});
+      vi.mocked(api.jobs).mockResolvedValue({progress_batch:{batch_id:'b-1',items:[{id:2,status:'stopped'}]}});
       await vi.advanceTimersByTimeAsync(5000);
       expect(api.jobs).toHaveBeenCalledTimes(4);
-      expect(owner.state.jobs).toEqual([{id:2,status:'stopped'}]);
+      expect(owner.state.batch?.items).toEqual([{id:2,status:'stopped'}]);
       owner.setVisible(false);
     }finally{vi.useRealTimers();}
   });
@@ -317,7 +216,10 @@ describe('registration owner lifecycle',()=>{
   });
   it('routes operation-backed logs to TaskCenter without opening a legacy dialog',async()=>{
     const api=apiFixture(),openTask=vi.fn(),owner=makeOwner({api,visible:true,openTask});
-    owner.state.jobs=[{id:'21',operation_task_id:'9007199254740993',operation_run_id:'9007199254740995'}];
+    vi.mocked(api.jobs).mockResolvedValueOnce({progress_batch:{
+      batch_id:'logs',items:[{id:'21',operation_task_id:'9007199254740993',operation_run_id:'9007199254740995'}],
+    }});
+    await owner.load();
     owner.openLog('21','email_otp');
     expect(openTask).toHaveBeenCalledWith('9007199254740993','9007199254740995','email_otp');
     expect(owner.state.detail.id).toBeNull();
@@ -326,7 +228,7 @@ describe('registration owner lifecycle',()=>{
   it('does not show a loading row while polling an expanded running log',async()=>{
     vi.useFakeTimers();
     try{
-      const api=apiFixture(),owner=makeOwner({api,visible:false,view:'tasks'});
+      const api=apiFixture(),owner=makeOwner({api,visible:false});
       owner.setVisible(true);
       await vi.advanceTimersByTimeAsync(0);
       vi.mocked(api.log).mockResolvedValueOnce({job:{id:'9007199254740993',status:'running'},log:'初始日志'});
@@ -349,7 +251,7 @@ describe('registration owner lifecycle',()=>{
     let hidden=false;
     Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
     try{
-      const api=apiFixture(),owner=makeOwner({api,visible:false,view:'tasks'});
+      const api=apiFixture(),owner=makeOwner({api,visible:false});
       owner.setVisible(true);
       await vi.advanceTimersByTimeAsync(0);
       let reject!: (reason:Error)=>void;

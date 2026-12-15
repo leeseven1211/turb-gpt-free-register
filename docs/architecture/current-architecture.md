@@ -11,7 +11,7 @@
 | CLI | `main.run_registration` 是现有调用门面，转发给注册领域的 dispatcher。各驱动的选择和执行由领域入口负责。[CLI](../../main.py) · [注册分发](../../core/registration/dispatcher.py) |
 | WebUI | Flask 模板提供导航外壳，Vite 配置声明 11 个 Vue 页面入口并输出到 `webui/static/task-center/`。挂载函数注入各页面所需依赖。[主模板](../../webui/templates/index.html) · [构建入口](../../frontend/vite.config.ts) · [账号页装配](../../frontend/src/accounts.ts) |
 
-公共宿主保留经典脚本全局接口：脚本清单先加载账号筛选元数据和各职责函数，再由 `common.js` 按原顺序初始化共享状态、注册事件与观察器，之后加载页面桥及页面脚本，最后由 bootstrap 恢复导航。模板静态 include 及其静态资源共同参与页面内容版本；动态 include 不在当前扫描范围。[脚本清单](../../webui/templates/partials/scripts.html) · [初始化入口](../../webui/static/js/shared/common.js) · [导航历史](../../webui/static/js/shared/common/navigation-history.js) · [页面激活](../../webui/static/js/shared/common/navigation-shell.js) · [功能与请求](../../webui/static/js/shared/common/requests-capabilities.js) · [内容版本](../../webui/assets.py)
+公共宿主依次加载账号筛选元数据、通用函数、共享状态和各页面桥接脚本，最后由 bootstrap 恢复导航。分页、表头筛选和列宽交给各 Vue 列表维护。账号表在[读取列宽](../../frontend/src/features/accounts/useAccountColumnWidths.ts)时兼容原 15 列布局和旧版末列宽度。模板静态 include 及其静态资源共同参与页面内容版本；动态 include 不在当前扫描范围。[脚本清单](../../webui/templates/partials/scripts.html) · [初始化入口](../../webui/static/js/shared/common.js) · [导航历史](../../webui/static/js/shared/common/navigation-history.js) · [页面激活](../../webui/static/js/shared/common/navigation-shell.js) · [功能与请求](../../webui/static/js/shared/common/requests-capabilities.js) · [内容版本](../../webui/assets.py)
 
 ## 2. 后端与存储
 
@@ -61,7 +61,7 @@ Run 日志入口管理文件位置、路径校验和共享写锁。文件追加�
 
 账号受理结果未确认时，页面会话保留原请求键，用户可手动查询已受理的任务。账号 API 负责读取该回执并归一原 Task 和 Run 标识，查询结果继续由页内会话展示和打开。[回执 API](../../frontend/src/api/accounts.ts) · [页内回执](../../frontend/src/features/accounts/operationReceipts.ts)
 
-账号旧宿主按动作上下文、状态与套餐/优惠投影、悬浮详情、详情标记和动作转发分片，入口只初始化原兼容状态与监听。Vue 继续持有列表查询、选择和详情消费者；桥接闭包持有唯一实例、共享加载和导航代次，挂载依赖通过 getter 读取该闭包当前值。跨页动作沿用冻结的完整选区及旧邮箱快照。[宿主入口](../../webui/static/js/pages/accounts/page.js) · [动作上下文](../../webui/static/js/pages/accounts/legacy/action-context.js) · [悬浮详情](../../webui/static/js/pages/accounts/legacy/tooltip.js) · [详情标记](../../webui/static/js/pages/accounts/legacy/detail-markup.js) · [动作分派](../../webui/static/js/pages/accounts/legacy/action-dispatch.js) · [桥接](../../webui/static/js/pages/accounts/bridge.js) · [挂载依赖](../../webui/static/js/pages/accounts/mount-dependencies.js)
+[账号页](../../frontend/src/features/accounts/AccountsPageShell.vue)按动作标识调用领域服务或打开换绑、Team 和 C2A 弹窗。宿主负责跨页加入贩卖区、创建批次、打开任务历史及按缓存编号复制。Vue 持有列表查询、选择和详情消费者。桥接闭包持有唯一实例、共享加载和导航代次。跨页动作沿用冻结的完整选区及旧邮箱快照。[宿主入口](../../webui/static/js/pages/accounts/page.js) · [动作上下文](../../webui/static/js/pages/accounts/legacy/action-context.js) · [悬浮详情](../../webui/static/js/pages/accounts/legacy/tooltip.js) · [详情标记](../../webui/static/js/pages/accounts/legacy/detail-markup.js) · [动作分派](../../webui/static/js/pages/accounts/legacy/action-dispatch.js) · [桥接](../../webui/static/js/pages/accounts/bridge.js) · [挂载依赖](../../webui/static/js/pages/accounts/mount-dependencies.js)
 
 配置 API 持有字段元数据、保存请求/响应及客户端接口类型，领域层持有草稿、密钥编辑、保存结果和 Vue 状态。原领域契约入口继续转导出传输类型。[配置客户端](../../frontend/src/api/config.ts) · [传输契约](../../frontend/src/api/config/contracts.ts) · [草稿契约](../../frontend/src/features/config/contracts.ts)
 
@@ -89,7 +89,7 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 
 总览由 `useDashboard` 持有核心统计、能力、每日统计及读取与轮询状态。页面接线、纯数据投影、邮箱卡片、资产卡片与任务卡片分开；资产卡片以多根组件保留原 DOM 顺序。页面和卡片样式分别以 `scoped` 加载，每日统计沿用独立组件和原日期口径。[读取状态](../../frontend/src/features/dashboard/useDashboard.ts) · [页面](../../frontend/src/features/dashboard/DashboardPage.vue) · [纯投影](../../frontend/src/features/dashboard/dashboardViewModel.ts) · [每日统计](../../frontend/src/features/dashboard/DailyRegistrationStats.vue)
 
-注册页提供发起注册、当前批次进度和日志入口。`useRegistration` 保留元数据、库存及生命周期协调，批次读取、日志详情和操作编排分别管理；批次面板的筛选、展开与阶段读取归独立 composable，标题操作与统计筛选组件负责展示和发事件。注册任务历史统一在任务中心查看，配置页“查看任务”按 `registration,registration_resume` 筛选，旧地址 `#register/tasks` 兼容跳到任务中心。当前批次的 API 适配器构造轻量读取参数，批次状态沿用原翻页、信号和回退规则。独立注册记录表和手工邮箱验证码输入界面已退役。[注册页面](../../frontend/src/features/registration/RegistrationPage.vue) · [协调入口](../../frontend/src/features/registration/useRegistration.ts) · [批次读取](../../frontend/src/features/registration/useRegistrationBatch.ts) · [批次 API](../../frontend/src/api/registrationBatchRead.ts) · [日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [操作编排](../../frontend/src/features/registration/registrationActions.ts) · [批次面板状态](../../frontend/src/features/registration/useRegistrationBatchPanel.ts) · [导航兼容](../../webui/static/js/shared/common.js) · [配置页跳转](../../webui/static/js/pages/config/page.js)
+注册页提供发起注册、当前批次进度和日志入口。`useRegistration` 保留元数据、库存及生命周期协调，批次读取、日志详情和操作编排分别管理；批次面板的筛选、展开与阶段读取归独立 composable，标题操作与统计筛选组件负责展示和发事件。注册任务历史统一在任务中心查看，配置页“查看任务”按 `registration,registration_resume` 筛选，旧地址 `#register/tasks` 兼容跳到任务中心。注册页只请求 `view=batch` 轻量进度，保留批次切换、请求取消及缺失批次回退。独立注册记录表和手工邮箱验证码输入界面已退役。[注册页面](../../frontend/src/features/registration/RegistrationPage.vue) · [协调入口](../../frontend/src/features/registration/useRegistration.ts) · [批次读取](../../frontend/src/features/registration/useRegistrationBatch.ts) · [批次 API](../../frontend/src/api/registrationBatchRead.ts) · [日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [操作编排](../../frontend/src/features/registration/registrationActions.ts) · [批次面板状态](../../frontend/src/features/registration/useRegistrationBatchPanel.ts) · [导航兼容](../../webui/static/js/shared/common/navigation-history.js) · [配置页跳转](../../webui/static/js/pages/config/page.js)
 
 ## 3. 现有列表实现
 
@@ -121,6 +121,6 @@ Team 工作区、成员和邀请读取时按相同筛选下的总数校正越界
 
 ## 5. 兼容入口
 
-`core.db`、`core.operation_task_store` 和 `core.account_task_store` 仍把旧模块名绑定到对应存储实现；层外调用只限公开目录中同一函数对象对应的领域能力。普通实体读写由存储仓储内部 ORM 完成，事务、兼容与专用 SQL 的归属见[存储架构](storage-architecture.md#orm兼容与事务)。任务路由并行提供统一任务入口和历史账号任务入口。[业务存储别名](../../core/db.py) · [统一任务存储别名](../../core/operation_task_store.py) · [旧账号任务存储别名](../../core/account_task_store.py) · [路由](../../webui/routes/operations.py)
+`core.db`、`core.operation_task_store` 和 `core.account_task_store` 仍把旧模块名绑定到对应存储实现；层外调用只限公开目录中同一函数对象对应的领域能力。普通实体读写由存储仓储内部 ORM 完成，事务、兼容与专用 SQL 的归属见[存储架构](storage-architecture.md#orm兼容与事务)。任务列表、详情和重跑统一经 `/api/operations` 提供。旧 `/api/account-tasks` 的三个路由已退役。统一列表不附带旧列表中的 `token_refresh` 和 `codex_token_refresh` 调度配置。外部客户端须使用统一列表返回的任务 ID 查询详情和重跑，不能直接沿用旧账号任务 ID。历史记录仍由 `account_action_tasks` 来源投影到任务中心，重跑由操作服务按执行记录的来源 ID 分派。[业务存储别名](../../core/db.py) · [统一任务存储别名](../../core/operation_task_store.py) · [旧账号任务存储别名](../../core/account_task_store.py) · [路由](../../webui/routes/operations.py)
 
 按功能查找代码和定向测试可用[功能地图](functional-map.md)，进程和服务健康核验见[发布与验证](../development/release-verification.md)。

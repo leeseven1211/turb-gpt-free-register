@@ -1,14 +1,9 @@
-function invokeAccountAction(action, suppliedContext, trigger = null) {
+// 仅处理跨页面动作和宿主复制缓存，不回调账号页再次派发。
+function invokeAccountAction(action, suppliedContext) {
   const context = captureAccountActionContext(suppliedContext);
   if (!context) throw new Error('账号动作上下文不可用，请刷新后重试');
-  if (window.AccountsPage?.isActionSupported?.(action)) return window.AccountsPage.invokeAction(action, context, trigger);
-  const ids = accountActionIds(context);
-  const id = ids[0];
-  const email = context.expectedEmails[String(id)] || '';
-  const separator = action.indexOf(':');
-  const name = separator < 0 ? action : action.slice(0, separator);
-  const value = separator < 0 ? '' : action.slice(separator + 1);
-  if (name === 'addSelectedAccountsToSales') {
+  if (action === 'addSelectedAccountsToSales') {
+    const ids = context.accountIds.map(Number);
     if (!ids.length) { showToast('请先选择账号'); return; }
     return api('/api/sales/items/add', {
       method: 'POST',
@@ -29,50 +24,16 @@ function invokeAccountAction(action, suppliedContext, trigger = null) {
       return window.SalesPage?.refresh();
     });
   }
-  if (name === 'bulk-from-account-filters' || name === 'bulk-from-selected-accounts') return BulkTasks.fromAccounts(name === 'bulk-from-selected-accounts', 'plan_check', {ids:[...context.accountIds],query:context.querySnapshot});
-  const bulk = {
-    copySelectedAccountTokens, copySelectedAccountLines, copySelectedAccountEmails,
-    copySelectedAccountPasswords, copySelectedAccountTotpSecrets,
-    downloadSelectedAccountTxt, downloadSelectedAccountSessions, downloadSelectedCpa,
-    checkSelectedPlans, uploadSelectedCodexSub2,
-    checkSelectedDeactivationMail, setupSelectedAccounts, addPasswordSelectedAccounts,
-    addTwofaSelectedAccounts, changePasswordSelectedAccounts, changeTwofaSelectedAccounts,
-    completeSelectedAccounts, stopSelectedCodex, retrySelectedCodex,
-    archiveSelectedAccounts, deleteSelectedAccounts,
-  };
-  if (bulk[name]) return bulk[name](context);
-  if (name === 'checkSelectedLive') return checkSelectedLive(null, trigger, context);
-  if (name === 'refreshSelectedToken') return refreshSelectedToken(null, trigger, context);
-  if (name === 'retryAccountRegistration') return retryAccountRegistration(null, trigger, context);
-  if (name === 'reimportSelectedC2a') return openC2aReimportConfirm(ids, trigger, context);
-  if (name === 'openBulkEmailChangeForSelectedAccounts') return openBulkEmailChangeModal(ids, trigger, context);
-  if (name === 'setAccountsEmailInvalid') return setAccountsEmailInvalid(null, value !== '0', trigger, context);
-  if (name === 'deleteDeactivatedAccounts') return deleteDeactivatedAccounts(context);
-  if (name === 'joinSelectedAccountsToTeam') {
-    if (!context.accountIds.length) { showToast('请先选择账号'); return; }
-    return window.AccountsPage?.openTeamJoin?.(context);
+  if (action === 'bulk-from-account-filters' || action === 'bulk-from-selected-accounts') {
+    return BulkTasks.fromAccounts(action === 'bulk-from-selected-accounts', 'plan_check', {
+      ids: [...context.accountIds], query: context.querySnapshot,
+    });
   }
+  const id = context.accountIds[0];
   if (!id) { showToast('请先选择账号'); return; }
-  if (name === 'account-join-team') return window.AccountsPage?.openTeamJoin?.(context);
-  if (name === 'account-setup') return setupOneAccount(id, trigger, context);
-  if (name === 'account-action') return runOneAccountAction(id, value, trigger, context);
-  if (name === 'account-copy-secret') return copyOneAccountSecret(id, value, trigger, context);
-  if (name === 'account-totp-copy') return copyOneAccountTotp(id, trigger, context);
-  if (name === 'account-registration-retry') return retryAccountRegistration([id], trigger, context);
-  if (name === 'account-registration-task') return openAccountRegistrationRetryTasks([{account_id: id, email, job_id: Number(value)}], context);
-  if (name === 'account-email-change') return openEmailChangeModal(id, trigger, context);
-  if (name === 'account-live-check') return checkSelectedLive([id], trigger, context);
-  if (name === 'account-refresh-token') return refreshSelectedToken([id], trigger, context);
-  if (name === 'plan-check') return checkOnePlan(id, trigger, context);
-  if (name === 'deactivation-mail-check') return checkOneDeactivationMail(id, trigger, context);
-  if (name === 'account-delete') return deleteAccount(id, email, trigger, context);
-  if (name === 'account-archive') return archiveOneAccount(id, value === '1', trigger, context);
-  if (name === 'account-restore') return restoreDeactivatedAccount(id, trigger, context);
-  if (name === 'account-email-invalid') return setAccountsEmailInvalid([id], value === '1', trigger, context);
-  if (name === 'account-task-history') return window.TaskCenter.open({filters: {target: email}});
-  if (name === 'codex-stop') return stopOneAccountCodex(email, trigger, context);
-  if (name === 'codex-reset-retrying') return resetOneAccountCodex(email, trigger, context);
-  if (name === 'codex-retry') return retryOneAccountCodex(email, trigger, context);
-  if (name === 'copy-id') return copyText(copyStore.get(value));
-  throw new Error(`未支持的账号动作：${name}`);
+  if (action === 'account-task-history') {
+    return window.TaskCenter.open({filters: {target: context.expectedEmails[id] || ''}});
+  }
+  if (action.startsWith('copy-id:')) return copyText(copyStore.get(action.slice('copy-id:'.length)));
+  throw new Error(`未支持的账号动作：${action.split(':', 1)[0]}`);
 }

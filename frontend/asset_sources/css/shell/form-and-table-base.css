@@ -144,19 +144,3 @@
     #liveLogPanel .log { max-height: calc(min(760px, calc(100vh - 48px)) - 74px); margin-top:0; }
     .hidden { display: none !important; }
     /* 全局右上角通知容器的完整样式定义在 shared/ui-foundation.css */
-    /* 分页条 */
-    .pager-bar {
-      display: flex; align-items: center; gap: 8px; padding: 10px 16px;
-      border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap;
-    }
-    .pager-bar button {
-      min-height: 30px; border: 1px solid var(--line); border-radius: 6px;
-      background: #fff; padding: 0 12px; cursor: pointer; font-size: 12px; font-weight: 700;
-    }
-    .pager-bar button:disabled { color: #98a2b3; cursor: not-allowed; background: #f2f4f7; }
-    .pager-bar button:not(:disabled):hover { background: var(--soft); }
-    .pager-bar .pager-info { color: var(--muted); font-size: 12px; flex: 1; text-align: center; }
-    .pager-bar select {
-      min-height: 30px; width: auto; border: 1px solid var(--line); border-radius: 6px;
-      padding: 4px 8px; font: inherit; font-size: 12px; margin-top: 0;
-    }

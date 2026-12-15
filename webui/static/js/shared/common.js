@@ -2,40 +2,8 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 let copySeq = 0;
 const copyStore = new Map();
-let ACCOUNTS = [], CONFIG = [];
-let ACCOUNTS_TOTAL = 0;
+let CONFIG = [];
 let SHOW_ARCHIVED_ACCOUNTS = false;
-let SHOW_PLUS_ACCOUNTS_ONLY = false;
-const ACCOUNT_SELECTED = new Set();
-let JOBS = [];
-let JOBS_TOTAL = 0;
-let JOB_STATUS_COUNTS = {};
-let JOB_PROGRESS_BATCH = null;
-let JOB_PROGRESS_BATCHES = [];
-// 首次进入读取最新批次；本次会话内明确选择的批次由内存保留。
-let JOB_PROGRESS_BATCH_ID = '';
-let JOB_STATUS_FILTER = '';
-let JOB_ID_FILTER = '';
-let JOB_EMAIL_FILTER = '';
-let JOB_EMAIL_SOURCE_FILTER = '';
-let JOB_PROXY_FILTER = '';
-let JOB_ERROR_FILTER = '';
-let JOB_DATE_FROM = '';
-let JOB_DATE_TO = '';
-let jobsRenderSignature = '';
-let batchProgressRenderSignature = '';
-const JOB_SELECTED = new Set();
-let REGISTRATION_EMAIL_SOURCES = [];
-let activeLogJob = null, logTimer = null, jobsTimer = null;
-let summaryLoading = false;
-let dashboardLoading = false;
-let jobsLoading = false;
-let jobsRequestSequence = 0;
-let jobsRequestGeneration = 0;
-let jobsRequestSignature = '';
-let jobsRequestPromise = null;
-let jobsBatchError = '';
-
 // GET requests are shared while in flight so startup and navigation cannot
 // create duplicate requests for the same resource. A small explicit cache is
 // used only for stable metadata; live lists keep their existing polling and
@@ -94,45 +62,6 @@ const LIST_FACET_LABELS = {
   },
   run_count: {'0':'0 次', '1':'1 次', '2':'2 次', '3':'3 次', '4+':'4 次及以上'},
 };
-
-// 任务进度快照的公共展示契约。服务端保留原始 status，页面统一把
-// display_status 映射成可读文字；这些语义不能只依赖颜色表达。
-const TASK_PROGRESS_STATUS_LABELS = {
-  pending: '未开始', running: '执行中', success: '已完成', skipped: '已跳过', failed: '失败',
-  recovered: '重试已恢复', unconfirmed: '响应记录缺失', not_executed: '未执行', request_unknown: '失败',
-  record_incomplete: '记录不完整', debug_paused: '调试暂停',
-  stopped: '已中断', attention_required: '失败', partial_success: '部分完成',
-  unknown: '状态记录缺失', deactivated: '已停用', unsupported: '不支持', manual_reconcile: '失败', password_confirmation_pending: '密码响应缺失',
-  cancelled: '已取消', interrupted: '已中断', deferred: '已延后', awaiting_confirmation: '等待响应',
-};
-
-// ---------- 分页状态 ----------
-const PAGERS = {
-  jobs:     { page: 1, size: 20 },
-  accounts: { page: 1, size: 10 },
-};
-const PAGER_LAYOUTS = new WeakMap();
-
-// ---------- 统一列表列宽 ----------
-// 账号表允许内容截断；只保留足以抓住拖动手柄的极小正宽度。
-const ACCOUNT_COLUMN_MIN_WIDTH = 28;
-const ACCOUNT_COLUMN_LAYOUT_STORAGE_KEY = 'gpt_console_accounts_columns_v2';
-const ACCOUNT_COLUMN_LAYOUT_VERSION = '2';
-const TABLE_DEFAULT_WIDTHS = {
-  jobs:     [4, 6, 15, 9, 11, 8, 9, 9, 13, 16],
-  // 默认账号行按桌面视口排布；长内容仍可从单元格提示和详情抽屉查看。
-  accounts: [36, 72, 160, 80, 104, 84, 88, 72, 88, 88, 192, 72, 88, 72, 96, 108],
-};
-const TABLE_WIDTH_STORAGE_PREFIX = 'gpt_console_table_widths_';
-const TABLE_WIDTH_TOTAL_STORAGE_PREFIX = 'gpt_console_table_total_';
-
-// ---------- 统一列表表头筛选 ----------
-const COLUMN_FILTER_RESET_IDS = {
-  jobs: 'btnResetJobFiltersV2',
-  accounts: 'btnResetAccountFiltersV2',
-};
-
-initColumnFilters();
 
 const TOAST_MAX_VISIBLE = 5;
 const TOAST_DEFAULT_DURATION = {

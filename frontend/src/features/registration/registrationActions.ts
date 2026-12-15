@@ -45,7 +45,8 @@ export function createRegistrationActions({api,deps,state,registrationUnavailabl
     mutations.hold+=1;invalidatePageReads();
     const promise=(async()=>{
       try{
-        const receipt=await api.action(path,payload);state.lastAction=receipt;selectAcceptedBatch(receipt);mutations.refreshPending=true;
+        const receipt=await api.action(path,payload);
+        selectAcceptedBatch(receipt);mutations.refreshPending=true;
         mutationReceipt(receipt);
         if(/\/delete(?:-bulk)?$/.test(path)&&state.detail.id!==null){
           const deleted=Array.isArray(receipt.deleted)?receipt.deleted:receipt.deleted===true?[path.split('/').at(-2)]:[];
@@ -72,7 +73,8 @@ export function createRegistrationActions({api,deps,state,registrationUnavailabl
     state.creating=true;
     createFlight=(async()=>{
       try{
-        const receipt=await api.create({...payload});state.lastCreate=receipt;selectAcceptedBatch(receipt);
+        const receipt=await api.create({...payload});
+        selectAcceptedBatch(receipt);
         mutationReceipt(receipt,`已提交 ${receipt.submitted||0} 个任务`);
         void load();return receipt;
       }catch(error){notify(message(error),{tone:'error'});throw error;}

@@ -1,7 +1,4 @@
 /	GET	index
-/api/account-tasks	GET	api_account_tasks
-/api/account-tasks/<int:task_id>	GET	api_account_task_detail
-/api/account-tasks/<int:task_id>/retry	POST	api_account_task_retry
 /api/accounts	GET	api_accounts
 /api/accounts/<int:acc_id>/action	POST	api_account_action
 /api/accounts/<int:acc_id>/archive	POST	api_account_archive
@@ -210,6 +207,7 @@
 /api/teams/<team_id>/join-requests/<join_request_id>	GET	teams.get_join_request
 /api/teams/<team_id>/members	GET	teams.list_members
 /api/teams/<team_id>/members/leave	POST	teams.leave_members
+/api/teams/<team_id>/members/remove	POST	teams.remove_members
 /api/teams/<team_id>/members/roles	POST	teams.change_member_roles
 /api/teams/<team_id>/reverify	POST	teams.reverify
 /api/teams/<team_id>/sync	POST	teams.sync_team

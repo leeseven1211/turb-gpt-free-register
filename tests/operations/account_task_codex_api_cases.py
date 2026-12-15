@@ -1,9 +1,8 @@
 """Codex API 任务、筛选与停止回归。"""
 from pathlib import Path
 from unittest.mock import patch
-from core import account_task_store
 from core.codex import bulk_submission as codex_bulk_submission
-from core.storage.operations import store as operation_store
+from core.storage.operations import legacy_task_store, store as operation_store
 from core.operations import task_gateway
 from webui import app as webui_app
 from webui.app import create_app
@@ -12,19 +11,24 @@ from tests.storage_support import record_fixtures
 
 
 class AccountCodexApiCases:
-    def test_list_api_returns_task_instances(self):
+    def test_retired_account_routes_are_not_aliases_for_operation_ids(self):
         app = create_app(auth_code="test-auth")
         client = app.test_client()
         client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
-        expected = {"ok": True, "items": [{"id": 3, "task_type": "live_check"}], "total": 1, "page": 1, "page_size": 20}
-        with (
-            patch.object(account_task_store, "list_tasks", return_value=expected),
-            patch("core.accounts.token_refresh.settings", return_value={"enabled": True, "refresh_before_hours": 24}),
+        for method, path in (
+            ("GET", "/api/account-tasks"), ("GET", "/api/account-tasks/3"),
+            ("POST", "/api/account-tasks/3/retry"),
         ):
-            response = client.get("/api/account-tasks?page_size=20")
+            with self.subTest(path=path):
+                self.assertEqual(404, client.open(path, method=method).status_code)
+        # 旧任务表在模块加载时绑定 schema，需与本用例的统一任务表一致。
+        with patch.object(legacy_task_store, "_SCHEMA", self.schema):
+            operation_store.init()
+            task = operation_store.create_runtime_task(task_type="live_check", account_id=None, email="", trigger="test")
+            response = client.get("/api/operations?page_size=20")
         self.assertEqual(200, response.status_code)
+        self.assertEqual([task["id"]], [item["id"] for item in response.get_json()["items"]])
         self.assertEqual("live_check", response.get_json()["items"][0]["task_type"])
-
 
     def test_ui_contains_unified_task_center_and_at_expiry(self):
         app = create_app(auth_code="test-auth")
@@ -51,7 +55,8 @@ class AccountCodexApiCases:
         self.assertIn("function _tokenDisplayState", html)
         self.assertIn("label: '正常'", html)
         self.assertIn("label: '过期'", html)
-        self.assertIn("label: `失效 · ${liveHttpStatus || '未知'}`", html)
+        self.assertIn("const code = _tokenVerificationHttpStatus(r)", html)
+        self.assertIn("label: `失效 · ${code || '未知'}`", html)
         self.assertIn('data-account-copy-secret="access_token"', html)
         self.assertIn("function configuredLiveCheckDriver", html)
         self.assertIn("configuredLiveCheckDriver: () => configuredLiveCheckDriver()", html)

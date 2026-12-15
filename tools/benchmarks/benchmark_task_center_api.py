@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""在独立 turb_test schema 中交替比较旧、新任务中心 GET 路由和真实 SQL。
+"""在 turb_test 的隔离 schema 内交替测量统一任务中心列表和详情 GET。
 
-先在环境中设置本机 turb_test 的 DATABASE_URL；脚本不会读取 .env 或输出连接参数。
-从仓库根目录运行：
-    python tools/benchmarks/benchmark_task_center_api.py \
-        --compare-ref 2fe57ac --samples 30 --output /绝对路径/task-center-api-benchmark.json
-旧路由通过 git show 加载，仓储及其他依赖共用当前代码，不是完整旧进程的回放。
-仅比较旧账号 GET 时加 --suite legacy-account --compare-ref HEAD，使用独立的阶段 B 输出文件。
+先设置本机 turb_test 的 DATABASE_URL。脚本不读取 .env 或输出连接参数。
+在仓库根目录执行以下命令，默认对比 HEAD 和工作区的路由代码。
+    python tools/benchmarks/benchmark_task_center_api.py --samples 30 --output /绝对路径/task-center-api-benchmark.json
+
+可用 --compare-ref 指定同仓储版本的 Git 提交。基线路由由 git show 加载，
+两版共用当前查询服务及其他依赖。该测量仅反映路由差异，无法还原完整历史进程。
 """
 from __future__ import annotations
 
@@ -25,12 +25,9 @@ import sys
 import time
 import types
 import uuid
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-
-from core.storage.benchmarks.task_center_api import seed_legacy_history as _seed_legacy_history
 
 
 def _git(*args: str) -> str:
@@ -74,7 +71,7 @@ def _summary(samples: list[dict]) -> dict:
     }
 
 
-def _measure(client, path: str, query: dict, *, expected_status: int = 200) -> tuple[dict, dict]:
+def _measure(client, path: str, query: dict) -> tuple[dict, dict]:
     from core.storage.benchmarks.instrumentation import query_counter
 
     with query_counter() as counter:
@@ -82,7 +79,7 @@ def _measure(client, path: str, query: dict, *, expected_status: int = 200) -> t
         response = client.get(path, query_string=query)
         content = response.get_data()
         elapsed = (time.perf_counter_ns() - started) / 1_000_000
-    if response.status_code != expected_status:
+    if response.status_code != 200:
         raise RuntimeError(f"基准 GET 返回 HTTP {response.status_code}")
     payload = response.get_json()
     return {"milliseconds": round(elapsed, 6), "sql": counter["count"],
@@ -106,15 +103,14 @@ def _run(args) -> dict:
     from core.storage.lifecycle import close
     from tests.support_pg import drop_schema
     from core.storage.benchmarks.performance import seed_accounts, seed_history, initialize_legacy, initialize_operations
+    from core.storage.benchmarks.task_center_api import seed_events
     from webui.routes import operations
 
     baseline_sha = _git("rev-parse", args.compare_ref)
     baseline_source = _git("show", f"{baseline_sha}:webui/routes/operations.py")
-    store_paths = (("core/account_task_store.py", "core/storage/operations/legacy_task_store.py")
-                   if args.suite == "legacy-account" else ("core/storage/operations/store.py",))
-    for store_path in store_paths:
-        if _git("show", f"{baseline_sha}:{store_path}") != (ROOT / store_path).read_text().strip():
-            raise RuntimeError("仓储与指定基线不同，不能将此基准描述为仅路由与查询服务对照")
+    store_path = "core/storage/operations/store.py"
+    if _git("show", f"{baseline_sha}:{store_path}") != (ROOT / store_path).read_text().strip():
+        raise RuntimeError("任务仓储与指定基线不同，无法单独比较路由")
     source_hashes = _source_hashes()
     baseline = types.ModuleType("benchmark_baseline_operations")
     baseline.__file__ = str(ROOT / "webui/routes/operations.py")
@@ -135,107 +131,59 @@ def _run(args) -> dict:
         "current_worktree_dirty": bool(_git("status", "--porcelain")),
         "source_sha256": source_hashes,
         "baseline_route_sha256": hashlib.sha256(baseline_source.encode()).hexdigest(),
-        "scope": "旧路由由 git show 加载，与当前路由及查询服务共用当前未变仓储和数据库；不表示完整旧进程或生产性能",
+        "scope": "基线路由与工作区路由共用当前查询服务、仓储和隔离数据库，结果仅用于对比路由差异",
         "transport": "Flask test_client GET，包含路由、真实 SQL、JSON 序列化；不含鉴权、TCP、TLS、浏览器或外部请求",
         "host": {"system": platform.system(), "release": platform.release(), "machine": platform.machine(),
                  "cpu_count": os.cpu_count(), "python": platform.python_version(), "postgres": server_version,
                  "flask": importlib.metadata.version("flask"), "psycopg": importlib.metadata.version("psycopg")},
         "database": "turb_test", "schema": schema, "schema_cleaned": False,
-        "suite": args.suite, "unchanged_store_paths": list(store_paths),
+        "suite": args.suite, "unchanged_store_paths": [store_path],
         "accounts": args.accounts, "history_tasks": args.rows,
-        "history_runs": 0 if args.suite == "legacy-account" else args.rows,
+        "history_runs": args.rows,
         "detail_events": args.events, "samples_per_variant": args.samples,
         "warmups_per_variant": args.warmups, "external_requests": 0, "dispatcher_started": False,
         "order": "每个场景逐样本交替 before/after；奇数样本反转顺序",
         "measurements": {}, "raw_samples": {},
     }
-    clock_patch = None
     try:
         initialize_legacy()
         account_ids = seed_accounts(args.accounts)
-        if args.suite == "legacy-account":
-            task_id = _seed_legacy_history(rows=args.rows, events=args.events,
-                                          account_ids=account_ids)
-            result["seeded_counts"] = {"account_action_tasks": args.rows, "account_action_events": args.events}
-            # 旧列表的 schedule.next_run_at 会随墙钟变化；只固定这个展示时钟，
-            # 保留真实 settings 调用、调度状态读取和 SQL，不删除/归一化响应字段。
-            from core.runtime import scheduler_state
-
-            fixed_time = datetime(2026, 1, 1, 12)
-
-            class FrozenSchedulerDateTime(datetime):
-                @classmethod
-                def now(cls, tz=None):
-                    return fixed_time if tz is None else fixed_time.replace(tzinfo=tz)
-
-            clock_patch = patch.object(scheduler_state, "datetime", FrozenSchedulerDateTime)
-            clock_patch.start()
-            result["presentation_clock"] = {
-                "target": "core.runtime.scheduler_state.datetime", "fixed_local_time": fixed_time.isoformat(),
-                "reason": "保持完整 schedule JSON 可比较；真实 settings 和数据库读取未替换",
-            }
-            cases = {
-                "legacy_list": ("/api/account-tasks", {"page": 1, "page_size": 50}),
-                "legacy_list_combined_filter": ("/api/account-tasks", {"page": 1, "page_size": 50,
-                    "type": "token_refresh", "status": "failed", "q": "legacy-history-1"}),
-                "legacy_detail_with_events": (f"/api/account-tasks/{task_id}", {}),
-                "legacy_detail_missing": (f"/api/account-tasks/{args.rows + 1}", {}),
-            }
-        else:
-            initialize_operations()
-            result["seeded_counts"] = seed_history(rows=args.rows, account_ids=account_ids)
-            from core.storage.benchmarks.task_center_api import seed_events
-            task_id = seed_events(args.events)
-            cases = {
-                "list_compact": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 0, "include_batches": 0}),
-                "list_with_metadata": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 1, "include_batches": 1}),
-                "list_combined_filter": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 1,
-                    "include_batches": 0, "type": "performance.history", "status": "success",
-                    "target": "performance-history-1", "stage": "complete", "run_count": "1"}),
-                "detail_without_events": (f"/api/operations/{task_id}", {"include_events": 0}),
-                "detail_with_events": (f"/api/operations/{task_id}", {"include_events": 1}),
-            }
+        initialize_operations()
+        result["seeded_counts"] = seed_history(rows=args.rows, account_ids=account_ids)
+        task_id = seed_events(args.events)
+        cases = {
+            "list_compact": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 0, "include_batches": 0}),
+            "list_with_metadata": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 1, "include_batches": 1}),
+            "list_combined_filter": ("/api/operations", {"page": 1, "page_size": 50, "include_facets": 1,
+                "include_batches": 0, "type": "performance.history", "status": "success",
+                "target": "performance-history-1", "stage": "complete", "run_count": "1"}),
+            "detail_without_events": (f"/api/operations/{task_id}", {"include_events": 0}),
+            "detail_with_events": (f"/api/operations/{task_id}", {"include_events": 1}),
+        }
         result["detail_task_id"] = task_id
         for mode, (path, query) in cases.items():
-            expected_status = 404 if mode == "legacy_detail_missing" else 200
             expected = None
-            expected_response = None
             for _ in range(args.warmups):
                 for variant in ("before", "after"):
-                    measured, payload = _measure(clients[variant], path, query, expected_status=expected_status)
+                    _, payload = _measure(clients[variant], path, query)
                     if expected is None:
                         expected = payload
-                        expected_response = {key: measured[key] for key in ("http_status", "response_sha256", "response_bytes")}
                     elif payload != expected:
                         raise RuntimeError(f"{mode} 两版完整 JSON 响应不等价")
-                    if args.suite == "legacy-account" and any(measured[key] != value for key, value in expected_response.items()):
-                        raise RuntimeError(f"{mode} 两版 HTTP 或完整 body 不等价")
-            if mode in {"legacy_list", "legacy_list_combined_filter"} and not expected.get("items"):
-                raise RuntimeError(f"{mode} 合成查询没有命中，拒绝测量空列表")
-            if mode == "legacy_detail_with_events" and len(expected["task"].get("events", [])) != args.events:
-                raise RuntimeError("旧详情未返回预期全部合成事件")
             samples = {"before": [], "after": []}
             for sample in range(args.samples):
                 order = ("before", "after") if sample % 2 == 0 else ("after", "before")
                 for variant in order:
-                    measured, payload = _measure(clients[variant], path, query, expected_status=expected_status)
+                    measured, payload = _measure(clients[variant], path, query)
                     if payload != expected:
                         raise RuntimeError(f"{mode} 第 {sample + 1} 个样本响应发生变化")
-                    if args.suite == "legacy-account" and any(measured[key] != value for key, value in expected_response.items()):
-                        raise RuntimeError(f"{mode} 第 {sample + 1} 个样本 HTTP 或完整 body 发生变化")
                     samples[variant].append({"sample": sample + 1, **measured})
-                if args.suite == "legacy-account" and samples["before"][-1]["sql"] != samples["after"][-1]["sql"]:
-                    raise RuntimeError(f"{mode} 第 {sample + 1} 对样本 SQL 数量不同")
             summary = {variant: _summary(values) for variant, values in samples.items()}
             summary.update(path=path, query=query, complete_json_equal=True,
                            matched_total=expected.get("total"),
                            returned_items=len(expected.get("items", [])),
                            p50_change_percent=round((summary["after"]["p50_ms"] / summary["before"]["p50_ms"] - 1) * 100, 2),
                            p95_change_percent=round((summary["after"]["p95_ms"] / summary["before"]["p95_ms"] - 1) * 100, 2))
-            if args.suite == "legacy-account":
-                summary.update(**expected_response, complete_body_equal=True, http_status_equal=True,
-                               paired_sql_count_equal=True,
-                               returned_events=len((expected.get("task") or {}).get("events", [])))
             result["measurements"][mode] = summary
             result["raw_samples"][mode] = samples
             print(json.dumps({"mode": mode, **summary}, ensure_ascii=False), flush=True)
@@ -243,8 +191,6 @@ def _run(args) -> dict:
             raise RuntimeError("测量期间相关源码发生变化，结果不可验收")
         result["source_unchanged_during_measurement"] = True
     finally:
-        if clock_patch is not None:
-            clock_patch.stop()
         drop_schema(schema)
         result["schema_cleaned"] = not schema_exists(schema)
         close()
@@ -253,21 +199,19 @@ def _run(args) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rows", type=int, default=2000)
     parser.add_argument("--accounts", type=int, default=1000)
     parser.add_argument("--events", type=int, default=200)
     parser.add_argument("--samples", type=int, default=30)
     parser.add_argument("--warmups", type=int, default=3)
-    parser.add_argument("--compare-ref", default="2fe57ac")
-    parser.add_argument("--suite", choices=("operations", "legacy-account"), default="operations")
+    parser.add_argument("--compare-ref", default="HEAD", help="比较基线，默认用 HEAD 的路由与工作区路由对比")
+    parser.add_argument("--suite", choices=("operations",), default="operations")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--isolated", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.rows < 2000 or args.accounts < 1000 or args.samples < 20 or args.warmups < 1 or args.events < 0:
         parser.error("至少 2000 条任务、1000 个账号、20 个样本、1 次预热，事件数不得为负")
-    if args.suite == "legacy-account" and args.samples < 25:
-        parser.error("legacy-account 阶段 B 基准至少 25 个样本")
     if not args.isolated:
         from tools.test_isolated import build_isolated_environment
         env = build_isolated_environment(project_root=ROOT, schema="test_task_api_" + uuid.uuid4().hex[:12])

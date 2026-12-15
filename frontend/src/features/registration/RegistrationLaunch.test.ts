@@ -1,26 +1,16 @@
 import {flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import RegistrationPage from './RegistrationPage.vue';
-import {createRegistrationApi, type JobProgressResponse, type JobsResponse, type RegistrationApi, type RegistrationJob} from '../../api/registration';
-import type {RegistrationHandle} from './contracts';
+import {createRegistrationApi} from '../../api/registration';
+import type {RegistrationHandle,RegistrationDeps} from './contracts';
+import {launchBatch,registrationPageApi} from './registrationTestSupport';
 const wrappers:ReturnType<typeof mount>[]=[];
-function setup(initialJobs: {items?: RegistrationJob[]; total?: number} = {
- items:[{id:'9007199254740993',email:'long-address@example.test',email_source:'outlook',status:'failed',error_message:'raw diagnostic details that must remain available only in expansion'}],
- total:125,
-}, notify?: (message: string) => void){
- const api:RegistrationApi={
-  metadata:vi.fn(async()=>({sources:[{value:'outlook',label:'Outlook',enabled:true}],registration_drivers:[],capabilities:{features:{register:{enabled:true}}}})),
-  summary:vi.fn(async()=>({accounts:0})),
-  jobs:vi.fn(async()=>initialJobs),
-  progress:vi.fn(async(id)=>({ok:true,job:{id,progress:{main_steps:[]}}})),
-  create:vi.fn(async()=>({})),action:vi.fn(async()=>({})),log:vi.fn(async()=>({})),debug:vi.fn(async()=>({})),diagnostics:vi.fn(async()=>({})),compare:vi.fn(async()=>({})),
- };
- const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api,visible:false,view:'tasks',notify}}});wrappers.push(wrapper);
- (wrapper.vm as unknown as {setVisible(value:boolean):void}).setVisible(true);
+function setup(options:Pick<RegistrationDeps,'view'|'notify'>={}){
+ const api=registrationPageApi();
+ const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api,visible:false,...options}}});
+ wrappers.push(wrapper);
+ (wrapper.vm as unknown as RegistrationHandle).setVisible(true);
  return {wrapper,api};
-}
-function launchBatch(api: RegistrationApi, id: string, items: RegistrationJob[]) {
-  vi.mocked(api.jobs).mockResolvedValue({progress_batch:{batch_id:id,items}});
 }
 beforeEach(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};vi.spyOn(window,'scrollTo').mockImplementation(()=>{});});
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());document.body.replaceChildren();vi.unstubAllGlobals();});
@@ -70,7 +60,12 @@ describe('注册启动与列表退役',()=>{
   expect(requests()).toHaveLength(3);
  });
  it('旧任务视图输入打开启动页且不再渲染独立任务表',async()=>{
-  const {wrapper,api}=setup();await flushPromises();
+  const {wrapper,api}=setup({view:'tasks'});await flushPromises();
+  const page=wrapper.vm as unknown as Pick<RegistrationHandle,'setView'>;
+  page.setView('tasks');
+  page.setView('launch');
+  await flushPromises();
+  expect(api.jobs).toHaveBeenCalledTimes(1);
   expect(wrapper.get('.registration-launch-panel').isVisible()).toBe(true);
   expect(wrapper.find('.registration-tasks').exists()).toBe(false);
   expect(wrapper.find('[placeholder="邮箱验证码"]').exists()).toBe(false);
@@ -92,7 +87,7 @@ describe('注册启动与列表退役',()=>{
  });
  it('routes launch validation warnings to single-arg notify instead of inline receipt',async()=>{
   const notify=vi.fn();
-  const {wrapper,api}=setup(undefined,notify);await flushPromises();
+  const {wrapper,api}=setup({notify});await flushPromises();
   vi.mocked(api.metadata).mockResolvedValue({sources:[{value:'outlook',label:'Outlook',enabled:true}],registration_drivers:[],capabilities:{features:{register:{enabled:true}}}});await (wrapper.vm as any).ensureMeta(true);await flushPromises();
   await wrapper.get('.registration-launcher select').setValue('outlook');
   const [countInput,workersInput]=wrapper.findAll<HTMLInputElement>('.registration-launcher input[type="number"]');

@@ -128,6 +128,21 @@ class OperationRouteRetryCases:
         retry.assert_not_called()
 
 
+    def test_retry_resolves_historical_run_source_instead_of_using_operation_id(self):
+        task = self._task(
+            task_type="plan_check", source_system="account_action_tasks",
+            runs=[{"source_system": "account_action_tasks", "source_id": "17"}],
+        )
+        with (
+            patch.object(operation, "get_task", return_value=task),
+            patch.object(task_gateway, "operation_action", return_value=None),
+            patch.object(action_service, "retry_legacy_account_task", return_value=({"ok": True}, 202)) as retry,
+        ):
+            response = self._client().post("/api/operations/41/retry")
+        self.assertEqual(202, response.status_code)
+        retry.assert_called_once()
+        self.assertEqual((17,), retry.call_args.args)
+
     def test_deactivated_legacy_account_task_is_rejected_before_its_retry_service(self):
         client = self._client()
         task = self._task(
@@ -136,7 +151,10 @@ class OperationRouteRetryCases:
             account_id=7,
         )
         with (
-            patch.object(action_service.account_task_store, "get_task", return_value=task),
+            patch.object(operations.operation_task_store, "get_task", return_value={
+                **task, "runs": [{"source_system": "account_action_tasks", "source_id": "17"}],
+            }),
+            patch.object(action_service.account_task_store, "get_task", return_value={**task, "id": 17}),
             patch.object(
                 runtime.db,
                 "get_account",
@@ -144,7 +162,7 @@ class OperationRouteRetryCases:
             ),
             patch.object(runtime.plan_check_service, "enqueue_account_plan_check") as enqueue,
         ):
-            response = client.post("/api/account-tasks/41/retry")
+            response = client.post("/api/operations/41/retry")
 
         self.assertEqual(409, response.status_code)
         self.assertTrue(response.get_json()["deactivated"])
@@ -159,7 +177,10 @@ class OperationRouteRetryCases:
             account_id=7,
         )
         with (
-            patch.object(action_service.account_task_store, "get_task", return_value=task),
+            patch.object(operations.operation_task_store, "get_task", return_value={
+                **task, "runs": [{"source_system": "account_action_tasks", "source_id": "17"}],
+            }),
+            patch.object(action_service.account_task_store, "get_task", return_value={**task, "id": 17}),
             patch.object(
                 runtime.db,
                 "get_account",
@@ -171,7 +192,7 @@ class OperationRouteRetryCases:
             ),
             patch.object(runtime.plan_check_service, "enqueue_account_plan_check") as enqueue,
         ):
-            response = client.post("/api/account-tasks/41/retry")
+            response = client.post("/api/operations/41/retry")
 
         self.assertEqual(409, response.status_code)
         self.assertTrue(response.get_json()["deactivated"])

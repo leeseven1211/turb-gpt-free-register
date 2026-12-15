@@ -20,30 +20,6 @@ def create_operations_blueprint(context: WebUIContext):
     def task_schema_unavailable(_error):
         return jsonify({"ok": False, "error_code": "task_schema_not_ready", "error": "任务中心数据库结构尚未就绪"}), 503
 
-    @bp.get("/api/account-tasks")
-    def api_account_tasks():
-        """账号操作任务实例列表；结果与事件均不包含账号凭据。"""
-        result = query_service.list_legacy_account_tasks(
-            page=request.args.get("page", default=1, type=int),
-            page_size=request.args.get("page_size", default=50, type=int),
-            task_type=str(request.args.get("type") or "").strip(),
-            status=str(request.args.get("status") or "").strip(),
-            q=str(request.args.get("q") or "").strip(),
-        )
-        return jsonify(result)
-
-    @bp.get("/api/account-tasks/<int:task_id>")
-    def api_account_task_detail(task_id: int):
-        task = query_service.get_legacy_account_task(task_id)
-        if not task:
-            return jsonify({"ok": False, "error": "任务实例不存在"}), 404
-        return jsonify({"ok": True, "task": task})
-
-    @bp.post("/api/account-tasks/<int:task_id>/retry")
-    def api_account_task_retry(task_id: int):
-        payload, status = action_service.retry_legacy_account_task(task_id, operation_logger=logger)
-        return jsonify(payload), status
-
     @bp.get("/api/operations")
     def api_operations():
         """统一任务中心列表：注册、恢复、Codex 与账号操作共用一个读模型。"""

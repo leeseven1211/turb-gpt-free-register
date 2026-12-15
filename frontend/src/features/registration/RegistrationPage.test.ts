@@ -2,25 +2,16 @@ import {flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import RegistrationPage from './RegistrationPage.vue';
 import RegistrationProgress from './RegistrationProgress.vue';
-import type {JobProgressResponse, JobsResponse, RegistrationApi, RegistrationJob} from '../../api/registration';
+import type {JobProgressResponse, JobsResponse, RegistrationJob} from '../../api/registration';
+import type {RegistrationHandle} from './contracts';
+import {launchBatch,registrationPageApi} from './registrationTestSupport';
 const wrappers:ReturnType<typeof mount>[]=[];
-function setup(initialJobs: {items?: RegistrationJob[]; total?: number} = {
- items:[{id:'9007199254740993',email:'long-address@example.test',email_source:'outlook',status:'failed',error_message:'raw diagnostic details that must remain available only in expansion'}],
- total:125,
-}, notify?: (message: string) => void){
- const api:RegistrationApi={
-  metadata:vi.fn(async()=>({sources:[{value:'outlook',label:'Outlook',enabled:true}],registration_drivers:[],capabilities:{features:{register:{enabled:true}}}})),
-  summary:vi.fn(async()=>({accounts:0})),
-  jobs:vi.fn(async()=>initialJobs),
-  progress:vi.fn(async(id)=>({ok:true,job:{id,progress:{main_steps:[]}}})),
-  create:vi.fn(async()=>({})),action:vi.fn(async()=>({})),log:vi.fn(async()=>({})),debug:vi.fn(async()=>({})),diagnostics:vi.fn(async()=>({})),compare:vi.fn(async()=>({})),
- };
- const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api,visible:false,view:'tasks',notify}}});wrappers.push(wrapper);
- (wrapper.vm as unknown as {setVisible(value:boolean):void}).setVisible(true);
+function setup(){
+ const api=registrationPageApi();
+ const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api,visible:false}}});
+ wrappers.push(wrapper);
+ (wrapper.vm as unknown as RegistrationHandle).setVisible(true);
  return {wrapper,api};
-}
-function launchBatch(api: RegistrationApi, id: string, items: RegistrationJob[]) {
-  vi.mocked(api.jobs).mockResolvedValue({progress_batch:{batch_id:id,items}});
 }
 function progressResponse(id: number, label: string, operation_run_id?: string): JobProgressResponse {
   return {ok:true,job:{id,operation_run_id,progress:{main_steps:[{id:'probe',label,state:'success'}]}}};
@@ -30,16 +21,16 @@ afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());document.body.replaceC
 describe('registration batch display',()=>{
  it('注册批次对过期诊断使用统一提示',async()=>{
   const job:RegistrationJob={id:7,status:'failed',diagnostic_state:'stale',diagnostic:null,error_message:'来源已经变化',error_info:{code:'internal.storage'}};
-  const {wrapper,api}=setup({items:[job],total:1});await flushPromises();
+  const {wrapper,api}=setup();await flushPromises();
   launchBatch(api,'diagnostic-batch',[job]);
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   expect(wrapper.get('.registration-batch-result').text()).toContain('诊断已过期');
  });
  it('retains clickable conditional phases, dependency evidence and native log dismissal',async()=>{
   const {wrapper,api}=setup();
-  vi.mocked(api.jobs).mockResolvedValue({items:[],total:0,progress_batch:{batch_id:'batch-test',items:[{id:8,email:'steps@example.test',status:'success'}]}});
+  vi.mocked(api.jobs).mockResolvedValue({progress_batch:{batch_id:'batch-test',items:[{id:8,email:'steps@example.test',status:'success'}]}});
   vi.mocked(api.progress).mockResolvedValue({ok:true,job:{id:8,status:'success',progress:{main_steps:[{id:'prepare',label:'准备',state:'success'},{id:'verify',label:'核验',state:'skipped',depends_on:['prepare'],execution:{kind:'conditional',condition:{label:'已获得凭证',state:'not_met'},dependency_state:'satisfied'}}]}}});
-  (wrapper.vm as unknown as {setView(view:'launch'):void}).setView('launch');await (wrapper.vm as unknown as {load():Promise<void>}).load();await flushPromises();
+  await (wrapper.vm as unknown as {load():Promise<void>}).load();await flushPromises();
   expect(wrapper.find('.registration-progress').exists()).toBe(false);
   expect(api.progress).not.toHaveBeenCalled();
   expect(vi.mocked(api.jobs).mock.lastCall?.[0]).toMatchObject({view:'batch',progress_detail:0});
@@ -69,7 +60,7 @@ describe('registration batch display',()=>{
    failure:{step_id:'set_twofa',label:'配置 2FA',message:'校验失败的详细记录'},
    main_steps:[{id:'set_twofa',label:'配置 2FA',state:'failed',message:'校验失败的详细记录'}],
   }}});
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   expect(wrapper.get('[aria-pressed="false"][data-batch-filter="running"]').text()).toBe('运行 0');
   expect(wrapper.get('[aria-pressed="false"][data-batch-filter="queued"]').text()).toBe('排队 1');
   expect(wrapper.get('.registration-batch').text()).not.toContain('校验失败的详细记录');
@@ -93,7 +84,7 @@ describe('registration batch display',()=>{
    const retried:RegistrationJob={id:8,root_job_id:8,batch_id:'retry-same-batch',email:'retry@example.test',status:'failed',retryable:true,retry_label:'继续注册'};
    const unchanged:RegistrationJob={id:9,root_job_id:9,batch_id:'retry-same-batch',email:'unchanged@example.test',status:'failed',retryable:true};
    launchBatch(api,'retry-same-batch',[retried,unchanged]);
-   (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+   await (wrapper.vm as any).load();await flushPromises();
    await wrapper.get('[data-batch-filter="failed"]').trigger('click');
    const meter=wrapper.get('.registration-batch-meter').element;
    const filters=wrapper.get('.registration-batch-filters').element;
@@ -138,7 +129,7 @@ describe('registration batch display',()=>{
    {id:8,email:'running@example.test',status:'running',display_status:'running'},
    {id:9,email:'queued@example.test',status:'pending',display_status:'queued'},
   ]);
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   expect(wrapper.get('[data-batch-filter="success"]').text()).toBe('成功 1');
   expect(wrapper.get('[data-batch-filter="running"]').text()).toBe('运行 1');
   expect(wrapper.get('[data-batch-filter="queued"]').text()).toBe('排队 1');
@@ -162,7 +153,7 @@ describe('registration batch display',()=>{
    {id:11,status:'cancelled',completed_at:'2026-11-20T10:02:00Z'},
    {id:12,status:'failed',started_at:'无效时间'},
   ]);
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   const [failed,running,pending,success,cancelled,legacy]=wrapper.findAll('.registration-batch-card');
   expect(failed!.text()).toContain('配置 2FA');
   expect(failed!.text()).toContain('#7');
@@ -185,7 +176,7 @@ describe('registration batch display',()=>{
   const items: RegistrationJob[]=Array.from({length:205},(_,index)=>({id:index+1,status:'success'}));
   items.push({id:'9007199254740993',status:'failed',retryable:true});
   launchBatch(api,'large-batch',items);
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   expect(wrapper.findAll('.registration-batch-card')).toHaveLength(206);
   expect(api.progress).not.toHaveBeenCalled();
   await wrapper.get('[aria-controls="registration-stages-9007199254740993"]').trigger('click');
@@ -198,7 +189,7 @@ describe('registration batch display',()=>{
   vi.mocked(api.progress).mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}))
    .mockResolvedValueOnce({ok:true,job:{id:8,progress:{current:{label:'只有摘要'}}}})
    .mockResolvedValueOnce(progressResponse(8,'已读取的阶段'));
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   await wrapper.get('[aria-controls="registration-stages-8"]').trigger('click');
   expect(wrapper.get('[data-progress-state="loading"]').text()).toContain('正在读取阶段详情');
   expect(wrapper.find('.registration-progress').exists()).toBe(false);
@@ -214,7 +205,7 @@ describe('registration batch display',()=>{
   const {wrapper,api}=setup();
   launchBatch(api,'empty-history-batch',[{id:8,status:'success'}]);
   vi.mocked(api.progress).mockResolvedValueOnce({ok:true,job:{id:8,progress:{main_steps:[]}}});
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   await wrapper.get('[aria-controls="registration-stages-8"]').trigger('click');await flushPromises();
   expect(wrapper.get('[data-progress-state="ready"]').text()).toContain('暂无阶段记录');
  });
@@ -223,7 +214,7 @@ describe('registration batch display',()=>{
   launchBatch(api,'manual-refresh-batch',[{id:8,status:'success'}]);
   vi.mocked(api.progress).mockResolvedValueOnce(progressResponse(8,'已保存阶段'))
    .mockResolvedValueOnce(progressResponse(8,'补齐证据的阶段'));
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   await wrapper.get('[aria-controls="registration-stages-8"]').trigger('click');await flushPromises();
   expect(wrapper.get('[data-progress-state="ready"]').text()).toContain('已保存阶段');
   await (wrapper.vm as any).load({automatic:true});await flushPromises();
@@ -238,7 +229,7 @@ describe('registration batch display',()=>{
   launchBatch(api,'changing-batch',[row]);
   vi.mocked(api.progress).mockImplementationOnce(()=>new Promise(done=>{resolve=done;}))
    .mockResolvedValueOnce(progressResponse(8,'当前阶段','6'));
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   await wrapper.get('[aria-controls="registration-stages-8"]').trigger('click');
   const firstSignal=vi.mocked(api.progress).mock.calls[0]![1]!;
   launchBatch(api,'changing-batch',[{...row,operation_run_id:'6'}]);
@@ -258,7 +249,7 @@ describe('registration batch display',()=>{
   launchBatch(api,'first-batch',[row,{id:9,status:'running'}]);
   vi.mocked(api.progress).mockResolvedValueOnce(progressResponse(8,'初始阶段','5'))
    .mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
-  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  await (wrapper.vm as any).load();await flushPromises();
   await wrapper.get('[aria-controls="registration-stages-8"]').trigger('click');await flushPromises();
   launchBatch(api,'first-batch',[{...row},{id:9,status:'running'}]);
   await (wrapper.vm as any).load({automatic:true});await flushPromises();

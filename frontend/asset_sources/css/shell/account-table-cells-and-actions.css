@@ -192,9 +192,6 @@
     .accounts-table-v2 .acc-v2-more-menu button:disabled {
       opacity: .45; cursor: not-allowed;
     }
-    .accounts-panel-v2 .jobs-v2-pager {
-      border-top: 1px solid #ebeef5;
-    }
     #accountsToolbarV2 {
       align-items: stretch; gap: 8px;
     }

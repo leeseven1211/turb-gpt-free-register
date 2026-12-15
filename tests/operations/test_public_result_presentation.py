@@ -141,7 +141,7 @@ class PublicResultStoreTests(PostgresTestCase):
         self.assertEqual(0, store.list_tasks(public_status=True, status="failed")["total"])
         self.assertEqual("queued", store.list_tasks(public_status=True)["items"][0]["status"])
 
-    def test_legacy_account_api_filters_public_failure_without_rewriting_legacy_task(self):
+    def test_projected_account_task_filters_public_failure_without_rewriting_legacy_task(self):
         task_id = account_task_store.create_task(task_type='live_check', account_id=None,
                                                  email='legacy-public@example.test', trigger='test')
         fixture.set_legacy_unknown_result(task_id)
@@ -149,10 +149,12 @@ class PublicResultStoreTests(PostgresTestCase):
         self.assertEqual(1, result['total'])
         self.assertEqual('failed', result['items'][0]['status'])
         self.assertEqual('request_unknown', account_task_store.get_task(task_id)['status'])
-        with patch('core.accounts.token_refresh.settings', return_value={}), \
-                patch('core.codex.token_refresh_service.settings', return_value={}):
-            response = _client().get('/api/account-tasks?status=failed')
-            detail = _client().get(f'/api/account-tasks/{task_id}')
+        store.sync_account_task(task_id)
+        mapped = store.find_task_by_source('account_action_tasks', str(task_id))
+        client = _client()
+        response = client.get('/api/operations?status=failed')
+        detail = client.get(f"/api/operations/{mapped['id']}")
+        self.assertEqual([mapped['id']], [row['id'] for row in response.get_json()['items']])
         self.assertEqual('failed', response.get_json()['items'][0]['status'])
         self.assertEqual('failed', detail.get_json()['task']['status'])
         self.assertEqual('request_unknown', account_task_store.get_task(task_id)['status'])

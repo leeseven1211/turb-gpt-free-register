@@ -41,7 +41,6 @@ window.AccountsPage = (() => {
         document.head.append(style);
       }
       const module = await import(root.dataset.moduleUrl);
-      try { migrateAccountTableWidths(); } catch { /* 存储受限时组件使用默认列宽。 */ }
       instance = module.mountAccounts(root, createAccountMountDependencies({
         get instance() { return instance; },
         get visible() { return visible; },

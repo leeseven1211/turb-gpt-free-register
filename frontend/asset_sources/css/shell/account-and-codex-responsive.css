@@ -59,9 +59,6 @@
 @media (max-width: 680px) {
   #btnResetAccountsColumnsV2, #btnResetCodexColumnsV2 { display: none !important; }
 
-  #accountsPanelV2 .jobs-v2-pager { padding: 6px 10px !important; min-height: 0 !important; gap: 6px !important; }
-  #accountsPanelV2 .jobs-v2-pager .jobs-tb-btn { min-height: 30px !important; height: 30px !important; padding: 0 10px !important; font-size: 12px !important; }
-
   .accounts-table-v2-wrap:not(.account-tasks-table-wrap),
   .codex-table-v2-wrap { overflow: visible; padding: 0; }
   #accountsPanelV2 .accounts-table-v2-wrap tbody,
@@ -75,7 +72,6 @@
   .codex-table-v2 colgroup,
   .codex-table-v2 thead { display: none; }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody tr,
   #tab-codex .codex-table-v2 tbody tr {
     display: flex !important;
     flex-wrap: nowrap !important;
@@ -91,10 +87,8 @@
     box-shadow: none !important;
     background: #fff !important;
   }
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody tr:last-child,
   #tab-codex .codex-table-v2 tbody tr:last-child { border-bottom: 0 !important; }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td,
   #tab-codex .codex-table-v2 tbody td {
     display: block;
     height: auto !important;
@@ -108,7 +102,6 @@
     line-height: 1.4;
   }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-check,
   .codex-table-v2 tbody td.col-check {
     order: 1;
     width: 18px;
@@ -123,24 +116,10 @@
   .accounts-table-v2 input[type="checkbox"]:checked::after,
   .codex-table-v2 input[type="checkbox"]:checked::after { left: 5px; top: 1px; }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-id,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-source,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-registration-driver,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-token,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-account-status,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-password,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-plan,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-quota,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-trial,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-2fa,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-risk-mail,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-status,
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-time,
   #tab-codex .codex-table-v2 tbody td.col-plan,
   #tab-codex .codex-table-v2 tbody td.col-status,
   #tab-codex .codex-table-v2 tbody td.col-time { display: none !important; }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-email,
   #tab-codex .codex-table-v2 tbody td.col-email {
     order: 2;
     flex: 1 1 auto !important;
@@ -148,38 +127,21 @@
     display: block !important;
     padding: 0 !important;
   }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .account-cell-lines,
-  #accountsPanelV2 table[data-resizable-table="accounts"] .account-cell-line {
-    display: block !important;
-    height: auto !important;
-    min-height: 0 !important;
-    grid-template-rows: none !important;
-  }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-v2-email-link {
-    display: flex; align-items: center; gap: 7px; width: 100%;
-    padding: 0; border: 0; background: transparent; text-align: left;
-  }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-mobile-dot,
   #tab-codex .codex-table-v2 .acc-mobile-dot {
     display: inline-block; width: 7px; height: 7px; flex: 0 0 auto;
     border-radius: 50%; background: #22a06b;
   }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-mobile-dot.is-warn,
   #tab-codex .codex-table-v2 .acc-mobile-dot.is-warn { background: #e0a020; }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-mobile-dot.is-bad,
   #tab-codex .codex-table-v2 .acc-mobile-dot.is-bad { background: #d9534f; }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-v2-email,
   #tab-codex .codex-table-v2 .acc-v2-email {
     display: block;
     flex: 1 1 auto; min-width: 0;
     font-size: 13px; font-weight: 600; line-height: 1.35;
     white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis;
   }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-v2-sub,
   #tab-codex .codex-table-v2 .acc-v2-sub { display: none !important; }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-mobile-meta,
   #tab-codex .codex-table-v2 .acc-mobile-meta {
     display: block;
     margin-top: 3px;
@@ -191,14 +153,11 @@
     text-overflow: ellipsis;
   }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-v2-detail { display: none !important; }
-  #accountsPanelV2 table[data-resizable-table="accounts"] tbody td.col-actions,
   #tab-codex .codex-table-v2 tbody td.col-actions {
     order: 3;
     flex: 0 0 auto !important; margin: 0 !important; width: auto !important;
     display: flex; justify-content: flex-end;
   }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-v2-actions,
   #tab-codex .codex-table-v2 .acc-v2-actions {
     display: flex !important;
     flex-wrap: nowrap !important;
@@ -206,7 +165,6 @@
     justify-content: flex-end !important;
     gap: 6px !important;
   }
-  #accountsPanelV2 table[data-resizable-table="accounts"] .acc-v2-more-btn,
   #tab-codex .codex-table-v2 .acc-v2-more-btn {
     min-height: 28px !important; height: 28px !important;
     padding: 0 8px !important;

@@ -18,11 +18,6 @@ def reader_scope(*, readonly, bounded=False):
         yield
 
 
-def save_refresh_schedule(last_run):
-    require_isolated()
-    postgres.save_collection('scheduler_state', {'at_refresh': {'last_run_at': last_run}})
-
-
 @contextmanager
 def trace_read_statements():
     require_isolated()

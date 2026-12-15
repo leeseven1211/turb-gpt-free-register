@@ -44,21 +44,22 @@ class TaskCenterReadonlyTests(PostgresTestCase):
         )
         task_id, run_id = task["id"], task["run"]["id"]
         legacy = account_task_store.create_task(task_type="test_legacy", account_id=None, email="", trigger="test")
-        last_run = "2026-01-02T03:04:05"
-        fixture.save_refresh_schedule(last_run)
+        operation_task_store.sync_account_task(legacy)
+        mapped = operation_task_store.find_task_by_source("account_action_tasks", str(legacy))["id"]
         routes = [
             (f"/api/operations?task_id={task_id}", lambda p: (p["total"], p["items"][0]["id"], p["facets"])),
             (f"/api/operations/{task_id}", lambda p: (p["task"]["id"], p["task"]["runs"][0]["id"])),
             (f"/api/operations/{task_id}/runs/{run_id}/progress", lambda p: p["progress"]["outcome"]),
             (f"/api/operations/{task_id}/runs/{run_id}/events", lambda p: p["items"]),
-            ("/api/account-tasks", lambda p: (p["items"][0]["id"], p["token_refresh"]["schedule"]["last_run_at"])),
-            (f"/api/account-tasks/{legacy}", lambda p: (p["task"]["id"], p["task"]["events"])),
+            ("/api/operations?type=test_legacy", lambda p: (p["items"][0]["id"], p["total"])),
+            (f"/api/operations/{mapped}", lambda p: (p["task"]["id"], p["task"]["runs"][0]["source_id"])),
             (f"/api/operations/{task_id}/runs/{run_id}/logs", lambda p: p["items"]),
         ]
         expected = [project(self.client.get(path).get_json()) for path, project in routes]
         self.assertEqual((1, task_id), expected[0][:2])
         self.assertEqual((task_id, run_id), expected[1])
-        self.assertEqual((legacy, last_run), expected[4])
+        self.assertEqual((mapped, 1), expected[4])
+        self.assertEqual((mapped, str(legacy)), expected[5])
         isolation.reset_cache()
         ready = compat_probes.legacy_cache_keys()
         with fixture.reader_scope(readonly=True), self._read_sql_only():

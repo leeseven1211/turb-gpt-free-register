@@ -108,7 +108,6 @@ button.btn,
 .ui-button,
 .jobs-tb-btn,
 .actions button,
-.pager-bar button,
 .overview-panel-head button,
 .overview-customize-trigger {
   font-size: 12.5px;
@@ -200,8 +199,7 @@ th,
 .overview-plan-row strong { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 .accounts-table-v2 .acc-v2-token-state,
-.accounts-table-v2 .acc-v2-token-copy,
-#accountsPanelV2 table[data-resizable-table="accounts"] .acc-v2-token-state {
+.accounts-table-v2 .acc-v2-token-copy {
   font-size: 12px;
   font-weight: 600;
 }

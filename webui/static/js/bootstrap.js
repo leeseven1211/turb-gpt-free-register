@@ -6,7 +6,6 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- 初始化 ----------
-initResizableTables();
 loadRuntimeUiSettings();
 loadCapabilities();
 restoreModuleViewState();

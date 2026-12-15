@@ -18,11 +18,8 @@ export type RegistrationOwnerState = RegistrationState & {
   batchId: string;
   batchRefreshGeneration: number;
   statusCounts: Record<string,number>;
-  facets: Record<string,any>;
   creating: boolean;
   pendingActions: Record<string,boolean>;
-  lastCreate: any;
-  lastAction: any;
   detail: ReturnType<typeof emptyDetail>;
   metaError: string;
 };

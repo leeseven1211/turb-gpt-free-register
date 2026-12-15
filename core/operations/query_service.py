@@ -10,8 +10,6 @@ import json
 from copy import deepcopy
 
 from core.storage.operations import store as operation_task_store
-from core.storage.operations import legacy_task_store as account_task_store
-from core.codex import token_refresh_service as codex_token_refresh_service
 from core.operations.contracts import OperationQuery
 from core.operations.errors import classify_task_error
 from core.operations.presentation import diagnostic_failure, public_progress_snapshot, public_result_status
@@ -60,51 +58,6 @@ def _project_owned_record(result: dict, *, task_type: str = "") -> dict:
         if info:
             result["error_info"] = info
     return result
-
-
-def _attach_owned_legacy_task_error(task: dict, *, task_status: str) -> None:
-    """在服务独占的副本上保留旧来源的完成阶段分类。"""
-    error_info = classify_task_error(
-        task.get("error"),
-        stage="complete",
-        task_type=str(task.get("task_type") or ""),
-        error_code=str(task.get("error_code") or ""),
-        result_summary=task.get("result_summary"),
-        task_status=task_status,
-    )
-    if error_info:
-        task["error_info"] = error_info
-
-
-@task_query()
-def list_legacy_account_tasks(
-    *, page: int = 1, page_size: int = 50, task_type: str = "", status: str = "", q: str = "",
-) -> dict:
-    """读取旧账号任务来源，保留分页、错误信息及两类刷新配置。"""
-    result = dict(account_task_store.list_tasks(
-        public_status=True, page=page, page_size=page_size, task_type=task_type, status=status, q=q,
-    ))
-    items = deepcopy(result.get("items") or [])
-    for task in items:
-        _attach_owned_legacy_task_error(
-            task, task_status=str(task.get("internal_status") or task.get("status") or ""),
-        )
-    result["items"] = [_project_owned_record(task) for task in items]
-    from core.accounts.token_refresh import settings as token_refresh_settings
-    result["token_refresh"] = token_refresh_settings()
-    result["codex_token_refresh"] = codex_token_refresh_service.settings()
-    return result
-
-
-@task_query()
-def get_legacy_account_task(task_id: int) -> dict | None:
-    """按旧任务 ID 读取详情，保留详情与列表原有的分类输入差异。"""
-    source = account_task_store.get_task(task_id)
-    if not source:
-        return None
-    task = deepcopy(source)
-    _attach_owned_legacy_task_error(task, task_status=str(task.get("status") or ""))
-    return _project_owned_record(task)
 
 
 def _attach_public_registration_actions(items: list[dict]) -> None:

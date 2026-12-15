@@ -1,7 +1,6 @@
 """操作HTTP的presentation主题回归。"""
 from __future__ import annotations
 from unittest.mock import patch
-from core.operations import query_service
 from webui.routes import operations
 
 
@@ -96,7 +95,7 @@ class OperationRoutePresentationCases:
         self.assertNotIn("error_info", projected["runs"][1])
 
 
-    def test_legacy_account_tasks_api_uses_shared_error_classification(self):
+    def test_unified_list_classifies_historical_account_errors(self):
         client = self._client()
         row = {
             "id": 7,
@@ -104,14 +103,9 @@ class OperationRoutePresentationCases:
             "status": "interrupted",
             "error": "WebUI 重启导致任务中断，请重新执行",
         }
-        with (
-            patch.object(query_service.account_task_store, "list_tasks", return_value={
-                "items": [row], "total": 1,
-            }),
-            patch("core.accounts.token_refresh.settings", return_value={}),
-            patch("core.codex.token_refresh_service.settings", return_value={}),
-        ):
-            response = client.get("/api/account-tasks")
+        row["source_system"] = "account_action_tasks"
+        with patch.object(operations.operation_task_store, "list_tasks", return_value={"items": [row], "total": 1}):
+            response = client.get("/api/operations?include_batches=0&include_facets=0")
 
         self.assertEqual(200, response.status_code)
         info = response.get_json()["items"][0]["error_info"]

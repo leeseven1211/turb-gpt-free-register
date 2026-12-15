@@ -3,7 +3,7 @@ import {isAbort} from '../../api/client';
 import {notifyToast, type ToastOptions} from '../../shared/toast';
 import {createRegistrationApi,type RegistrationSummary} from '../../api/registration';
 import type {RegistrationDeps} from './contracts';
-import {activeStatuses,terminalStatuses,emptyQuery,emptyDetail,message,type RegistrationOwnerState,type RegistrationMutationState} from './registrationState';
+import {emptyQuery,emptyDetail,message,type RegistrationOwnerState,type RegistrationMutationState} from './registrationState';
 import {useRegistrationBatch} from './useRegistrationBatch';
 import {useRegistrationDetail} from './useRegistrationDetail';
 import {createRegistrationActions} from './registrationActions';
@@ -14,9 +14,11 @@ export function useRegistration(deps:RegistrationDeps){
   const api=deps.api||createRegistrationApi(),visible=ref(Boolean(deps.visible)),docVisible=ref(!document.hidden);
   let disposed=false;
   const active=computed(()=>visible.value&&docVisible.value&&!disposed);
-  const state=reactive<RegistrationOwnerState>({jobs:[],total:0,batch:null,batches:[],meta:null,summary:null,view:deps.view||'launch',loading:false,error:'',
-    query:emptyQuery(),batchId:'',batchRefreshGeneration:0,statusCounts:{},facets:{},creating:false,pendingActions:{},lastCreate:null,lastAction:null,detail:emptyDetail(),metaError:''});
-  const creating=computed(()=>state.creating);
+  const state=reactive<RegistrationOwnerState>({
+    batch:null,batches:[],meta:null,summary:null,loading:false,error:'',
+    query:emptyQuery(),batchId:'',batchRefreshGeneration:0,statusCounts:{},
+    creating:false,pendingActions:{},detail:emptyDetail(),metaError:'',
+  });
   const registrationUnavailable=computed(()=>{
     const feature=state.meta?.capabilities?.features?.register;
     if(state.metaError)return state.metaError;
@@ -31,7 +33,7 @@ export function useRegistration(deps:RegistrationDeps){
   let metaAt=0,metadataDirty=true;
   const mutations:RegistrationMutationState={hold:0,refreshPending:false};
   const batch=useRegistrationBatch({api,state,active,mutations});
-  const {invalidateJobs,shouldPollJobs,load,setBatch,readBatchProgress,updateQuery,setPage,setSize}=batch;
+  const {invalidateJobs,load,setBatch,readBatchProgress}=batch;
   const detail=useRegistrationDetail({api,deps,state,docVisible,isDisposed:()=>disposed});
   const {invalidateDetail,refreshDetail,openLog,closeDetail,compare}=detail;
   const {create,action,executeAction,batchActions}=createRegistrationActions({api,deps,state,
@@ -89,10 +91,6 @@ export function useRegistration(deps:RegistrationDeps){
     if(!value){clearPageTimers();invalidatePageReads();}
     else startPageReads(true);
   }
-  function setView(value:'launch'|'tasks'){
-    if(!['launch','tasks'].includes(value)||state.view===value)return;
-    state.view=value;invalidateJobs();void load({coalesce:true});
-  }
 
   function visibilityChanged(){
     docVisible.value=!document.hidden;
@@ -105,7 +103,6 @@ export function useRegistration(deps:RegistrationDeps){
   }
   document.addEventListener('visibilitychange',visibilityChanged);
   if(getCurrentInstance())onBeforeUnmount(dispose);
-  return {state,active,creating,registrationUnavailable,ensureMeta,load,loadSummary,renderEmailSupply,applySummary,setVisible,setView,
-    setBatch,updateQuery,setPage,setSize,shouldPollJobs,create,action,executeAction,compare,openLog,refreshDetail,closeDetail,notify,
-    terminalStatuses,activeStatuses,batchActions,readBatchProgress,dispose};
+  return {state,active,registrationUnavailable,ensureMeta,load,loadSummary,renderEmailSupply,applySummary,setVisible,
+    setBatch,create,action,executeAction,compare,openLog,closeDetail,notify,batchActions,readBatchProgress,dispose};
 }

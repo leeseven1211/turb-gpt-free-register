@@ -13,15 +13,12 @@
     "css/ui-foundation/feedback.css",
     "css/ui-foundation/responsive-shell.css",
     "css/ui-foundation/config-workspace.css",
-    "css/ui-foundation/account-table-layout.css",
-    "css/ui-foundation/account-promotions.css",
     "css/ui-foundation/typography.css"
   ],
   "webui/static/css/shell.css": [
     "css/shell/form-and-table-base.css",
     "css/shell/sidebar.css",
     "css/shell/job-toolbar-and-column-filters.css",
-    "css/shell/table-resize-and-pagination.css",
     "css/shell/job-steps-and-task-list.css",
     "css/shell/task-progress-and-details.css",
     "css/shell/account-table-layout.css",

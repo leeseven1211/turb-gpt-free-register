@@ -48,8 +48,7 @@ class PageAssetTemplateTests(unittest.TestCase):
         self.assertLess(ordered_paths.index(metadata_path), ordered_paths.index("/static/js/shared/common.js"))
         self.assertTrue((Path(app.static_folder) / metadata_path.removeprefix("/static/")).is_file())
         helper_names = (
-            "progress-facets.js", "pagination.js", "table-widths.js", "filter-presentation.js",
-            "filter-events.js", "presentation.js", "feedback.js", "requests-capabilities.js",
+            "presentation.js", "feedback.js", "requests-capabilities.js",
             "navigation-history.js", "navigation-shell.js", "module-navigation.js",
         )
         script_paths = [path for path, _ in parser.scripts]
@@ -66,7 +65,7 @@ class PageAssetTemplateTests(unittest.TestCase):
         account_helpers = [
             "action-context", "runtime-status", "tooltip", "plan-quota",
             "promotion-results", "promotion-display", "status-actions", "detail-markup",
-            "presentation-adapter", "live-log", "action-wrappers", "action-dispatch",
+            "presentation-adapter", "live-log", "action-dispatch",
         ]
         account_order = ["/static/js/shared/account-query.js"] + [
             f"/static/js/pages/accounts/legacy/{name}.js" for name in account_helpers

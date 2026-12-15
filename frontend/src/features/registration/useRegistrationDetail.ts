@@ -52,7 +52,7 @@ export function useRegistrationDetail({api,deps,state,docVisible,isDisposed}:Reg
     }
   }
   function openLog(id:RegistrationId,stepId?:string|null){
-    const exact=taskId(id),job=[...state.jobs,...(state.batch?.items||[])].find(row=>String(row.id)===String(exact));
+    const exact=taskId(id),job=state.batch?.items?.find(row=>String(row.id)===String(exact));
     if(job?.operation_task_id&&deps.openTask){deps.openTask(job.operation_task_id,job.operation_run_id||null,stepId||null);return;}
     invalidateDetail();detailLoaded=false;state.detail={...emptyDetail(),id:exact};
     void refreshDetail(false,true);

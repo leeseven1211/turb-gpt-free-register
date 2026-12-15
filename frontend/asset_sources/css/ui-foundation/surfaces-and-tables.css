@@ -28,7 +28,6 @@ button.btn,
 .ui-button,
 .jobs-tb-btn,
 .actions button,
-.pager-bar button,
 .overview-panel-head button {
   min-height: 30px;
   padding-inline: 9px;
@@ -45,7 +44,6 @@ button.btn:hover:not(:disabled),
 .ui-button:hover:not(:disabled),
 .jobs-tb-btn:hover:not(:disabled),
 .actions button:hover:not(:disabled),
-.pager-bar button:hover:not(:disabled),
 .overview-panel-head button:hover:not(:disabled) {
   border-color: #b9bfce;
   color: var(--ui-color-text);
@@ -254,8 +252,7 @@ tr:hover td,
 }
 
 .sub-cell,
-.muted,
-.pager-bar .pager-info {
+.muted {
   color: var(--ui-color-text-muted);
 }
 

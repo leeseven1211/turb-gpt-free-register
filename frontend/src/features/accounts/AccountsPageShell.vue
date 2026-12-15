@@ -117,10 +117,30 @@ const toolbarState=computed(()=>{
   pending.reimportSelectedC2a=c2a.value?.isSubmitting===true;
   return{selectedCount:toolbarSnapshot.value?.selectedIds.length||0,archived:toolbarSnapshot.value?.archived==='only',mixedArchive,pending,labels:busyLabels.value};
 });
+// 页面弹窗直接使用触发时的快照，只有跨页面动作交给宿主。
+function dispatch(action:string,context:AccountActionContext,trigger:HTMLElement|null){
+  if(props.actions.isSupported(action))return props.actions.invoke(action,context,trigger);
+  switch(action){
+    case 'account-join-team':
+    case 'joinSelectedAccountsToTeam': return openTeamJoin(context);
+    case 'reimportSelectedC2a': return c2a.value?.open(context,trigger);
+    case 'openBulkEmailChangeForSelectedAccounts': return emailChange.value?.openBulk(context,trigger);
+    case 'account-email-change': {
+      const id=context.accountIds[0];
+      if(!id){props.callbacks.notify?.('请先选择账号');return;}
+      return emailChange.value?.openSingle(id,context,trigger);
+    }
+    default: return props.callbacks.invoke(action,context,trigger);
+  }
+}
 async function invoke(action:string,context:AccountActionContext,trigger:HTMLElement|null=null){
-  const promise=props.actions.isSupported(action)?props.actions.invoke(action,context,trigger):props.callbacks.invoke(action,context,trigger);
+  const promise=dispatch(action,context,trigger);
   ++pendingVersion.value;
   try{await promise;}finally{++pendingVersion.value;}
+}
+function copyImport(id:string,trigger:HTMLElement){
+  // 抽屉可能跨页保留，复制操作始终锁定抽屉所示的账号。
+  return invoke('account-copy-secret:manual_import_line',owner().getActionContext({ids:[id]}),trigger);
 }
 const callbacks:AccountsCallbacks={...props.callbacks,
   invoke,
@@ -195,7 +215,7 @@ defineExpose({
       <AccountOperationReceipts v-if="actions.receipts" :receipts="actions.receipts"/>
     </template>
   </AccountsList>
-  <AccountDetail ref="drawer" :api="detailApi" :presentation="detailPresentation" :callbacks="detailCallbacks"/>
+  <AccountDetail ref="drawer" :api="detailApi" :presentation="detailPresentation" :callbacks="detailCallbacks" @copy-import="copyImport"/>
   <EmailChange ref="emailChange" :deps="emailChangeDependencies"/>
   <C2aReimport ref="c2a" :deps="c2aDependencies"/>
   <RegistrationRetryReceipt ref="registrationReceipt" :notify="callbacks.notify"/>

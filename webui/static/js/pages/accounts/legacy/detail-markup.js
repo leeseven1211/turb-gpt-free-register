@@ -153,7 +153,7 @@ function _accountDetailMarkup(r) {
       ${_accountDetailState('归档状态', r.archived ? '已归档' : '活跃', r.archived ? 'neutral' : 'success')}
     </div>
     ${manualImport ? `<div class="account-detail-note"><span>手动导入凭据</span>
-      <button type="button" class="account-detail-copy" data-account-id="${esc(r.id)}" onclick="copyOneAccountSecret(this.dataset.accountId, 'manual_import_line', this)">复制导入资料</button>
+      <button type="button" class="account-detail-copy" data-account-id="${esc(r.id)}" data-account-copy-secret="manual_import_line">复制导入资料</button>
       ${tokenDisplay.key === 'missing' ? '<p>此账号尚无访问令牌（AT），当前无法在 Turb 刷新。</p>' : ''}
     </div>` : ''}
   </div>

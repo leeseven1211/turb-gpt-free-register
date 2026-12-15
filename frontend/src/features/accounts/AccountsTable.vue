@@ -8,19 +8,15 @@ import MobileListTools from '../../components/MobileListTools.vue';
 import ListCell from '../../components/ListCell.vue';
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import TableState from '../../components/TableState.vue';
-import {useColumnWidths} from '../../shared/useColumnWidths';
+import {useAccountColumnWidths} from './useAccountColumnWidths';
 import AccountEmailCopyButton from './AccountEmailCopyButton.vue';
 import AccountPasswordCell from './AccountPasswordCell.vue';
 import AccountFilters from './AccountFilters.vue';
 import {accountFilters,type AccountFilterField} from './filterDefinitions';
-import {accountColumns,accountColumnWidths,actionFromTarget,type AccountPresentation,type AccountRenderRow} from './presentation';
+import {accountColumns,actionFromTarget,type AccountPresentation,type AccountRenderRow} from './presentation';
 const props=defineProps<{items:readonly DeepReadonly<AccountViewRow>[];selected:ReadonlySet<string>;query:DeepReadonly<AccountQuerySpec>;facets:DeepReadonly<AccountFacets>;presentation:AccountPresentation;isRowActionPending?:(action:string,id:string)=>boolean;loading:boolean;error:string;invalidSearch:boolean;stale:boolean;visible:boolean;pageSelected:boolean;pageIndeterminate:boolean;openFilter:string|null}>();
 const emit=defineEmits<{select:[string,boolean];selectPage:[boolean];action:[string,string,HTMLElement];detail:[string,HTMLElement|null];retry:[];filter:[AccountFilterField,string|readonly string[]];clearFilter:[string];'update:openFilter':[string|null];rendered:[HTMLElement]}>();
-// The bridge runs the original 15 -> 16 / layout-v2 migration before mounting.
-const {widths,total,resize,resizeWithKeyboard,resetColumns}=useColumnWidths({defaults:accountColumnWidths,storageKey:'gpt_console_table_widths_accounts',totalStorageKey:'gpt_console_table_total_accounts',min:28,max:20000,ratioPrecision:8,totalPrecision:4,
-  onPersist(){try{localStorage.setItem('gpt_console_accounts_columns_v2','2');}catch{}},
-  onReset(){try{localStorage.removeItem('gpt_console_accounts_columns_v2');}catch{}},
-});
+const {widths,total,resize,resizeWithKeyboard,resetColumns}=useAccountColumnWidths();
 const root=ref<HTMLElement>(),openAction=ref<string|null>(null);
 const bodyColumns=accountColumns.filter(column=>column.cell);
 const htmlCellKeys=bodyColumns.flatMap(({cell})=>cell&&cell!=='password'?[cell]:[]);

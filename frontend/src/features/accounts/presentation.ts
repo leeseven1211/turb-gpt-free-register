@@ -26,7 +26,7 @@ export const accountColumns:readonly AccountTableColumn[]=[
   {key:'time',label:'创建 / 更新',className:'col-time',filter:'date',cell:'time'},
   {key:'actions',label:'操作',className:'col-actions'},
 ];
-const accountColumnWeights=[36,72,160,80,104,84,88,72,88,88,192,72,88,72,96,108];
+export const accountColumnWeights=[36,72,160,80,104,84,88,72,88,88,192,72,88,72,96,108];
 export const accountColumnWidths=accountColumnWeights.map(width=>width/accountColumnWeights.reduce((sum,value)=>sum+value,0)*1500);
 export type AccountActionDescriptor = string;
 export interface AccountCompactDisplay {label:string;style:string;title?:string;secondary?:string;secondaryTitle?:string}
@@ -79,14 +79,7 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
   }
   function menu(row:AccountRenderRow):string {
     const holder=document.createElement('template');holder.innerHTML=legacy.menu(row);
-    // These two known old handlers become explicit actions, with no global selection reads.
-    for(const button of holder.content.querySelectorAll<HTMLElement>('[onclick]')) {
-      const handler=button.getAttribute('onclick')||'';
-      if(/^checkSelectedLive\(\[Number\('/.test(handler))button.dataset.accountLiveCheck=String(row.id);
-      else if(/^refreshSelectedToken\(\[Number\('/.test(handler)){button.dataset.accountRefreshToken=String(row.id);button.dataset.accountTokenRefresh=String(row.id);}
-      else throw new Error('账号动作仍含未迁移的内联处理器');
-      button.removeAttribute('onclick');
-    }
+    if(holder.content.querySelector('[onclick]'))throw new Error('账号动作仍含未迁移的内联处理器');
     return holder.innerHTML;
   }
   return {

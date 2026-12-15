@@ -216,7 +216,6 @@
     .accounts-table-v2 tbody tr.is-selected td, .codex-table-v2 tbody tr.is-selected td { background: var(--ui-color-brand-soft, #f1f1ff); }
     .accounts-table-v2 tbody tr.is-selected:hover td, .codex-table-v2 tbody tr.is-selected:hover td { background: #e8e9fe; }
     .pill { border-radius: 999px !important; font-weight: 700 !important; }
-    .jobs-v2-pager { background: #fbfbfc; }
     .codex-filter-v2 { padding: 16px 18px 0; }
     #accountsToolbarV2, #codexToolbarV2 { padding: 12px 18px 16px; }
     #accountsToolbarV2 .acc-v2-btn-group, .codex-filter-v2 .acc-v2-btn-group {

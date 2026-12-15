@@ -63,8 +63,10 @@ function onToggle(kind:'more'|'tools'){
 }
 function onDocumentClick(event:MouseEvent){
   const node=event.target as Node|null;
-  if(more.value?.open&&!more.value.contains(node))more.value.open=false;
-  if(tools.value?.open&&!tools.value.contains(node))tools.value.open=false;
+  const action = node instanceof Element && node.closest('.toolbar-overflow-menu button');
+  for (const menu of [more.value,tools.value]) {
+    if (menu?.open && (action || !menu.contains(node))) menu.open=false;
+  }
 }
 const onViewportChange=()=>fitMenu();
 async function invoke(item:AccountToolbarButton,event:MouseEvent){

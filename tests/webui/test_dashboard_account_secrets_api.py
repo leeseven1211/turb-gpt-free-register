@@ -121,9 +121,8 @@ class DashboardAccountSecretsApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertIn('title="获取并复制当前 6 位 TOTP 验证码"', html)
         self.assertNotIn('data-account-copy-secret="totp_secret"', html)
         self.assertNotIn('title="复制 2FA 密钥（不是当前 6 位验证码）"', html)
-        # actions.test.ts executes the exact TOTP endpoint, clipboard call,
-        # remaining-seconds feedback and failure handling via the Vue contract.
-        self.assertIn("window.AccountsPage.invokeAction('account-totp-copy', context, btn)", html)
+        # 具体动作由 Vue 处理，旧宿主不再注册第二条转发路径。
+        self.assertNotIn('function copyOneAccountTotp(', html)
         self.assertNotIn('data-account-totp-value', html)
         self.assertNotIn('data-account-totp-ttl', html)
         self.assertNotIn('data-account-totp-code="${esc(r.id)}"', html)

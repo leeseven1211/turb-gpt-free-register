@@ -4,8 +4,10 @@ import type {AccountDetailReadApi} from '../../api/accountDetail';
 import type {AccountViewRow} from './useAccounts';
 import {useAccountDetail, type AccountDetailCallbacks, type AccountDetailPresentation, type PlanDetailsConsumer} from './useAccountDetail';
 import AccountEmailCopyButton from './AccountEmailCopyButton.vue';
+import {actionFromTarget} from './presentation';
 
 const props = defineProps<{api: AccountDetailReadApi; presentation: AccountDetailPresentation; callbacks: AccountDetailCallbacks}>();
+const emit = defineEmits<{copyImport:[id:string,trigger:HTMLElement]}>();
 const closeButton = ref<HTMLButtonElement>();
 const detailBody = ref<HTMLElement>();
 let unmounting = false;
@@ -46,6 +48,12 @@ function open(id: string, row: AccountViewRow, lease: PlanDetailsConsumer, trigg
   return owner.open(id, row, lease, trigger || active);
 }
 function close(restoreFocus = true) { owner.close(restoreFocus); }
+function onBodyClick(event: MouseEvent) {
+  const found = actionFromTarget(event.target);
+  if (isOpen.value && found?.action === 'account-copy-secret:manual_import_line') {
+    emit('copyImport', accountId.value, found.trigger);
+  }
+}
 function cycleFocus(event: KeyboardEvent) {
   const panel = event.currentTarget as HTMLElement;
   const first = panel.querySelector<HTMLElement>('button:not(:disabled)');
@@ -77,7 +85,7 @@ defineExpose({open, close});
           <button id="btnCloseAccountDetail" ref="closeButton" type="button" class="account-detail-close" aria-label="关闭账号详情" @click="close()">×</button>
         </header>
         <div id="accountDetailBody" ref="detailBody" class="account-detail-body" tabindex="0" role="region"
-          aria-label="账号详细信息" v-html="body"></div>
+          aria-label="账号详细信息" @click="onBodyClick" v-html="body"></div>
       </section>
     </div>
   </Teleport>

@@ -25,12 +25,6 @@ function captureAccountActionContext(context = null, ids = null) {
     rowHints: (source.rowHints || []).filter(row => wanted.has(String(row.id))),
   })));
 }
-function accountActionIds(context, ids = null) {
-  return context ? context.accountIds.map(Number) : Array.from(ids || []).map(Number);
-}
-function accountActionRow(id, context) {
-  return context?.rowHints.find(row => String(row.id) === String(id));
-}
 function accountActionRefresh(context = null) {
   const owner = accountActionOwner();
   return owner ? owner.refresh() : context ? Promise.resolve() : loadAccounts();

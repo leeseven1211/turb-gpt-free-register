@@ -38,7 +38,7 @@
       main { margin-top: calc(var(--topbar-height) + 18px); }
       .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
       .overview-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
-      .codex-command-deck, .task-records-command-deck { top: calc(var(--topbar-height) + var(--module-subnav-height)); }
+      .codex-command-deck { top: calc(var(--topbar-height) + var(--module-subnav-height)); }
       /* 菜单按视口定位，避开横向滚动工具栏的裁切和滤镜包含块。 */
       .accounts-command-deck { backdrop-filter: none; -webkit-backdrop-filter: none; }
       .toolbar-overflow-menu {
@@ -68,7 +68,6 @@
       .overview-customizer-item { grid-template-columns: 42px minmax(0,1fr); }
       .overview-customizer-move { grid-column: 2; }
       .accounts-command-deck #accountsToolbarV2 { max-height: none; }
-      .task-records-command-deck { padding-inline: 14px; }
       .jobs-toolbar-v2 { padding: 14px; }
     }
 
@@ -79,31 +78,4 @@
 @media (max-width: 560px) {
   .accounts-table-v2 .account-promotion-cell--countries { align-items: stretch; }
   .accounts-table-v2 .account-promotion-country-row { min-height: 32px; }
-}
-
-/* 配置页：账号动作按功能归组，字段内容自然撑高，减少无意义留白。 */
-
-/* 功能颜色只标识分类，运行状态仍由各字段的文字与状态标记表达。 */
-
-/* 国家选择收起为一行；展开内容留在文档流中，避免被配置容器裁切。 */
-
-/* 手机端分页保留跳页和每页条数，收起完整页码列。 */
-@media (max-width: 560px) {
-  .jobs-v2-pager {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    row-gap: 6px;
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-    font-size: 12px;
-  }
-  .jobs-v2-pager .pager-goto input,
-  .jobs-v2-pager .pager-size select { height: 44px; font-size: 16px; }
-  .jobs-v2-pager button,
-  .jobs-v2-pager .pager-page {
-    min-width: 44px;
-    min-height: 44px;
-    height: 44px;
-    font-size: 13px;
-  }
 }

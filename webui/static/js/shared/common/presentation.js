@@ -26,6 +26,13 @@ function pill(status) {
   return `<span class="pill status-${esc(status)}">${esc(map[status]||status||'-')}</span>`;
 }
 
+function facetLabel(group, value) {
+  const key = String(value || '').toLowerCase();
+  if (group === 'plan') return key === 'unqueried' ? '未查询' : key ? key.charAt(0).toUpperCase() + key.slice(1) : '-';
+  if (group === 'quota' && key.includes('+')) return key.split('+').map(kind => LIST_FACET_LABELS.quota[kind] || kind).join(' + ');
+  return LIST_FACET_LABELS[group]?.[key] || key || '-';
+}
+
 function pillV2(status, group = 'status') {
   const s = String(status || '');
   const map = { debug_paused:'调试暂停' };

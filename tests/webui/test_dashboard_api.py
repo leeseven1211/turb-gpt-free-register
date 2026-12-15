@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 import subprocess
 import unittest
-from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -34,36 +33,6 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertEqual(response.get_json()["email"]["local_available"], 2)
         aggregate.assert_called_once_with(public_status=True, include_email_status=False)
         supply.assert_called_once_with(include_next_expiry=True)
-
-
-class _DashboardMarkup(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.filters = {}
-        self.config_buttons = []
-        self.table = None
-        self.button = None
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "table":
-            self.table = attrs.get("data-resizable-table")
-        if tag == "th" and "data-column-filter" in attrs:
-            self.filters.setdefault(self.table, []).append(attrs["data-column-filter"])
-        if tag == "button" and "data-config-domain-v2" in attrs:
-            self.button = (attrs["data-config-domain-v2"], [])
-
-    def handle_data(self, data):
-        if self.button:
-            self.button[1].append(data)
-
-    def handle_endtag(self, tag):
-        if tag == "table":
-            self.table = None
-        if tag == "button" and self.button:
-            domain, text = self.button
-            self.config_buttons.append((domain, "".join(text).strip()))
-            self.button = None
 
 
 class DashboardUiScriptTests(unittest.TestCase):
@@ -188,17 +157,13 @@ class DashboardStaticAssetTests(unittest.TestCase):
             self.assertFalse(any(attrs.get("id") == old_host for _, attrs in parser.nodes), old_host)
 
 
-class DashboardLegacyLayoutTests(DashboardApiFixture, PostgresTestCase):
-    def test_legacy_tables_keep_saved_widths_and_filter_popover_order(self):
+class DashboardHostTests(DashboardApiFixture, PostgresTestCase):
+    def test_vue_lists_do_not_load_retired_table_scripts_or_global_state(self):
         source = self._modern_page_source(self.client.get("/", headers=self.headers))
-
-        self.assertIn("readSavedTableWidths(key, cols.length)", source)
-        self.assertIn("columnFilterOptionWidth", source)
-        self.assertIn("table.dataset.autoSized", source)
-        self.assertLess(
-            source.index("renderColumnFilterOptions(document.getElementById(header.dataset.columnFilter))"),
-            source.index("positionColumnFilterPopover(header)", source.index("renderColumnFilterOptions(document.getElementById(header.dataset.columnFilter))")),
-        )
+        for fragment in ("function _renderPager(", "initColumnFilters(", "initResizableTables(",
+                         "const ACCOUNT_SELECTED =", "let JOBS =", "let jobsRequestSequence ="):
+            with self.subTest(fragment=fragment):
+                self.assertNotIn(fragment, source)
 
     def test_navigation_avoids_unnecessary_vertical_scrolling(self):
         response = self.client.get("/", headers=self.headers)

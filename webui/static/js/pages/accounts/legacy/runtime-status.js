@@ -148,3 +148,9 @@ function _discountLabel(r) {
   if (!Number.isNaN(n)) return `${n}折扣`;
   return `${amount}折扣`;
 }
+
+// 旧导航尚未接入分组视图时仍可切换归档范围。
+async function applyAccountsArchivedFilter(on) {
+  SHOW_ARCHIVED_ACCOUNTS = !!on;
+  window.AccountsPage?.setArchived(SHOW_ARCHIVED_ACCOUNTS);
+}
