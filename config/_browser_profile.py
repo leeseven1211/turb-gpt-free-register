@@ -64,6 +64,9 @@ def build_profile(
             (profile.get("chrome_full_version") if same_major else "")
             or chrome.get("full_version") or f"{chrome_major}.0.0.0"
         )
+        full_build = settings._browser_profile_defaults.resolve_chrome_full_build_version(
+            chrome_major, chrome_full_version,
+        )
         user_agent = str(
             (profile.get("user_agent") if same_major else "")
             or chrome.get("user_agent")
@@ -77,7 +80,7 @@ def build_profile(
         sec_ch_ua_full_version_list = str(
             (profile.get("sec_ch_ua_full_version_list") if same_major else "")
             or chrome.get("sec_ch_ua_full_version_list")
-            or settings.format_chromium_sec_ch_ua_full_version_list(chrome_full_version)
+            or settings.format_chromium_sec_ch_ua_full_version_list(full_build)
         )
     else:
         chrome_major = str(chrome.get("major") or settings.CHROME_MAJOR)

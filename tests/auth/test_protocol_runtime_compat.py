@@ -43,6 +43,7 @@ def test_runtime_chrome_fallback_keeps_tls_http_and_sentinel_versions_equal():
     assert f'Chrome/{identity["full_version"]}' in profile["user_agent"]
     assert f'v="{identity["major"]}"' in profile["sec_ch_ua"]
     assert profile["chrome_major"] == identity["major"]
+    assert identity["full_build_version"] in identity["sec_ch_ua_full_version_list"]
     assert SEC_CH_UA == '"Chromium";v="152", "Not?A_Brand";v="24", "Google Chrome";v="152"'
     assert identity["sec_ch_ua"].startswith('"Chromium";v=')
     assert '"Not?A_Brand";v="24"' in identity["sec_ch_ua"]
