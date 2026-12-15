@@ -1,4 +1,8 @@
-"""P2 #1/#2 专项回归：并发配置提交原子冲突拦截、批量 nested child_execution 扫描与 fail-closed 读取。"""
+"""P2 #1/#2 专项回归：offline_editor 内存交错替身、嵌套 child_execution 扫描与异常输入边界。
+
+注意：本文件并发冲突用例使用 offline_editor 的内存 before_submission 替身；
+真实 PostgreSQL 隔离 schema 多连接锁等待与回滚验证位于 tests/config/test_auth_profile_mode_rollback_pg.py。
+"""
 from __future__ import annotations
 
 import os
@@ -179,3 +183,38 @@ class NestedSnapshotAndFailClosedScanTests(OperationStoreFixture):
                     report = scan_device_profile_tasks()
                     assert report["status"] == "unavailable:task_detail_unreadable"
                     assert report["unreadable_task_ids"] == [77]
+
+            # 非阻断防御边界 1：空分页但 total 未读完 / 首屏截断，不得返回 checked
+            for truncated_list in (
+                {"ok": True, "items": [], "total": 3},
+                {"ok": True, "items": [{"id": 88, "status": "success"}], "total": 3},
+            ):
+                with (
+                    patch.object(operation_store, "list_tasks", return_value=truncated_list),
+                    patch.object(operation_store, "get_task", return_value={
+                        "id": 88, "status": "success", "data": {}, "runs": [],
+                    }),
+                ):
+                    res = legacy_strict_precheck(check_tasks=True)
+                    assert res["task_scan"]["status"] == "unavailable:task_list_truncated"
+                    assert res["ready_for_rollback"] is False
+
+            # 非阻断防御边界 2：携带新模式但任务/Run 状态缺失或未知时，保留在 unknown_status_tasks 且阻断放行
+            for bad_task_status, bad_run_status in (("", "success"), ("mystery_state", "success"), ("success", "unknown_run")):
+                detail = {
+                    "id": 99,
+                    "task_type": "live_check",
+                    "status": bad_task_status,
+                    "data": {"config_snapshot": {"auth_profile_mode": "device_profile"}},
+                    "runs": [{"id": 901, "status": bad_run_status, "data": {}}],
+                }
+                with (
+                    patch.object(operation_store, "list_tasks", return_value={"ok": True, "items": [{"id": 99, "status": bad_task_status}], "total": 1}),
+                    patch.object(operation_store, "get_task", return_value=detail),
+                ):
+                    res = legacy_strict_precheck(check_tasks=True)
+                    scan = res["task_scan"]
+                    assert scan["status"] == "checked"
+                    assert scan["frozen_tasks"] == []
+                    assert [item["task_id"] for item in scan["unknown_status_tasks"]] == [99]
+                    assert res["ready_for_rollback"] is False

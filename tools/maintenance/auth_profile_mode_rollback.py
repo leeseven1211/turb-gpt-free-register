@@ -54,10 +54,14 @@ def legacy_strict_precheck(*, env_values: dict[str, str] | None = None, check_ta
         errors.update(schema_validation._cross_field_errors({k: r.value for k, r in resolutions.items()}))
 
     task_report = scan_device_profile_tasks() if check_tasks else {
-        "status": "not_checked", "active_tasks": [], "frozen_tasks": [],
+        "status": "not_checked", "active_tasks": [], "frozen_tasks": [], "unknown_status_tasks": [],
     }
     task_scan_failed = check_tasks and str(task_report["status"]).startswith("unavailable:")
-    active_blocked = bool(task_report["active_tasks"]) or task_scan_failed
+    active_blocked = (
+        bool(task_report["active_tasks"])
+        or bool(task_report.get("unknown_status_tasks"))
+        or task_scan_failed
+    )
     mode_res = resolutions.get(TARGET_KEY)
     return {
         "precheck_scope": "simulated_two_option_mode",

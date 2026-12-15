@@ -15,6 +15,10 @@ LEGACY_OPTIONS = ("current", "account_stable")
 RESTORE_TARGETS = ("current", "account_stable", "default")
 REUPGRADE_TARGETS = ("device_profile", "default", "current", "account_stable")
 _MAX_SCAN_DEPTH = 8
+_KNOWN_TERMINAL_STATUSES = frozenset({
+    "success", "partial_success", "failed", "stopped", "cancelled",
+    "interrupted", "deactivated", "unsupported", "attention_required", "skipped",
+})
 
 
 class _ConflictAbort(Exception):
@@ -115,12 +119,14 @@ def _extract_device_profile_locations(detail: Any) -> list[str] | None:
 def scan_device_profile_tasks() -> dict[str, Any]:
     """只读扫描含 device_profile 顶层或嵌套冻结快照的任务；任何读取异常均 fail-closed。"""
     if not configuration_identity.configured():
-        return {"status": "skipped_no_database", "active_tasks": [], "frozen_tasks": []}
+        return {"status": "skipped_no_database", "active_tasks": [], "frozen_tasks": [], "unknown_status_tasks": []}
     active_tasks: list[dict[str, Any]] = []
     frozen_tasks: list[dict[str, Any]] = []
+    unknown_status_tasks: list[dict[str, Any]] = []
     unreadable_task_ids: list[int] = []
     seen_ids: set[int] = set()
     page = 1
+    truncated = False
     try:
         while True:
             listed = operation_store.list_tasks(page=page, page_size=200, include_facets=False)
@@ -129,15 +135,25 @@ def scan_device_profile_tasks() -> dict[str, Any]:
                 or listed.get("ok") is not True
                 or not isinstance(listed.get("items"), list)
                 or type(listed.get("total")) is not int
+                or listed.get("total") < 0
             ):
-                return {"status": "unavailable:task_list_invalid", "active_tasks": [], "frozen_tasks": []}
+                return {
+                    "status": "unavailable:task_list_invalid",
+                    "active_tasks": [], "frozen_tasks": [], "unknown_status_tasks": [],
+                }
             items = listed["items"]
+            total = listed["total"]
             if not items:
+                if len(seen_ids) < total:
+                    truncated = True
                 break
             for item in items:
                 tid = item.get("id") if isinstance(item, dict) else None
                 if type(tid) is not int or tid <= 0:
-                    return {"status": "unavailable:task_item_invalid", "active_tasks": [], "frozen_tasks": []}
+                    return {
+                        "status": "unavailable:task_item_invalid",
+                        "active_tasks": [], "frozen_tasks": [], "unknown_status_tasks": [],
+                    }
                 if tid in seen_ids:
                     continue
                 seen_ids.add(tid)
@@ -149,30 +165,51 @@ def scan_device_profile_tasks() -> dict[str, Any]:
                 if not locations:
                     continue
                 status = str(detail.get("status") or item.get("status") or "").strip().lower()
-                is_active = status in store_policy.ACTIVE_RUN_STATUSES or any(
-                    str(run.get("status") or "").strip().lower() in store_policy.ACTIVE_RUN_STATUSES
-                    for run in detail["runs"]
-                )
+                run_statuses = [str(run.get("status") or "").strip().lower() for run in detail["runs"]]
+                all_statuses = [status, *run_statuses]
                 entry = {
                     "task_id": tid,
                     "task_type": str(detail.get("task_type") or item.get("task_type") or ""),
                     "status": status,
                     "locations": locations,
                 }
-                (active_tasks if is_active else frozen_tasks).append(entry)
-            if len(seen_ids) >= listed["total"] or len(items) < 200:
+                if any(s in store_policy.ACTIVE_RUN_STATUSES for s in all_statuses):
+                    active_tasks.append(entry)
+                elif not status or any(not s or s not in _KNOWN_TERMINAL_STATUSES for s in all_statuses):
+                    entry["unknown_statuses"] = [s for s in all_statuses if not s or s not in _KNOWN_TERMINAL_STATUSES]
+                    unknown_status_tasks.append(entry)
+                else:
+                    frozen_tasks.append(entry)
+            if len(seen_ids) >= total:
+                break
+            if len(items) < 200:
+                truncated = True
                 break
             page += 1
     except Exception as exc:
-        return {"status": f"unavailable:{type(exc).__name__}", "active_tasks": [], "frozen_tasks": []}
+        return {
+            "status": f"unavailable:{type(exc).__name__}",
+            "active_tasks": [], "frozen_tasks": [], "unknown_status_tasks": [],
+        }
+    if truncated:
+        return {
+            "status": "unavailable:task_list_truncated",
+            "active_tasks": active_tasks, "frozen_tasks": frozen_tasks,
+            "unknown_status_tasks": unknown_status_tasks,
+        }
     if unreadable_task_ids:
         return {
             "status": "unavailable:task_detail_unreadable",
             "unreadable_task_ids": unreadable_task_ids,
-            "active_tasks": active_tasks,
-            "frozen_tasks": frozen_tasks,
+            "active_tasks": active_tasks, "frozen_tasks": frozen_tasks,
+            "unknown_status_tasks": unknown_status_tasks,
         }
-    return {"status": "checked", "active_tasks": active_tasks, "frozen_tasks": frozen_tasks}
+    return {
+        "status": "checked",
+        "active_tasks": active_tasks,
+        "frozen_tasks": frozen_tasks,
+        "unknown_status_tasks": unknown_status_tasks,
+    }
 
 
 def apply_mode_change_atomically(
