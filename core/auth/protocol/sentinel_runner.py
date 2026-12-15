@@ -165,8 +165,8 @@ def generate_sentinel_token(
     runner_build_id = "" if page_url is None and flow in {
         "email_otp_validate", "authorize_continue", "oauth_create_account", "username_password_create"
     } else build_id
-    timezone_iana = str(profile.get("timezone_iana", TIMEZONE_IANA))
-    timezone_name = str(profile.get("timezone_name", TIMEZONE_NAME))
+    timezone_iana = str(profile.get("timezone_iana") or TIMEZONE_IANA)
+    timezone_name = str(profile.get("timezone_name") or TIMEZONE_NAME)
     timezone_offset_minutes = int(profile.get("timezone_offset_minutes", TIMEZONE_OFFSET_MINUTES))
     runner_cookie = cookie or f"oai-did={device_id}"
 

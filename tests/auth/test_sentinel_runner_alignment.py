@@ -70,6 +70,25 @@ class SentinelRunnerAlignmentTests(unittest.TestCase):
             "https://sentinel.openai.com/sentinel/20260810913b/sdk.js",
         )
 
+    def test_none_timezone_falls_back_without_emitting_literal_none(self):
+        completed = subprocess.CompletedProcess(
+            args=[], returncode=0,
+            stdout='{"p":"proof","c":"challenge","id":"device-id","flow":"email_otp_validate"}\n',
+            stderr="",
+        )
+        with patch.object(sentinel_runner.subprocess, "run", return_value=completed) as run:
+            sentinel_runner.generate_sentinel_token(
+                challenge={"token": "challenge"},
+                flow="email_otp_validate",
+                device_id="device-id",
+                browser_profile={"timezone_iana": None, "timezone_name": None},
+            )
+        cmd = run.call_args.args[0]
+        values = {cmd[i]: cmd[i + 1] for i in range(0, len(cmd) - 1) if cmd[i].startswith("--")}
+        self.assertNotEqual(values["--time-zone"], "None")
+        self.assertNotEqual(values["--timezone-name"], "None")
+        self.assertNotEqual(run.call_args.kwargs["env"]["TZ"], "None")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,21 +73,29 @@ def resolve_impersonate(value: str | None = None) -> str:
         return configured
 
 
-def resolve_chrome_identity(value: str | None = None) -> dict[str, str]:
+def resolve_chrome_identity(value: str | None = None, *, os_name: str = "macOS") -> dict[str, str]:
     """解析 Protocol 会话实际使用的 Chrome TLS 与公开版本字段。"""
     impersonate = resolve_impersonate(value)
     match = re.fullmatch(r"chrome(\d+)[a-z]?", impersonate)
     major = match.group(1) if match else CHROME_MAJOR
     full_version = f"{major}.0.0.0"
+    if str(os_name or "").strip().lower() == "windows":
+        user_agent = (
+            f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            f"AppleWebKit/{SAFARI_WEBKIT_VERSION} (KHTML, like Gecko) "
+            f"Chrome/{full_version} Safari/{SAFARI_WEBKIT_VERSION}"
+        )
+    else:
+        user_agent = (
+            f"Mozilla/5.0 (Macintosh; Intel Mac OS X {MAC_OS_UA_VERSION}) "
+            f"AppleWebKit/{SAFARI_WEBKIT_VERSION} (KHTML, like Gecko) "
+            f"Chrome/{full_version} Safari/{SAFARI_WEBKIT_VERSION}"
+        )
     return {
         "impersonate": impersonate,
         "major": major,
         "full_version": full_version,
-        "user_agent": (
-            f"Mozilla/5.0 (Macintosh; Intel Mac OS X {MAC_OS_UA_VERSION}) "
-            f"AppleWebKit/{SAFARI_WEBKIT_VERSION} (KHTML, like Gecko) "
-            f"Chrome/{full_version} Safari/{SAFARI_WEBKIT_VERSION}"
-        ),
+        "user_agent": user_agent,
         "sec_ch_ua": format_chromium_sec_ch_ua(major),
         "sec_ch_ua_full_version_list": format_chromium_sec_ch_ua_full_version_list(full_version),
     }
