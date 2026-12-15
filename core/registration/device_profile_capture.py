@@ -10,6 +10,7 @@ from core.registration._session_cookie_sync import (
     _cookie_domain_arg,
     _cookie_expires_arg,
     apply_oai_did_cookies,
+    clone_cookie,
     close_quietly,
     restore_session_and_transport,
     snapshot_session_and_transport,
@@ -107,26 +108,37 @@ def persist_registration_device_profile(
 
 
 def _copy_transport_cookies(old_transport: Any, new_transport: Any) -> None:
-    """迁移 Cookie 时完整保留安全属性（secure）与有效期（expires）。"""
+    """迁移 Cookie 时完整保留作用域（含 host-only）、安全属性（secure）与有效期（expires）。"""
     jar = getattr(getattr(old_transport, "cookies", None), "jar", None)
     if jar is None:
         return
     target_cookies = getattr(new_transport, "cookies", None)
-    if target_cookies is None or not hasattr(target_cookies, "set"):
+    if target_cookies is None:
+        raise RuntimeError("target_transport_missing_cookies")
+    target_jar = getattr(target_cookies, "jar", None)
+    jar_setter = getattr(target_jar, "set_cookie", None)
+    cookies_setter = getattr(target_cookies, "set_cookie", None)
+    set_fallback = getattr(target_cookies, "set", None)
+    if not callable(jar_setter) and not callable(cookies_setter) and not callable(set_fallback):
         raise RuntimeError("target_transport_missing_cookies")
     for cookie in list(jar):
         name = getattr(cookie, "name", None)
         if not isinstance(name, str) or not name:
             continue
-        raw_value = getattr(cookie, "value", None)
-        target_cookies.set(
-            name,
-            "" if raw_value is None else raw_value,
-            domain=_cookie_domain_arg(cookie),
-            path=getattr(cookie, "path", "/") or "/",
-            secure=bool(getattr(cookie, "secure", False)),
-            expires=_cookie_expires_arg(cookie),
-        )
+        cloned = clone_cookie(cookie)
+        if callable(jar_setter):
+            jar_setter(cloned)
+        elif callable(cookies_setter):
+            cookies_setter(cloned)
+        else:
+            set_fallback(
+                cloned.name,
+                cloned.value,
+                domain=_cookie_domain_arg(cloned),
+                path=cloned.path or "/",
+                secure=bool(cloned.secure),
+                expires=_cookie_expires_arg(cloned),
+            )
 
 
 def sync_postprocess_session(session: Any, snapshot: dict | None) -> bool:

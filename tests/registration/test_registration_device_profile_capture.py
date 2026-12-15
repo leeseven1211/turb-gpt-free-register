@@ -263,7 +263,7 @@ class RegistrationDeviceProfileStorageTests(PostgresTestCase):
 
         class FakeDriver:
             def get_cookies(self):
-                return [{"name": "oai-did", "value": "roxy-did-123"}]
+                return [{"name": "oai-did", "value": "roxy-did-123", "domain": ".chatgpt.com"}]
 
             def execute_script(self, script):
                 assert "async function" not in script and "await " not in script

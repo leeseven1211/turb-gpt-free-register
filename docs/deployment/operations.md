@@ -34,8 +34,8 @@ python3 tools/deploy.py "$target" --check
 3. **恢复兼容配置并做旧版严格预检**：仍在当前新版环境中按原记录选择其一执行（默认只读预览，确认后加 `--apply`）：
    - 原有兼容覆盖：`python tools/maintenance/auth_profile_mode_rollback.py restore --to current --expected-revision <ver> --apply`（或 `--to account_stable`）；
    - 原来无覆盖状态：`python tools/maintenance/auth_profile_mode_rollback.py restore --to default --expected-revision <ver> --apply`，保持默认解析而不写入新枚举。
-   随后执行 `python tools/maintenance/auth_profile_mode_rollback.py precheck --check-tasks`，确认旧版两选项严格加载通过且无活跃 `device_profile` 任务。
-4. **切回服务与后续重升**：预检全部通过后按上节部署回退切换服务并复核配置与接口。再次升级时先执行 `python tools/maintenance/auth_profile_mode_rollback.py reupgrade --expected-value <val> --expected-source <src> --expected-revision <ver>` 比对回退期间配置版本与覆盖来源；发现人工改动冲突时中止并人工确认，仅在其他配置项有合法变更时核对差异后加 `--allow-unrelated-revision-drift --apply` 恢复预期模式。
+   随后在当前环境执行 `python tools/maintenance/auth_profile_mode_rollback.py precheck --check-tasks`（执行两选项兼容模拟严格预检并扫描含顶层/嵌套 `child_execution` 的 `device_profile` 任务），再于目标旧版代码目录离线执行一次旧版 `config.schema.build_non_sensitive_snapshot(strict=True)` 确认无任何字段校验冲突。
+4. **切回服务与后续重升**：预检全部通过后按上节部署回退切换服务并复核配置与接口。再次升级时先执行 `python tools/maintenance/auth_profile_mode_rollback.py reupgrade --expected-value <val> --expected-source <src> --expected-revision <ver>` 在同一事务锁内比对回退期间配置版本与覆盖来源；发现人工改动冲突时中止并人工确认，仅在其他配置项有合法变更时核对差异后加 `--allow-unrelated-revision-drift --apply` 恢复预期模式。
 
 ### Team 维护验收
 

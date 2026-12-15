@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ACCOUNT_AUTH_PROFILE_MODE 旧版回退预检、来源恢复、任务核对与重新升级工具。"""
+"""ACCOUNT_AUTH_PROFILE_MODE 两选项兼容模拟预检、原子来源恢复、嵌套任务核对与重升工具。"""
 from __future__ import annotations
 
 import argparse
@@ -19,16 +19,14 @@ from tools.maintenance._auth_profile_mode_ops import (  # noqa: E402
     RESTORE_TARGETS,
     REUPGRADE_TARGETS,
     TARGET_KEY,
-    clear_mode_override_atomically,
+    apply_mode_change_atomically,
     current_mode_state,
-    persistence_state,
     scan_device_profile_tasks,
 )
-from webui import config_editor  # noqa: E402
 
 
 def legacy_strict_precheck(*, env_values: dict[str, str] | None = None, check_tasks: bool = False) -> dict[str, Any]:
-    """用旧版两选项（仅 current/account_stable）严格校验整套配置并可选核对不兼容任务。"""
+    """用当前 schema 替换 ACCOUNT_AUTH_PROFILE_MODE 为两选项模拟严格校验（不替代旧版实际 checkout 预检）。"""
     if env_values is None:
         if not runtime.has_pinned_values():
             runtime.load_values(force=True)
@@ -62,6 +60,7 @@ def legacy_strict_precheck(*, env_values: dict[str, str] | None = None, check_ta
     active_blocked = bool(task_report["active_tasks"]) or task_scan_failed
     mode_res = resolutions.get(TARGET_KEY)
     return {
+        "precheck_scope": "simulated_two_option_mode",
         "strict_ok": not errors,
         "ready_for_rollback": (not errors) and (not active_blocked),
         "errors": errors,
@@ -73,24 +72,24 @@ def legacy_strict_precheck(*, env_values: dict[str, str] | None = None, check_ta
 
 
 def inspect_auth_profile_mode(*, check_tasks: bool = True) -> dict[str, Any]:
-    """只读采集当前配置状态、旧版严格加载结果与受影响任务清单。"""
+    """只读采集当前配置状态、两选项兼容模拟结果与受影响任务清单。"""
     return {**current_mode_state(), "legacy_precheck": legacy_strict_precheck(check_tasks=check_tasks)}
 
 
 def restore_auth_profile_mode(*, target: str, expected_revision: int | None = None, apply: bool = False) -> dict[str, Any]:
-    """回退前通过受支持入口恢复兼容覆盖或无覆盖默认态，并复验旧版严格预检。"""
+    """回退前在统一事务锁内恢复兼容覆盖或无覆盖默认态，并复验两选项严格模拟预检。"""
     normalized = str(target or "").strip().lower()
     if normalized not in RESTORE_TARGETS:
         raise ValueError(f"不支持的回退目标: {target}")
 
     before = current_mode_state()
-    if expected_revision is not None and before["persisted_db_revision"] != expected_revision:
-        return {
-            "ok": False, "applied": False, "reason": "revision_conflict",
-            "expected_revision": expected_revision, "actual_revision": before["persisted_db_revision"],
-            "state": before,
-        }
     if not apply:
+        if expected_revision is not None and before["persisted_db_revision"] != expected_revision:
+            return {
+                "ok": False, "applied": False, "reason": "revision_conflict",
+                "expected_revision": expected_revision, "actual_revision": before["persisted_db_revision"],
+                "state": before,
+            }
         candidate_env = schema_resolution._environment_values()
         candidate_env[TARGET_KEY] = "" if normalized == "default" else normalized
         return {
@@ -98,26 +97,14 @@ def restore_auth_profile_mode(*, target: str, expected_revision: int | None = No
             "legacy_precheck": legacy_strict_precheck(env_values=candidate_env, check_tasks=False),
         }
 
-    with config_editor._CONFIG_WRITE_LOCK:
-        _, current_rev = persistence_state()
-        if expected_revision is not None and current_rev != expected_revision:
-            return {
-                "ok": False, "applied": False, "reason": "revision_conflict",
-                "expected_revision": expected_revision, "actual_revision": current_rev,
-                "state": current_mode_state(),
-            }
-        if normalized == "default":
-            res = clear_mode_override_atomically(expected_revision=expected_revision)
-            if not res.get("ok"):
-                return {**res, "state": current_mode_state()}
-        else:
-            receipt = config_editor.update_config({TARGET_KEY: normalized})
-            res = {"ok": True, "applied": True, "persisted_db_revision": receipt["persisted_db_revision"]}
+    res = apply_mode_change_atomically(target=normalized, expected_revision=expected_revision)
+    if not res.get("ok"):
+        return {**res, "state": current_mode_state()}
 
     after = current_mode_state()
     precheck = legacy_strict_precheck(check_tasks=False)
     return {
-        "ok": bool(res.get("ok") and precheck["strict_ok"]),
+        "ok": bool(precheck["strict_ok"]),
         "applied": True, "target": normalized, "before": before, "after": after,
         "persisted_db_revision": res.get("persisted_db_revision"), "legacy_precheck": precheck,
     }
@@ -132,13 +119,13 @@ def reupgrade_auth_profile_mode(
     allow_unrelated_revision_drift: bool = False,
     apply: bool = False,
 ) -> dict[str, Any]:
-    """重新升级时先核对回退期配置冲突与版本漂移，仅在确认无冲突后恢复该键并保留其他变更。"""
+    """重升时在同一事务内核对值/来源冲突与版本漂移，无冲突后原子恢复该键并保留其他变更。"""
     normalized = str(target or "").strip().lower()
     if normalized not in REUPGRADE_TARGETS:
         raise ValueError(f"不支持的重升目标: {target}")
 
-    with config_editor._CONFIG_WRITE_LOCK:
-        before = current_mode_state()
+    before = current_mode_state()
+    if not apply:
         if expected_value is not None and before["configured_value"] != expected_value:
             return {
                 "ok": False, "applied": False, "reason": "config_conflict", "conflict_field": "value",
@@ -159,17 +146,17 @@ def reupgrade_auth_profile_mode(
                 "expected_revision": expected_revision, "actual_revision": before["persisted_db_revision"],
                 "before": before,
             }
-        if not apply:
-            return {"ok": True, "applied": False, "target": normalized, "before": before}
+        return {"ok": True, "applied": False, "target": normalized, "before": before}
 
-        rev_arg = None if allow_unrelated_revision_drift else expected_revision
-        if normalized == "default":
-            res = clear_mode_override_atomically(expected_revision=rev_arg)
-            if not res.get("ok"):
-                return {**res, "before": before, "after": current_mode_state()}
-        else:
-            receipt = config_editor.update_config({TARGET_KEY: normalized})
-            res = {"persisted_db_revision": receipt["persisted_db_revision"]}
+    res = apply_mode_change_atomically(
+        target=normalized,
+        expected_revision=expected_revision,
+        expected_value=expected_value,
+        expected_source=expected_source,
+        allow_unrelated_revision_drift=allow_unrelated_revision_drift,
+    )
+    if not res.get("ok"):
+        return {**res, "before": before, "after": current_mode_state()}
     return {
         "ok": True, "applied": True, "target": normalized, "before": before,
         "after": current_mode_state(), "persisted_db_revision": res.get("persisted_db_revision"),
@@ -177,17 +164,17 @@ def reupgrade_auth_profile_mode(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="ACCOUNT_AUTH_PROFILE_MODE 回退预检、来源恢复与重升核对")
+    parser = argparse.ArgumentParser(description="ACCOUNT_AUTH_PROFILE_MODE 兼容预检、原子恢复与重升核对")
     sub = parser.add_subparsers(dest="command", required=True)
     p_inspect = sub.add_parser("inspect", help="只读查看配置来源、版本与受影响任务")
     p_inspect.add_argument("--no-check-tasks", action="store_true", help="跳过操作任务表扫描")
-    p_pre = sub.add_parser("precheck", help="执行旧版两选项全量严格加载预检")
+    p_pre = sub.add_parser("precheck", help="执行两选项兼容模拟严格加载预检并核对任务")
     p_pre.add_argument("--check-tasks", action="store_true", help="同时核对不存在活跃 device_profile 任务")
-    p_res = sub.add_parser("restore", help="恢复兼容覆盖值或恢复无覆盖默认态")
+    p_res = sub.add_parser("restore", help="原子恢复兼容覆盖值或恢复无覆盖默认态")
     p_res.add_argument("--to", choices=RESTORE_TARGETS, required=True, help="恢复目标")
-    p_res.add_argument("--expected-revision", type=int, default=None, help="期望配置库版本（防并发覆写）")
+    p_res.add_argument("--expected-revision", type=int, default=None, help="期望配置库版本（事务内校验）")
     p_res.add_argument("--apply", action="store_true", help="实际执行配置恢复并重载")
-    p_re = sub.add_parser("reupgrade", help="重新升级后冲突核对与恢复设置")
+    p_re = sub.add_parser("reupgrade", help="重新升级后冲突核对与原子恢复设置")
     p_re.add_argument("--target", choices=REUPGRADE_TARGETS, default="device_profile", help="重升后预期状态")
     p_re.add_argument("--expected-revision", type=int, default=None, help="期望配置库版本")
     p_re.add_argument("--expected-value", default=None, help="回退前记录的预期有效值")

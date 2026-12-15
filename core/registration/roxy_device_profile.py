@@ -24,7 +24,7 @@ _OPTIONAL_POSITIVE_INTS = (
     "viewport_width",
     "viewport_height",
 )
-_PREFERRED_COOKIE_HOSTS = ("chatgpt.com", "auth.openai.com", "sentinel.openai.com")
+_TRUSTED_COOKIE_HOSTS = ("chatgpt.com", "auth.openai.com", "sentinel.openai.com", "openai.com")
 
 _ROXY_READONLY_SCRIPT = """
 return (function() {
@@ -102,24 +102,25 @@ def _non_negative_int(value: Any) -> int | None:
 
 
 def _read_oai_did(driver: Any) -> str:
-    """只从浏览器真实 Cookie jar 读取 oai-did；严禁回退或生成本地替代标识。"""
+    """只接受来自可信 OpenAI 服务域的真实 oai-did Cookie；拒绝外部域或无域标识。"""
     try:
         cookies = list(driver.get_cookies() or [])
     except Exception:
         return ""
-    fallback = ""
+    by_host: dict[str, str] = {}
     for cookie in cookies:
         if not isinstance(cookie, dict) or str(cookie.get("name") or "") != "oai-did":
             continue
         value = str(cookie.get("value") or "").strip()
         if not value:
             continue
-        domain = str(cookie.get("domain") or "").lower().lstrip(".")
-        if domain in _PREFERRED_COOKIE_HOSTS:
-            return value
-        if not fallback:
-            fallback = value
-    return fallback
+        domain = str(cookie.get("domain") or "").strip().lower().lstrip(".")
+        if domain in _TRUSTED_COOKIE_HOSTS and domain not in by_host:
+            by_host[domain] = value
+    for host in _TRUSTED_COOKIE_HOSTS:
+        if host in by_host:
+            return by_host[host]
+    return ""
 
 
 def _format_brands(items: Any) -> str:

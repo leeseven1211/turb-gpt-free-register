@@ -1,4 +1,4 @@
-"""ACCOUNT_AUTH_PROFILE_MODE 状态 读取、任务扫描与无覆盖原子清除辅助。"""
+"""ACCOUNT_AUTH_PROFILE_MODE 状态读取、嵌套任务扫描与全路径原子变更辅助。"""
 from __future__ import annotations
 
 import os
@@ -14,6 +14,15 @@ TARGET_KEY = "ACCOUNT_AUTH_PROFILE_MODE"
 LEGACY_OPTIONS = ("current", "account_stable")
 RESTORE_TARGETS = ("current", "account_stable", "default")
 REUPGRADE_TARGETS = ("device_profile", "default", "current", "account_stable")
+_MAX_SCAN_DEPTH = 8
+
+
+class _ConflictAbort(Exception):
+    """事务内检测到版本或配置冲突时中止提交并触发回滚，不写入数据库。"""
+
+    def __init__(self, payload: dict[str, Any]):
+        self.payload = payload
+        super().__init__(str(payload.get("reason") or "conflict"))
 
 
 def persistence_state() -> tuple[bool, int | None]:
@@ -51,51 +60,98 @@ def current_mode_state() -> dict[str, Any]:
     }
 
 
-def _extract_device_profile_snapshots(detail: dict[str, Any]) -> list[str]:
-    found: list[str] = []
+def _walk_snapshot_mode(value: Any, prefix: str, out: list[str], *, depth: int = 0) -> None:
+    if depth > _MAX_SCAN_DEPTH:
+        return
+    if isinstance(value, dict):
+        raw_mode = value.get("auth_profile_mode")
+        if isinstance(raw_mode, str) and raw_mode.strip().lower() == "device_profile":
+            out.append(f"{prefix}.auth_profile_mode")
+        for key, nested in value.items():
+            if key != "auth_profile_mode" and isinstance(nested, (dict, list)):
+                _walk_snapshot_mode(nested, f"{prefix}.{key}", out, depth=depth + 1)
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            if isinstance(item, (dict, list)):
+                _walk_snapshot_mode(item, f"{prefix}[{idx}]", out, depth=depth + 1)
+
+
+def _extract_device_profile_locations(detail: Any) -> list[str] | None:
+    """严格核验任务与 Run 结构；异常结构返回 None 以便扫描保持 fail-closed。"""
+    if not isinstance(detail, dict):
+        return None
+    runs = detail.get("runs")
+    if not isinstance(runs, list):
+        return None
     data = detail.get("data")
-    snap = data.get("config_snapshot") if isinstance(data, dict) else None
-    if isinstance(snap, dict) and str(snap.get("auth_profile_mode") or "").strip().lower() == "device_profile":
-        found.append("task.data.config_snapshot")
-    for run in detail.get("runs") or ():
+    if data is not None and not isinstance(data, dict):
+        return None
+    found: list[str] = []
+    if isinstance(data, dict):
+        for key in ("config_snapshot", "child_execution"):
+            node = data.get(key)
+            if node is not None and not isinstance(node, dict):
+                return None
+            if isinstance(node, dict):
+                _walk_snapshot_mode(node, f"task.data.{key}", found)
+    for run in runs:
         if not isinstance(run, dict):
-            continue
+            return None
         run_data = run.get("data")
-        run_snap = run_data.get("config_snapshot") if isinstance(run_data, dict) else None
-        if isinstance(run_snap, dict) and str(run_snap.get("auth_profile_mode") or "").strip().lower() == "device_profile":
-            rid = int(run["id"]) if run.get("id") else 0
-            found.append(f"run:{rid}" if rid else "run")
+        if run_data is not None and not isinstance(run_data, dict):
+            return None
+        if isinstance(run_data, dict):
+            rid = run.get("id")
+            label = f"run:{rid}" if isinstance(rid, int) and not isinstance(rid, bool) and rid > 0 else "run"
+            for key in ("config_snapshot", "child_execution"):
+                node = run_data.get(key)
+                if node is not None and not isinstance(node, dict):
+                    return None
+                if isinstance(node, dict):
+                    _walk_snapshot_mode(node, f"{label}.data.{key}", found)
     return found
 
 
 def scan_device_profile_tasks() -> dict[str, Any]:
-    """只读扫描含 device_profile 冻结快照的任务，区分活跃阻塞项与待隔离终态项。"""
+    """只读扫描含 device_profile 顶层或嵌套冻结快照的任务；任何读取异常均 fail-closed。"""
     if not configuration_identity.configured():
         return {"status": "skipped_no_database", "active_tasks": [], "frozen_tasks": []}
     active_tasks: list[dict[str, Any]] = []
     frozen_tasks: list[dict[str, Any]] = []
+    unreadable_task_ids: list[int] = []
     seen_ids: set[int] = set()
     page = 1
     try:
         while True:
             listed = operation_store.list_tasks(page=page, page_size=200, include_facets=False)
-            items = listed.get("items") or []
+            if (
+                not isinstance(listed, dict)
+                or listed.get("ok") is not True
+                or not isinstance(listed.get("items"), list)
+                or type(listed.get("total")) is not int
+            ):
+                return {"status": "unavailable:task_list_invalid", "active_tasks": [], "frozen_tasks": []}
+            items = listed["items"]
             if not items:
                 break
             for item in items:
-                tid = int(item.get("id") or 0)
-                if tid <= 0 or tid in seen_ids:
+                tid = item.get("id") if isinstance(item, dict) else None
+                if type(tid) is not int or tid <= 0:
+                    return {"status": "unavailable:task_item_invalid", "active_tasks": [], "frozen_tasks": []}
+                if tid in seen_ids:
                     continue
                 seen_ids.add(tid)
-                detail = operation_store.get_task(tid, include_events=False) or item
-                locations = _extract_device_profile_snapshots(detail)
+                detail = operation_store.get_task(tid, include_events=False)
+                locations = _extract_device_profile_locations(detail)
+                if locations is None:
+                    unreadable_task_ids.append(tid)
+                    continue
                 if not locations:
                     continue
                 status = str(detail.get("status") or item.get("status") or "").strip().lower()
-                runs = detail.get("runs") or ()
                 is_active = status in store_policy.ACTIVE_RUN_STATUSES or any(
                     str(run.get("status") or "").strip().lower() in store_policy.ACTIVE_RUN_STATUSES
-                    for run in runs if isinstance(run, dict)
+                    for run in detail["runs"]
                 )
                 entry = {
                     "task_id": tid,
@@ -104,16 +160,34 @@ def scan_device_profile_tasks() -> dict[str, Any]:
                     "locations": locations,
                 }
                 (active_tasks if is_active else frozen_tasks).append(entry)
-            if len(seen_ids) >= int(listed.get("total") or 0) or len(items) < 200:
+            if len(seen_ids) >= listed["total"] or len(items) < 200:
                 break
             page += 1
     except Exception as exc:
         return {"status": f"unavailable:{type(exc).__name__}", "active_tasks": [], "frozen_tasks": []}
+    if unreadable_task_ids:
+        return {
+            "status": "unavailable:task_detail_unreadable",
+            "unreadable_task_ids": unreadable_task_ids,
+            "active_tasks": active_tasks,
+            "frozen_tasks": frozen_tasks,
+        }
     return {"status": "checked", "active_tasks": active_tasks, "frozen_tasks": frozen_tasks}
 
 
-def clear_mode_override_atomically(*, expected_revision: int | None) -> dict[str, Any]:
-    """以与 update_config 相同的锁序和原子回滚清除显式覆盖值（置空串恢复 default）。"""
+def apply_mode_change_atomically(
+    *,
+    target: str,
+    expected_revision: int | None = None,
+    expected_value: str | None = None,
+    expected_source: str | None = None,
+    allow_unrelated_revision_drift: bool = False,
+) -> dict[str, Any]:
+    """在同一跨进程文件/配置事务锁内完成值/来源/版本核对、持久化写入与重载发布。"""
+    normalized = str(target or "").strip().lower()
+    if normalized not in set(RESTORE_TARGETS) | set(REUPGRADE_TARGETS):
+        raise ValueError(f"不支持的模式目标: {target}")
+
     path = env_loader.env_path()
     with config_editor._CONFIG_WRITE_LOCK, env_loader.env_file_lock(), config_package._RELOAD_LOCK:
         schema.non_sensitive_snapshot()
@@ -122,31 +196,60 @@ def clear_mode_override_atomically(*, expected_revision: int | None) -> dict[str
         old_bytes = path.read_bytes() if old_exists else None
         old_environment = dict(os.environ)
         environment_expected = dict(os.environ)
-        persisted_db_revision = None
+        persisted_db_revision: int | None = None
         try:
             env_loader.load_env(override=True)
             environment_expected = dict(os.environ)
             with config_package.deferred_publication() as publication, runtime.persistence_transaction() as batch:
                 env_loader.load_env(override=True)
                 environment_expected = dict(os.environ)
-                if expected_revision is not None:
-                    current_rev = runtime.persistence_revision(batch) if batch is not None else None
-                    if current_rev != expected_revision:
-                        return {
-                            "ok": False, "applied": False, "reason": "revision_conflict",
-                            "expected_revision": expected_revision, "actual_revision": current_rev,
-                        }
+                locked_res = schema.resolve_config()[TARGET_KEY]
+                locked_rev = int(runtime.persistence_revision(batch)) if batch is not None else None
+                if expected_value is not None and locked_res.value != expected_value:
+                    raise _ConflictAbort({
+                        "ok": False, "applied": False, "reason": "config_conflict",
+                        "conflict_field": "value", "expected": expected_value,
+                        "actual": locked_res.value, "actual_revision": locked_rev,
+                    })
+                if expected_source is not None and locked_res.source != expected_source:
+                    raise _ConflictAbort({
+                        "ok": False, "applied": False, "reason": "config_conflict",
+                        "conflict_field": "source", "expected": expected_source,
+                        "actual": locked_res.source, "actual_revision": locked_rev,
+                    })
+                if (
+                    expected_revision is not None
+                    and locked_rev != expected_revision
+                    and not allow_unrelated_revision_drift
+                ):
+                    raise _ConflictAbort({
+                        "ok": False, "applied": False, "reason": "revision_conflict",
+                        "expected_revision": expected_revision, "actual_revision": locked_rev,
+                    })
+
+                if normalized == "default":
+                    persisted_val = ""
+                else:
+                    persisted_val = str(schema.validate_config_updates({TARGET_KEY: normalized})[TARGET_KEY])
                 candidate_env = dict(os.environ)
-                candidate_env[TARGET_KEY] = ""
+                candidate_env[TARGET_KEY] = persisted_val
                 schema.build_non_sensitive_snapshot(candidate_env, strict=True)
                 database_active = runtime.database_enabled()
-                written = runtime.write_persisted_values({TARGET_KEY: ""})
+                written = runtime.write_persisted_values({TARGET_KEY: persisted_val})
                 environment_expected = dict(os.environ)
                 config_package.reload_all()
                 environment_expected = dict(os.environ)
                 if database_active and batch is not None:
-                    persisted_db_revision = runtime.persistence_revision(batch)
+                    persisted_db_revision = int(runtime.persistence_revision(batch))
                     publication["db_revision"] = persisted_db_revision
+        except _ConflictAbort as abort:
+            if old_exists:
+                path.write_bytes(old_bytes or b"")
+            elif path.exists():
+                path.unlink()
+            env_loader.restore_environment(old_environment, environment_expected)
+            config_package.restore_reload_state(old_configuration)
+            return abort.payload
         except BaseException:
             if old_exists:
                 path.write_bytes(old_bytes or b"")
