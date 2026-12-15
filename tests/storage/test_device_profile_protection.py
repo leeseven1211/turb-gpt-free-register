@@ -20,7 +20,8 @@ class InitializedProfileReadTests(PostgresTestCase):
     def test_missing_initialized_table_is_not_a_cold_read(self):
         email = "schema-failure@example.test"
         account_id = records.create_account({"email": email})
-        store.init()
+        self.assertFalse(store.touch_last_used(account_id, email))
+        self.assertTrue(facts.has_profile_table())
         facts.hide_initialized_profile_table()
         with self.assertRaises(Exception) as failure:
             store.load_profile(account_id, email)
