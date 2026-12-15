@@ -132,13 +132,31 @@ def try_reuse_session(account: dict, email: str, *, proxy: str | None, checkpoin
                     proxy_selected = True
                 _check(checkpoint)
                 identity = None
+                preserve_identity = False
                 if private_cache:
                     identity = {"device_id": source["device_id"], "browser_profile": source["browser_profile"]}
-                elif source["device_id"]:
-                    # 只保留已保存的设备 ID；画像使用当前配置生成，不冒充旧画像。
-                    identity = {"device_id": source["device_id"], "browser_profile": pick_browser_profile()}
-                session = BrowserSession(proxy=selected_proxy or "", detect_exit_geo=False,
-                    **({"identity": identity} if identity is not None else {}))
+                else:
+                    try:
+                        from core.accounts.device_profile_service import resolve_account_device_identity
+
+                        identity = resolve_account_device_identity(
+                            account_id, email, target_kernel="protocol", allow_backfill=False,
+                        )
+                    except _CONTROL_ERRORS:
+                        raise
+                    except Exception:
+                        identity = None
+                    if identity is not None:
+                        preserve_identity = True
+                    elif source["device_id"]:
+                        # 只保留已保存的设备 ID；画像使用当前配置生成，不冒充旧画像。
+                        identity = {"device_id": source["device_id"], "browser_profile": pick_browser_profile()}
+                session = BrowserSession(
+                    proxy=selected_proxy or "",
+                    detect_exit_geo=False,
+                    **({"identity": identity} if identity is not None else {}),
+                    **({"preserve_identity": True} if preserve_identity else {}),
+                )
                 if callable(route_recover):
                     from core.accounts.password_setup.route_recovery import AccountActionSession
 

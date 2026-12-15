@@ -231,6 +231,7 @@ def test_protocol_email_change_registers_route_as_owner_process():
     observed = []
     context = SimpleNamespace(
         account_id=7, run_id=29, task_id=30, email="old@example.test",
+        execution_fence={"run_id": 29, "execution_id": "fixture", "lease_token": "test"},
         run={"data": {"email_source": "outlook"}, "trigger": "offline"},
         config_snapshot={"email_change_enabled": True},
         report=Mock(), checkpoint=Mock(), lease=Mock(return_value=nullcontext()),

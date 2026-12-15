@@ -254,6 +254,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         context = self.finish(task, status="failed", message="历史套餐任务失败", error="全部国家查询失败：VN、JP")
         current = {
             "PLAN_CHECK_AUTO_REFRESH_AT_ENABLED": True, "ACCOUNT_AT_REFRESH_DRIVER": "protocol",
+            "ACCOUNT_AUTH_PROFILE_MODE": "account_stable",
             "OPENAI_PROTOCOL_VERSION": "v3", "ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS": 60,
             "PLAN_CHECK_COUNTRIES": ["US"], "PLAN_CHECK_PAYMENT_METHODS_ENABLED": True,
             "PLAN_CHECK_TIMEOUT": 30, "PLAN_CHECK_MAX_ATTEMPTS": 4, "PLAN_CHECK_COUNTRY_WAIT_TIMEOUT": 120,
@@ -268,6 +269,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         for key, value in frozen.items():
             self.assertEqual(value, snapshot[key])
         self.assertTrue(snapshot["auto_refresh_at_enabled"])
+        self.assertEqual("current", snapshot["auth_profile_mode"])
         self.assertEqual("protocol", snapshot["refresh_driver"])
         self.assertEqual("v3", snapshot["refresh_protocol_version"])
         self.assertEqual("queued", accounts.get_account(self.account_id)["plan_check_status"])

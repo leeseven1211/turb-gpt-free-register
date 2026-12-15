@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from core.teams.errors import TeamError
 from core.auth.state_machine import CancellationRequested
@@ -214,13 +217,26 @@ class TeamAuthenticator:
         route = None
         session = None
         attempts = []
+        device_identity = None
+        try:
+            from core.accounts.device_profile_service import resolve_account_device_identity
+
+            device_identity = resolve_account_device_identity(
+                int(account_id), email, target_kernel="protocol", allow_backfill=False,
+            )
+        except Exception as exc:
+            logger.warning("[Team认证] 读取账号设备档案失败，沿用默认会话（type=%s）", type(exc).__name__)
+            device_identity = None
         try:
             try:
                 route_factory = self._route_factory or acquire_account_proxy
                 for route_attempt in range(2):
                     route = route_factory(account_id=int(account_id), email=email, purpose="plan-check-team",
                                           rotation_index=route_attempt)
-                    session = BrowserSession(proxy=route.proxy_url, detect_exit_geo=False)
+                    session_kwargs = {"proxy": route.proxy_url, "detect_exit_geo": False}
+                    if device_identity is not None:
+                        session_kwargs.update(identity=device_identity, preserve_identity=True)
+                    session = BrowserSession(**session_kwargs)
                     try:
                         info = self._reuse(session, account, saved, context, attempts=attempts)
                     except TeamRemoteError as error:
@@ -246,7 +262,10 @@ class TeamAuthenticator:
                         )
                     _close(session)
                     session = None
-                    session, info = self._login(account, saved, route.proxy_url, attempts=attempts)
+                    login_kwargs = {"attempts": attempts}
+                    if device_identity is not None:
+                        login_kwargs["identity"] = device_identity
+                    session, info = self._login(account, saved, route.proxy_url, **login_kwargs)
                 verify_identity(account, info)
             except (CancellationRequested, OperationCancelled, OperationLeaseLost):
                 raise
@@ -427,7 +446,7 @@ class TeamAuthenticator:
                 raise error
         return None
 
-    def _login(self, account, saved, proxy, *, attempts=None):
+    def _login(self, account, saved, proxy, *, attempts=None, identity=None):
         from core.accounts.credentials import get_account_login_credentials
         from core.accounts.liveness.protocol import v3
         from core.auth.email_guard import email_auth_session
@@ -450,8 +469,11 @@ class TeamAuthenticator:
                     ).strip()
                     secret = str(account.get("totp_secret") or extra.get("totp_pending_secret") or "").strip()
                 stage = "preflight"
+                preflight_kwargs = {"max_attempts": 1}
+                if identity is not None:
+                    preflight_kwargs["identity"] = identity
                 session, authorize = v3._network_preflight_with_retry(
-                    account["email"], proxy, max_attempts=1,
+                    account["email"], proxy, **preflight_kwargs,
                 )
                 stage = "authenticate"
                 # 目标 Team 可能尚未加入：登录沿已有个人/可访问工作区，绝不

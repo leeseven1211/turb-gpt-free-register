@@ -24,6 +24,8 @@ def saved_profile(impersonate="chrome146"):
         "browser_profile": {
             "impersonate": impersonate,
             "device_os": "Windows",
+            "screen_width": 1920, "screen_height": 1080, "device_pixel_ratio": 1,
+            "hardware_concurrency": 1, "device_memory": 1, "js_heap_size_limit": 1,
             "user_agent": "Fixture Registration Browser",
             "navigator_language": "en-US",
             "accept_language": "en-US,en;q=0.9",
@@ -105,6 +107,8 @@ def test_supported_profile_keeps_device_and_current_route_without_network():
     {"browser_profile": {"impersonate": "chrome146"}},
     {"device_id": "fixture-registration-device"},
     {"device_id": "fixture-registration-device", "browser_profile": []},
+    {"device_id": "fixture", "browser_profile": {"screen_width": 1},
+     "secondary_profiles": {"rust": saved_profile()}},
 ])
 def test_missing_device_fields_do_not_create_session(saved):
     with patch.object(device_profiles, "load_profile", return_value=saved), \
@@ -115,13 +119,16 @@ def test_missing_device_fields_do_not_create_session(saved):
     create.assert_not_called()
 
 
-def test_profile_read_failure_uses_default_query_profile():
+def test_profile_read_failure_uses_default_query_profile(caplog):
     with patch.object(device_profiles, "load_profile", side_effect=RuntimeError("测试读取失败")), \
          patch.object(protocol_session, "BrowserSession") as create:
         assert service._plan_check_session(
             SimpleNamespace(proxy_url="http://route.invalid:8080"), 42, "fixture@example.test",
         ) is None
     create.assert_not_called()
+    assert "账号档案不可用" in caplog.text
+    assert "测试读取失败" not in caplog.text
+    assert "fixture@example.test" not in caplog.text
 
 
 def test_disabled_profile_reuse_does_not_read_or_create_session(monkeypatch):

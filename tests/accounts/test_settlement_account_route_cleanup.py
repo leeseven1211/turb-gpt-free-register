@@ -58,43 +58,22 @@ def test_exact_route_cleanup_does_not_accept_swallowed_persistent_release_failur
     helper = getattr(operation_results, "AccountRouteCleanup", None)
     assert helper is not None, "native account routes need an owned exact cleanup handle"
     cleanup = helper(route, run_id=43)
-    class Cursor:
-        def __init__(self):
-            self.reads = iter([
-                {"lease_id": "original-proxy-lease", "state": "leased"},
-                {"lease_id": "original-proxy-lease", "state": "released"},
-            ])
-            self.rowcount = 1
-            self.sql = []
-        def execute(self, sql, params=()):
-            self.sql.append((sql, params))
-        def fetchone(self):
-            return next(self.reads, None)
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            return False
-    cursor = Cursor()
-    released_cursor = Cursor()
-    released_cursor.reads = iter([{"lease_id": "original-proxy-lease", "state": "released"}])
-    class Conn:
-        def __init__(self, bound):
-            self.bound = bound
-        def cursor(self):
-            return self.bound
-        def commit(self):
-            return None
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            return False
-    with patch("core.storage.postgres.connect", side_effect=[
-        Conn(cursor), OSError("original release still unconfirmed"), Conn(released_cursor),
-    ]):
+    from core.storage.proxy import account_route_settlement as ledger
+
+    with (
+        patch.object(ledger, "read_original", side_effect=[
+            {"lease_id": lease.lease_id, "state": "leased"},
+            {"lease_id": lease.lease_id, "state": "released"},
+        ]) as read,
+        patch.object(ledger, "retry_original_release", side_effect=OSError("释放未确认")) as retry,
+    ):
         with pytest.raises(task_gateway.OperationSettlementPending):
             cleanup.release()
         assert cleanup.release_confirmed is False
         assert cleanup.release() is True
+    assert [call.args[0] for call in read.call_args_list] == [lease.lease_id, lease.lease_id]
+    retry.assert_called_once()
+    assert retry.call_args.args[0] == lease.lease_id
     assert calls == ["provider-returned"]
 
 
@@ -202,6 +181,8 @@ def test_midcountry_cleanup_stops_next_country_and_carries_observed_unpersisted_
     )
     with (
         patch.object(plans, "configured_workers", return_value=3),
+        patch.object(plans.db, "get_account", return_value={"id": 41, "email": ctx.email}),
+        patch("core.storage.accounts.device_profiles.load_profile", return_value=None),
         patch.object(plan_countries, "initialize_country_checks", return_value=([], progress)),
         patch.object(plan_countries, "update_country_progress", side_effect=update),
         patch("core.proxy.account_routes.acquire_account_proxy", return_value=route) as acquire,

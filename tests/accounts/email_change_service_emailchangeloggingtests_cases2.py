@@ -24,6 +24,7 @@ class EmailChangeLoggingTestsCases2:
                 context = Mock(
                     account_id=7,
                     run_id=31,
+                    execution_fence={"run_id": 31, "execution_id": "fixture", "lease_token": "test"},
                     task_id=32,
                     email="old@example.test",
                     run={"data": {"email_source": "outlook", "remail_acquisition_id": "change:32"}, "trigger": "test"},

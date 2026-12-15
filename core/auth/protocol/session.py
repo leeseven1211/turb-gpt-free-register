@@ -22,6 +22,10 @@ from config import (
     validate_browser_profile,
 )
 from config.browser import resolve_chrome_identity
+from core.auth.protocol._session_identity import (
+    apply_common_headers_to_transport,
+    derive_chrome_identity_from_identity,
+)
 
 
 logger = logging.getLogger('core.session')
@@ -149,19 +153,13 @@ class BrowserSession:
         # TLS、HTTP 头与 Sentinel 环境必须共用一次解析出的 Chrome 版本。
         # 复用别的驱动留下的设备画像时，TLS 档位也要跟着走（如 rust 的 chrome146/149）。
         configured_chrome = resolve_chrome_identity(IMPERSONATE)
-        identity_chrome = (
-            identity.get("chrome_identity") if isinstance(identity, dict)
-            else getattr(identity, "chrome_identity", None)
+        identity_profile = (
+            identity.get("browser_profile") if isinstance(identity, dict)
+            else getattr(identity, "browser_profile", None)
         )
-        if isinstance(identity_chrome, dict) and identity_chrome:
-            merged_chrome = dict(configured_chrome)
-            merged_chrome.update({
-                str(key): str(value) for key, value in identity_chrome.items()
-                if str(value or "").strip()
-            })
-            self.chrome_identity = merged_chrome
-        else:
-            self.chrome_identity = configured_chrome
+        self.chrome_identity = derive_chrome_identity_from_identity(
+            identity, identity_profile, configured_chrome=configured_chrome,
+        )
         self.session = (transport_factory or Session)(impersonate=self.chrome_identity["impersonate"])
 
         # 设置代理
@@ -182,10 +180,6 @@ class BrowserSession:
         # 这样 Accept-Language / navigator.language / timezone 可自动跟随出口地区。
         self.exit_geo = self._detect_exit_geo() if detect_exit_geo else {}
         self._enforce_proxy_quality()
-        identity_profile = (
-            identity.get("browser_profile") if isinstance(identity, dict)
-            else getattr(identity, "browser_profile", None)
-        )
         if identity is not None:
             if not identity_device_id or not isinstance(identity_profile, dict):
                 raise ValueError("Protocol identity 缺少稳定 device_id/browser_profile")
@@ -223,6 +217,7 @@ class BrowserSession:
         issues = [] if preserve_identity else validate_browser_profile(self.browser_profile)
         if issues:
             logger.warning("[指纹] 浏览器画像存在不一致: %s", "; ".join(issues))
+        self.sync_default_headers()
 
         # 让 HTTP Cookie、OAuth 参数 ext-oai-did、Sentinel 里的 id 三者一致。
         # 浏览器里 oai-did 通常会作为一方 Cookie 存在；协议层主动补齐可减少同一会话内
@@ -378,6 +373,10 @@ class BrowserSession:
                     if field in profile:
                         headers[header] = str(profile[field])
         return headers
+
+    def sync_default_headers(self) -> None:
+        """将当前浏览器画像的通用请求头同步到传输默认头，避免裸请求露出内置 macOS 默认头。"""
+        apply_common_headers_to_transport(self.session, self._get_common_headers())
 
     def navigator_language(self) -> str:
         """当前会话画像里的 navigator.language。"""
@@ -684,6 +683,7 @@ class BrowserSession:
             for domain in ("chatgpt.com", "auth.openai.com", "sentinel.openai.com"):
                 new_session.cookies.set("oai-did", self.device_id, domain=domain, path="/")
         self.session = new_session
+        self.sync_default_headers()
         for domain in ("chatgpt.com", "auth.openai.com", "sentinel.openai.com"):
             self.session.cookies.set("oai-did", self.device_id, domain=domain, path="/")
         self.blocked_until = 0.0

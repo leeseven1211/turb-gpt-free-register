@@ -89,10 +89,15 @@
       "save_session",
       "sync_metadata"
     ],
+    "core.storage.accounts.device_profile_backfill": [
+      "backfill_existing_profile"
+    ],
     "core.storage.accounts.device_profiles": [
       "load_profile",
       "remember_session",
-      "save_profile"
+      "save_profile",
+      "save_secondary_profile",
+      "touch_last_used"
     ],
     "core.storage.accounts.device_snapshots": [
       "DeviceSnapshotConflict",

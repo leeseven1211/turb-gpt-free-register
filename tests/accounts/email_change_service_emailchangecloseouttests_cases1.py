@@ -53,6 +53,7 @@ class EmailChangeCloseoutTestsCases1:
         class _Context:
             account_id = 7
             run_id = 29
+            execution_fence = {"run_id": 29, "execution_id": "fixture", "lease_token": "test"}
             task_id = 30
             email = "old@example.test"
             run = {"data": {"email_source": "email_butler", "remail_acquisition_id": "change:30"}, "trigger": "test"}

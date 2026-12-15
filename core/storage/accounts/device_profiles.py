@@ -1,23 +1,15 @@
-# -*- coding: utf-8 -*-
-"""Account-bound device fingerprint store, independent from login sessions.
-
-登录会话（Cookie）只该短期有效，但“这台设备上次长什么样”必须长期可查：
-改密、二号验证等动作都要沿用同一套指纹，否则会被判定为新设备。
-本模块只保存设备层（device_id / browser_profile / impersonate），不保存 Cookie，
-也不设过期时间；加密方式与 `protocol_sessions` 一致。
-"""
+"""账号长期档案的原子写入与只读查询，短期会话独立保存。"""
 from __future__ import annotations
 
-import json
 import threading
 from datetime import datetime, timezone
 
-from psycopg.rows import dict_row
-from sqlalchemy import delete, func, select
+from psycopg.errors import UndefinedTable
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from core.storage import postgres as postgres_store, records as record_store
-from core.storage.runtime_config import decrypt_private_text, encrypt_private_text
+from core.storage.accounts import device_profile_codec as codec
 from core.storage.accounts.entities import AccountDeviceProfile
 from core.storage.orm.record_entities import AccountIdentity
 from core.storage.orm.session import orm_session
@@ -25,13 +17,6 @@ from core.storage.orm.session import orm_session
 _TABLE = "account_device_profiles"
 _READY_KEY = ""
 _LOCK = threading.RLock()
-
-# 只接受设备层字段，避免把路由凭据、页面地址或调试信息落库。
-_DEVICE_FIELDS = (
-    "device_id",
-    "browser_profile",
-    "impersonate",
-)
 
 
 def _now(value=None):
@@ -60,17 +45,64 @@ def init() -> None:
         _READY_KEY = key
 
 
-def _device_payload(source: dict) -> dict:
-    payload = {}
-    if source.get("device_id"):
-        payload["device_id"] = str(source["device_id"])
-    profile = source.get("browser_profile")
-    if isinstance(profile, dict) and profile:
-        payload["browser_profile"] = json.loads(json.dumps(profile, ensure_ascii=False))
-    impersonate = source.get("impersonate") or (profile or {}).get("impersonate")
-    if impersonate:
-        payload["impersonate"] = str(impersonate)
-    return payload
+def _lock_account(session, account_id, email):
+    account = select(AccountIdentity.id).where(
+        AccountIdentity.id == account_id, func.lower(func.trim(AccountIdentity.email)) == email,
+    ).with_for_update()
+    return session.scalar(account) is not None
+
+
+def _locked_profile(session, account_id):
+    return session.scalar(select(AccountDeviceProfile).where(
+        AccountDeviceProfile.account_id == account_id,
+    ).execution_options(populate_existing=True).with_for_update())
+
+
+def _insert(session, account_id, email, payload, origin, now):
+    envelope = {
+        "version": 1, "account_id": account_id, "email": email, "updated_at": now.isoformat(),
+        "payload": {**payload, "profile_tier": codec.tier(origin)},
+    }
+    statement = insert(AccountDeviceProfile).values(
+        account_id=account_id, normalized_email=email, source=origin,
+        encrypted_payload=codec.encode(envelope), last_used_at=now, updated_at=now,
+    ).on_conflict_do_nothing(index_elements=[AccountDeviceProfile.account_id])
+    return session.scalar(statement.returning(AccountDeviceProfile.account_id)) is not None
+
+
+def _replace(session, row, envelope, now, *, used=False):
+    envelope["updated_at"] = now.isoformat()
+    values = dict(normalized_email=envelope["email"], encrypted_payload=codec.encode(envelope), updated_at=now)
+    if used:
+        values["last_used_at"] = max(now, row.last_used_at)
+    session.execute(update(AccountDeviceProfile).where(
+        AccountDeviceProfile.account_id == row.account_id,
+    ).values(**values).execution_options(synchronize_session=False))
+
+
+def _touch(session, row, now):
+    if now > row.last_used_at:
+        session.execute(update(AccountDeviceProfile).where(
+            AccountDeviceProfile.account_id == row.account_id,
+        ).values(last_used_at=now).execution_options(synchronize_session=False))
+    return True
+
+
+def _save_locked(session, account_id, email, payload, origin, now, *, existing, used=False):
+    if existing is None:
+        return _insert(session, account_id, email, payload, origin, now)
+    envelope = codec.decode(existing, account_id, email)
+    current = envelope["payload"]
+    if existing.source != origin or current["device_id"] != payload["device_id"]:
+        return False
+    if codec.complete(current):
+        if not codec.complete(payload) or codec.device_fields(current) != payload:
+            return False
+        return _touch(session, existing, now) if used else True
+    if not origin or not codec.fill_missing(current, payload):
+        return False
+    _replace(session, existing, envelope, now, used=used)
+    return True
 
 
 def save_profile(
@@ -82,61 +114,125 @@ def save_profile(
     now=None,
     overwrite: bool = True,
 ) -> bool:
-    """保存最近设备；overwrite=False 只填缺，不覆盖已有身份。"""
-    normalized = str(email or "").strip().lower()
-    payload = _device_payload(source if isinstance(source, dict) else {})
-    if not normalized or not payload.get("device_id"):
+    """首次保存或同源补全；overwrite=False 只允许首次插入。"""
+    email = str(email or "").strip().lower()
+    origin = str(origin or "").strip()
+    payload = codec.device_fields(source)
+    if not email or not payload or len(origin) > 64:
         return False
     init()
-    current = _now(now)
-    encrypted = encrypt_private_text(json.dumps({
-        "version": 1, "account_id": int(account_id), "email": normalized,
-        "updated_at": current.isoformat(), "payload": payload,
-    }, ensure_ascii=False))
-    with postgres_store.connect() as conn, orm_session(conn) as session:
-        # 与账号邮箱绑定，防止账号换绑后复用别人的设备画像。
-        account = select(AccountIdentity.id).where(AccountIdentity.id == int(account_id),
-            func.lower(func.trim(AccountIdentity.email)) == normalized).with_for_update()
-        if session.scalar(account) is None:
-            return False
-        statement = insert(AccountDeviceProfile).values(account_id=int(account_id), normalized_email=normalized,
-            encrypted_payload=encrypted, source=str(origin or '')[:64], last_used_at=current, updated_at=func.now())
-        if overwrite:
-            statement = statement.on_conflict_do_update(index_elements=[AccountDeviceProfile.account_id], set_={
-                name: getattr(statement.excluded, name) for name in
-                ('normalized_email', 'encrypted_payload', 'source', 'last_used_at', 'updated_at')})
-        else:
-            statement = statement.on_conflict_do_nothing(index_elements=[AccountDeviceProfile.account_id])
-        return session.scalar(statement.returning(AccountDeviceProfile.account_id)) is not None
+    current, account_id = _now(now), int(account_id)
+    try:
+        with postgres_store.connect() as conn, orm_session(conn) as session:
+            if not _lock_account(session, account_id, email):
+                return False
+            # 首写只需账号锁和条件插入，冲突后才读取并锁定已有行。
+            if _insert(session, account_id, email, payload, origin, current):
+                return True
+            row = _locked_profile(session, account_id)
+            if row is None:
+                return False
+            if not overwrite:
+                codec.decode(row, account_id, email)
+                return False
+            return _save_locked(session, account_id, email, payload, origin, current, existing=row, used=True)
+    except codec.DeviceProfileError as exc:
+        codec.report(exc)
+        return False
 
 
 def load_profile(account_id: int, email: str) -> dict | None:
-    """读取账号的设备层信息；不存在、解密失败或邮箱已变更都返回 None。"""
-    init()
-    normalized = str(email or "").strip().lower()
-    if not normalized:
+    """只读，不初始化。缺表只处理本次查询明确引用的冷启动关系。"""
+    email = str(email or "").strip().lower()
+    if not email:
         return None
+    account_id = int(account_id)
     model = AccountDeviceProfile
-    statement = select(model.encrypted_payload, model.source).join(AccountIdentity, AccountIdentity.id == model.account_id).where(
-        model.account_id == int(account_id), model.normalized_email == normalized,
-        func.lower(func.trim(AccountIdentity.email)) == normalized)
-    with postgres_store.connect(row_factory=dict_row) as conn, orm_session(conn) as session:
-        row = session.execute(statement).mappings().first()
-    if not row:
-        return None
+    statement = select(model).join(AccountIdentity, AccountIdentity.id == model.account_id).where(
+        model.account_id == account_id, func.lower(func.trim(AccountIdentity.email)) == email,
+    )
     try:
-        value = json.loads(decrypt_private_text(row["encrypted_payload"]))
-        if (value.get("version") != 1 or value.get("account_id") != int(account_id)
-                or value.get("email") != normalized
-                or not isinstance(value.get("payload"), dict)):
+        with postgres_store.connect() as conn, orm_session(conn) as session:
+            row = session.scalar(statement)
+            if row is None:
+                return None
+            return codec.project(codec.decode(row, account_id, email), row.source)
+    except UndefinedTable as exc:
+        # 此处只读事务及连接上下文均已退出；不得在失败的事务里探测或建表。
+        schema = postgres_store.schema_name()
+        if _READY_KEY == (postgres_store.database_url(), schema):
+            raise
+        detail = exc.diag.message_primary or ""
+        if any(f'"{schema}.{name}"' in detail for name in (_TABLE, AccountIdentity.__tablename__)):
             return None
-        payload = dict(value["payload"])
-        if row.get("source"):
-            payload["source"] = str(row["source"])
-        return payload
-    except Exception:
-        # 解密异常不得把原始密文或堆栈泄漏到上层诊断。
+        raise
+    except codec.DeviceProfileError as exc:
+        codec.report(exc)
         return None
+
+
+def touch_last_used(account_id: int, email: str) -> bool:
+    """只对绑定有效的完整档案推进使用时间。"""
+    email, account_id = str(email or "").strip().lower(), int(account_id)
+    if not email:
+        return False
+    init()
+    try:
+        with postgres_store.connect() as conn, orm_session(conn) as session:
+            if not _lock_account(session, account_id, email):
+                return False
+            row = _locked_profile(session, account_id)
+            if row is None or not codec.complete(codec.decode(row, account_id, email)["payload"]):
+                return False
+            return _touch(session, row, _now())
+    except codec.DeviceProfileError as exc:
+        codec.report(exc)
+        return False
+
+
+def save_secondary_profile(account_id: int, email: str, kernel: str, source: dict) -> bool:
+    """保存独立副档案，不替换主身份或改变其使用时间。"""
+    email, account_id = str(email or "").strip().lower(), int(account_id)
+    fields = codec.device_fields(source)
+    if not email or kernel != "rust" or not codec.complete(fields):
+        return False
+    init()
+    try:
+        with postgres_store.connect() as conn, orm_session(conn) as session:
+            if not _lock_account(session, account_id, email):
+                return False
+            row = _locked_profile(session, account_id)
+            if row is None:
+                return False
+            envelope = codec.decode(row, account_id, email)
+            payload = envelope["payload"]
+            if not codec.complete(payload):
+                return False
+            slots = payload.setdefault("secondary_profiles", {})
+            if kernel in slots:
+                slot = slots[kernel]
+                return isinstance(slot, dict) and codec.complete(slot) and codec.device_fields(slot) == fields
+            now = _now()
+            slots[kernel] = {**fields, "updated_at": now.isoformat()}
+            _replace(session, row, envelope, now)
+            return True
+    except codec.DeviceProfileError as exc:
+        codec.report(exc)
+        return False
+
+
+def rebind_email_in_transaction(account_id: int, *, old_email: str, new_email: str, conn) -> None:
+    """调用方已持有账号锁，遇到不可读或不匹配的档案必须中止整笔换绑。"""
+    before, after = old_email.strip().lower(), new_email.strip().lower()
+    if not before or not after or before == after:
+        raise codec.DeviceProfileError("device_profile_binding_conflict")
+    with orm_session(conn) as session:
+        row = _locked_profile(session, account_id)
+        if row is None:
+            return
+        envelope = codec.decode(row, account_id, before)
+        envelope["email"] = after
+        _replace(session, row, envelope, _now())
 
 
 def remember_session(account_id: int, email: str, session_payload: dict, *, origin: str = "") -> bool:

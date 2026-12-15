@@ -118,42 +118,22 @@ def _query_account_plan(
 
 
 def _plan_check_session(owner, route, account_id: int, email: str):
-    """Reuse the account registration device for the plan request.
-
-    OpenAI's accounts/check can return different promotion payloads depending on
-    the request device. Accounts registered by the Rust/Windows driver probe with
-    the same stored device profile; accounts without one keep the legacy path.
-    """
+    """仅只读复用完整长期设备档案，缺失或不可用时沿用默认查询路径。"""
     if owner.os.getenv("TURB_PLAN_REUSE_REGISTRATION_PROFILE", "1") != "1":
         return None
     try:
-        from core.storage.accounts import device_profiles
+        from core.accounts.device_profile_service import resolve_account_device_identity
         from core.auth.protocol.session import BrowserSession
 
-        saved = device_profiles.load_profile(int(account_id), str(email or "")) or {}
-        browser_profile = saved.get("browser_profile") or {}
-        device_id = str(saved.get("device_id") or "").strip()
-        if not device_id or not isinstance(browser_profile, dict) or not browser_profile:
+        identity = resolve_account_device_identity(
+            int(account_id),
+            str(email or ""),
+            target_kernel="protocol",
+            allow_backfill=False,
+            touch=False,
+        )
+        if identity is None:
             return None
-        from config.browser import (
-            build_browser_environment, resolve_chrome_identity, resolve_impersonate,
-        )
-
-        saved_impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
-        # The Rust pool can contain Chrome versions not shipped by the installed
-        # curl_cffi (for example chrome140/chrome149). Keep the Windows device
-        # facts but align the claimed UA/client hints/TLS with a supported build.
-        resolved_impersonate = resolve_impersonate(saved_impersonate or "chrome146")
-        chrome_identity = resolve_chrome_identity(resolved_impersonate)
-        built_profile = build_browser_environment(
-            {}, base_profile=dict(browser_profile), chrome_identity=chrome_identity,
-        )
-        built_profile["impersonate"] = resolved_impersonate
-        identity = {
-            "device_id": device_id,
-            "browser_profile": built_profile,
-            "chrome_identity": chrome_identity,
-        }
         return BrowserSession(
             proxy=route.proxy_url,
             detect_exit_geo=False,
@@ -161,5 +141,42 @@ def _plan_check_session(owner, route, account_id: int, email: str):
             preserve_identity=True,
         )
     except Exception:
-        owner.logger.warning("[Plan] 读取账号注册画像失败，回退到默认查询画像", exc_info=True)
+        owner.logger.warning("[Plan] 账号档案不可用，沿用默认查询路径")
         return None
+
+
+def query_plan_with_account_session(
+    owner,
+    *,
+    route,
+    account_id: int,
+    email: str,
+    **query_kwargs,
+) -> dict:
+    """单国查套餐与 401 刷新补查共用的账号设备会话包装，并在结束后安全关闭。"""
+    plan_session = None
+    session_factory = getattr(owner, "_plan_check_session", None)
+    if route is not None and callable(session_factory):
+        try:
+            plan_session = session_factory(route, account_id, email)
+        except Exception:
+            plan_session = None
+    if plan_session is not None:
+        query_kwargs["session"] = plan_session
+    try:
+        return owner._query_account_plan(
+            account_id=account_id,
+            email=email,
+            **query_kwargs,
+        )
+    finally:
+        if plan_session is not None:
+            close_fn = (
+                getattr(plan_session, "close", None)
+                or getattr(getattr(plan_session, "session", None), "close", None)
+            )
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass

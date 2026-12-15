@@ -17,6 +17,7 @@ class EmailChangeReportingTests(unittest.TestCase):
         real_begin = service.begin_change_with_optional_reauth
         context = SimpleNamespace(
             account_id=7, run_id=29, task_id=30, email="old@example.test",
+            execution_fence={"run_id": 29, "execution_id": "fixture", "lease_token": "test"},
             run={"data": {"email_source": "outlook", "remail_acquisition_id": "change:30"}, "trigger": "test"},
             config_snapshot={"email_change_enabled": True},
             report=Mock(side_effect=lambda **event: events.append(event)),
@@ -28,8 +29,7 @@ class EmailChangeReportingTests(unittest.TestCase):
         route = SimpleNamespace(proxy_url="", provider="synthetic", public_dict=lambda: {}, release=Mock())
         begin = service.BeginChangeResult(session, "fixture-at", 123.0, False)
         with ExitStack() as stack:
-            # Local inventory acquisitions carry the persisted submission identity;
-            # this reporting fixture represents a fresh, non-derived mailbox.
+            # 使用带领取标识的非派生邮箱。
             stack.enter_context(patch("core.email.derivation.store.find_allocation", return_value=None))
             database = Mock()
             database.get_account.return_value = {
@@ -112,6 +112,7 @@ class EmailChangeReportingTests(unittest.TestCase):
                     scenario.protocol.verify.assert_called_once()
                     scenario.db.finish_account_email_change.assert_called_once_with(
                         7, ok=False, new_email="new@example.test", source="outlook", error="fixture-rejection",
+                        **scenario.db.claim_account_email_change.call_args.kwargs,
                     )
                     self.assertEqual("email_otp_rejected", result.summary["error_code"])
                     self.assertEqual(400, result.diagnostic["primary"]["evidence"]["http_status"])
@@ -136,6 +137,7 @@ class EmailChangeReportingTests(unittest.TestCase):
                 if isinstance(exception, OperationLeaseLost):
                     with self.assertRaises(OperationLeaseLost):
                         service._handle_email_change(scenario.context)
+                    scenario.db.finish_account_email_change.assert_not_called()
                 else:
                     self.assertEqual("request_unknown", service._handle_email_change(scenario.context).status)
                     self.assertTrue(any(event.get("detail", {}).get("cancelled") for event in scenario.events))
@@ -223,6 +225,37 @@ class EmailChangeReportingTests(unittest.TestCase):
             self.assertEqual("local_writeback", result.diagnostic["primary"]["location"]["operation"])
             self.assertEqual("save_failed", result.diagnostic["actions"][-1]["local_result"])
 
+    def test_write_or_read_exception_preserves_remote_confirmation_and_email(self):
+        for stage in ("writeback", "readback", "closeout"):
+            with self.subTest(stage=stage), self.scenario() as scenario:
+                failure = RuntimeError("fixture-unavailable")
+                if stage == "writeback":
+                    scenario.db.finish_account_email_change.side_effect = [failure, True]
+                elif stage == "readback":
+                    scenario.readback.side_effect = failure
+                else:
+                    scenario.closeout.side_effect = failure
+                result = service._handle_email_change(scenario.context)
+                self.assertEqual(result.status, "request_unknown")
+                self.assertIn(("submit_email", "success"), self.states(scenario))
+                self.assertNotIn(("complete", "success"), self.states(scenario))
+                scenario.protocol.verify.assert_called_once()
+                scenario.release.assert_not_called()
+                self.assertEqual(scenario.db.finish_account_email_change.call_count, 2)
+                self.assertFalse(scenario.db.finish_account_email_change.call_args.kwargs["ok"])
+                if stage != "closeout":
+                    scenario.closeout.assert_not_called()
+
+    def test_failed_diagnostic_write_cannot_claim_a_durable_receipt(self):
+        with self.scenario() as scenario:
+            scenario.db.finish_account_email_change.side_effect = RuntimeError("fixture-unavailable")
+            with self.assertRaisesRegex(RuntimeError, "fixture-unavailable"):
+                service._handle_email_change(scenario.context)
+            scenario.protocol.verify.assert_called_once()
+            scenario.release.assert_not_called()
+            self.assertEqual(scenario.db.finish_account_email_change.call_count, 2)
+            self.assertEqual(scenario.context.remote_request_receipt.call_args.kwargs["outcome"], "response_received")
+
     def test_confirmed_change_closes_writeback_and_retains_provider_warning(self):
         for closeout in ("success", "failed"):
             with self.subTest(closeout=closeout), self.scenario() as scenario:
@@ -231,7 +264,6 @@ class EmailChangeReportingTests(unittest.TestCase):
                 self.assertEqual(("complete", "success"), self.states(scenario)[-1])
                 self.assertFalse(any(state == "failed" for _, state in self.states(scenario)))
                 self.assertEqual(closeout == "failed", any(event.get("level") == "warning" for event in scenario.events))
-
 
     def test_butler_claim_unknown_preserves_operation_before_openai_boundary(self):
         from core.email.email_butler.client import EmailButlerClaimUnknown
