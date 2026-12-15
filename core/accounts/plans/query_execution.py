@@ -118,35 +118,22 @@ def _query_account_plan(
 
 
 def _plan_check_session(owner, route, account_id: int, email: str):
-    """现有分国查询仅允许读取完整主档案，其他情况使用默认查询路径。"""
+    """仅只读复用完整长期设备档案，缺失或不可用时沿用默认查询路径。"""
     if owner.os.getenv("TURB_PLAN_REUSE_REGISTRATION_PROFILE", "1") != "1":
         return None
     try:
-        from core.accounts.device_profile_service import profile_status
-        from core.storage.accounts import device_profiles
+        from core.accounts.device_profile_service import resolve_account_device_identity
         from core.auth.protocol.session import BrowserSession
 
-        saved = device_profiles.load_profile(int(account_id), str(email or ""))
-        if profile_status(saved) != "complete":
+        identity = resolve_account_device_identity(
+            int(account_id),
+            str(email or ""),
+            target_kernel="protocol",
+            allow_backfill=False,
+            touch=False,
+        )
+        if identity is None:
             return None
-        browser_profile = saved["browser_profile"]
-        device_id = saved["device_id"].strip()
-        from config.browser import (
-            build_browser_environment, resolve_chrome_identity, resolve_impersonate,
-        )
-
-        saved_impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
-        resolved_impersonate = resolve_impersonate(saved_impersonate or "chrome146")
-        chrome_identity = resolve_chrome_identity(resolved_impersonate)
-        built_profile = build_browser_environment(
-            {}, base_profile=dict(browser_profile), chrome_identity=chrome_identity,
-        )
-        built_profile["impersonate"] = resolved_impersonate
-        identity = {
-            "device_id": device_id,
-            "browser_profile": built_profile,
-            "chrome_identity": chrome_identity,
-        }
         return BrowserSession(
             proxy=route.proxy_url,
             detect_exit_geo=False,
@@ -156,3 +143,40 @@ def _plan_check_session(owner, route, account_id: int, email: str):
     except Exception:
         owner.logger.warning("[Plan] 账号档案不可用，沿用默认查询路径")
         return None
+
+
+def query_plan_with_account_session(
+    owner,
+    *,
+    route,
+    account_id: int,
+    email: str,
+    **query_kwargs,
+) -> dict:
+    """单国查套餐与 401 刷新补查共用的账号设备会话包装，并在结束后安全关闭。"""
+    plan_session = None
+    session_factory = getattr(owner, "_plan_check_session", None)
+    if route is not None and callable(session_factory):
+        try:
+            plan_session = session_factory(route, account_id, email)
+        except Exception:
+            plan_session = None
+    if plan_session is not None:
+        query_kwargs["session"] = plan_session
+    try:
+        return owner._query_account_plan(
+            account_id=account_id,
+            email=email,
+            **query_kwargs,
+        )
+    finally:
+        if plan_session is not None:
+            close_fn = (
+                getattr(plan_session, "close", None)
+                or getattr(getattr(plan_session, "session", None), "close", None)
+            )
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass

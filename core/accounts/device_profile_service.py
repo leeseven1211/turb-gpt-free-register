@@ -176,7 +176,7 @@ def resolve_account_device_identity(
             if profile_status(backfilled) == "complete":
                 saved = backfilled
     except Exception as exc:
-        logger.warning("读取账号设备档案失败，回退默认路径（type=%s）", type(exc).__name__)
+        logger.warning("账号档案不可用，读取或解析失败，回退默认路径（type=%s）", type(exc).__name__)
         return None
 
     if profile_status(saved) != "complete":

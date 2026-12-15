@@ -125,7 +125,11 @@ def run_plan_check(
         failure_stage = "plan_check"
         reporter.stage("plan_check", "running", "请求 ChatGPT 套餐接口")
         owner._checkpoint(operation_context, "请求套餐接口前检查取消状态")
-        result = owner._query_account_plan(
+        from core.accounts.plans.query_execution import query_plan_with_account_session
+
+        result = query_plan_with_account_session(
+            owner,
+            route=account_route,
             account_id=account_id, email=email,
             access_token=access_token,
             trigger=trigger,
@@ -161,7 +165,8 @@ def run_plan_check(
                 reporter.stage("network", "success", "套餐补查线路已就绪")
                 reporter.stage("plan_check", "running", "使用新 AT 补查套餐")
                 previous_history = result.get("promotion_query_history", [])
-                result = owner._query_account_plan(
+                result = query_plan_with_account_session(
+                    owner, route=account_route,
                     account_id=account_id, email=email, access_token=refreshed, trigger=trigger, proxy=account_route.proxy_url,
                     timezone_offset_min=timezone_offset_min, config_snapshot=config_snapshot,
                     include_checkout=owner._payment_methods_enabled(config_snapshot),
