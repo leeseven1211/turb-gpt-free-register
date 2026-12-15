@@ -102,21 +102,18 @@ def resolve_protocol_identity(
     """仅为显式 v2/v3 刷新加载可选的账号稳定画像。"""
     if refresh_driver not in {"protocol_v2", "protocol_v3"}:
         return None
-    from config import account as account_config
+    if config_snapshot is None:
+        from config import account as account_config
 
-    mode = str(
-        entry._snapshot_value(
-            config_snapshot,
-            "auth_profile_mode",
-            getattr(account_config, "ACCOUNT_AUTH_PROFILE_MODE", "current"),
-        )
-        or "current"
-    ).strip().lower()
-    if mode in {"", "current"}:
+        value = account_config.ACCOUNT_AUTH_PROFILE_MODE
+    else:
+        # 旧任务即使冻结的是空字典，也应沿用当时的默认值。
+        value = config_snapshot.get("auth_profile_mode", "current")
+    mode = value.strip().lower() if isinstance(value, str) else ""
+    if mode == "current":
         return None
     if mode != "account_stable":
-        entry.logger.warning("[查活] 不支持的 Protocol 设备画像模式 %r，保持当前会话随机画像", mode)
-        return None
+        raise ValueError("认证画像模式无效")
     from core.storage.accounts.auth import ensure_account_protocol_identity
 
     identity = ensure_account_protocol_identity(account_id)

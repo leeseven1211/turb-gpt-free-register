@@ -56,6 +56,7 @@ class MaintenanceRetryCases:
             "ACCOUNT_AT_REFRESH_DRIVER": "protocol",
             "OPENAI_PROTOCOL_VERSION": "v2",
             "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED": False,
+            "ACCOUNT_AUTH_PROFILE_MODE": "current",
             "ACCOUNT_REFRESH_AT_PROXY_MODE": "direct",
         }, revision=801), allowlist=live_check_service.LIVE_CONFIG_ALLOWLIST)
         task = operation.create_runtime_task(
@@ -86,6 +87,7 @@ class MaintenanceRetryCases:
                     "ACCOUNT_AT_REFRESH_DRIVER": driver,
                     "OPENAI_PROTOCOL_VERSION": version,
                     "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED": debug,
+                    "ACCOUNT_AUTH_PROFILE_MODE": "account_stable",
                     "ACCOUNT_REFRESH_AT_PROXY_MODE": "direct",
                 }, revision=revision)),
                 patch.object(task_gateway, "notify_dispatch"),
@@ -99,6 +101,7 @@ class MaintenanceRetryCases:
             self.assertEqual(driver if driver == "browser_roxy" else version, run["data"]["refresh_driver"])
             self.assertEqual(driver, snapshot["refresh_driver"])
             self.assertIs(debug, snapshot["refresh_roxy_debug_enabled"])
+            self.assertEqual("account_stable", snapshot["auth_profile_mode"])
             self.assertEqual(version, snapshot["refresh_protocol_version"])
             self.assertEqual(revision, snapshot["config_snapshot_revision"])
             for old_run_id, data in previous_data.items():

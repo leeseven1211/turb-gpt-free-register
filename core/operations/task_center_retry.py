@@ -11,6 +11,7 @@ from core.accounts import operation_settings
 from core.accounts.completion import completion_plan
 from core.accounts.liveness import service as liveness
 from core.accounts.plans import service as plans
+from core.accounts.plans.handlers import legacy_retry_snapshot
 from core.codex import operation_service as codex
 from core.operations import run_log, task_gateway
 
@@ -200,10 +201,9 @@ def _prepare(task, kind, account, active, shared):
             if "plan_current" not in shared:
                 shared["plan_current"] = task_gateway.normalize_config_snapshot(
                     plans.get_config_snapshot(), allowlist=plans.PLAN_CONFIG_ALLOWLIST)
-            for key in ("auto_refresh_at_enabled", *plans.LIVE_CONFIG_ALLOWLIST):
-                if key not in snapshot and key in shared["plan_current"]:
-                    snapshot[key] = shared["plan_current"][key]
-            updates["config_snapshot"] = snapshot
+            updates["config_snapshot"] = legacy_retry_snapshot(
+                snapshot, shared["plan_current"], plans.LIVE_CONFIG_ALLOWLIST,
+            )
         return updates, None
     if kind == "live":
         snapshot = data.get("config_snapshot") if isinstance(data.get("config_snapshot"), dict) else None
