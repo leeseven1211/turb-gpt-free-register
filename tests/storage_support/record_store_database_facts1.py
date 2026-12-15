@@ -9,7 +9,7 @@ def generated_account_facets_follow_json_updates_facts_1(acc_id):
     require_isolated()
     with rs._connect() as conn, conn.cursor() as cur:
         cur.execute(
-            f"SELECT account_has_access_token, account_has_password, account_totp_enabled, account_deactivation_detected FROM {rs._qualified(ACCOUNTS)} WHERE id = %s",
+            f"SELECT account_has_access_token, account_has_password, account_totp_enabled FROM {rs._qualified(ACCOUNTS)} WHERE id = %s",
             (acc_id,),
         )
         observed_1 = tuple(cur.fetchone().values())

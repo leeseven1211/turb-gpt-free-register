@@ -4,7 +4,6 @@ import {accountRequestKeyHeader, createAccountOperationReceipts} from './operati
 import {openAccountOperationTasks} from './taskNavigation';
 import type {AccountTaskOpen} from './taskNavigation';
 import type {TaskId} from '../../api/taskIds';
-import {createQueuedMailPolling} from './queuedMailPolling';
 
 export interface AccountQueuedDependencies {
   refresh(context: AccountActionContext): Promise<unknown>;
@@ -19,12 +18,10 @@ export interface AccountQueuedDependencies {
   openAccountTaskLog(taskId: TaskId, runId: TaskId | null): void | Promise<unknown>;
   openTasks(options: AccountTaskOpen): void | Promise<unknown>;
   openReceiptTask?(taskId: TaskId, runId: TaskId | null): void | Promise<unknown>;
-  getRowSnapshot(id: string): {deactivation_mail_scan_status?: unknown} | undefined;
   isOwnerActive(): boolean;
-  clearScheduled(handle: unknown): void;
   updateBusyLabel?(descriptor: string, trigger: HTMLElement | null, label: string): void;
 }
-type Kind = 'plan' | 'live' | 'token' | 'mail';
+type Kind = 'plan' | 'live' | 'token';
 interface Action {kind: Kind; single: boolean; error: string}
 const actions: Readonly<Record<string, Action>> = {
   'plan-check': {kind: 'plan', single: true, error: ''},
@@ -33,13 +30,11 @@ const actions: Readonly<Record<string, Action>> = {
   checkSelectedLive: {kind: 'live', single: false, error: '查活失败: '},
   'account-refresh-token': {kind: 'token', single: true, error: '刷新AT失败: '},
   refreshSelectedToken: {kind: 'token', single: false, error: '刷新AT失败: '},
-  'deactivation-mail-check': {kind: 'mail', single: true, error: '扫描失败: '},
-  checkSelectedDeactivationMail: {kind: 'mail', single: false, error: '批量扫描失败: '},
 };
 const operationTypes: Readonly<Record<Kind, string>> = {
-  plan: 'plan_check', live: 'live_check', token: 'token_refresh', mail: 'deactivation_mail',
+  plan: 'plan_check', live: 'live_check', token: 'token_refresh',
 };
-const receiptLabels = {plan: '查套餐', live: '查活', token: '刷新 AT', mail: '封号邮件扫描'};
+const receiptLabels = {plan: '查套餐', live: '查活', token: '刷新 AT'};
 const isSupported = (name: string) => Object.prototype.hasOwnProperty.call(actions, name);
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '请求失败，请稍后重试。';
 function object(value: unknown): Record<string, unknown> {
@@ -126,10 +121,8 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
   let visible = true, disposed = false, readGeneration = 0;
   const keyFor = (name: string, ids: readonly (string | number)[]) => actions[name]?.single ? JSON.stringify([name, ...ids.map(String)]) : name;
   const active = (generation: number) => !disposed && visible && generation === readGeneration && deps.isOwnerActive();
-  const mailPolling = createQueuedMailPolling(base, deps, active, updateAfterAccepted);
   function stopReads() {
     ++readGeneration;
-    mailPolling.stopWaiting();
   }
 
   async function updateAfterAccepted(update: () => unknown, current: () => boolean = () => true): Promise<void> {
@@ -235,21 +228,6 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
         }
         void updateAfterAccepted(() => deps.refresh(context), current);
         void updateAfterAccepted(() => deps.refreshSummary(), current);
-      } else if (action.kind === 'mail') {
-        busy('扫描中…');
-        const result = await submit('mail', action.single ? `/api/accounts/${ids[0]}/check-deactivation-mail` : '/api/accounts/check-deactivation-mail-bulk', action.single ? undefined : {account_ids: ids});
-        if (!result) return;
-        const startedCount = count(result.started_count);
-        base.notify(action.single ? '封号邮件扫描已入队；不会刷新 AT' : `已入队 ${startedCount} 个，跳过 ${count(result.skipped_count)} 个；不会刷新 AT${queueReasons(result)}`);
-        if (hasAcceptedTask(result, action.single)) {
-          void updateAfterAccepted(() => openAccountOperationTasks(
-            {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
-            {single: action.single, type: operationTypes[action.kind], target: singleTarget || undefined, result},
-          ), current);
-        }
-        const startedIds = new Set(startedCount ? rows(result.started).map(item => String(item.id ?? item.account_id)) : []);
-        const acceptedIds = action.single ? ids : ids.filter(id => startedIds.has(String(id)));
-        void updateAfterAccepted(() => mailPolling.readResults(acceptedIds, context, generation), current);
       }
     } catch (cause) {base.notify(action.error + message(cause));}
     finally {if (key) pending.delete(key); restore?.();}

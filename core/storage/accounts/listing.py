@@ -9,7 +9,6 @@ from core.storage import postgres as postgres_store, records as record_store
 from core.storage.accounts.listing_facets import _list_account_facet_query
 from core.storage.accounts import listing_entities
 from core.storage.accounts.listing_scope import (
-    _ACCOUNT_MAIL_DETECTED,
     _account_page_sql,
     _account_password_page_result,
     _account_password_page_sql,
@@ -69,9 +68,6 @@ def list_accounts(
         f"'has_account_password', {_ACCOUNT_PASSWORD_PRESENT}, 'totp_enabled', {_ACCOUNT_TOTP_PRESENT}, "
         f"'registration_driver', {_account_registration_driver_sql()})"
     )
-    safe_data += (" || CASE WHEN a.data ? 'deactivation_mail_detected' THEN "
-                  f"jsonb_build_object('deactivation_mail_detected', {_ACCOUNT_MAIL_DETECTED}) "
-                  "ELSE '{}'::jsonb END")
     page_projection = f"{selected}, ({safe_data}) AS data"
     facets = {}
     if include_facets:

@@ -169,52 +169,6 @@ it('浏览器标签往返后空闲密码复制按钮保留键盘焦点',async()=
   expect(document.activeElement===copy()).toBe(true);
 });
 
-it('封号扫描产生首个未发现结果时，风险筛选立即提供该选项', async () => {
-  const {api} = readApi();
-  let scanStatus = 'running';
-  const account = () => accountRow(1, {deactivation_mail_scan_status: scanStatus, deactivation_mail_detected: false});
-  api.list = vi.fn(async (_query, page, size) => ({
-    ...listResponse([account()], page, size, 1),
-    facets: {risk: [{value: scanStatus === 'success' ? 'clear' : 'pending', count: 1}]},
-  }));
-  api.statuses = async (_query, page, size) => ({
-    ok: true, items: [{...account(), last_password_auth_status: null, plan_promotion_country: null,
-      plan_details_revision: 'v1', plan_summary: {promotions: null, countries: []}}],
-    total: 1, page, page_size: size, offset: 0, limit: size, revision: scanStatus,
-    status_fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected'],
-    queue: {workers: 1, registration_workers: 1, queue_limit: 100, min_interval: 0, jitter: 0},
-  });
-  wrapper = mount(AccountsPageShell, {attachTo: document.body, props: {
-    adapter: realAdapter(), api,
-    presentation: {...presentation, facetLabel: (group, value) => group === 'risk' ? '' : presentation.facetLabel(group, value)},
-    callbacks: {invoke: vi.fn(), openDetail: vi.fn()},
-    detailApi: {roxyProfile: vi.fn()}, detailPresentation: {renderBody: () => '', sourceLabel: () => ''},
-    syncModalScrollLock: vi.fn(), initialCapabilities: {}, c2aDependencies: c2aDependencies(),
-    emailChangeDependencies: emailChangeDependencies(),
-    actions: {isSupported: () => false, isPending: () => false, invoke: vi.fn(), setVisible: vi.fn(), dispose: vi.fn()},
-  }});
-  const vm = wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
-  vm.setVisible(true);
-  await flushPromises();
-  await wrapper.get('button[aria-label="筛选封号邮件"]').trigger('click');
-  await flushPromises();
-  const option = (value: string) => document.querySelector<HTMLInputElement>(
-    `[aria-label="筛选封号邮件"] input[value="${value}"]`,
-  );
-  expect(option('pending')).not.toBeNull();
-  expect(option('clear')).toBeNull();
-  scanStatus = 'success';
-  await vm.pollStatuses();
-  await flushPromises();
-  expect(api.list).toHaveBeenCalledTimes(2);
-  expect(option('pending')).toBeNull();
-  const clear = option('clear');
-  expect(clear?.closest('label')?.textContent).toContain('未发现');
-  clear?.click();
-  await flushPromises();
-  expect(vm.getActionContext().querySnapshot.filters.risk).toEqual(['clear']);
-});
-
 it('账号全部导入成功时向页面通知保留成功类型',async()=>{
   const {api}=readApi(),notify=vi.fn();
   api.importAccounts=vi.fn(async()=>({ok:true as const,imported_count:1,duplicate_count:0,invalid_count:0,rows:[]}));

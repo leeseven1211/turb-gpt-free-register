@@ -56,6 +56,24 @@ it('account scope is frozen, old limit removed and selected bigint IDs remain st
  expect(h.wrapper.vm.navigationState()).toEqual({tab:'bulk',view:'create'});
  expect(h.deps.onNavigation).toHaveBeenLastCalledWith({tab:'bulk',view:'create'},'push');
 });
+it('沿用旧查询时只拦截有值的失效条件，指定账号名单不受影响', async () => {
+  const h = fixture();
+  await h.wrapper.vm.activate();
+  const query = h.deps.adapter.normalize();
+  const snapshot = { ids: ['71'], query };
+  Object.assign(query.filters, { retired: ['yes'] });
+  await h.wrapper.vm.fromAccounts(false, 'plan_check', snapshot);
+  await flushPromises();
+  expect(h.wrapper.get('[data-bulk-create-hint]').text()).toContain('原筛选条件已停用');
+  expect(h.wrapper.get('[data-bulk-submit]').attributes('disabled')).toBeDefined();
+  await h.wrapper.vm.fromAccounts(true, 'plan_check', snapshot);
+  await flushPromises();
+  expect(h.wrapper.get('[data-bulk-submit]').attributes('disabled')).toBeUndefined();
+  Object.assign(query.filters, { retired: [] });
+  await h.wrapper.vm.fromAccounts(false, 'plan_check', snapshot);
+  await flushPromises();
+  expect(h.wrapper.get('[data-bulk-submit]').attributes('disabled')).toBeUndefined();
+});
 it('daily registration snapshot keeps its name and query while only opening the create page',async()=>{
  const h=fixture();
  const query=h.deps.adapter.normalize({

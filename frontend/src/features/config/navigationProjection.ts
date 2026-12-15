@@ -163,7 +163,7 @@ export function visibleFields(owner: ConfigDraftOwner, current: Destination, sea
 export function settingGroups(domain: string, fields: ConfigField[]): { title: string; fields: ConfigField[] }[] {
   if (domain === '注册与账号') return [{ title: '查询套餐', fields }];
   let definitions = sectionKeys[domain];
-  if (domain === '定时任务') definitions = [['Email Butler 风险扫描', ['EMAIL_BUTLER_']], ['ChatGPT AT 自动刷新', ['AT_']], ['Codex Token 自动刷新', ['CODEX_TOKEN_']], ['Sub2API 同步与异常巡检', ['SUB2API_']], ['C2A 异常巡检', ['C2A_MONITOR_']]].map(([title, prefixes]) => [title as string, fields.filter(field => (prefixes as string[]).some(prefix => field.key.startsWith(prefix))).map(field => field.key)]);
+  if (domain === '定时任务') definitions = [['ChatGPT AT 自动刷新', ['AT_']], ['Codex Token 自动刷新', ['CODEX_TOKEN_']], ['Sub2API 同步与异常巡检', ['SUB2API_']], ['C2A 异常巡检', ['C2A_MONITOR_']]].map(([title, prefixes]) => [title as string, fields.filter(field => (prefixes as string[]).some(prefix => field.key.startsWith(prefix))).map(field => field.key)]);
   if (!definitions) return [{ title: '', fields }];
   const seen = new Set(definitions.flatMap(([, keys]) => keys));
   return [...definitions.map(([title, keys]) => ({ title, fields: keys.flatMap(key => fields.find(field => field.key === key) || []) })), { title: '其他参数', fields: fields.filter(field => !seen.has(field.key)) }].filter(group => group.fields.length);

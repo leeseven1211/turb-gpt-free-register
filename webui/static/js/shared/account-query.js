@@ -11,7 +11,6 @@ window.AccountQuery = (() => {
     ['quota', 'accountQuotaFilterV2'],
     ['promotion', 'accountTrialFilterV2'],
     ['totp', 'accountTotpFilterV2'],
-    ['risk', 'accountRiskFilterV2'],
     ['codex', 'accountCodexFilterV2', 'Codex 状态'],
     ['account_status', 'accountStatusFilterV2'],
     ['email_status', 'accountEmailStatusFilterV2'],

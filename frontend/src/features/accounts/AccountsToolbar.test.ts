@@ -32,7 +32,7 @@ const button=(id:string)=>document.getElementById(id) as HTMLButtonElement;
 const menuIds=()=>Array.from(document.querySelectorAll('#accountsMoreActionsV2 .toolbar-overflow-section')).map(section=>Array.from(section.querySelectorAll('button')).map(button=>button.id));
 const toolMenuIds=()=>Array.from(document.querySelectorAll('#accountsGlobalToolsV2 .toolbar-overflow-section')).map(section=>Array.from(section.querySelectorAll('button')).map(button=>button.id));
 const expectedActions=[
-  ['btnCheckSelectedLiveV2','checkSelectedLive',true,'live_check'],['btnCheckSelectedPlansV2','checkSelectedPlans',true,'plan_check'],['btnCheckSelectedDeactivationMailV2','checkSelectedDeactivationMail',true,'deactivation_mail'],
+  ['btnCheckSelectedLiveV2','checkSelectedLive',true,'live_check'],['btnCheckSelectedPlansV2','checkSelectedPlans',true,'plan_check'],
   ['btnRefreshSelectedTokenV2','refreshSelectedToken',true,'token_refresh'],['btnCompleteSelectedAccountsV2','completeSelectedAccounts',true,undefined],['btnRetrySelectedRegistrationV2','retryAccountRegistration',true,undefined],['btnRetrySelectedCodexV2','retrySelectedCodex',true,'codex_retry'],
   ['btnAddPasswordSelectedAccountsV2','addPasswordSelectedAccounts',true,'password_setup'],['btnChangePasswordSelectedAccountsV2','changePasswordSelectedAccounts',true,'password_setup'],['btnResetPasswordSelectedAccountsV2','resetPasswordSelectedAccounts',true,'password_setup'],['btnAddTwofaSelectedAccountsV2','addTwofaSelectedAccounts',true,undefined],['btnChangeTwofaSelectedAccountsV2','changeTwofaSelectedAccounts',true,'twofa_change'],['btnEmailChangeSelectedV2','openBulkEmailChangeForSelectedAccounts',true,undefined],
   ['btnReimportSelectedC2aV2','reimportSelectedC2a',true,'c2a_sync'],['btnUploadSelectedCodexSub2V2','uploadSelectedCodexSub2',true,'sub2_upload'],['btnDownloadSelectedCpaV2','downloadSelectedCpa',true,'cpa_download'],['btnJoinTeamSelectedV2','joinSelectedAccountsToTeam',true,undefined],['btnAddSelectedAccountsToSales','addSelectedAccountsToSales',true,undefined],['btnBulkFromSelectedAccounts','bulk-from-selected-accounts',false,undefined],
@@ -41,9 +41,9 @@ const expectedActions=[
   ['btnBulkFromAccountFilters','bulk-from-account-filters',false,undefined],['btnDeleteDeactivatedAccounts','deleteDeactivatedAccounts',false,undefined],
 ] as const;
 
-it('菜单保留33个操作、批量六组与全局工具两组及组内顺序',async()=>{
+it('菜单保留32个操作、批量六组与全局工具两组及组内顺序',async()=>{
   const f=fixture();await f.flush();
-  expect(document.querySelectorAll('#accountsToolbarV2 button')).toHaveLength(38);
+  expect(document.querySelectorAll('#accountsToolbarV2 button')).toHaveLength(37);
   expect(quick()).toEqual(quickIds);
   expect(Array.from(document.querySelectorAll('#accountsMoreActionsV2 .toolbar-overflow-section-title')).map(node=>node.textContent)).toEqual(ACCOUNT_TOOLBAR_SECTIONS);
   expect(Array.from(document.querySelectorAll('#accountsGlobalToolsV2 .toolbar-overflow-section-title')).map(node=>node.textContent)).toEqual(ACCOUNT_GLOBAL_TOOL_SECTIONS);
@@ -51,7 +51,7 @@ it('菜单保留33个操作、批量六组与全局工具两组及组内顺序',
   expect(toolMenuIds()).toEqual(ACCOUNT_GLOBAL_TOOL_SECTIONS.map(section=>ACCOUNT_TOOLBAR_BUTTONS.filter(item=>item.scope==='global'&&item.section===section).map(item=>item.id)));
   expect(ACCOUNT_TOOLBAR_BUTTONS.map(({id,action,selection,feature})=>[id,action,selection,feature])).toEqual(expectedActions);
   expect(ACCOUNT_TOOLBAR_BUTTONS.map(item=>item.label)).toEqual([
-    '查活','查套餐','封号邮件',
+    '查活','查套餐',
     '刷新AT','补全账号','重跑注册','补Codex',
     '补密码','修改密码','重置密码','补2FA','改2FA','换绑邮箱',
     '同步C2A','传sub2','导CPA','加入Team','加入贩卖区','已选建批',

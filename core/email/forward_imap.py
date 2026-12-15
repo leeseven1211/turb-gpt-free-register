@@ -12,7 +12,6 @@ import email as email_lib
 import imaplib
 import hashlib
 import logging
-import os
 import re
 import socket
 import threading
@@ -21,7 +20,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from email.utils import parseaddr, parsedate_to_datetime
+from email.utils import parsedate_to_datetime
 
 from config import email as _email_cfg
 from core.email.otp import extract_otp, looks_like_openai_email
@@ -43,13 +42,10 @@ class ForwardIMAPNoMailTimeout(ForwardIMAPError):
     """IMAP 读取正常，但在本次发送窗口内没有找到新邮件。"""
 
 
-_DEFAULT_IMAP_RETRY_ATTEMPTS = 3
-_DEFAULT_IMAP_RETRY_DELAY_SECONDS = 0.5
 _INBOX_PROFILE: ContextVar[Mapping | None] = ContextVar("forward_imap_inbox_profile", default=None)
 _EMAIL_RE = re.compile(r"(?i)\b[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\b")
 _RECIPIENT_SEARCH_CHUNK_SIZE = 50
 _MAX_BULK_MATCHED_MESSAGES = 5000
-_UID_FETCH_BATCH_SIZE = 20
 # Gmail IMAP INTERNALDATE 与本机点击时间可能存在极小的秒级偏差；容忍范围
 # 必须足够小，避免重发前刚到达的旧验证码再次被当成新码。
 _OTP_CLOCK_SKEW_TOLERANCE = 2
@@ -307,43 +303,6 @@ def _connect(*, budget: _IMAPBudget | None = None) -> imaplib.IMAP4_SSL:
         raise ForwardIMAPError(f"隐藏邮箱转发 IMAP 连接失败: {type(exc).__name__}: {exc}") from exc
 
 
-def _imap_retry_attempts() -> int:
-    try:
-        value = int(os.environ.get("ICLOUD_HME_IMAP_RETRY_ATTEMPTS", str(_DEFAULT_IMAP_RETRY_ATTEMPTS)) or _DEFAULT_IMAP_RETRY_ATTEMPTS)
-    except (TypeError, ValueError):
-        value = _DEFAULT_IMAP_RETRY_ATTEMPTS
-    return max(1, min(value, 5))
-
-
-def _run_with_imap_retry(operation):
-    """Retry a complete read-only IMAP operation after a transient disconnect."""
-    attempts = _imap_retry_attempts()
-    last_error: Exception | None = None
-    for attempt in range(1, attempts + 1):
-        try:
-            return operation()
-        except WAIT_INTERRUPTED:
-            raise
-        except (ForwardIMAPError, imaplib.IMAP4.error, OSError, TimeoutError) as exc:
-            last_error = exc
-            if attempt >= attempts:
-                break
-            delay = _DEFAULT_IMAP_RETRY_DELAY_SECONDS * (2 ** (attempt - 1))
-            logger.warning(
-                "[HME Forward IMAP] 只读扫描连接中断，将在 %.1fs 后重试 (%s/%s): %s",
-                delay,
-                attempt,
-                attempts,
-                str(exc)[:180],
-            )
-            bounded_sleep(delay)
-    if isinstance(last_error, ForwardIMAPError):
-        raise last_error
-    raise ForwardIMAPError(
-        f"隐藏邮箱转发 IMAP 扫描失败: {type(last_error).__name__}: {last_error}"
-    ) from last_error
-
-
 def test_connection() -> dict:
     try:
         from core.email.email_butler.client import test_connection as test_butler
@@ -452,40 +411,6 @@ def _uses_uid(mail) -> bool:
     return callable(getattr(type(mail), "uid", None)) or callable(getattr(mail, "__dict__", {}).get("uid"))
 
 
-def _uid_message_batches(mail, selected: list[bytes]):
-    """批量扫描按 UID 一次读取多封邮件，响应乱序或邮件被删除也不串号。"""
-    newest = list(reversed(selected))
-    for offset in range(0, len(newest), _UID_FETCH_BATCH_SIZE):
-        batch = newest[offset:offset + _UID_FETCH_BATCH_SIZE]
-        status, data = _imap_call(
-            mail, "UID FETCH 批量", lambda: mail.uid("fetch", b",".join(batch), "(UID INTERNALDATE BODY.PEEK[])"),
-        )
-        if status != "OK":
-            raise ForwardIMAPError("隐藏邮箱转发 IMAP 批量读取邮件失败")
-        by_uid = {}
-        response_parts = []
-        for entry in data or []:
-            if isinstance(entry, tuple) and len(entry) >= 2 and isinstance(entry[1], bytes):
-                meta = entry[0] if isinstance(entry[0], bytes) else str(entry[0]).encode("ascii", errors="ignore")
-                response_parts.append([meta, entry[1]])
-            elif isinstance(entry, bytes) and response_parts:
-                # IMAP 允许 UID/INTERNALDATE 在 BODY literal 之后返回。
-                response_parts[-1][0] += b" " + entry
-        for meta, raw in response_parts:
-            match = re.search(rb"\bUID\s+(\d+)\b", meta)
-            if match and match.group(1) in batch:
-                by_uid[match.group(1)] = (meta, raw)
-        for uid in batch:
-            if uid not in by_uid:
-                continue
-            meta, raw = by_uid[uid]
-            try:
-                msg = email_lib.message_from_bytes(raw)
-                yield _apply_internal_date(_msg_to_dict(msg), meta), _recipient_headers(msg), uid.decode("ascii")
-            except Exception as exc:
-                logger.debug("[HME Forward IMAP] 解析批量邮件失败：%s", type(exc).__name__)
-
-
 def _imap_recipient_search(header: str, targets: list[str]) -> str:
     """Build a bounded IMAP OR expression for one recipient header."""
     expression = f'HEADER {header} "{targets[0]}"'
@@ -550,50 +475,6 @@ def _search_message_ids(
         max(1, int(limit)) * max(1, len(targets)),
     )
     return sorted(ids, key=lambda value: int(value))[-max_messages:]
-
-
-def _messages_for_recipients(
-    mail: imaplib.IMAP4_SSL,
-    targets: set[str],
-    after_ts: float,
-    limit: int = 200,
-) -> dict[str, list[tuple[dict, str, str]]]:
-    """Search all aliases server-side, then fetch each matching message once."""
-    indexed: dict[str, list[tuple[dict, str, str]]] = {target: [] for target in targets}
-    selected = _search_message_ids(mail, targets, after_ts, limit)
-    if _uses_uid(mail):
-        for item, recipient_headers, message_id in _uid_message_batches(mail, selected):
-            for target in targets:
-                if _matches_recipient(target, item, recipient_headers):
-                    indexed[target].append((item, recipient_headers, message_id))
-        return indexed
-    for mid in reversed(selected):
-        try:
-            item, recipient_headers, message_id = _message_from_fetch(
-                mail,
-                mid,
-                spec="(INTERNALDATE BODY.PEEK[])",
-            )
-            for target in targets:
-                if _matches_recipient(target, item, recipient_headers):
-                    indexed[target].append((item, recipient_headers, message_id))
-        except ForwardIMAPError:
-            # A dropped socket must escape so the outer read-only operation
-            # can reconnect and retry the complete scan.
-            raise
-        except Exception as exc:
-            logger.debug("[HME Forward IMAP] 解析邮件失败: %s: %s", type(exc).__name__, exc)
-    return indexed
-
-
-def _messages_for_recipient(
-    mail: imaplib.IMAP4_SSL,
-    target: str,
-    after_ts: float,
-    limit: int = 200,
-) -> list[tuple[dict, str, str]]:
-    """在 IMAP 端按收件人头过滤，避免下载整个共享收件箱。"""
-    return _messages_for_recipients(mail, {target}, after_ts, limit).get(target, [])
 
 
 def _iter_messages_for_recipient(
@@ -697,136 +578,6 @@ def _latest_forwarded_otp(
                 budget.require()
             return otp
     return None
-
-
-def _deactivation_result(target: str, messages: list[tuple[dict, str, str]]) -> dict:
-    from core.email.cloudflare.client import _is_openai_deactivation
-
-    matches: list[dict] = []
-    for item, recipient_headers, message_id in messages:
-        if not _matches_recipient(target, item, recipient_headers):
-            continue
-        # The index already proved that this message was delivered to target;
-        # pass the exact alias to the shared detector instead of a combined
-        # forwarding-header string.
-        candidate = {**item, "to": target, "id": message_id}
-        matched, probe = _is_openai_deactivation(candidate, target)
-        if not matched:
-            continue
-        matches.append({
-            "received_at": str(item.get("receivedDateTime") or item.get("date") or ""),
-            "subject": str(probe.get("subject") or "")[:300],
-            "sender": parseaddr(str(probe.get("from") or ""))[1][:200],
-            "message_id": str(message_id or "")[:300],
-        })
-    matches.sort(key=lambda item: item["received_at"], reverse=True)
-    latest = matches[0] if matches else {}
-    return {
-        "ok": True,
-        "detected": bool(matches),
-        "checked_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        "received_at": latest.get("received_at") or "",
-        "subject": latest.get("subject") or "",
-        "sender": latest.get("sender") or "",
-        "message_id": latest.get("message_id") or "",
-        "confidence": "high" if matches else "none",
-    }
-
-
-def _scan_deactivation_group(targets: set[str], since_ts: float) -> dict[str, dict]:
-    """同一实际收件配置的目标共用连接与搜索，每封邮件只取回一次。"""
-    mail = _connect()
-    try:
-        indexed = _messages_for_recipients(mail, targets, since_ts)
-        return {
-            target: _deactivation_result(target, indexed.get(target, []))
-            for target in sorted(targets)
-        }
-    finally:
-        try:
-            mail.logout()
-        except Exception:
-            pass
-
-
-def scan_openai_deactivation(email: str, *, lookback_days: int = 120) -> dict:
-    """扫描目标原收件链路中的高置信度封号通知，不访问 OpenAI AT。"""
-    target = str(email or "").strip().lower()
-    if not target or "@" not in target:
-        raise ForwardIMAPError("待扫描隐藏邮箱地址无效")
-    return scan_openai_deactivation_bulk([target], lookback_days=lookback_days)[target]
-
-
-def _scan_profile_key(profile: Mapping | None) -> tuple | None:
-    if profile is None:
-        return None
-    locator = profile.get("inbox_locator") or {}
-    settings = {**locator, **profile} if isinstance(locator, Mapping) else profile
-    # 严格母子规则按地址保存，不因同一收件箱里有母账号就拆成额外连接。
-    return tuple(str(settings.get(name) or "") for name in (
-        "connector", "id", "inbox_key", "revision", "server", "port", "email", "username", "imap_server", "imap_port", "imap_email",
-    ))
-
-
-def scan_openai_deactivation_bulk(emails: list[str], *, lookback_days: int = 120) -> dict[str, dict]:
-    """按持久收件配置分组扫描，历史地址不随全局 Gmail 配置切换。"""
-    targets = {str(email or "").strip().lower() for email in (emails or [])}
-    targets.discard("")
-    if any("@" not in target for target in targets):
-        raise ForwardIMAPError("待扫描隐藏邮箱地址无效")
-    if not targets:
-        return {}
-    from core.email.email_butler import bridge as email_butler_bridge, client as email_butler_client
-
-    # 一次批量解析，不能为数千个待扫描账号逐个连接 PostgreSQL。
-    default_butler = str(getattr(_email_cfg, "ICLOUD_HME_INBOX_MODE", "") or "").strip().lower() == "forward_butler"
-    profiles = email_butler_bridge.inbox_profiles_for_addresses(sorted(targets))
-    active_profile = _INBOX_PROFILE.get()
-    groups: dict[tuple | None, dict] = {}
-    butler_groups: dict[tuple, dict] = {}
-    results = {}
-    for target in sorted(targets):
-        profile = profiles.get(target, active_profile)
-        if (profile or {}).get("error_code"):
-            results[target] = {"ok": False, "error_code": profile["error_code"],
-                "error": str(profile.get("error") or profile["error_code"])}
-            continue
-        connector = str((profile or {}).get("connector") or "")
-        if connector == "forward_butler" or profile is None and default_butler:
-            connection = {
-                "api_base": str((profile or {}).get("api_base") or "") if profile is not None else email_butler_client._api_base(),
-                "api_key": str((profile or {}).get("api_key") or "") if profile is not None else email_butler_client._api_key(),
-                "mailbox_email": str((profile or {}).get("mailbox_email") or "") if profile is not None else str(getattr(_email_cfg, "ICLOUD_HME_FORWARD_IMAP_EMAIL", "") or ""),
-            }
-            key = (connection["api_base"], hashlib.sha256(connection["api_key"].encode()).hexdigest(), connection["mailbox_email"].lower())
-            if key not in butler_groups:
-                butler_groups[key] = {"connection": connection, "targets": []}
-            butler_groups[key]["targets"].append(target)
-            continue
-        if target in profiles and str(profile.get("connector") or "") != "forward_imap":
-            results[target] = {
-                "ok": False, "error_code": "email_scan_connector_unsupported",
-                "error": "email_scan_connector_unsupported: 原邮箱收件配置不支持 IMAP 封号邮件扫描，不能改读当前全局邮箱",
-            }
-            continue
-        key = _scan_profile_key(profile)
-        if key not in groups:
-            groups[key] = {"profile": dict(profile) if profile is not None else None, "targets": set(), "strict": {}}
-        groups[key]["targets"].add(target)
-        strict_rules = (profile or {}).get("strict_family_by_address") or {}
-        groups[key]["strict"][target] = bool(strict_rules.get(target, (profile or {}).get("strict_family")))
-    lookback = max(1, min(int(lookback_days or 120), 365))
-    for group in butler_groups.values():
-        results.update(email_butler_client.scan_openai_deactivation_bulk(
-            group["targets"], lookback_days=lookback, strict_family=True, **group["connection"]))
-    since_ts = time.time() - lookback * 86400
-    for group in groups.values():
-        profile = group["profile"]
-        if profile is not None:
-            profile["strict_family_by_address"] = group["strict"]
-        with use_inbox_profile(profile):
-            results.update(_run_with_imap_retry(lambda: _scan_deactivation_group(group["targets"], since_ts)))
-    return results
 
 
 def fetch_latest_otp(

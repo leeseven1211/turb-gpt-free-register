@@ -63,7 +63,7 @@ _RULES: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         "configuration",
         "配置错误",
         "缺少配置",
-        ("未配置", "配置缺失", "请填写", "api key 为空", "token 为空", "不能为空", "cloudflare 邮箱凭据缺失"),
+        ("未配置", "配置缺失", "请填写", "api key 为空", "token 为空", "不能为空"),
     ),
     (
         "service.interrupted",
@@ -115,7 +115,7 @@ _RULES: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         "邮箱 / 验证码服务",
         "邮箱服务暂时不可用",
         (
-            "email butler 请求失败", "email butler request failed", "signals/scan",
+            "email butler 请求失败", "email butler request failed",
             "passwordless/send-otp", "email butler", "邮箱服务暂时不可用",
         ),
     ),

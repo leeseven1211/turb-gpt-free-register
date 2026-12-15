@@ -16,7 +16,6 @@ from core.storage.accounts.listing_facets import (  # noqa: F401
     _list_account_facet_query,
 )
 from core.storage.accounts.listing_scope import (  # noqa: F401
-    _ACCOUNT_MAIL_DETECTED,
     _account_page_sql,
     _account_password_page_result,
     _account_password_page_sql,
@@ -72,7 +71,6 @@ from core.storage.accounts.query import (  # noqa: F401
     _ACCOUNT_PROMO_KIND,
     _ACCOUNT_PROMOTION_VALUE,
     _ACCOUNT_PROMOTION_FACET_VALUE,
-    _ACCOUNT_RISK_VALUE,
     _registration_driver_matches,
     _latest_account_drivers_cte_sql,
     _account_registration_driver_sql,

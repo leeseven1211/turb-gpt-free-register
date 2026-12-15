@@ -665,35 +665,30 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
         self.assertTrue(fields["ICLOUD_HME_API_TOKEN"]["secret"])
         self.assertTrue(fields["ICLOUD_HME_FORWARD_IMAP_PASSWORD"]["secret"])
 
-    def test_deactivation_mail_provider_fields_are_webui_editable(self):
+    def test_email_butler_connection_fields_are_webui_editable(self):
         fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}
         expected = {
             "EMAIL_BUTLER_API_BASE",
             "EMAIL_BUTLER_API_KEY",
             "EMAIL_BUTLER_REQUEST_TIMEOUT",
-            "CLOUDFLARE_SIGNAL_API_KEY",
-            "CLOUDFLARE_SIGNAL_PATH",
         }
         self.assertTrue(expected.issubset(fields))
         self.assertTrue(fields["EMAIL_BUTLER_API_KEY"]["secret"])
-        self.assertTrue(fields["CLOUDFLARE_SIGNAL_API_KEY"]["secret"])
 
     def test_scheduled_task_fields_are_webui_editable(self):
-        """三个定时任务的开关与间隔都必须能在 WebUI 改。
+        """AT 和 Codex 定时刷新的开关与间隔都必须能在 WebUI 改。
 
         改造前它们只能通过环境变量控制，UI 上完全找不到。
         """
         from webui.config_editor import EDITABLE_FIELDS
         keys = {f["key"] for f in EDITABLE_FIELDS if f.get("group") == "定时任务"}
         self.assertTrue({
-            "EMAIL_BUTLER_RISK_SCAN_ENABLED", "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS",
             "AT_AUTO_REFRESH_ENABLED", "AT_REFRESH_SCAN_INTERVAL_SECONDS",
             "CODEX_TOKEN_AUTO_REFRESH_ENABLED", "CODEX_TOKEN_REFRESH_SCAN_INTERVAL_SECONDS",
         }.issubset(keys))
 
     def test_scheduled_task_switches_are_env_overridable(self):
         for key, module in [
-            ("EMAIL_BUTLER_RISK_SCAN_ENABLED", "config.email"),
             ("AT_AUTO_REFRESH_ENABLED", "config.codex"),
             ("CODEX_TOKEN_AUTO_REFRESH_ENABLED", "config.codex"),
         ]:

@@ -78,33 +78,6 @@ class ButlerHMEProviderProviderCases:
         self.assertEqual(reports[0]['api_base'], 'https://test.example/v2')
 
 
-    def test_historical_hme_scan_is_unsupported_without_reallocation(self):
-        from core.email.email_butler import v2
-        self.seed_legacy('scan-intent')
-        butler._CONTEXT_CACHE.clear()
-        before = allocations.list_inbox_profiles(inbox_key=butler._hme_profile_key(PARENT))
-        with patch.object(butler, '_request') as request, patch.object(v2, 'create_lease') as create:
-            with self.assertRaises(butler.EmailButlerClientError) as caught:
-                butler.scan_openai_deactivation(PARENT)
-        self.assertEqual(caught.exception.error_code, 'signal_scan_unsupported')
-        self.assertEqual(allocations.list_inbox_profiles(inbox_key=butler._hme_profile_key(PARENT)), before)
-        request.assert_not_called()
-        create.assert_not_called()
-
-
-    def test_cached_hme_scan_is_explicitly_unsupported_without_http_or_reallocation(self):
-        context = butler.EmailButlerAccount(PARENT, 'lease-hme', provider='icloud_hme', mailbox_email=MAILBOX,
-            api_base='https://cached.test/v1', api_key='cached-key', strict_family=True)
-        butler._CONTEXT_CACHE[PARENT] = context
-        with patch.object(butler, '_restore_hme_context', side_effect=AssertionError('不能重建身份')), \
-                patch.object(butler, '_request') as request:
-            with self.assertRaises(butler.EmailButlerClientError) as error:
-                butler.scan_openai_deactivation(PARENT)
-        self.assertEqual(error.exception.error_code, 'signal_scan_unsupported')
-        self.assertIs(butler.get_account_context(PARENT), context)
-        request.assert_not_called()
-
-
     def test_completed_hme_registration_retries_failed_local_result_without_remote_report(self):
         from core.registration.service import _mark_completed_registration_email
         from core.email.email_butler import usage_reports

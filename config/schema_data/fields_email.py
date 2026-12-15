@@ -51,22 +51,13 @@ EMAIL_FIELDS = [
     },
     {
         "key": "CLOUDFLARE_API_BASE", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
-        "label": "Cloudflare API 地址", "help": "历史 Cloudflare Worker 邮箱取件与封号信号的 API 根地址，例如 https://mail.example.com",
+        "label": "Cloudflare API 地址", "help": "历史 Cloudflare Worker 邮箱取件的 API 根地址，例如 https://mail.example.com",
         "storage": "env",
     },
     {
         "key": "CLOUDFLARE_API_KEY", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
         "label": "Cloudflare API Key", "help": "匿名可空；admin 模式填 ADMIN_PASSWORD；保存在 .env",
         "storage": "env", "secret": True,
-    },
-    {
-        "key": "CLOUDFLARE_SIGNAL_API_KEY", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
-        "label": "Cloudflare 封号信号 Key", "help": "仅用于查询封号邮件信号，不返回邮件正文；建议使用独立 Key",
-        "storage": "env", "secret": True,
-    },
-    {
-        "key": "CLOUDFLARE_SIGNAL_PATH", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
-        "label": "Cloudflare 封号信号路径", "help": "默认 /signals/scan",
     },
     {
         "key": "CLOUDFLARE_AUTH_MODE", "file": "email.py", "type": "str", "group": "邮箱 / OTP",

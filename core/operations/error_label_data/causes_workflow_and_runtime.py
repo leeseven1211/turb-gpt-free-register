@@ -221,7 +221,6 @@ CAUSE_CODE_LABELS = {
     'session_identity_mismatch': '认证会话身份不符',
     'session_invalid_response': '登录会话响应无效',
     'setup_confirmation_missing': '账号配置回执缺失',
-    'signal_scan_unsupported': '封号扫描不支持',
     'source_authentication_failed': '验证码来源认证失败',
     'source_untrusted': '验证码来源未确认',
     'sub2api_account_ambiguous': '远端账号不唯一',

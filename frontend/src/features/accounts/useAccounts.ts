@@ -11,13 +11,7 @@ export type { AccountViewRow, AccountSelectionSnapshot, AccountPlanDetailsSnapsh
 
 const FACET_TTL_MS = 30_000;
 const facetKeys = ['source', 'registration_driver', 'token', 'password', 'plan', 'quota', 'promotion', 'totp',
-  'risk', 'codex', 'account_status', 'email_status'] as const;
-
-function mailRisk(row: Pick<AccountViewRow, 'deactivation_mail_detected' | 'deactivation_mail_scan_status'>) {
-  // 与服务端风险分面的历史布尔值和分类顺序一致。
-  if (['true', '1', 'yes'].includes(String(row.deactivation_mail_detected).toLowerCase())) return 'detected';
-  return row.deactivation_mail_scan_status === 'success' ? 'clear' : 'pending';
-}
+  'codex', 'account_status', 'email_status'] as const;
 
 /** One owner for the committed query, current page, cross-page selection and detail reads. */
 export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) {
@@ -37,8 +31,6 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   let facetSnapshot: {
     filter: string;
     readAt: number;
-    mailRiskById: Map<string, ReturnType<typeof mailRisk>>;
-    mailRiskDirty: boolean;
   } | undefined;
   const documentVisible = () => typeof document === 'undefined' || !document.hidden;
   const canRead = () => !disposed && visible.value && documentVisible();
@@ -77,12 +69,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   }
   function acceptFullRows(rows: AccountRow[]) {
     items.value = copy(rows);
-    for (const row of items.value) {
-      const id = String(row.id);
-      // 复用分面的分页读取只记录新见到的账号，保留本轮分面已有的分类基线。
-      if (facetSnapshot && !facetSnapshot.mailRiskById.has(id)) facetSnapshot.mailRiskById.set(id, mailRisk(row));
-      acceptFullRow(row);
-    }
+    for (const row of items.value) acceptFullRow(row);
     pruneDetails();
   }
   async function readPage(reuseFacets: boolean): Promise<void> {
@@ -91,7 +78,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     const generation = epoch, controller = new AbortController();
     const filter = accountQuerySignature(adapter, query.value);
     const includeFacets = !reuseFacets || facetSnapshot?.filter !== filter
-      || facetSnapshot.mailRiskDirty || Date.now() - facetSnapshot.readAt >= FACET_TTL_MS;
+      || Date.now() - facetSnapshot.readAt >= FACET_TTL_MS;
     let freshFacets: {values: AccountFacets; readAt: number} | undefined;
     listController = controller; loading.value = true;
     try {
@@ -110,7 +97,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
         }
         if (freshFacets) {
           facets.value = keepSelectedFacets(freshFacets.values);
-          facetSnapshot = {filter, readAt: freshFacets.readAt, mailRiskById: new Map(), mailRiskDirty: false};
+          facetSnapshot = {filter, readAt: freshFacets.readAt};
         }
         acceptFullRows(result.items);
         total.value = result.total; searchTerms.value = copy(result.search_terms);
@@ -131,7 +118,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     }
   }
   function refresh(): Promise<void> { return readPage(false); }
-  // 仅当本轮已确认当前页状态时返回 true，供动作在读取后判断扫描结果。
+  // 仅当本轮已确认当前页状态时返回 true。
   async function pollStatuses(): Promise<boolean> {
     clearTimeout(pollTimer); pollTimer = undefined;
     if (!canRead() || loading.value || polling.value || stale.value || invalidQuery === query.value.q) { schedulePoll(); return false; }
@@ -158,14 +145,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
         statusRevision = result.revision;
       }
       if (!current(generation, key)) return false;
-      const cachedFacets = facetSnapshot;
-      // 终态分类变化后，行先显示已确认的状态，分面单独补读并允许相同 revision 重试。
-      if (cachedFacets && result.status_fields.includes('deactivation_mail_scan_status')
-        && result.status_fields.includes('deactivation_mail_detected')
-        && result.items.some(row => !active(row.deactivation_mail_scan_status)
-          && cachedFacets.mailRiskById.get(String(row.id)) !== mailRisk(row))) cachedFacets.mailRiskDirty = true;
       if (needsReload) { await refresh(); return false; }
-      if (cachedFacets?.mailRiskDirty) void refresh();
       return true;
     } catch (cause) {
       if (current(generation, key) && cause instanceof ApiError && cause.code === 'account_search_invalid') {

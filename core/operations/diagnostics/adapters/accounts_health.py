@@ -1,9 +1,8 @@
-"""套餐查询、邮箱扫描及账号健康历史观察的原有入口。"""
+"""套餐查询及账号健康历史观察的原有入口。"""
 from __future__ import annotations
 
 from core.accounts.plans.errors import classify_plan_failure, country_plan_event, country_failures_from_summary
 
-from ..catalog import get_reason
 from ..legacy import identifier, mapping
 from .accounts_health_common import issue as issue, location as location, stopped as stopped
 from .accounts_health_liveness import liveness_observation as liveness_observation, refresh_action as refresh_action
@@ -108,30 +107,6 @@ def plan_observation(result, *, summary, status, stage=None, exception=None, rec
             "actions": actions,
             "last_success": location("plan_check", "plan_check") if query_succeeded else None,
             "last_observed_stage": result_stage}
-
-
-def scan_observation(*, status, stage, source, code=None, exception=None, counts=None, encountered=None):
-    component = source if source in {"email_butler", "icloud_hide", "cloudflare"} else "account"
-    if status == "cancelled":
-        observation = stopped(stage, "mailbox_scan")
-    else:
-        primary = issue(code, stage=stage, operation="mailbox_scan", component=component,
-                        exception=exception, fields={
-                            "http_status": getattr(exception, "status_code", None),
-                            "upstream_code": getattr(exception, "error_code", None),
-                        }) if code else None
-        issues = [issue(reason, stage=stage, operation="mailbox_scan", component=component)
-                  for reason in (encountered or {}) if reason != code]
-        observation = {"primary": primary, "issues": issues, "last_observed_stage": stage}
-        if status == "success":
-            observation["last_success"] = location(stage, "mailbox_scan")
-    if counts is not None:
-        observation["aggregate"] = {
-            "counts": counts, "observed_outcome": status, "detail_ref": None,
-            "reason_groups": [{"reason_code": get_reason(reason).reason_code, "count": count, "samples": []}
-                              for reason, count in (encountered or {}).items()],
-        }
-    return observation
 
 
 def historical_observation(run, evidence):

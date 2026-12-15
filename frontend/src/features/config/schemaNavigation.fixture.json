@@ -105,21 +105,6 @@
     }
   },
   {
-    "key": "ACCOUNT_DEACTIVATION_MAIL_WORKERS",
-    "file": "concurrency.py",
-    "type": "int",
-    "group": "并发控制",
-    "label": "查封号邮件",
-    "help": "独立封号邮件扫描上限；HME 合并扫描按一个扫描 Run 计数，覆盖账号数单独展示。",
-    "secret": false,
-    "value": 0,
-    "legacyNavigation": {
-      "domain": "并发控制",
-      "menu": "系统与维护",
-      "section": ""
-    }
-  },
-  {
     "key": "ACCOUNT_PASSWORD_SETUP_WORKERS",
     "file": "concurrency.py",
     "type": "int",
@@ -372,66 +357,6 @@
     "legacyNavigation": {
       "domain": "链动小铺",
       "menu": "服务集成",
-      "section": ""
-    }
-  },
-  {
-    "key": "EMAIL_BUTLER_RISK_SCAN_ENABLED",
-    "file": "email.py",
-    "type": "bool",
-    "group": "定时任务",
-    "label": "自动查封号邮件",
-    "help": "周期扫描支持的邮箱来源，识别 OpenAI 封号通知；关闭后仍可在账号页手动触发",
-    "secret": false,
-    "value": false,
-    "legacyNavigation": {
-      "domain": "定时任务",
-      "menu": "系统与维护",
-      "section": ""
-    }
-  },
-  {
-    "key": "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS",
-    "file": "email.py",
-    "type": "int",
-    "group": "定时任务",
-    "label": "查封号邮件间隔（秒）",
-    "help": "两轮扫描之间的最短间隔，范围 900-604800；默认 21600（6 小时）",
-    "secret": false,
-    "value": 0,
-    "legacyNavigation": {
-      "domain": "定时任务",
-      "menu": "系统与维护",
-      "section": ""
-    }
-  },
-  {
-    "key": "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS",
-    "file": "email.py",
-    "type": "int",
-    "group": "定时任务",
-    "label": "封号扫描首次延迟（秒）",
-    "help": "服务启动后首次扫描封号邮件的等待时间；修改后重启调度线程生效，范围 5-3600",
-    "secret": false,
-    "value": 0,
-    "legacyNavigation": {
-      "domain": "定时任务",
-      "menu": "系统与维护",
-      "section": ""
-    }
-  },
-  {
-    "key": "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS",
-    "file": "email.py",
-    "type": "int",
-    "group": "定时任务",
-    "label": "封号邮件回看天数",
-    "help": "扫描封号信号时向邮箱服务查询的历史天数，范围 1-365",
-    "secret": false,
-    "value": 0,
-    "legacyNavigation": {
-      "domain": "定时任务",
-      "menu": "系统与维护",
       "section": ""
     }
   },

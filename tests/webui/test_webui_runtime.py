@@ -78,9 +78,6 @@ class WebUIRuntimeTests(WebUIRuntimeFixture, unittest.TestCase):
             drain_dependencies = stack.enter_context(
                 patch.object(runtime.account_task_store, "drain_ready_dependencies", return_value=0)
             )
-            start_risk_scan = stack.enter_context(
-                patch("core.accounts.deactivation.mail_scan.start_periodic_scanner")
-            )
             start_at_refresh = stack.enter_context(
                 patch("core.accounts.token_refresh.start_periodic_refresher")
             )
@@ -133,7 +130,6 @@ class WebUIRuntimeTests(WebUIRuntimeFixture, unittest.TestCase):
             set_dependency_handler,
             start_dependency_dispatcher,
             drain_dependencies,
-            start_risk_scan,
             start_at_refresh,
             start_codex_refresh,
             start_auth_context_cleanup,

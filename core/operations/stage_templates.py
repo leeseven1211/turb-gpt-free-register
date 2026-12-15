@@ -152,7 +152,6 @@ def build_task_templates(step, flow, standard_step):
                   depends_on=("preflight",)),
             standard_step("plan_check", depends_on=("network",)),
         ),
-        "deactivation_mail": flow(standard_step("preflight"), standard_step("mailbox_scan", depends_on=("preflight",))),
         "email_change": flow(
             standard_step("email"), standard_step("network", depends_on=("email",)),
             standard_step("submit_email", "submit_email", "change_email", "change_email_begin", "change_email_verify", "writeback", depends_on=("network",)),

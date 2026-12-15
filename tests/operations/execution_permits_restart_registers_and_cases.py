@@ -35,7 +35,6 @@ class ExecutionPermitTestsPart4:
         stop_targets = (
             "core.proxy.pool.start", "core.registration.service.start_dispatcher",
             "core.browser.roxy.client.cleanup_orphaned_profiles", "core.registration.debug.cleanup_expired_artifacts",
-            "core.accounts.deactivation.mail_scan.start_periodic_scanner",
             "core.accounts.token_refresh.start_periodic_refresher", "core.codex.token_refresh_service.start_periodic_refresher",
             "core.integrations.sub2api.jobs.start_periodic_sync", "core.integrations.sub2api.monitor.start_periodic_monitor",
             "core.integrations.c2a.monitor.start_periodic_monitor",

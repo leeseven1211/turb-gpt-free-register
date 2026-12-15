@@ -111,7 +111,6 @@ class ConfigSnapshotSchemaTests(unittest.TestCase):
             "EMAIL_BUTLER_API_KEY",
             "GPTMAIL_API_KEY",
             "CLOUDFLARE_API_KEY",
-            "CLOUDFLARE_SIGNAL_API_KEY",
             "CLOUDFLARE_CUSTOM_AUTH",
             "MAIL_NEST_API_KEY",
             "CLOUDMAIL_AUTH_TOKEN",

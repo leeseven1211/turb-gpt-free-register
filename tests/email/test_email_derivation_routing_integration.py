@@ -142,23 +142,6 @@ class EmailDerivationRoutingIntegrationTests(PostgresTestCase):
             result = email_provider.wait_for_otp(self.parent_address, after_ts=10, email_source="icloud_hide", force_service=True)
         self.assertEqual(result, "pending")
 
-    def test_deactivation_scan_uses_same_historical_inbox_as_child_otp(self):
-        seen = []
-
-        def connect():
-            seen.append(forward._settings())
-            return Mock()
-
-        with patch.dict(os.environ, {"TEST_DERIVATION_HISTORY_SECRET": "old-password"}), patch.multiple(
-            forward._email_cfg, ICLOUD_HME_FORWARD_IMAP_SERVER="imap.current.test", ICLOUD_HME_FORWARD_IMAP_PORT=993,
-            ICLOUD_HME_FORWARD_IMAP_EMAIL="current@example.test", ICLOUD_HME_FORWARD_IMAP_PASSWORD="current-password",
-        ), patch.object(forward, "_connect", side_effect=connect), patch.object(
-            forward, "_messages_for_recipients", return_value={self.child["address"]: []}
-        ):
-            results = forward.scan_openai_deactivation_bulk([self.child["address"]])
-        self.assertFalse(results[self.child["address"]]["detected"])
-        self.assertEqual(seen, [("imap.history.test", 1993, "historical@example.test", "old-password")])
-
     def test_profile_route_version_metadata_reaches_candidate_observer(self):
         with patch.dict(os.environ, {"TEST_DERIVATION_HISTORY_SECRET": "old-password"}):
             resolved = derivation._profile_credentials(self.profile)

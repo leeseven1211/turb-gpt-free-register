@@ -4,12 +4,6 @@ from __future__ import annotations
 from core.storage.query_support import PageRequest, _text
 
 
-_ACCOUNT_MAIL_DETECTED = """CASE
-    WHEN a.data->'deactivation_mail_detected' IS NULL
-      OR a.data->'deactivation_mail_detected' = 'null'::jsonb THEN NULL::boolean
-    ELSE a.account_deactivation_detected END"""
-
-
 def _account_where(archived, plan, q, date_from, date_to, filters, *, team_scope="all", plus_scope="all"):
     """旧 URL 参数与批量选择统一到同一个查询契约。"""
     from core.accounts.query import from_legacy

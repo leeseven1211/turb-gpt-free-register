@@ -119,20 +119,6 @@ class AccountFilterProjectionTests(PostgresTestCase):
                              for node in nodes(plan[0]["Plan"])))
         self.assertEqual(repo.list_accounts(request)["total"], 1)
 
-    def test_mail_scan_statuses_clear_previous_display_fields(self):
-        account_id = record_fixtures.create_account({
-            "email": "mail-state@example.test", "deactivation_mail_scan_status": "running",
-        })
-        status = repo.list_account_statuses(repo.PageRequest(), compact=True)["items"][0]
-        self.assertEqual(status.get("deactivation_mail_scan_status"), "running")
-        self.assertIn("deactivation_mail_subject", status)
-        record_fixtures.update_account(account_id, {
-            "deactivation_mail_scan_status": "success", "deactivation_mail_detected": False,
-        })
-        status = repo.list_account_statuses(repo.PageRequest(), compact=True)["items"][0]
-        self.assertEqual(status["deactivation_mail_scan_status"], "success")
-        self.assertIs(status["deactivation_mail_subject"], None)
-
     def test_predicate_compiler_never_reads_scope_capabilities(self):
         from core.storage.accounts import query as compiler
         with patch.object(postgres, "connect", side_effect=AssertionError("SQL 编译不应连接数据库")):
@@ -145,18 +131,6 @@ class AccountFilterProjectionTests(PostgresTestCase):
                     self.assertEqual("team_members" in text, team)
                     self.assertEqual("sales_items" in text, sales)
                     account_filter_probe.compiled_query_observation({"team_scope": "team"}, exclude_sales=True, scope=scope)
-
-    def test_historical_mail_detection_has_the_same_boolean_in_list_and_polling(self):
-        for index, detected in enumerate(("yes", "true", "1", True, "false", False, None)):
-            account_id = record_fixtures.create_account({
-                "email": f"mail-history-{index}@example.test", "deactivation_mail_detected": detected,
-            })
-            request = repo.PageRequest(filters={"id": str(account_id)})
-            listed = repo.list_accounts(request, include_facets=False)["items"][0]
-            status = repo.list_account_statuses(request, compact=True)["items"][0]
-            expected = None if detected is None else str(detected).lower() in {"yes", "true", "1"}
-            self.assertIs(listed.get("deactivation_mail_detected"), expected)
-            self.assertIs(status.get("deactivation_mail_detected"), expected)
 
     def test_scope_probe_reuses_the_callers_connection_and_keeps_missing_tables_optional(self):
         spec = query.normalize_query({"team_scope": "team"})

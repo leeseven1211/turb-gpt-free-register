@@ -36,7 +36,6 @@ _DEFINITIONS = (
     ("live_check", "查活", "ACCOUNT_LIVE_CHECK_WORKERS", 3),
     ("token_refresh", "刷新 AT", "ACCOUNT_TOKEN_REFRESH_WORKERS", 3),
     ("plan_check", "查套餐", "ACCOUNT_PLAN_CHECK_WORKERS", 3),
-    ("deactivation_mail", "查封号邮件", "ACCOUNT_DEACTIVATION_MAIL_WORKERS", 3),
     ("password_setup", "补密码", "ACCOUNT_PASSWORD_SETUP_WORKERS", 3),
     ("password_change", "改密码", "ACCOUNT_PASSWORD_CHANGE_WORKERS", 3),
     ("password_reset_required", "登录重置密码", "ACCOUNT_PASSWORD_CHANGE_WORKERS", 3),

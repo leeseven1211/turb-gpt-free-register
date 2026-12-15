@@ -30,7 +30,7 @@ _PROXY_BACKFILL_PROGRESS_EVERY = 5000
 
 LEGACY_DURABLE_TASK_TYPES = frozenset({
     *RUNTIME_HANDLER_TYPES,
-    "live_check", "token_refresh", "plan_check", "deactivation_mail",
+    "live_check", "token_refresh", "plan_check",
     "codex_token_refresh", "codex_retry",
 })
 
@@ -262,18 +262,6 @@ def account_proxy_backfill_status() -> dict:
     return _PROXY_BACKFILL.status(enabled=True)
 
 
-def reconcile_recovered_projections(operation_logger: logging.Logger | None = None) -> int:
-    """让维护服务收口通用恢复无法直接理解的业务状态投影。"""
-    active_logger = operation_logger or logger
-    try:
-        from core.accounts.deactivation import mail_scan as deactivation_mail_service
-
-        return int(deactivation_mail_service.reconcile_interrupted_scans() or 0)
-    except Exception:
-        active_logger.exception("恢复中断 Run 的业务状态投影失败")
-        return 0
-
-
 def _resume_bulk_commands(active_logger) -> None:
     from core.operations.bulk_mutation_service import resume_interrupted_commands
 
@@ -286,7 +274,7 @@ def _resume_bulk_commands(active_logger) -> None:
 
 
 def recover_stale_runtime_runs(operation_logger: logging.Logger | None = None) -> int:
-    """收口失联 Run 并恢复领域投影；调用频率由既有 dispatcher 决定。"""
+    """收口失联 Run 并恢复批量命令；调用频率由既有 dispatcher 决定。"""
     active_logger = operation_logger or logger
     try:
         recovered = int(operation_task_store.recover_interrupted_runtime_runs() or 0)
@@ -294,5 +282,4 @@ def recover_stale_runtime_runs(operation_logger: logging.Logger | None = None) -
         active_logger.exception("周期性恢复中断 Run 失败")
         return 0
     _resume_bulk_commands(active_logger)
-    reconcile_recovered_projections(active_logger)
     return recovered

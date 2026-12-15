@@ -44,6 +44,15 @@ class AccountQueryTests(PostgresTestCase):
         b = {"filters": {"promotion": ["free_trial", "none"]}}
         self.assertEqual(query.query_hash(a), query.query_hash(b))
 
+    def test_saved_selection_only_ignores_empty_retired_filter(self):
+        current = query.normalize_query({"filters": {"source": ["outlook"]}})
+        saved = {**current, "filters": {**current["filters"], "risk": []}}
+        self.assertEqual(query.query_hash(saved), query.query_hash(current))
+        self.assertEqual(bulk_account_query_facts.compiled_account_ids(saved), [6, 4, 2])
+        saved["filters"]["risk"] = ["pending"]
+        with self.assertRaises(query.AccountQueryError):
+            bulk_account_query_facts.compiled_account_ids(saved)
+
     def test_password_change_requirement_shares_list_and_bulk_scope_without_changing_saved_filter(self):
         record_fixtures.update_account(1, {"last_password_auth_status": "change_required"})
         record_fixtures.update_account(2, {"last_auth_error_code": "password_change_required", "password": "fixture-password"})

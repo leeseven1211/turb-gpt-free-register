@@ -202,16 +202,6 @@ class TaskCenterLegacyRetryTests(PostgresTestCase):
         self.assertNotEqual(record_fixtures.snapshot_account(2).get("live_check_status"), "queued")
         self.notify.assert_not_called()
 
-    def test_post_commit_mail_failure_does_not_erase_committed_direct_reply(self):
-        native = self.native_source(account_id=1)
-        mail = self.sources("deactivation_mail", count=1, account_offset=1)[0]
-        with patch.object(action_service.deactivation_mail_service, "enqueue_bulk",
-                side_effect=RuntimeError("isolated mail acceptance failure")):
-            reply = action_service.accept_bulk_operation_action("retry", [native["id"], mail["id"]])
-        self.assertEqual([row["task_id"] for row in reply["accepted"]], [native["id"]])
-        self.assertEqual([row["task_id"] for row in reply["skipped"]], [mail["id"]])
-        self.assertNotEqual(store.get_task(native["id"], include_events=False)["last_run_id"], native["run_id"])
-
     def large_regular_specs(self, count=501):
         from core.operations import task_center_legacy_retry as legacy
 

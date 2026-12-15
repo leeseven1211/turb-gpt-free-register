@@ -57,8 +57,7 @@ function createAccountMountDependencies(bridgeState) {
         openLiveLog: email => openLiveLog(email), openAccountTaskLog: (id, runId) => openAccountTaskLog(id, runId),
         openTasks: options => window.TaskCenter.open(options),
         openReceiptTask: (taskId, runId) => window.TaskCenter.open({taskId, runId}),
-        getRowSnapshot: id => bridgeState.instance?.getRowSnapshot(id), isOwnerActive: () => bridgeState.visible && !document.hidden,
-        clearScheduled: handle => clearTimeout(handle),
+        isOwnerActive: () => bridgeState.visible && !document.hidden,
         updateBusyLabel: (action, trigger, label) => { const button = actionButton(action, trigger); if(button?.closest?.('#accountsToolbarV2')) bridgeState.instance?.setToolbarBusyLabel(action,label);else if(button) button.textContent = label; },
       },
       canInvoke: (action, trigger) => {

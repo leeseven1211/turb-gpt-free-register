@@ -116,56 +116,6 @@ def fetch_otp(email: str, *, after_ts: float | None = None, profile: dict | None
         client_id=context.client_id, credential_ref=context.credential_ref, **kwargs)
 
 
-def inbox_profiles_for_addresses(addresses: list[str]) -> dict[str, dict]:
-    """批量恢复母子固定收件路由，母地址无需已生成子地址也能固定到 Butler。"""
-    from core.email import derivation as email_derivation
-    from core.storage.email import butler_identity_reads as identity_reads
-
-    targets = sorted({str(value or "").strip().lower() for value in addresses if str(value or "").strip()})
-    profiles = {}
-    if not targets:
-        return profiles
-    loaded = {}
-
-    def credentials(profile_id):
-        key = None
-        try:
-            key = int(profile_id)
-            if key not in loaded:
-                profile = email_derivation.store.get_inbox_profile(key)
-                if not profile or profile.get("state") != "active" or profile.get("connector") not in {"forward_imap", "forward_butler"}:
-                    raise butler.EmailButlerClientError("原固定收件配置不可用")
-                loaded[key] = email_derivation._profile_credentials(profile)
-            return dict(loaded[key])
-        except (RuntimeError, TypeError, ValueError) as exc:
-            # 保留失败目标，防止批量调用把缺失的固定配置降级为当前全局邮箱。
-            failure = {"error_code": "email_derivation_profile_unavailable",
-                "error": f"email_derivation_profile_unavailable: {str(exc)[:300]}"}
-            if key is not None:
-                loaded[key] = failure
-            return dict(failure)
-
-    rows = identity_reads.hme_routes(targets)
-    for row in rows:
-        route = credentials(row["inbox_profile_id"])
-        child, parent = str(row["address_norm"]), str(row["parent_address"]).lower()
-        if child in targets:
-            profiles[child] = dict(route)
-        if parent in targets and parent not in profiles:
-            profiles[parent] = {**route, "strict_family": True}
-    parents = identity_reads.hme_parent_inventory(targets)
-    for parent in parents:
-        profile_id = parent.get('local_inbox_profile_id') or (parent.get("derivation_policy") or {}).get("inbox_profile_id")
-        if profile_id:
-            profiles[str(parent["email"]).strip().lower()] = {**credentials(profile_id), "strict_family": True}
-    imported = identity_reads.butler_inventory(targets)
-    for row in imported:
-        profile_id = row.get('local_inbox_profile_id') or row.get('inbox_profile_id')
-        if profile_id:
-            profiles[str(row['email']).strip().lower()] = {**credentials(profile_id), 'strict_family': True}
-    return profiles
-
-
 def release(email: str, *, status: str, note: str | None = None) -> None:
     """未知结果保留租约；其他结果先更新 Butler，再由原入口更新本地状态。"""
     if str(status or "").lower() in {"request_unknown", "unknown", "running", "reserved"}:

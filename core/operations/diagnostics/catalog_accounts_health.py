@@ -1,4 +1,4 @@
-"""查活、刷新、套餐及停用邮件的静态诊断目录。"""
+"""查活、刷新及套餐的静态诊断目录。"""
 
 LEGACY_GROUPS = (
     ("control", "identified", "country_attempts_exhausted country_deadline_exhausted"),
@@ -32,12 +32,11 @@ LEGACY_GROUPS = (
     ("diagnostics", "coarse", "email_submit_unconfirmed remote_response_missing response_missing"),
     ("diagnostics", "missing", "detail_incomplete"),
     ("resource", "identified", "email_otp_no_mail email_otp_timeout"),
-    ("workflow", "identified", "signal_scan_unsupported"),
 )
 
-COMPONENTS = ("icloud_hide", "cloudflare", "generic_api")
+COMPONENTS = ("generic_api",)
 OPERATIONS = (
-    "live_check", "token_refresh", "live_check_preflight", "plan_writeback", "mailbox_scan",
+    "live_check", "token_refresh", "live_check_preflight", "plan_writeback",
     "password_email_fallback", "password_login", "protocol_v2_auth", "protocol_v3_auth",
     "session_reuse", "roxy_callback", "roxy_driver", "roxy_email_otp", "roxy_login",
     "roxy_navigation", "roxy_open", "roxy_session",
@@ -48,17 +47,8 @@ REASON_DEFINITIONS = (
     ("plan_partial_failures", "workflow", "套餐部分查询失败", "coarse", None, ("plan_check",)),
     ("plan_checkout_failed", "workflow", "套餐结账验证失败", "coarse", None, ("plan_check",)),
     ("plan_local_commit_failed", "local_runtime", "套餐结果写入失败", "identified", None, ("plan_writeback",)),
-    ("mailbox_scan_unsupported", "workflow", "邮箱不支持停用扫描", "identified", None, ("mailbox_scan",)),
-    ("mailbox_scan_target_invalid", "configuration", "扫描目标邮箱无效", "identified", None, ("mailbox_scan",)),
-    ("mailbox_scan_response_missing", "diagnostics", "邮箱扫描响应缺失", "coarse", None, ("mailbox_scan",)),
-    ("mailbox_scan_response_invalid", "remote_service", "邮箱扫描响应无效", "identified", None, ("mailbox_scan",)),
-    ("mailbox_scan_failed", "remote_service", "邮箱扫描未完成", "coarse", None, ("mailbox_scan",)),
-    ("mailbox_scan_partial_failure", "workflow", "部分邮箱扫描失败", "coarse", None, ("mailbox_scan",)),
-    ("mailbox_scan_local_commit_failed", "local_runtime", "邮箱扫描结果写入失败", "identified", None, ("mailbox_scan",)),
 )
 REASON_ALIASES = {
     "account_deactivated": "account.deactivated",
-    "signal_receipt_invalid": "mailbox_scan_response_invalid",
-    "signal_scan_failed": "mailbox_scan_failed",
 }
 PROVIDER_ALIASES = {}

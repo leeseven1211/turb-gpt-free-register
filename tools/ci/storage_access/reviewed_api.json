@@ -18,7 +18,6 @@
       "recover_interrupted_plan_checks",
       "restore_account_after_deactivation",
       "update_account_codex_operation_state",
-      "update_account_deactivation_mail",
       "update_account_login_password"
     ],
     "core.storage.accounts.auth": [
@@ -89,13 +88,6 @@
       "record_verification",
       "save_session",
       "sync_metadata"
-    ],
-    "core.storage.accounts.deactivation_mail": [
-      "update_many"
-    ],
-    "core.storage.accounts.deactivation_work": [
-      "recovery_scope",
-      "submission_scope"
     ],
     "core.storage.accounts.device_profiles": [
       "load_profile",
@@ -458,10 +450,7 @@
       "record_result"
     ],
     "core.storage.email.butler_identity_reads": [
-      "butler_inventory",
       "fixed_profile",
-      "hme_parent_inventory",
-      "hme_routes",
       "latest_claimed_intent",
       "latest_hme_parent_allocation",
       "local_butler_email",

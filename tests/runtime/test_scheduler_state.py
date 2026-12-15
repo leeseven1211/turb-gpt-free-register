@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """周期任务调度的重启行为。
 
-改造前三个定时任务只靠进程内计时：启动等一个初始延迟就跑一轮。于是每重启一次
+改造前定时任务只靠进程内计时：启动等一个初始延迟就跑一轮。于是每重启一次
 就重新执行一次，按天调度的 Codex Token 刷新在频繁重启时形同虚设。
 """
 import threading
@@ -125,24 +125,21 @@ class RunPeriodicTests(PostgresTestCase):
 
 
 class ServiceWiringTests(PostgresTestCase):
-    def test_all_three_services_expose_a_scheduler_task_name(self):
+    def test_refresh_services_expose_distinct_scheduler_task_names(self):
         from core.codex import token_refresh_service as codex_token_refresh_service
-        from core.accounts.deactivation import mail_scan as deactivation_mail_service
         from core.accounts import token_refresh as token_refresh_service
         names = {
-            deactivation_mail_service.SCHEDULER_TASK,
             token_refresh_service.SCHEDULER_TASK,
             codex_token_refresh_service.SCHEDULER_TASK,
         }
-        self.assertEqual(len(names), 3, "任务名必须互不相同，否则会共用同一条调度记录")
+        self.assertEqual(len(names), 2, "任务名必须互不相同，否则会共用同一条调度记录")
 
 
 class SchedulerHotReloadTests(unittest.TestCase):
     def _service_cases(self):
-        from config import account, codex, email
+        from config import account, codex
         from core.accounts import auth_context_cleanup as account_auth_context_service
         from core.codex import token_refresh_service as codex_token_refresh_service
-        from core.accounts.deactivation import mail_scan as deactivation_mail_service
         from core.accounts import token_refresh as token_refresh_service
 
         return (
@@ -150,8 +147,6 @@ class SchedulerHotReloadTests(unittest.TestCase):
              codex, "AT_AUTO_REFRESH_ENABLED"),
             (codex_token_refresh_service, "start_periodic_refresher", "enqueue_due_credentials",
              codex, "CODEX_TOKEN_AUTO_REFRESH_ENABLED"),
-            (deactivation_mail_service, "start_periodic_scanner", "enqueue_due_accounts",
-             email, "EMAIL_BUTLER_RISK_SCAN_ENABLED"),
             (account_auth_context_service, "start_periodic_cleanup", "cleanup_once",
              account, "ACCOUNT_AUTH_RAW_CONTEXT_ENABLED"),
         )
@@ -243,25 +238,6 @@ class SchedulerHotReloadTests(unittest.TestCase):
             thread.assert_not_called()
             self.assertTrue(service.start_periodic_refresher())
             self.assertTrue(service.scheduler_status()["alive"])
-
-    def test_deactivation_scan_and_status_use_current_interval(self):
-        from config import email
-        from core.accounts.deactivation import mail_scan as service
-
-        checked_at = (datetime.now().astimezone() - timedelta(hours=1)).isoformat()
-        with patch.object(email, "EMAIL_BUTLER_RISK_SCAN_ENABLED", True), \
-             patch.object(email, "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS", 900), \
-             patch.object(service.db, "list_accounts", return_value=[{
-                 "id": 101, "email_source": "cloudflare", "deactivation_mail_checked_at": checked_at,
-             }]), \
-             patch.object(service, "enqueue_bulk", return_value={
-                 "started": [101], "busy": [], "skipped": [],
-             }) as enqueue:
-            self.assertEqual(service.enqueue_due_accounts()["started"], 1)
-            enqueue.assert_called_once_with([101], trigger="scheduled")
-            self.assertEqual(service.queue_settings()["interval_seconds"], 900)
-            email.EMAIL_BUTLER_RISK_SCAN_ENABLED = False
-            self.assertFalse(service.queue_settings()["enabled"])
 
 
 if __name__ == "__main__":

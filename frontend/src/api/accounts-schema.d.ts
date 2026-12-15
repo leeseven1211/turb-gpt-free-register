@@ -136,40 +136,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/accounts/{acc_id}/check-deactivation-mail": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description 扫描单个账号的封号邮件。 */
-        post: operations["queueAccountDeactivationMailCheck"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/accounts/check-deactivation-mail-bulk": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description 扫描多个账号的封号邮件。 */
-        post: operations["queueAccountsDeactivationMailCheck"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/accounts/import": {
         parameters: {
             query?: never;
@@ -249,7 +215,6 @@ export interface components {
             password: string[];
             promotion: string[];
             totp: string[];
-            risk: string[];
             codex: string[];
             account_status: string[];
             email_status: string[];
@@ -468,15 +433,6 @@ export interface components {
             codex_status?: string | null;
             created_at?: string | null;
             current_plan_type?: string | null;
-            deactivation_mail_checked_at?: string | null;
-            deactivation_mail_confidence?: components["schemas"]["PublicScalar"];
-            deactivation_mail_detected?: boolean | null;
-            deactivation_mail_error?: string | null;
-            deactivation_mail_received_at?: string | null;
-            deactivation_mail_scan_status?: string | null;
-            deactivation_mail_scan_trigger?: string | null;
-            deactivation_mail_sender?: string | null;
-            deactivation_mail_subject?: string | null;
             discount_amount?: number | null;
             discount_expires_at?: string | null;
             discount_promo_campaign_id?: string | null;
@@ -577,7 +533,6 @@ export interface components {
             plan?: components["schemas"]["AccountFacet"][];
             promotion?: components["schemas"]["AccountFacet"][];
             totp?: components["schemas"]["AccountFacet"][];
-            risk?: components["schemas"]["AccountFacet"][];
             codex?: components["schemas"]["AccountFacet"][];
             account_status?: components["schemas"]["AccountFacet"][];
             email_status?: components["schemas"]["AccountFacet"][];
@@ -666,13 +621,6 @@ export interface components {
             codex_last_run_status?: string | null;
             codex_status?: string | null;
             current_plan_type?: string | null;
-            deactivation_mail_checked_at?: string | null;
-            deactivation_mail_detected?: boolean | null;
-            deactivation_mail_error?: string | null;
-            deactivation_mail_received_at?: string | null;
-            deactivation_mail_scan_status?: string | null;
-            deactivation_mail_sender?: string | null;
-            deactivation_mail_subject?: string | null;
             discount_amount?: number | null;
             discount_expires_at?: string | null;
             discount_promo_campaign_id?: string | null;
@@ -876,8 +824,6 @@ export interface operations {
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 totp?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
-                risk?: string;
-                /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 codex?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 account_status?: string;
@@ -972,8 +918,6 @@ export interface operations {
                 promotion?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 totp?: string;
-                /** @description 逗号多值，保留未知值，由服务端规范化。 */
-                risk?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 codex?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
@@ -1282,90 +1226,6 @@ export interface operations {
                     /** @description 客户端时区偏移（分钟）。省略时沿用服务端默认行为。 */
                     timezone_offset_min?: string | number;
                 };
-            };
-        };
-        responses: {
-            /** @description 提交已处理，批量接口按项目返回受理结果。 */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountOperationBulkAccepted"];
-                };
-            };
-            /** @description 登录失效。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 提交失败或操作当前不可用。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    queueAccountDeactivationMailCheck: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description 标识一次账号操作意图。提交时生成请求编号，按相同编号查询该次提交已受理的任务。 */
-                "X-Account-Request-Key"?: components["parameters"]["AccountOperationRequestKey"];
-            };
-            path: {
-                acc_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 任务已受理。 */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountOperationAccepted"];
-                };
-            };
-            /** @description 登录失效。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 提交失败或操作当前不可用。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    queueAccountsDeactivationMailCheck: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description 标识一次账号操作意图。提交时生成请求编号，按相同编号查询该次提交已受理的任务。 */
-                "X-Account-Request-Key"?: components["parameters"]["AccountOperationRequestKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AccountOperationBulkTargets"];
             };
         };
         responses: {

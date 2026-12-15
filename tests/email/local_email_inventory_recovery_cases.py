@@ -205,24 +205,6 @@ class LocalEmailInventoryRecoveryCases:
         self.assertTrue(restored.strict_family)
 
 
-    def test_butler_local_scan_and_bulk_routes_survive_release_and_settings_change(self):
-        from config import email as cfg
-        from core.email.email_butler import client as butler, bridge as bridge
-        self.add('email_butler', 'scan+child@icloud.com')
-        account = butler.pick_account(owner_kind='test', owner_id='one', acquisition_id='scan')
-        butler.release_account(account.email, status='used')
-        butler._CONTEXT_CACHE.clear()
-        with patch.multiple(cfg, EMAIL_BUTLER_API_BASE='https://changed.example/v1', EMAIL_BUTLER_API_KEY='changed'), patch.object(
-                butler, '_request', side_effect=AssertionError('不能重试退役信号接口')) as request:
-            with self.assertRaises(butler.EmailButlerClientError) as caught:
-                butler.scan_openai_deactivation(account.email)
-            self.assertEqual(caught.exception.error_code, 'signal_scan_unsupported')
-            routes = bridge.inbox_profiles_for_addresses([account.email])
-        request.assert_not_called()
-        self.assertEqual(routes[account.email]['api_base'], 'https://fixed.example/v2')
-        self.assertEqual(routes[account.email]['api_key'], 'test-value')
-
-
     def test_source_resolution_uses_durable_local_identity_after_process_cache_loss(self):
         from config import email as cfg
         from core.email import provider as email_provider

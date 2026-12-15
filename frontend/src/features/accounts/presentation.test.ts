@@ -4,10 +4,10 @@ import {runInNewContext} from 'node:vm';
 import {runAccountScript} from '../../shared/legacyAccountScriptsTestSupport';
 import {actionFromTarget,createAccountPresentation,type LegacyAccountPresenters} from './presentation';
 import {accountRow} from './uiTestSupport';
-const {renderMenu,renderRisk}=runInNewContext(accountHelperSource('status-actions.js')+'\n({renderMenu:_accountsV2MoreMenu,renderRisk:_deactivationMailCell})',{
+const renderMenu=runInNewContext(accountHelperSource('status-actions.js')+'\n_accountsV2MoreMenu',{
   esc:String,accountIsDeactivated:()=>false,accountAtRefreshUiSettings:()=>({title:'刷新'}),
-}) as {renderMenu:LegacyAccountPresenters['menu'];renderRisk:LegacyAccountPresenters['cells']['risk']};
-function legacy():LegacyAccountPresenters{return{cells:{token:()=>'',account_status:()=>'<div class="account-cell-lines"><div class="account-cell-line"><span class="is-fail">Token 异常 · HTTP 403</span></div><div class="account-cell-line--sub">详细错误</div></div>',quota:()=>'',promotion:()=>'<span data-accounts-tooltip="完整优惠">优惠原语义</span>',totp:()=>'',risk:renderRisk,time:()=>''},passwordAuthDisplay:()=>({label:'未验证',cellLabel:'未验证',tone:'neutral'}),plan:()=>'<span>free</span>',codex:()=>'<span>失败</span>',menu:renderMenu,emailInvalidBadge:()=>'',registrationDriverLabel:String,facetLabel:(_g,v)=>v,escape:value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),short:(value,length)=>value.slice(0,length),htmlText:html=>{const el=document.createElement('div');el.innerHTML=html;return el.textContent||'';}};}
+}) as LegacyAccountPresenters['menu'];
+function legacy():LegacyAccountPresenters{return{cells:{token:()=>'',account_status:()=>'<div class="account-cell-lines"><div class="account-cell-line"><span class="is-fail">Token 异常 · HTTP 403</span></div><div class="account-cell-line--sub">详细错误</div></div>',quota:()=>'',promotion:()=>'<span data-accounts-tooltip="完整优惠">优惠原语义</span>',totp:()=>'',time:()=>''},passwordAuthDisplay:()=>({label:'未验证',cellLabel:'未验证',tone:'neutral'}),plan:()=>'<span>free</span>',codex:()=>'<span>失败</span>',menu:renderMenu,emailInvalidBadge:()=>'',registrationDriverLabel:String,facetLabel:(_g,v)=>v,escape:value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),short:(value,length)=>value.slice(0,length),htmlText:html=>{const el=document.createElement('div');el.innerHTML=html;return el.textContent||'';}};}
 function html(value:string){const el=document.createElement('div');el.innerHTML=value;return el;}
 describe('账号旧presenter边界',()=>{
  it('注册驱动名称跟随生成的筛选标签，兼容历史大小写和未知值',()=>{
@@ -43,18 +43,12 @@ describe('账号旧presenter边界',()=>{
   const row=accountRow(1,{has_access_token:true,token_state:'has',account_status:'active',account_status_reason:'用户确认该账号已经成功恢复访问权限',live_check_status:'live',token_verification_checked_at:'2026-11-15T10:20:00'});
   const result=html(createAccountPresentation(old).cell('account_status',row));expect(result.querySelector('.account-cell-line--sub')?.textContent).toBe('11-15 10:20');expect(result.textContent).toContain('Token 有效');
  });
- it('封号邮件原样输出行操作和能力标识，禁用按钮不派发',()=>{
-  const p=createAccountPresentation(legacy()),row=accountRow(7,{email_source:'cloudflare'});
-  const markup=p.cell('risk',row);
-  expect(markup).toBe(renderRisk(row));
-  const mail=html(markup).querySelector<HTMLButtonElement>('[data-deactivation-mail-check="7"][data-account-deactivation-mail="7"]')!;
-  expect(actionFromTarget(mail)?.action).toBe('deactivation-mail-check');
-  mail.setAttribute('aria-disabled','true');
-  expect(actionFromTarget(mail)).toBeUndefined();
-  const busy=html(p.cell('risk',{...row,deactivation_mail_scan_status:'running'})).querySelector('button')!;
-  expect(busy.disabled).toBe(true);
-  expect(actionFromTarget(busy)).toBeUndefined();
+ it('禁用和不可用的行操作不会派发',()=>{
+  const p=createAccountPresentation(legacy()),row=accountRow(7);
   const token=html(p.menu(row)).querySelector<HTMLElement>('[data-account-token-refresh]')!;
+  token.setAttribute('aria-disabled','true');
+  expect(actionFromTarget(token)).toBeUndefined();
+  token.removeAttribute('aria-disabled');
   token.classList.add('feature-unavailable');
   expect(actionFromTarget(token)).toBeUndefined();
  });

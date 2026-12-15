@@ -12,7 +12,6 @@ export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=O
   // 状态检测
   Object.freeze({id:'btnCheckSelectedLiveV2',label:'查活',section:'状态检测',scope:'batch',action:'checkSelectedLive',className:'jobs-tb-btn',title:'只在线验证选中账号现有 Token，不发送邮箱验证码或刷新 AT',selection:true,feature:'live_check'}),
   Object.freeze({id:'btnCheckSelectedPlansV2',label:'查套餐',section:'状态检测',scope:'batch',action:'checkSelectedPlans',className:'jobs-tb-btn',title:'查询选中账号当前套餐，并检查 free 账号可用的 Plus 免费试用或折扣优惠',selection:true,feature:'plan_check'}),
-  Object.freeze({id:'btnCheckSelectedDeactivationMailV2',label:'封号邮件',section:'状态检测',scope:'batch',action:'checkSelectedDeactivationMail',className:'jobs-tb-btn',title:'扫描选中账号关联邮箱中的 OpenAI 封号通知，不刷新 AT',selection:true,feature:'deactivation_mail'}),
 
   // 修复与补全
   Object.freeze({id:'btnRefreshSelectedTokenV2',label:'刷新AT',section:'修复与补全',scope:'batch',action:'refreshSelectedToken',className:'jobs-tb-btn',title:'按已保存的刷新驱动为选中账号获取最新 AT',selection:true,feature:'token_refresh'}),

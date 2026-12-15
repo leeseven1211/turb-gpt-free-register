@@ -118,8 +118,6 @@ function _accountDetailMarkup(r) {
   const codexTone = {ok: 'success', fail: 'danger', run: 'warning'}[codex.style] || 'neutral';
   const liveDetail = [r.live_checked_at ? `检查于 ${_fmtPlanTime(r.live_checked_at)}` : '',
     r.live_check_status === 'failed' ? r.live_check_error : ''].filter(Boolean).join('；');
-  const risk = r.deactivation_mail_detected ? '发现封号邮件' : (r.deactivation_mail_scan_status === 'success' ? '未发现封号邮件' : '待扫描');
-  const riskTone = r.deactivation_mail_detected ? 'danger' : (r.deactivation_mail_scan_status === 'success' ? 'success' : 'neutral');
   const authFallback = r.last_auth_fallback_used === true ? '已使用回退' : (r.last_auth_fallback_used === false ? '未使用回退' : '未记录');
   const authFallbackTone = r.last_auth_fallback_used === true ? 'warning' : (r.last_auth_fallback_used === false ? 'success' : 'neutral');
   const passwordAuth = _accountPasswordAuthDisplay(r);
@@ -147,7 +145,6 @@ function _accountDetailMarkup(r) {
       ${_accountDetailState('账号密码（本地）', manualImport ? '已导入密码' : (r.has_account_password ? '本地已保存' : '本地未保存'), manualImport || r.has_account_password ? 'info' : 'neutral')}
       ${_accountDetailState('最近远端密码结果', passwordAuth.label, passwordAuth.tone)}
       ${_accountDetailState('Authenticator 2FA', manualImport ? '已导入 2FA' : (r.totp_enabled ? '已启用' : '未启用'), manualImport ? 'info' : (r.totp_enabled ? 'success' : 'neutral'))}
-      ${_accountDetailState('封号邮件', risk, riskTone)}
       ${_accountDetailState('最近认证方式', _accountDetailAuthMethod(r.last_auth_method))}
       ${_accountDetailState('认证回退', authFallback, authFallbackTone)}
       ${_accountDetailState('归档状态', r.archived ? '已归档' : '活跃', r.archived ? 'neutral' : 'success')}

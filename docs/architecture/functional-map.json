@@ -48,15 +48,6 @@
       "acceptance": ["README.md", "docs/development/release-verification.md"]
     },
     {
-      "id": "deactivation_scan",
-      "name": "封号邮件扫描",
-      "entrypoints": ["core/accounts/deactivation/mail_scan.py", "webui/routes/accounts.py"],
-      "shared_components": ["core/runtime/scheduler_state.py", "core/email/provider.py", "core/operations/task_gateway.py"],
-      "config_keys": ["EMAIL_BUTLER_RISK_SCAN_ENABLED", "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS", "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS", "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS", "ACCOUNT_DEACTIVATION_MAIL_WORKERS"],
-      "tests": ["tests/accounts/test_deactivation_mail.py", "tests/registration/test_registration_deactivation_retry.py", "tests/accounts/test_account_operation_deactivation_policy.py", "tests/runtime/test_scheduler_state.py"],
-      "acceptance": ["README.md", "docs/development/release-verification.md"]
-    },
-    {
       "id": "email_resources",
       "name": "邮箱来源与 OTP 资源",
       "entrypoints": ["core/email/provider.py", "webui/routes/jobs.py", "webui/routes/dashboard.py"],

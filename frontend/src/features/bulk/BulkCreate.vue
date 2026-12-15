@@ -92,7 +92,7 @@ defineExpose({refresh:owner.refresh,recover:owner.recover,restoreSelectionReques
        </div>
       </BulkScopeFilter>
      </div>
-     <div class="bulk-query-chips" data-query-chips aria-label="已选账号条件"><button v-for="chip in chips" :key="chip.key" type="button" class="bulk-filter-chip" :data-clear-query="chip.key" :aria-label="chip.removeLabel" :disabled="disabled" @click="owner.clearFilter(chip.key)">{{ chip.label }}<span aria-hidden="true">×</span></button><span v-if="!chips.length" class="bulk-filter-empty">全部未归档账号</span></div>
+     <div class="bulk-query-chips" data-query-chips aria-label="已选账号条件"><button v-for="chip in chips" :key="chip.key" type="button" class="bulk-filter-chip" :data-clear-query="chip.key" :aria-label="chip.removeLabel" :disabled="disabled" @click="owner.clearFilter(chip.key)">{{ chip.label }}<span aria-hidden="true">×</span></button><span v-if="!chips.length && !draft.requiresScopeReview" class="bulk-filter-empty">全部未归档账号</span></div>
     </div>
    </section>
   </div>

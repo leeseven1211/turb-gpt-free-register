@@ -228,23 +228,6 @@ var o = { class: "list-filter-option" }, s = [
 				disabled: "未启用"
 			}
 		},
-		risk: {
-			label: "封号邮件",
-			type: "multi",
-			values: [
-				"detected",
-				"clear",
-				"pending"
-			],
-			enum_source: "static",
-			group: "risk",
-			order: [],
-			labels: {
-				detected: "已收到",
-				clear: "未发现",
-				pending: "待处理"
-			}
-		},
 		codex: {
 			label: "Codex",
 			type: "multi",
@@ -371,7 +354,6 @@ var f = [
 	d("quota"),
 	d("promotion"),
 	d("totp"),
-	d("risk"),
 	d("codex"),
 	{
 		key: "date",

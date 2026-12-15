@@ -85,7 +85,6 @@ from core.operations.operation_run_admission import (
 )
 from core.operations.operation_run_dispatcher import (
     _dispatch_registered_group,
-    _reconcile_recovered_projections,
     _recover_stale_runtime_runs_if_due,
     _run_dispatch_loop,
     dispatch_registered_once,

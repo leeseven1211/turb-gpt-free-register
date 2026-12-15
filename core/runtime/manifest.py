@@ -57,7 +57,6 @@ COMPONENTS = (
     ComponentSpec("recover_local_artifacts", "recovery", "core.operations.reconciliation:recover_local_artifacts", with_logger=True),
     ComponentSpec("sms_cancel_worker", "service", "core.sms.provider:start_cancel_worker"),
     ComponentSpec("recover_account_background_state", "recovery", "core.operations.reconciliation:recover_account_background_state", with_logger=True),
-    ComponentSpec("deactivation_scanner", "service", "core.accounts.deactivation.mail_scan:start_periodic_scanner"),
     ComponentSpec("at_refresher", "service", "core.accounts.token_refresh:start_periodic_refresher"),
     ComponentSpec("codex_refresher", "service", "core.codex.token_refresh_service:start_periodic_refresher"),
     ComponentSpec("sub2api_sync", "service", "core.integrations.sub2api.jobs:start_periodic_sync"),

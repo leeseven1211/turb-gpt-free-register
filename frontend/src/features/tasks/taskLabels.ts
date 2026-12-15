@@ -20,7 +20,6 @@ export const labels: Record<string, Record<string, string>> = {
   },
   password: {has:'本地已保存', none:'本地未保存'},
   totp: {enabled:'已启用', disabled:'未启用'},
-  risk: {detected:'已收到', clear:'未发现', pending:'待处理'},
   promotion: {
     free_trial:'免费试用', half_price:'半价优惠', other_discount:'其他折扣', discount:'折扣优惠',
     other_promo:'其他优惠', none:'无优惠', unknown:'历史优惠待复查',
@@ -33,7 +32,7 @@ export const labels: Record<string, Record<string, string>> = {
     account_setup_retry:'账号配置补跑', password_setup:'补密码', twofa_setup:'补 2FA', account_completion:'补全账号',
     email_change:'换绑邮箱', password_change:'修改密码', password_reset_required:'重置密码（登录后）', twofa_change:'修改 2FA',
     codex_retry:'Codex 补跑', codex_token_refresh:'Codex Token 刷新', sub2api_sync:'sub2api 凭据同步',
-    live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐', deactivation_mail:'查封号邮件',
+    live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐',
     bulk_mutation:'批量数据操作', task_terminate_bulk:'批量终止任务',
     sub2api_manual_upload:'Sub2API 手动上传', sub2api_scan:'Sub2API 异常扫描',
     c2a_session_reimport:'C2A 重新导入', c2a_scan:'C2A 异常巡检',
@@ -73,7 +72,7 @@ export const labels: Record<string, Record<string, string>> = {
     password_completion:'保存与核验凭据', password_authentication:'验证新密码会话', credential_writeback:'保存新会话凭据',
     credential_readback:'读回账号凭据', private_session_readback:'读回私有协议会话', business_verification:'核验新 AT 业务身份', credential_completion:'完成改密收尾',
     twofa:'设置 2FA', plan:'套餐信息', plan_check:'查询套餐', plan_request:'请求套餐', refresh_token:'刷新 Token',
-    mailbox_scan:'扫描邮件', login_mfa:'TOTP 验证', complete:'完成', interrupted:'执行中断', event:'事件',
+    login_mfa:'TOTP 验证', complete:'完成', interrupted:'执行中断', event:'事件',
   },
   run_count: {'0':'0 次', '1':'1 次', '2':'2 次', '3':'3 次', '4+':'4 次及以上'},
 };

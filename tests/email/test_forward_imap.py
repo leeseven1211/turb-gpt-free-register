@@ -19,12 +19,6 @@ class _Clock:
 
 
 class ForwardIMAPTests(unittest.TestCase):
-    def setUp(self):
-        # 普通 IMAP 单测不访问地址账本，持久路由由专门的 PostgreSQL 集成测试覆盖。
-        profile_lookup = patch("core.email.derivation.inbox_profiles_for_addresses", return_value={}, create=True)
-        profile_lookup.start()
-        self.addCleanup(profile_lookup.stop)
-
     def test_messages_use_imap_internaldate_as_received_time(self):
         msg = EmailMessage()
         msg["From"] = "OpenAI <noreply@openai.com>"
@@ -40,7 +34,7 @@ class ForwardIMAPTests(unittest.TestCase):
             def fetch(self, *_args):
                 return "OK", [(b'42 (INTERNALDATE "28-Aug-2026 03:22:57 +0000" RFC822 {1}', msg.as_bytes())]
 
-        rows = client._messages_for_recipient(Mail(), "alias@icloud.com", 0)
+        rows = list(client._iter_messages_for_recipient(Mail(), "alias@icloud.com", 0))
 
         self.assertEqual(len(rows), 1)
         item = rows[0][0]
@@ -250,119 +244,6 @@ class ForwardIMAPTests(unittest.TestCase):
             with self.assertRaises(client.ForwardIMAPError) as raised:
                 client._fetch_latest_otp_local("alias@icloud.com", 0, max_wait=1)
         self.assertNotIsInstance(raised.exception, client.ForwardIMAPNoMailTimeout)
-
-    def test_deactivation_scan_matches_forwarded_alias_without_returning_body(self):
-        class Mail:
-            def logout(self):
-                return None
-
-        target = "hidden@icloud.com"
-        message = {
-            "from": "OpenAI <noreply@openai.com>",
-            "subject": "OpenAI account deactivated",
-            "text": "Your OpenAI account has been deactivated.",
-            "date": "2026-08-09T10:00:00Z",
-        }
-        with (
-            patch.object(client, "_connect", return_value=Mail()),
-            patch.object(
-                client,
-                "_messages_for_recipients",
-                return_value={target: [(message, f"owner@gmail.com {target}", "42")]},
-            ),
-        ):
-            result = client.scan_openai_deactivation(target)
-
-        self.assertTrue(result["detected"])
-        self.assertEqual(result["message_id"], "42")
-        self.assertNotIn("text", result)
-
-    def test_deactivation_scan_rejects_message_for_another_alias(self):
-        class Mail:
-            def logout(self):
-                return None
-
-        message = {
-            "from": "noreply@openai.com",
-            "subject": "OpenAI account deactivated",
-            "text": "Your OpenAI account has been deactivated.",
-        }
-        with (
-            patch.object(client, "_connect", return_value=Mail()),
-            patch.object(
-                client,
-                "_messages_for_recipients",
-                return_value={"hidden@icloud.com": [(message, "another@icloud.com", "43")]},
-            ),
-        ):
-            result = client.scan_openai_deactivation("hidden@icloud.com")
-
-        self.assertFalse(result["detected"])
-
-    def test_deactivation_scan_reconnects_after_transient_imap_failure(self):
-        class Mail:
-            def logout(self):
-                return None
-
-        with (
-            patch.object(
-                client,
-                "_connect",
-                side_effect=[client.ForwardIMAPError("SSLEOFError"), Mail()],
-            ) as connect,
-            patch.object(client, "_messages_for_recipients", return_value={}),
-            patch.object(client.time, "sleep") as sleep,
-        ):
-            result = client.scan_openai_deactivation("hidden@icloud.com")
-
-        self.assertFalse(result["detected"])
-        self.assertEqual(connect.call_count, 2)
-        sleep.assert_called_once_with(0.5)
-
-    def test_bulk_deactivation_scan_reuses_one_connection_and_searches_each_alias(self):
-        first = EmailMessage()
-        first["From"] = "OpenAI <noreply@openai.com>"
-        first["To"] = "owner@gmail.com"
-        first["X-Original-To"] = "first@icloud.com"
-        first["X-Original-To"] = "second@icloud.com"
-        first["Subject"] = "OpenAI account deactivated"
-        first.set_content("Your OpenAI account has been deactivated.")
-
-        class Mail:
-            def __init__(self):
-                self.search_calls = []
-                self.fetch_calls = []
-
-            def search(self, *_args):
-                self.search_calls.append(_args)
-                return "OK", [b"7"]
-
-            def fetch(self, message_id, spec):
-                self.fetch_calls.append((message_id, spec))
-                return "OK", [
-                    (b'7 (INTERNALDATE "28-Aug-2026 03:22:57 +0000" RFC822 {1}', first.as_bytes())
-                ]
-
-            def logout(self):
-                return None
-
-        mail = Mail()
-        with patch.object(client, "_connect", return_value=mail) as connect:
-            result = client.scan_openai_deactivation_bulk([
-                "first@icloud.com",
-                "second@icloud.com",
-            ])
-
-        self.assertEqual(connect.call_count, 1)
-        self.assertEqual(len(mail.search_calls), 7)
-        self.assertTrue(all("HEADER" in call[1] for call in mail.search_calls))
-        self.assertTrue(all('FROM "openai.com"' not in call[1] for call in mail.search_calls))
-        self.assertTrue(all("OR" in call[1] for call in mail.search_calls))
-        self.assertEqual(len(mail.fetch_calls), 1)
-        self.assertTrue(result["first@icloud.com"]["detected"])
-        self.assertTrue(result["second@icloud.com"]["detected"])
-        self.assertNotIn("text", result["first@icloud.com"])
-
 
 if __name__ == "__main__":
     unittest.main()

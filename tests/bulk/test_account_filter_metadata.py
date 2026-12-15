@@ -20,7 +20,7 @@ def test_generated_browser_metadata_matches_query_schema():
     )
     metadata = json.loads(generated.read_text(encoding="utf-8"))
     keys = ["id", "email", "source", "registration_driver", "token", "password", "promotion",
-            "totp", "risk", "codex", "account_status", "email_status", "quota"]
+            "totp", "codex", "account_status", "email_status", "quota"]
     schema_fields = query_schema()["fields"]
     assert [field["key"] for field in schema_fields] == keys == list(metadata["fields"])
     for field in schema_fields:

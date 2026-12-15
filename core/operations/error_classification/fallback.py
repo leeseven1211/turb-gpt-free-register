@@ -24,7 +24,6 @@ _RECEIPT_TASK_LABELS = {
     "account_setup_retry": ("ACCT-SETUP-RECEIPT", "账号配置补跑"),
     "email_change": ("OA-EMAIL-RECEIPT", "邮箱换绑"),
     "plan_check": ("OA-PLAN-RECEIPT", "套餐查询"),
-    "deactivation_mail": ("MAIL-SCAN-RECEIPT", "停用邮件检查"),
 }
 
 

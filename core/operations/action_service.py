@@ -9,7 +9,6 @@ from core.storage.operations import legacy_account_intents as db
 from core.storage.operations import store as operation_task_store
 from core.accounts import operation_settings as operation_settings
 from core.accounts.operation_coordinator import RUNTIME_SOURCE_SYSTEM as RUNTIME_SOURCE_SYSTEM
-from core.accounts.deactivation import mail_scan as deactivation_mail_service  # noqa: F401
 from core.accounts.liveness import service as live_check_service  # noqa: F401
 from core.accounts.plans import service as plan_check_service  # noqa: F401
 from core.codex import operation_service as codex_operation_service

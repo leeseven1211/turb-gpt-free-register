@@ -8,7 +8,6 @@ from core.accounts.password_status import password_auth_status
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.accounts import listing_entities
 from core.storage.accounts.listing_scope import (
-    _ACCOUNT_MAIL_DETECTED,
     _account_page_sql,
     _account_password_page_result,
     _account_password_page_sql,
@@ -55,7 +54,7 @@ def list_account_statuses(
         "plus_promo_promotion_type_label", "plan_check_ok", "plan_last_success_at",
         "codex_status", "codex_credential_state", "codex_execution_status",
         "codex_last_run_status", "codex_active_run_id",
-        "plan_check_status", "deactivation_mail_scan_status", "updated_at", "token_expires_at", "live_check_status",
+        "plan_check_status", "updated_at", "token_expires_at", "live_check_status",
         *LIFECYCLE_COLUMNS,
     )
     selected = ", ".join(f"a.{postgres_store.quote_identifier(name)}" for name in fields)
@@ -63,8 +62,7 @@ def list_account_statuses(
         "(a.data - ARRAY['access_token','id_token','refresh_token','password','login_password',"
         "'registration_password','totp_secret','extra_json']::text[] "
         "|| jsonb_build_object('has_access_token', "
-        f"{_ACCOUNT_ACCESS_TOKEN_PRESENT}, 'has_account_password', {_ACCOUNT_PASSWORD_PRESENT}, "
-        f"'deactivation_mail_detected', {_ACCOUNT_MAIL_DETECTED}))"
+        f"{_ACCOUNT_ACCESS_TOKEN_PRESENT}, 'has_account_password', {_ACCOUNT_PASSWORD_PRESENT}))"
     )
     selected += ', ' + data_expression + ' AS data'
     with _connect() as conn, conn.cursor() as cur:
@@ -104,9 +102,7 @@ def list_account_statuses(
         "codex_status",
         "codex_credential_state", "codex_execution_status", "codex_last_run_status", "codex_active_run_id",
         "codex_error", "access_token", "account_status", "account_status_reason", "account_status_at",
-        "updated_at", "deactivation_mail_scan_status", "deactivation_mail_detected",
-        "deactivation_mail_checked_at", "deactivation_mail_received_at", "deactivation_mail_subject",
-        "deactivation_mail_sender", "deactivation_mail_error",
+        "updated_at",
         "last_password_auth_status", "last_auth_method", "live_checked_at",
         "live_check_status", "live_check_error", "live_check_http_status", *TOKEN_PUBLIC_FIELDS,
     }
@@ -120,11 +116,6 @@ def list_account_statuses(
         item["last_password_auth_status"] = password_auth_status(row)
         item["email_invalid"] = row.get("email_invalid") is True
         item.update(public_token_projection(row))
-        # 状态读取同时提供封号扫描展示事实，显式空值清除上一轮标题和错误。
-        for key in ("deactivation_mail_scan_status", "deactivation_mail_detected",
-                    "deactivation_mail_checked_at", "deactivation_mail_received_at",
-                    "deactivation_mail_subject", "deactivation_mail_sender", "deactivation_mail_error"):
-            item[key] = row.get(key)
         # 显式清除值，确保轮询合并不会残留旧邮箱失效原因和时间。
         for key in ("email_invalid_reason", "email_invalid_at", "email_invalid_source"):
             item[key] = row.get(key) if item["email_invalid"] else None

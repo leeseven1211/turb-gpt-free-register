@@ -9,7 +9,6 @@ from core.storage.accounts.lifecycle import (  # noqa: F401
     mark_account_email_change_running,
     mark_codex_account_deactivated,
     restore_account_after_deactivation,
-    update_account_deactivation_mail,
     update_account_liveness,
 )
 from core.storage.accounts.repository import (  # noqa: F401
@@ -72,7 +71,7 @@ __all__ = sorted({
     "update_account_totp_secret", "update_account_twofa_status", "update_account_token_metadata",
     "update_account_session", "sync_account_token_metadata", "update_account_note", "update_account_registration_proxy",
     "update_account_roxy_profile", "update_account_roxy_profile_window_name",
-    "backfill_account_registration_proxy_context", "update_account_deactivation_mail", "update_account_liveness",
+    "backfill_account_registration_proxy_context", "update_account_liveness",
     "mark_account_deactivated", "restore_account_after_deactivation",
     "set_accounts_email_invalid",
     "claim_account_email_change", "mark_account_email_change_running",

@@ -129,10 +129,6 @@ function resultValue(task: OperationTask, compact = false): unknown {
     return label('target_status', task.target_status) || '注册执行已结束';
   }
   if (task.task_type === 'plan_check') return planResult(result, status, compact);
-  if (task.task_type === 'deactivation_mail') {
-    if (!Object.prototype.hasOwnProperty.call(result, 'detected')) return '-';
-    return result.detected ? '发现封号邮件' : '未发现封号邮件';
-  }
   if (task.task_type === 'live_check' || task.task_type === 'token_refresh') return result.ok ? '账号正常' : task.task_type === 'token_refresh' ? 'AT 刷新失败' : '查活失败';
   if (task.task_type === 'email_change') {
     if (result.email_change_confirmed) {

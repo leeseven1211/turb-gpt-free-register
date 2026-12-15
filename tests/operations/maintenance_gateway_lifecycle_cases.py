@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from core.operations import executor as account_operation_executor
 from core import db
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
 from core.accounts.liveness import service as live_check_service
 from core.accounts.plans import service as plan_check_service
 from core.operations import task_gateway
@@ -20,7 +19,6 @@ class MaintenanceGatewayLifecycleCases:
                 "live_check",
                 "token_refresh",
                 "plan_check",
-                "deactivation_mail",
             }.issubset(set(task_gateway.registered_operation_types()))
         )
 
@@ -30,11 +28,6 @@ class MaintenanceGatewayLifecycleCases:
         self.assertIs(plan_check_service._ACCOUNT_EXECUTOR, common)
         self.assertIsNot(plan_check_service._EXECUTOR, common)
         self.assertTrue(callable(plan_check_service._EXECUTOR.submit))
-        for service in (deactivation_mail_service,):
-            self.assertFalse(hasattr(service, "_EXECUTOR"), service.__name__)
-            self.assertFalse(hasattr(service, "_ACCOUNT_EXECUTOR"), service.__name__)
-        self.assertFalse(hasattr(deactivation_mail_service, "_HME_QUEUE"))
-        self.assertFalse(hasattr(deactivation_mail_service, "_ensure_hme_coordinator"))
 
     def test_native_queued_run_survives_startup_recovery_until_dispatch(self):
         account_id = self._account("restart-maintenance@example.test")

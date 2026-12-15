@@ -7,7 +7,7 @@ const wrappers:ReturnType<typeof mount>[]=[];
 function table(extra:Record<string,unknown>={},copyEmail=vi.fn()){const w=mount(AccountsTable,{attachTo:document.body,global:{provide:{[copyAccountEmailKey]:copyEmail}},props:{items:[accountRow()],selected:new Set<string>(),query:realAdapter().normalize(),facets:{},presentation,loading:false,error:'',invalidSearch:false,stale:false,visible:true,pageSelected:false,pageIndeterminate:false,openFilter:null,...extra}});wrappers.push(w);return w;}
 beforeEach(()=>{vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}));});
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());localStorage.clear();vi.unstubAllGlobals();});
-describe('账号16列表格',()=>{
+describe('账号15列表格',()=>{
  it('新查询加载时隐藏旧页并展示加载行，同查询刷新保留行，失败后旧页禁用',async()=>{
   const w=table();expect(w.find('[data-account-row="1"]').exists()).toBe(true);
   await w.setProps({loading:true,stale:true});await flushPromises();
@@ -17,8 +17,8 @@ describe('账号16列表格',()=>{
   await w.setProps({loading:false,stale:true,error:'请求失败'});await flushPromises();
   expect(w.find('[data-account-row="1"]').exists()).toBe(true);expect(w.get<HTMLInputElement>('input[data-account-id="1"]').element.disabled).toBe(true);
  });
- it('当前页保持16列且单行选择只发绑定ID，页选使用owner提供状态',async()=>{
-  const w=table({pageSelected:false,pageIndeterminate:true});expect(w.findAll('thead th')).toHaveLength(16);expect(w.findAll('tbody tr td')).toHaveLength(16);expect(w.findAll('col')).toHaveLength(16);
+ it('当前页保持15列且单行选择只发绑定ID，页选使用owner提供状态',async()=>{
+  const w=table({pageSelected:false,pageIndeterminate:true});expect(w.findAll('thead th')).toHaveLength(15);expect(w.findAll('tbody tr td')).toHaveLength(15);expect(w.findAll('col')).toHaveLength(15);
   expect(w.get<HTMLInputElement>('#accountsSelectAllV2').element.indeterminate).toBe(true);await w.get('input[data-account-id="1"]').setValue(true);expect(w.emitted('select')).toEqual([['1',true]]);
  });
  it('复制本行完整邮箱，点击邮箱文字才打开详情',async()=>{
@@ -55,6 +55,6 @@ describe('账号16列表格',()=>{
  });
  it('旧列宽保持ratio+total并在用户调整后写layout版本，reset回1500',async()=>{
   localStorage.setItem('gpt_console_table_widths_accounts',JSON.stringify([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]));localStorage.setItem('gpt_console_table_total_accounts','1360');
-  const w=table();expect(w.findAll('col')[1]!.attributes('style')).toContain('20px');await w.get('button[aria-label="调整ID列宽，方向键调整"]').trigger('keydown',{key:'ArrowRight'});expect(localStorage.getItem('gpt_console_accounts_columns_v2')).toBe('2');expect(localStorage.getItem('gpt_console_table_total_accounts')).toBe('1370');w.vm.resetColumns();await flushPromises();expect(localStorage.getItem('gpt_console_accounts_columns_v2')).toBeNull();expect(w.get('table').attributes('style')).toContain('1500px');
+  const w=table();expect(parseFloat((w.findAll('col')[1]!.element as HTMLTableColElement).style.width)).toBeCloseTo(20);await w.get('button[aria-label="调整ID列宽，方向键调整"]').trigger('keydown',{key:'ArrowRight'});expect(localStorage.getItem('gpt_console_accounts_columns_v2')).toBe('3');expect(localStorage.getItem('gpt_console_table_total_accounts')).toBe('1240');w.vm.resetColumns();await flushPromises();expect(localStorage.getItem('gpt_console_accounts_columns_v2')).toBeNull();expect(w.get('table').attributes('style')).toContain('1500px');
  });
 });

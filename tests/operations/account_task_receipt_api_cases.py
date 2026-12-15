@@ -13,22 +13,17 @@ class AccountReceiptApiCases:
     def test_account_receipts_recover_first_runs_for_all_supported_submission_routes(self):
         ids = record_fixtures.seed_accounts([
             {"email": f"receipt-{index}@example.test", "access_token": "saved-token",
-             "email_source": source}
-            for index, source in enumerate([
-                "cloudflare", "cloudflare", "cloudflare", "cloudflare",
-                "icloud_hide", "icloud_hide", "cloudflare",
-            ])
+             "email_source": "cloudflare"}
+            for index in range(5)
         ])
         ancillary_task_facts.initialize_operations()
         client = create_app(auth_code="test-auth").test_client()
         client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
         actions = [
-            ("/api/accounts/check-live-bulk", {"account_ids": [ids[0], ids[6]]}, 2),
+            ("/api/accounts/check-live-bulk", {"account_ids": [ids[0], ids[4]]}, 2),
             ("/api/accounts/refresh-token-bulk", {"account_ids": [ids[1]]}, 1),
             ("/api/accounts/check-plan", {"account_id": ids[2]}, 1),
             ("/api/accounts/check-plan-bulk", {"account_ids": [ids[3]]}, 1),
-            (f"/api/accounts/{ids[6]}/check-deactivation-mail", None, 1),
-            ("/api/accounts/check-deactivation-mail-bulk", {"account_ids": ids[4:6]}, 1),
         ]
         with (
             patch("core.runtime.capabilities.require_feature", return_value=(True, "")),
@@ -103,18 +98,15 @@ class AccountReceiptApiCases:
 
 
     def test_account_request_replay_after_finish_keeps_original_run_and_accepts_new_key(self):
-        ids = record_fixtures.seed_accounts([
-            {"email": f"receipt-replay-{i}@example.test", "access_token": "saved-token", "email_source": source}
-            for i, source in enumerate(("cloudflare", "cloudflare", "icloud_hide", "icloud_hide"))
+        account_id, = record_fixtures.seed_accounts([
+            {"email": "receipt-replay@example.test", "access_token": "saved-token", "email_source": "cloudflare"},
         ])
         client = create_app(auth_code="test-auth").test_client()
         client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
         actions = [
-            ("/api/accounts/check-live-bulk", {"account_ids": [ids[0]]}, "live_check_status"),
-            ("/api/accounts/refresh-token-bulk", {"account_ids": [ids[0]]}, "live_check_status"),
-            ("/api/accounts/check-plan", {"account_id": ids[0]}, "plan_check_status"),
-            (f"/api/accounts/{ids[1]}/check-deactivation-mail", None, "deactivation_mail_scan_status"),
-            ("/api/accounts/check-deactivation-mail-bulk", {"account_ids": ids[2:]}, "deactivation_mail_scan_status"),
+            ("/api/accounts/check-live-bulk", {"account_ids": [account_id]}, "live_check_status"),
+            ("/api/accounts/refresh-token-bulk", {"account_ids": [account_id]}, "live_check_status"),
+            ("/api/accounts/check-plan", {"account_id": account_id}, "plan_check_status"),
         ]
         headers = {"X-Account-Request-Key": str(uuid.uuid4())}
         with (
@@ -124,15 +116,11 @@ class AccountReceiptApiCases:
         ):
             for path, payload, status_field in actions:
                 with self.subTest(path=path):
-                    def send(request_headers, output=payload):
-                        response = client.post(path, json=output, headers=request_headers)
+                    def send(request_headers):
+                        response = client.post(path, json=payload, headers=request_headers)
                         self.assertEqual(202, response.status_code)
                         body = response.get_json()
                         return body["started"][0] if isinstance(body.get("started"), list) else body
-
-                    account_id = ids[1] if payload is None else (
-                        payload["account_ids"][0] if "account_ids" in payload else payload["account_id"]
-                    )
 
                     def finish(run_id):
                         fixture.finish_receipt_run(run_id)
@@ -140,7 +128,7 @@ class AccountReceiptApiCases:
 
                     original = send(headers)
                     finish(original["run_id"])
-                    replay = send(headers, {"account_ids": ids[2:][::-1]} if path.endswith("mail-bulk") else payload)
+                    replay = send(headers)
                     self.assertEqual((original["task_id"], original["run_id"]), (replay["task_id"], replay["run_id"]))
                     self.assertEqual("failed", record_fixtures.snapshot_account(account_id)[status_field])
                     renewed = send({"X-Account-Request-Key": str(uuid.uuid4())})

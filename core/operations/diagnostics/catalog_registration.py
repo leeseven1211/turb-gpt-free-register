@@ -3,7 +3,7 @@
 
 LEGACY_GROUPS = (
     ("configuration", "identified", """
-        api_version_retired email_scan_connector_unsupported provider_not_supported
+        api_version_retired provider_not_supported
         recipient_contract_unsupported sentinel_rs_email_source_unsupported service_not_found
     """),
     ("resource", "identified", """

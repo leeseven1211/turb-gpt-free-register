@@ -83,7 +83,6 @@ ACCOUNTS = TableSpec(
         "plan_check_ok": "BOOLEAN",
         "plan_last_success_at": "TEXT",
         "live_check_status": "TEXT",
-        "deactivation_mail_scan_status": "TEXT",
         "token_expires_at": "TEXT",
         **LIFECYCLE_COLUMNS,
         # /api/auth/session 的完整响应。与 access_token 分列，便于后续恢复
@@ -114,9 +113,6 @@ ACCOUNTS = TableSpec(
         "account_totp_enabled": """BOOLEAN GENERATED ALWAYS AS (
             NULLIF(BTRIM(COALESCE(data->>'totp_secret', '')), '') IS NOT NULL
             OR LOWER(COALESCE(data->>'totp_enabled', 'false')) IN ('true', '1', 'yes')
-        ) STORED""",
-        "account_deactivation_detected": """BOOLEAN GENERATED ALWAYS AS (
-            LOWER(COALESCE(data->>'deactivation_mail_detected', 'false')) IN ('true', '1', 'yes')
         ) STORED""",
         "account_promotion_value": f"""TEXT GENERATED ALWAYS AS (
             {_ACCOUNT_PROMOTION_FILTER_SQL}
@@ -196,7 +192,6 @@ ACCOUNTS = TableSpec(
         ("archived", "account_password_change_required", "id"),
         ("archived", "account_quota_value", "id"),
         ("account_totp_enabled",),
-        ("account_deactivation_detected",),
         ("archived", "plus_promo_kind"),
         ("archived", "account_promotion_value", "id"),
         ("archived", "account_registration_region", "id"),

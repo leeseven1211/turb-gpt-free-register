@@ -74,12 +74,6 @@ EMAIL_BUTLER_API_BASE = schema_default("EMAIL_BUTLER_API_BASE")
 EMAIL_BUTLER_API_KEY = schema_default("EMAIL_BUTLER_API_KEY")
 EMAIL_BUTLER_REQUEST_TIMEOUT = schema_default("EMAIL_BUTLER_REQUEST_TIMEOUT")
 
-# 封号邮件周期扫描。原先只能通过环境变量控制，现在纳入配置体系。
-EMAIL_BUTLER_RISK_SCAN_ENABLED: bool = schema_default("EMAIL_BUTLER_RISK_SCAN_ENABLED")
-EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS: int = schema_default("EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS")
-EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS: int = schema_default("EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS")
-EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS: int = schema_default("EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS")
-
 
 # ============================================================
 # Cloudflare 域名邮箱模式（转发到 QQ 邮箱，通过 IMAP 取信）
@@ -114,7 +108,7 @@ GPTMAIL_API_KEY = schema_default("GPTMAIL_API_KEY")
 
 # ============================================================
 # Cloudflare Worker 临时邮箱（cloudflare_temp_email 兼容）
-# 历史邮箱取件与封号信号使用此 Worker。
+# 历史邮箱取件使用此 Worker。
 # ============================================================
 
 # Worker API 根地址，例如 https://mail.example.com
@@ -122,10 +116,6 @@ CLOUDFLARE_API_BASE = schema_default("CLOUDFLARE_API_BASE")
 
 # 匿名模式可留空；admin 模式填 ADMIN_PASSWORD
 CLOUDFLARE_API_KEY = schema_default("CLOUDFLARE_API_KEY")
-
-# 只读封号邮件信号接口的独立 Key。
-CLOUDFLARE_SIGNAL_API_KEY = schema_default("CLOUDFLARE_SIGNAL_API_KEY")
-CLOUDFLARE_SIGNAL_PATH = schema_default("CLOUDFLARE_SIGNAL_PATH")
 
 # none / bearer / x-api-key / x-admin-auth / query-key
 CLOUDFLARE_AUTH_MODE = schema_default("CLOUDFLARE_AUTH_MODE")

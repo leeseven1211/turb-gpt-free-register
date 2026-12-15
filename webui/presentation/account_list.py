@@ -91,7 +91,6 @@ def _compact_account_for_list(row: dict) -> dict:
         "plan_check_status", "codex_status", "codex_credential_state",
         "codex_execution_status", "codex_last_run_status", "codex_active_run_id", "account_status",
         "registration_proxy_provider", "registration_proxy_region",
-        "deactivation_mail_detected", "deactivation_mail_scan_status",
     ):
         if key in row:
             out[key] = row.get(key)
@@ -124,10 +123,6 @@ def _compact_account_for_list(row: dict) -> dict:
         "last_auth_method", "last_auth_fallback_used",
         # Codex 状态提示。
         "codex_error",
-        # 封号邮件信号缓存（不包含邮件正文和任何凭据）。
-        "deactivation_mail_checked_at", "deactivation_mail_received_at",
-        "deactivation_mail_subject", "deactivation_mail_sender", "deactivation_mail_error",
-        "deactivation_mail_confidence", "deactivation_mail_scan_trigger",
     )
     for key in optional_keys:
         value = row.get(key)

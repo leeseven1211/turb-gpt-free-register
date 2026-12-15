@@ -53,23 +53,6 @@ class HistoricalHMEBridgeHistoricalCases:
             self.assertNotIn('654321', str(saved))
 
 
-    def test_bulk_scan_restores_parent_profile_without_any_child_allocation(self):
-        from core.email.email_butler import bridge as email_butler_bridge
-
-        ref = "EMAIL_DERIVATION_BUTLER_SECRET_PARENT_ONLY"
-        profile = allocations.create_inbox_profile(inbox_key="parent-only-butler", connector="forward_butler", credential_ref=ref,
-            inbox_locator={"api_base": "https://pinned.test/v1", "mailbox_email": MAILBOX})
-        parent = "parent-only@icloud.com"
-        other_records.create_icloud_mailbox( {
-            "email": parent, "account_id": "apple-stable", "status": "used",
-            "derivation_policy": {"inbox_profile_id": profile["id"]}})
-        with patch.dict(os.environ, {ref: "pinned-key"}):
-            restored = email_butler_bridge.inbox_profiles_for_addresses([parent])
-        self.assertEqual(restored[parent]["api_base"], "https://pinned.test/v2")
-        self.assertEqual(restored[parent]["api_key"], "pinned-key")
-        self.assertTrue(restored[parent]["strict_family"])
-
-
     def test_release_of_fixed_imap_child_retains_identity_without_remote_report(self):
         with patch.object(butler, "_request", side_effect=self.request) as request:
             email_provider.release_email(self.child["address"], status="used", source="icloud_hide")

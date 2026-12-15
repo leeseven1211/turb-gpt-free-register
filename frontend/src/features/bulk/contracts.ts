@@ -27,6 +27,7 @@ export function findPendingBulkIntent(client:BulkIntentClient,selected?:BulkInte
 }
 export interface BulkStorage {getItem(key:string):string|null;setItem(key:string,value:string):void;removeItem(key:string):void;key(index:number):string|null;readonly length:number}
 export interface BulkDraft extends BulkRecord {
+  requiresScopeReview?: boolean;
   name:string;operation_key:string;query:AccountQuerySpec;source:BulkRecord|null;parameters:BulkRecord;max_concurrency:number;
 }
 export interface BulkSliceCallbacks {

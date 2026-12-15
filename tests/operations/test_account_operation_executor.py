@@ -14,7 +14,6 @@ class AccountOperationExecutorTests(unittest.TestCase):
     def test_account_operation_services_share_the_common_executor(self):
         from core.operations import executor as account_operation_executor
         from core.codex import operation_service as codex_operation_service, token_refresh_service as codex_token_refresh_service
-        from core.accounts.deactivation import mail_scan as deactivation_mail_service
         from core.accounts.liveness import service as live_check_service
         from core.accounts.plans import service as plan_check_service
         from webui import runtime
@@ -30,8 +29,6 @@ class AccountOperationExecutorTests(unittest.TestCase):
         self.assertIs(runtime._ACCOUNT_EXECUTOR, common)
         self.assertIsNot(plan_check_service._EXECUTOR, common)
         self.assertTrue(callable(plan_check_service._EXECUTOR.submit))
-        self.assertFalse(hasattr(deactivation_mail_service, "_EXECUTOR"))
-        self.assertFalse(hasattr(deactivation_mail_service, "_EXECUTOR"))
 
     def test_common_executor_reads_global_carrier_limit(self):
         from core.operations import executor as account_operation_executor

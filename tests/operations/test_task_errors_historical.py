@@ -163,7 +163,6 @@ class HistoricalFailureClassificationTests(unittest.TestCase):
         cases = (
             ("WebUI 重启导致任务中断，请重新执行", "token_refresh", "SYS-002"),
             ("HTTP 403", "plan_check", "OA-PLAN-403"),
-            ("Cloudflare 邮箱凭据缺失：请配置只读接口", "deactivation_mail", "CFG-001"),
             ("账号配置重试未返回结果", "account_setup_retry", "SYS-CODE-001"),
             ("StaleElementReferenceException: stale element reference", "password_setup", "SYS-BROWSER-001"),
             ("InvalidSessionIdException: browser session closed", "account_setup_retry", "SYS-BROWSER-001"),

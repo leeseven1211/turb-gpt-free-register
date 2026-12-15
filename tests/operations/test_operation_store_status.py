@@ -180,14 +180,14 @@ class OperationTaskStoreTests(OperationStoreFixture):
 
     def test_compatibility_source_status_overrides_stale_operation_projection(self):
         legacy_task_id = account_task_store.create_task(
-            task_type="deactivation_mail",
+            task_type="live_check",
             account_id=None,
             email="compatibility-state@example.com",
             trigger="manual",
         )
-        account_task_store.start_task(legacy_task_id, message="开始扫描")
+        account_task_store.start_task(legacy_task_id, message="开始查活")
         account_task_store.finish_task(
-            legacy_task_id, status="success", message="扫描完成", result_summary={"detected": False},
+            legacy_task_id, status="success", message="查活完成", result_summary={"ok": True},
         )
         projected = operation_task_store.list_tasks(
             page_size=10, q="compatibility-state@example.com",

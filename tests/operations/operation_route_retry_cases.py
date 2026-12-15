@@ -11,7 +11,7 @@ class OperationRouteRetryCases:
     def test_real_native_maintenance_types_use_shared_default_retry(self):
         client = self._client()
         task_types = (
-            "live_check", "token_refresh", "plan_check", "deactivation_mail",
+            "live_check", "token_refresh", "plan_check",
             "codex_token_refresh",
         )
         registered = []

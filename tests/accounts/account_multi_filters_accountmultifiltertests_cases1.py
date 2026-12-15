@@ -41,7 +41,6 @@ class AccountMultiFilterTestsCases1:
             "token": ("has,none", {"free", "plus", "empty", "fallback", "blank"}),
             "password": ("has,none", {"free", "plus", "empty", "fallback", "blank"}),
             "totp": ("enabled,disabled", {"free", "plus", "empty", "fallback", "blank"}),
-            "risk": ("pending,clear", {"free", "plus", "empty", "fallback", "blank"}),
             "codex": ("success,skipped", {"free", "empty", "fallback"}),
             "account_status": ("active,deactivated", {"free", "plus", "empty", "fallback", "blank"}),
             "promotion": ("free_trial,not_applicable", {"free", "plus", "blank"}),
@@ -100,7 +99,7 @@ class AccountMultiFilterTestsCases1:
 
     def test_each_enum_facet_excludes_only_its_own_condition(self):
         account_record_fixtures.update_account(self.ids["free"], {
-            "registration_driver": "roxy", "deactivation_mail_detected": True,
+            "registration_driver": "roxy",
         })
         account_record_fixtures.update_account(self.ids["empty"], {
             "registration_driver": "protocol", "account_status": "deactivated", "email_invalid": True,
@@ -115,7 +114,6 @@ class AccountMultiFilterTestsCases1:
                 offer_key("plus", "free_trial", None, None, None): 1,
             }),
             "totp": ("enabled", {"enabled": 1, "disabled": 1}),
-            "risk": ("detected", {"detected": 1, "pending": 1}),
             "codex": ("success", {"success": 1, "skipped": 1}),
             "account_status": ("active", {"active": 1, "deactivated": 1}),
             "email_status": ("unmarked", {"unmarked": 1, "invalid": 1}),

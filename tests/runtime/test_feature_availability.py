@@ -118,31 +118,6 @@ class FeatureAvailabilityTests(PostgresTestCase):
         for name in ('cloudmail_token', 'cloudmail_domains', 'icloud_hme'):
             self.assertFalse(result['features'][name]['enabled'])
             self.assertIn('邮箱服务', result['features'][name]['reason'])
-    def test_existing_mailbox_scan_does_not_require_unused_inventory(self):
-        empty = {name: {'enabled': False, 'available': 0} for name in
-                 ('email_butler', 'cloudflare', 'icloud_hide')}
-        with patch.object(feature_availability, '_email_source_features', return_value=empty), patch.multiple(
-            'config.email', EMAIL_BUTLER_API_BASE='', EMAIL_BUTLER_API_KEY='',
-            CLOUDFLARE_API_BASE='https://cloudflare.example.test',
-            CLOUDFLARE_SIGNAL_API_KEY='test-key', ICLOUD_HME_API_BASE='',
-        ):
-            result = feature_availability.feature_availability()
-        self.assertTrue(result['features']['deactivation_mail']['enabled'])
-        self.assertFalse(any(row['enabled'] for row in result['email_sources'].values()))
-
-    def test_fixed_read_profile_keeps_historical_scan_available(self):
-        from core.storage import records as record_store
-        record_fixtures.create_email_inbox_profile({
-            'inbox_key': 'historical-only', 'connector': 'forward_imap',
-            'credential_ref': 'HISTORICAL_READ_TEST_KEY', 'revision': 1, 'state': 'active',
-            'inbox_locator': {'server': 'imap.example.test', 'email': 'final@example.test'},
-        })
-        with patch.object(feature_availability, '_email_source_features', return_value={}), patch.multiple(
-            'config.email', EMAIL_BUTLER_API_BASE='', EMAIL_BUTLER_API_KEY='',
-            CLOUDFLARE_API_BASE='', ICLOUD_HME_API_BASE='',
-        ), patch.dict('os.environ', {'HISTORICAL_READ_TEST_KEY': 'test-key'}):
-            result = feature_availability.feature_availability()
-        self.assertTrue(result['features']['deactivation_mail']['enabled'])
 
     def test_open_source_registration_driver_does_not_require_roxy_configuration(self):
         for driver in ("protocol_oss", "protocol_oss_2"):

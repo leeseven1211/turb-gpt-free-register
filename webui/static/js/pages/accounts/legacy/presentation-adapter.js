@@ -25,7 +25,7 @@ function _htmlText(html) {
 function createAccountVuePresentation() {
   return {
     cells: {token: _tokenCellV2, account_status: _accountStatusCellV2,
-      quota: _quotaCell, promotion: _promotionCell, totp: _totpCellV2, risk: _deactivationMailCell,
+      quota: _quotaCell, promotion: _promotionCell, totp: _totpCellV2,
       time: _accountTimesCellV2},
     passwordAuthDisplay: _accountPasswordAuthDisplay,
     plan: _planCell, codex: _codexCellV2, menu: _accountsV2MoreMenu,

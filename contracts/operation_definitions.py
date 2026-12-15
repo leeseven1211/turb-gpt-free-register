@@ -60,13 +60,11 @@ OPERATION_DEFINITIONS = (
             OperationType("live_check", "accounts_health", "live_check"),
             OperationType("token_refresh", "accounts_health", "token_refresh"),
             OperationType("plan_check", "accounts_health", "plan_check"),
-            OperationType("deactivation_mail", "accounts_health", "deactivation_mail"),
             OperationType("email_change", "account_setup", "email_change"),
         ),
         (
             "core.accounts.liveness.service:register_actions",
             "core.accounts.plans.service:register_actions",
-            "core.accounts.deactivation.mail_scan:register_actions",
             "core.accounts.email_change.service:register_actions",
         ),
         HandlerRegistration(10, "maintenance_handlers",

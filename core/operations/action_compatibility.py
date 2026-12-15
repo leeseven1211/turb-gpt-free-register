@@ -8,7 +8,6 @@ from typing import Any
 from core.storage.operations import legacy_account_intents as db
 from core.storage.operations import store as operation_task_store
 from core.accounts import operation_settings
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
 from core.accounts.liveness import service as live_check_service
 from core.accounts.operation_coordinator import RUNTIME_SOURCE_SYSTEM
 from core.accounts.plans import service as plan_check_service
@@ -72,8 +71,6 @@ def retry_legacy_account_task(task_id: int, *, operation_logger: logging.Logger 
             trigger="manual_retry",
             proxy=None,
         )
-    elif task_type == "deactivation_mail":
-        queued = deactivation_mail_service.enqueue(int(account["id"]), trigger="manual_retry")
     elif task_type == "codex_retry":
         queued = codex_operation_service.submit(
             email=str(account.get("email") or ""),

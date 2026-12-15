@@ -80,13 +80,13 @@ class AccountGroupedFacetPayloadTests(AccountGroupedFacetPayloadTestsCases1, Pos
                 "current_plan_type": "free", "plus_promo_kind": "free_trial",
                 "plus_trial_eligible": True,
                 "password": "fixture-password", "totp_enabled": True,
-                "deactivation_mail_detected": True, "codex_status": "success",
+                "codex_status": "success",
                 "account_status": "active",
             },
             "historical": {
                 "email_source": "icloud_hide", "current_plan_type": "plus",
                 "extra_json": {"registration_driver": "protocol_oss"},
-                "deactivation_mail_scan_status": "success", "codex_status": "failed",
+                "codex_status": "failed",
                 "account_status": "deactivated", "email_invalid": True,
             },
             "blank": {

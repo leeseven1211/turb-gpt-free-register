@@ -160,28 +160,6 @@ def require_email_source(source: str) -> tuple[bool, str]:
     return bool(item.get("enabled")), str(item.get("reason") or "邮箱来源当前不可用")
 
 
-def _historical_mail_readable() -> bool:
-    """封号信号扫描仅支持直连 IMAP 与 Cloudflare；v2 验证码能力不等于读信。"""
-    from config import email
-    from core.email.derivation import _profile_credentials
-    from core.storage.email.address_allocations import EmailDerivationError
-    from core.storage.email.address_allocations import list_inbox_profiles
-
-    if (getattr(email, 'CLOUDFLARE_API_BASE', '') and
-            (getattr(email, 'CLOUDFLARE_SIGNAL_API_KEY', '') or getattr(email, 'CLOUDFLARE_API_KEY', ''))):
-        return True
-    for profile in list_inbox_profiles(state='active'):
-        if profile.get('connector') != 'forward_imap':
-            continue
-        try:
-            locator = _profile_credentials(profile)
-        except (EmailDerivationError, ValueError, KeyError):
-            continue
-        if locator.get('server') and '@' in str(locator.get('email') or ''):
-            return True
-    return False
-
-
 def _registration_driver_status() -> dict[str, Any]:
     from config import roxybrowser as roxy
     driver = str(getattr(roxy, "REGISTRATION_DRIVER", "protocol") or "protocol").strip().lower()
@@ -333,7 +311,6 @@ def feature_availability(
         ("CPA_MANAGEMENT_URL", getattr(codex, "CPA_MANAGEMENT_URL", "")),
         ("CPA_MANAGEMENT_KEY", getattr(codex, "CPA_MANAGEMENT_KEY", "")),
     ])
-    deactivation_ready = _historical_mail_readable()
     roxy_ok, roxy_reason = _all_present([
         ("ROXY_API_BASE", getattr(roxybrowser, "ROXY_API_BASE", "")),
         ("ROXY_API_TOKEN", getattr(roxybrowser, "ROXY_API_TOKEN", "")),
@@ -370,7 +347,6 @@ def feature_availability(
         "sub2_upload": _feature(sub2_ok, sub2_reason),
         "c2a_sync": _feature(c2a_ok, c2a_reason),
         "cpa_download": _feature(cpa_ok, cpa_reason),
-        "deactivation_mail": _feature(deactivation_ready, "Email Butler v2 不提供封号邮件扫描；请使用原固定 IMAP 或 Cloudflare 扫描连接"),
         "proxy_provider_test": _feature(proxy_test_ok, proxy_test_reason),
         "roxy_workspaces": _feature(roxy_ok, roxy_reason),
         "cloudmail_token": _feature(False, "邮箱管理已迁至邮箱服务，请在邮箱服务生成 Token"),

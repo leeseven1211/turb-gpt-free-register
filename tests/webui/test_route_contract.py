@@ -9,8 +9,7 @@ from webui.app import create_app
 
 
 class FlaskRouteContractTests(unittest.TestCase):
-    # 退役旧账号任务的列表、详情与重跑三个路由。清单保留所有其他方法与端点。
-    EXPECTED_ROUTE_COUNT = 223
+    EXPECTED_ROUTE_COUNT = 221
     ROUTE_FIXTURE = Path(__file__).with_name("fixtures") / "public-route-map.tsv"
 
     def test_public_route_map_matches_refactor_baseline(self):

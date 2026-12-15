@@ -19,7 +19,7 @@ OPERATION_LABELS = {
     'database_write': '写入数据库', 'email_change': '提交邮箱换绑', 'email_otp': '验证邮箱验证码',
     'email_otp_send': '发送邮箱验证码', 'email_otp_validate': '校验邮箱验证码', 'email_submit': '提交邮箱',
     'live_check': '检查账号状态', 'live_check_preflight': '查活预检', 'local_commit': '提交本地保存',
-    'local_readback': '读回本地结果', 'local_writeback': '保存本地结果', 'mailbox_scan': '扫描邮箱',
+    'local_readback': '读回本地结果', 'local_writeback': '保存本地结果',
     'mailbox_wait': '等待邮件', 'mfa_activate': '提交 2FA 配置', 'mfa_enroll': '申请 2FA 配置',
     'mfa_issue_challenge': '获取验证挑战', 'mfa_verify': '验证 TOTP', 'network_preflight': '检查网络',
     'oauth_callback': '接收 OAuth 回调', 'otp_send': '发送验证码', 'otp_validate': '校验验证码',

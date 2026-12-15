@@ -5,7 +5,7 @@ REQUIRED_COMPONENTS = (
     'settlement', 'team_maintenance',
     'registration_dispatcher', 'operation_dispatcher', 'dependency_dispatcher',
     'projection_worker', 'bulk_workers', 'bulk_mutations', 'butler_import_dispatcher',
-    'config_observer', 'deactivation_scanner', 'at_refresher', 'codex_refresher',
+    'config_observer', 'at_refresher', 'codex_refresher',
     'sub2api_sync', 'sub2api_monitor', 'c2a_monitor', 'auth_context_cleanup', 'task_retention',
 )
 

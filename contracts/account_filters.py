@@ -83,7 +83,6 @@ ACCOUNT_FILTER_FIELDS = {item.key: item for item in (
         **PROMOTION_STATUS_LABELS, **PROMOTION_OFFER_LABELS,
     }),
     AccountFilter("totp", "2FA", enum_source="static", labels={"enabled": "已启用", "disabled": "未启用"}),
-    AccountFilter("risk", "封号邮件", enum_source="static", labels={"detected": "已收到", "clear": "未发现", "pending": "待处理"}),
     AccountFilter("codex", "Codex", labels={
         "success": "已通过", "retrying": "进行中", "failed": "失败", "stopped": "已停止",
         "deactivated": "已停用", "skipped": "已跳过", "missing": "缺失",

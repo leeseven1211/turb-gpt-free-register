@@ -98,42 +98,6 @@ function _accountTimesCellV2(r) {
   }
   return `<div class="account-cell-lines account-times-cell" title="${esc(`创建 ${full(r.created_at)}；更新 ${full(r.updated_at)}`)}">${line('创建', r.created_at)}${line('更新', r.updated_at)}</div>`;
 }
-function _deactivationMailCell(r) {
-  const detected = r.deactivation_mail_detected === true;
-  const status = r.deactivation_mail_scan_status || '';
-  const checked = r.deactivation_mail_checked_at || '';
-  const received = r.deactivation_mail_received_at || '';
-  const subject = r.deactivation_mail_subject || '';
-  const sender = r.deactivation_mail_sender || '';
-  const err = r.deactivation_mail_error || '';
-  const source = (r.email_source || '').toString().toLowerCase();
-  const supported = ['cloudflare','icloud_hide'].includes(source);
-  let title = '尚未扫描';
-  if (detected) {
-    title = [received && `收件: ${received}`, sender && `发件人: ${sender}`, subject].filter(Boolean).join('；') || '已收到封号邮件';
-    return `<div class="account-cell-lines status-action-cell" title="${esc(title)}"><div class="account-cell-line"><span class="pill status-failed" title="${esc(title)}">封号</span></div></div>`;
-  }
-  let disabled = false;
-  let buttonTitle = '扫描该账号对应邮箱；不会刷新 AT';
-  if (!supported || status === 'unsupported') {
-    disabled = true;
-    title = err || (source === 'email_butler' ? 'Email Butler v2 暂不提供封号邮件扫描' : '当前邮箱来源暂不支持扫描');
-    buttonTitle = title;
-  } else if (status === 'queued' || status === 'running') {
-    disabled = true;
-    title = status === 'queued'
-      ? '排队中；正在扫描邮箱，不会刷新 AT'
-      : '扫描中；正在扫描邮箱，不会刷新 AT';
-    buttonTitle = title;
-  } else if (status === 'success') {
-    title = checked ? `扫描时间: ${checked}` : '未发现高置信度封号通知';
-  } else if (status === 'failed') {
-    title = err || checked || '扫描失败';
-  }
-  const disabledAttr = disabled ? ' disabled' : '';
-  const button = `<button type="button" data-deactivation-mail-check="${esc(r.id)}" data-account-deactivation-mail="${esc(r.id)}"${disabledAttr} title="${esc(buttonTitle)}">复查</button>`;
-  return `<div class="account-cell-lines status-action-cell" title="${esc(title)}"><div class="account-cell-line">${button}</div></div>`;
-}
 function _accountsV2MoreMenu(r) {
   const deactivated = accountIsDeactivated(r);
   const retry = r.registration_retry;
@@ -149,7 +113,7 @@ function _accountsV2MoreMenu(r) {
         `<button type="button" data-account-copy-secret="copy_line" data-account-id="${esc(r.id)}">复制整行</button>`,
         r.has_account_password ? `<button type="button" data-account-copy-secret="account_password" data-account-id="${esc(r.id)}">复制账号密码</button>` : '',
         `<button type="button" data-account-copy-secret="chatgpt_session" data-account-id="${esc(r.id)}" title="复制已保存的浏览器 session JSON">复制 Session</button>`,
-        `<button type="button" data-account-task-history="${esc(r.email)}" title="在任务实例中查看该账号的 Codex 补跑、查活、AT 刷新、套餐和封号邮件历史">任务记录</button>`,
+        `<button type="button" data-account-task-history="${esc(r.email)}" title="在任务实例中查看该账号的 Codex 补跑、查活、AT 刷新和套餐历史">任务记录</button>`,
       ],
     },
     {

@@ -21,7 +21,7 @@ def generated_account_facets_follow_json_updates_database_4(acc_id):
     with rs._connect() as conn, conn.cursor() as cur:
         cur.execute(
             f"SELECT account_has_access_token, account_has_password, "
-            f"account_totp_enabled, account_deactivation_detected "
+            f"account_totp_enabled "
             f"FROM {rs._qualified(ACCOUNTS)} WHERE id = %s",
             (acc_id,),
         )

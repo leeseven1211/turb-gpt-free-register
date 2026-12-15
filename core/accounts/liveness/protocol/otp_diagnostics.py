@@ -24,7 +24,7 @@ MAILBOX_ERROR_CODES = frozenset({
     "lease_expired", "lease_released", "lease_revoked", "lease_mapping_ambiguous",
     "lease_client_mismatch", "lease_identity_mismatch", "lease_original_mapping_required",
     "lease_expiry_invalid", "provider_unavailable", "otp_format_invalid", "otp_before_challenge",
-    "signal_scan_unsupported", "butler_endpoint_redirect", "butler_configuration_invalid",
+    "butler_endpoint_redirect", "butler_configuration_invalid",
     "butler_credentials_missing", "butler_code_response_invalid", "butler_lease_response_invalid",
     "butler_lease_identity_mismatch", "butler_response_invalid", "butler_response_not_json",
     "butler_pagination_invalid", "inventory_exhausted", "idempotency_conflict",

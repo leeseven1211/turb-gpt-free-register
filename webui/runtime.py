@@ -24,7 +24,6 @@ from core.accounts import (
     setup_execution as setup_execution,
 )
 from core.accounts.operation_coordinator import COMPLETION_RESOURCE_FAMILY, RUNTIME_SOURCE_SYSTEM
-from core.accounts.deactivation import mail_scan as deactivation_mail_service  # noqa: F401
 from core.accounts.liveness import service as live_check_service  # noqa: F401
 from core import operation_task_store
 from core.accounts.plans import service as plan_check_service  # noqa: F401
@@ -230,11 +229,9 @@ def start_runtime(runtime_logger: logging.Logger | None = None) -> bool:
         reconciliation.recover_local_artifacts(active_logger)
         sms_provider.start_cancel_worker()
         reconciliation.recover_account_background_state(active_logger)
-        from core.accounts.deactivation.mail_scan import start_periodic_scanner
         from core.accounts.token_refresh import start_periodic_refresher
         from core.codex.token_refresh_service import start_periodic_refresher as start_codex_token_refresher
 
-        start_periodic_scanner()
         start_periodic_refresher()
         start_codex_token_refresher()
         from core.integrations.sub2api.jobs import start_periodic_sync

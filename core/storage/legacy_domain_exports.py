@@ -21,7 +21,6 @@ from core.storage.email.pool_repository import (  # noqa: F401, E402
 )
 
 from core.storage.accounts.lifecycle import (  # noqa: F401
-    _deactivation_mail_precedes_restoration,
     _locked_account_by_id,
     account_is_deactivated,
     claim_account_email_change,
@@ -30,7 +29,6 @@ from core.storage.accounts.lifecycle import (  # noqa: F401
     mark_account_email_change_running,
     mark_codex_account_deactivated,
     restore_account_after_deactivation,
-    update_account_deactivation_mail,
     update_account_liveness,
 )
 

@@ -132,12 +132,12 @@ class TaskErrorClassificationTests(unittest.TestCase):
                 "external.openai.auth_reauth_required", "AUTH-002", "授权已失效，请重新登录", {"task_type": "codex_token_refresh"},
             ),
             (
-                "Email Butler 请求失败 (/signals/scan): HTTP 502; None",
-                "external.email.service_unavailable", "MAIL-002", "邮箱服务暂时不可用", {"task_type": "deactivation_mail"},
+                "Email Butler 请求失败 (/leases): HTTP 502; None",
+                "external.email.service_unavailable", "MAIL-002", "邮箱服务暂时不可用", {"task_type": "token_refresh"},
             ),
             (
-                "Email Butler 请求失败 (/signals/scan): HTTP 404; email account not found",
-                "external.email.account_missing", "MAIL-003", "邮箱服务账号不存在", {"task_type": "deactivation_mail"},
+                "Email Butler 请求失败 (/leases): HTTP 404; email account not found",
+                "external.email.account_missing", "MAIL-003", "邮箱服务账号不存在", {"task_type": "token_refresh"},
             ),
             (
                 "原注册邮箱不再处于保留状态（source=icloud_hide, status=available），不能改用其他邮箱重跑",

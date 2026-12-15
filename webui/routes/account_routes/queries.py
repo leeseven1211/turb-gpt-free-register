@@ -21,6 +21,8 @@ from webui.routes.account_routes.common import _with_account_request_key
 
 def _account_page_request() -> tuple[admin_repository.PageRequest, dict[str, str]]:
     args = request.args
+    if any(value.strip() for value in args.getlist("risk")):
+        abort(make_response({"ok": False, "error": "原筛选条件已停用，请刷新页面后重新选择。", "field": "filters"}, 422))
     team_scope = args.get("team_scope", "all")
     plus_scope = args.get("plus_scope", "all")
     if team_scope not in {"all", "team", "non_team"}:

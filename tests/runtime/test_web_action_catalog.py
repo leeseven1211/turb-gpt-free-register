@@ -17,7 +17,7 @@ RUNTIME_TYPES = {
     "twofa_change", "account_completion", "registration_resume",
 }
 NATIVE_TYPES = {
-    "live_check", "token_refresh", "plan_check", "deactivation_mail",
+    "live_check", "token_refresh", "plan_check",
     "email_change", "codex_retry",
     "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan",
     "sub2api_sync", "sub2api_manual_upload", "c2a_session_reimport", "c2a_scan",
@@ -311,7 +311,7 @@ assert not [name for name in sys.modules if name.split('.')[0] in {'config', 'co
                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         result = json.loads(completed.stdout.strip().splitlines()[-1])
-        self.assertEqual(result, {"ok": True, "task_types": 22, "route_actions": 18, "worker_catalog": True})
+        self.assertEqual(result, {"ok": True, "task_types": 21, "route_actions": 18, "worker_catalog": True})
 
     def test_fresh_web_retries_team_parent_without_execution_registration(self):
         env = {key: value for key, value in os.environ.items()
@@ -322,7 +322,7 @@ assert not [name for name in sys.modules if name.split('.')[0] in {'config', 'co
                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         result = json.loads(completed.stdout.strip().splitlines()[-1])
-        self.assertEqual(result, {"ok": True, "team_types": 10, "route_actions": 1, "worker_catalog": False})
+        self.assertEqual(result, {"ok": True, "team_types": 11, "route_actions": 1, "worker_catalog": False})
 
 
 if __name__ == "__main__":

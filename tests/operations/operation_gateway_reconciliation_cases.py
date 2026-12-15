@@ -186,19 +186,19 @@ class GatewayReconciliationCases:
         self.assertEqual(1, operation.recover_interrupted_runtime_runs())
         self.assertEqual("interrupted", operation.get_run(run_id)["status"])
 
-    def test_stale_runtime_recovery_tick_is_periodic_and_reconciles_projections(self):
+    def test_stale_runtime_recovery_tick_is_periodic_and_resumes_bulk_commands(self):
         previous = getattr(operation_run_dispatcher, "_LAST_RUNTIME_RECOVERY_AT", None)
         operation_run_dispatcher._LAST_RUNTIME_RECOVERY_AT = 0.0
         try:
             with (
                 patch.object(reconciliation, "operation_task_store") as operation_module,
-                patch.object(reconciliation, "reconcile_recovered_projections") as reconcile,
+                patch.object(reconciliation, "_resume_bulk_commands") as resume,
             ):
                 operation_module.recover_interrupted_runtime_runs.return_value = 1
                 self.assertEqual(1, task_gateway._recover_stale_runtime_runs_if_due(now=60.0))
                 self.assertEqual(0, task_gateway._recover_stale_runtime_runs_if_due(now=90.0))
                 self.assertEqual(1, task_gateway._recover_stale_runtime_runs_if_due(now=121.0))
-                self.assertEqual(2, reconcile.call_count)
+                self.assertEqual(2, resume.call_count)
                 operation_module.recover_interrupted_runtime_runs.return_value = 0
                 self.assertEqual(0, task_gateway._recover_stale_runtime_runs_if_due(now=182.0))
                 self.assertEqual(0, task_gateway._recover_stale_runtime_runs_if_due(now=200.0))

@@ -3,7 +3,6 @@
 /api/accounts/<int:acc_id>/action	POST	api_account_action
 /api/accounts/<int:acc_id>/archive	POST	api_account_archive
 /api/accounts/<int:acc_id>/c2a/sync	POST	api_account_c2a_sync
-/api/accounts/<int:acc_id>/check-deactivation-mail	POST	api_account_check_deactivation_mail
 /api/accounts/<int:acc_id>/codex/upload-sub2	POST	api_account_codex_upload_sub2
 /api/accounts/<int:acc_id>/delete	POST	api_account_delete
 /api/accounts/<int:acc_id>/device-evidence	GET	api_account_device_evidence
@@ -20,7 +19,6 @@
 /api/accounts/action-bulk	POST	api_accounts_action_bulk
 /api/accounts/archive-bulk	POST	api_accounts_archive_bulk
 /api/accounts/c2a/sync-bulk	POST	api_accounts_c2a_sync_bulk
-/api/accounts/check-deactivation-mail-bulk	POST	api_accounts_check_deactivation_mail_bulk
 /api/accounts/check-live-bulk	POST	api_accounts_check_live_bulk
 /api/accounts/check-plan	POST	api_account_check_plan
 /api/accounts/check-plan-bulk	POST	api_accounts_check_plan_bulk

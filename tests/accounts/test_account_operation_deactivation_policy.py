@@ -68,11 +68,9 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
     def test_bulk_plan_route_skips_deactivated_account(self):
         with (
             patch("webui.routes.account_routes.checks._feature_unavailable", return_value=None),
-            patch("webui.routes.accounts.db.get_account", return_value=_DEACTIVATED_ACCOUNT),
-            patch("webui.routes.accounts.record_store.list_rows", return_value=[_DEACTIVATED_ACCOUNT]),
             patch("webui.routes.accounts.account_bulk_submission.submit_accounts",
                   return_value={"accepted": False, "skipped": [{"id": 7, "reason": "账号已废号"}],
-                                "skipped_count": 1}),
+                                "skipped_count": 1}) as submit,
             patch("webui.routes.accounts.plan_check_service.enqueue_account_plan_check") as enqueue_plan,
         ):
             plan_response = self.client.post(
@@ -82,5 +80,8 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
             )
 
         self.assertEqual(202, plan_response.status_code)
+        submit.assert_called_once()
+        self.assertEqual([7], submit.call_args.args[0])
+        self.assertEqual("plan", submit.call_args.kwargs["operation"])
         self.assertEqual(1, plan_response.get_json()["skipped_count"])
         enqueue_plan.assert_not_called()

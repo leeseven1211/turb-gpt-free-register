@@ -126,18 +126,14 @@ class OperationSchemaDomainTests(PostgresTestCase):
         self.assertNotIn("plan_country_progress", run["data"])
         self.assertIsNone(facts.batch_snapshot(batch["id"]))
 
-    def test_batch_updates_and_mail_scan_guards_use_operation_schema(self):
+    def test_batch_updates_and_account_restore_guards_use_operation_schema(self):
         from core.storage.accounts import deactivation
         from core.storage.operations import bulk_retry_projection
-        task_id, run_id = facts.task_with_run(account_id=self.account_id, source_id="mail-schema-source",
-                                            task_type="deactivation_mail_scan")
+        facts.task_with_run(account_id=self.account_id)
         records.update_account(self.account_id, {"account_status": "deactivated", "codex_status": "deactivated"})
         with self.assertRaisesRegex(ValueError, "仍有任务正在执行"):
             deactivation.restore_account_after_deactivation(self.account_id, reason="测试确认")
         with work_facts.domain_transaction() as work:
-            prior, active = work.deactivation_mail_runs([self.account_id], ["mail-schema-source"], first_run=True)
-            self.assertEqual(prior["mail-schema-source"]["run_id"], run_id)
-            self.assertEqual(active, {})
             with self.assertRaisesRegex(ValueError, "批次回滚"):
                 with work.savepoint(), patch.object(bulk_retry_projection, "refresh_batches_many"):
                     batch = work.create_codex_batch("codex_retry", 1, "test", "测试")

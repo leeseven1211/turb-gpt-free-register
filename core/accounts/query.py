@@ -79,6 +79,11 @@ def normalize_query(raw: Mapping[str, Any] | None, *, strict: bool = True) -> di
     filters = raw.get("filters") or {}
     if not isinstance(filters, Mapping):
         raise AccountQueryError("列筛选必须是对象。", "filters")
+    # 旧版固定名单即使未选也保存空数组。只兼容空占位，不能扩大历史名单范围。
+    if "risk" in filters:
+        if filters["risk"] != []:
+            raise AccountQueryError("原筛选条件已停用，请重新选择账号范围。", "filters")
+        filters = {key: value for key, value in filters.items() if key != "risk"}
     if strict and set(filters) - set(FILTER_FIELDS):
         raise AccountQueryError("存在不支持的列筛选。", "filters")
     clean = {}

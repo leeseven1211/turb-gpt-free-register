@@ -158,13 +158,6 @@ def notify_dispatch() -> None:
     _RUN_DISPATCH_WAKE.set()
 
 
-def _reconcile_recovered_projections() -> int:
-    """兼容旧入口，领域恢复编排由核心 reconciliation 服务拥有。"""
-    from core.operations import reconciliation
-
-    return reconciliation.reconcile_recovered_projections(logger)
-
-
 def _recover_stale_runtime_runs_if_due(*, now: float | None = None) -> int:
     """周期性收口失去 worker 的 Run；节流状态仍由唯一 dispatcher 持有。"""
     global _LAST_RUNTIME_RECOVERY_AT

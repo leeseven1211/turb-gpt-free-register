@@ -41,7 +41,6 @@ def build_presentation_conditions() -> dict[str, dict[str, tuple[str, str | None
             "sales_archive": ("本次操作为处理来源账号归档", None, ()),
         },
         "email_change": {"login_password": ("远端要求重新认证时进入", None, ())},
-        "deactivation_mail": {"mailbox_scan": ("邮箱来源支持扫描且预检通过时进入", None, ())},
     })
     conditions["account_completion"].update({
         "refresh_dispatch": ("补全计划需要刷新 AT", None, ("refresh_at",)),

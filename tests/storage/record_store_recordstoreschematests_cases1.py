@@ -50,14 +50,13 @@ class RecordStoreSchemaTestsCases1:
                 "access_token": "token",
                 "extra_json": '{"account_password":"secret"}',
                 "totp_secret": "totp",
-                "deactivation_mail_detected": True,
             }
         )
         observed_1 = record_store_database_facts1.generated_account_facets_follow_json_updates_facts_1(acc_id)
-        self.assertEqual(observed_1, (True, True, True, True))
+        self.assertEqual(observed_1, (True, True, True))
 
         record_store_row_facts1.generated_account_facets_follow_json_updates_patch_row_12(
-            acc_id, {"access_token": "", "extra_json": "{}", "totp_secret": "", "deactivation_mail_detected": False}
+            acc_id, {"access_token": "", "extra_json": "{}", "totp_secret": ""}
         )
         observed_1 = record_store_scenario.generated_account_facets_follow_json_updates_database_4(acc_id)
-        self.assertEqual(observed_1, (False, False, False, False))
+        self.assertEqual(observed_1, (False, False, False))

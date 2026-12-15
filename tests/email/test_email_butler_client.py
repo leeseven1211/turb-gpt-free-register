@@ -35,21 +35,7 @@ class EmailButlerClientTests(unittest.TestCase):
     def fetch(self, **kwargs):
         return client.fetch_inbound_otp('alias@icloud.com', after_ts=100.0, **kwargs)
 
-    def test_scan_returns_explicit_unsupported_without_inventing_signal_fields(self):
-        with patch.object(v2.requests, 'request') as request:
-            with self.assertRaises(client.EmailButlerClientError) as caught:
-                client.scan_openai_deactivation('a@example.com')
-        self.assertEqual(caught.exception.error_code, 'signal_scan_unsupported')
-        request.assert_not_called()
-
-    def test_scan_bulk_preserves_each_address_failure_without_repeating_retired_requests(self):
-        with patch.object(v2.requests, 'request') as request:
-            results = client.scan_openai_deactivation_bulk(['a@example.test', 'b@example.test'], mailbox_email='final@example.test')
-        self.assertEqual(set(results), {'a@example.test', 'b@example.test'})
-        self.assertTrue(all(not value['ok'] and value['error_code'] == 'signal_scan_unsupported' for value in results.values()))
-        request.assert_not_called()
-
-    def test_connection_reports_real_v2_permissions_without_requiring_retired_signal_capability(self):
+    def test_connection_reports_real_v2_permissions(self):
         who = {'client_id': 'client-original', 'allowed_services': ['openai'],
                'permissions': ['codes.read'], 'limits': {'wait_seconds': 20}}
         with patch.object(v2, 'me', return_value=who):
@@ -58,7 +44,6 @@ class EmailButlerClientTests(unittest.TestCase):
         self.assertFalse(result['ready'])
         self.assertEqual(result['api_version'], 2)
         self.assertIn('leases.read', result['missing_permissions'])
-        self.assertNotIn('signals.scan', result['missing_permissions'])
 
     def test_restore_context_restores_exact_existing_identity_without_claim(self):
         original = client.EmailButlerAccount(email='restore@example.com', mailbox_id='',

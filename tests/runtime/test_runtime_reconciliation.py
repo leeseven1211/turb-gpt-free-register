@@ -163,18 +163,19 @@ class RuntimeReconciliationTests(TestCase):
             self.assertEqual(3, reconciliation.run_deferred_account_proxy_backfill(Mock()))
         backfill.assert_called_once_with()
 
-    def test_periodic_recovery_repairs_projections_even_when_no_run_changed(self):
+    def test_periodic_recovery_resumes_bulk_commands_even_when_no_run_changed(self):
         with patch.object(
             reconciliation.operation_task_store, "recover_interrupted_runtime_runs", return_value=0,
-        ), patch("core.accounts.deactivation.mail_scan.reconcile_interrupted_scans", side_effect=RuntimeError("unavailable")):
+        ), patch.object(reconciliation, "_resume_bulk_commands") as resume:
             self.assertEqual(0, reconciliation.recover_stale_runtime_runs(Mock()))
+        resume.assert_called_once()
 
     def test_periodic_storage_failure_does_not_continue_domain_recovery(self):
         with patch.object(
             reconciliation.operation_task_store, "recover_interrupted_runtime_runs", side_effect=RuntimeError("unavailable"),
-        ), patch.object(reconciliation, "reconcile_recovered_projections") as project:
+        ), patch.object(reconciliation, "_resume_bulk_commands") as resume:
             self.assertEqual(0, reconciliation.recover_stale_runtime_runs(Mock()))
-        project.assert_not_called()
+        resume.assert_not_called()
 
     def test_gateway_remains_the_only_periodic_recovery_clock(self):
         with patch.object(operation_run_dispatcher, "_LAST_RUNTIME_RECOVERY_AT", 0.0), patch.object(

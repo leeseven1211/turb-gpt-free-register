@@ -154,7 +154,6 @@ AUDITED_PHASES = {
     "sentinel_maintenance_check": "preflight sentinel_check",
     "sales_sync": "preflight sales_sync sales_listing sales_archive",
     "plan_check": "preflight network refresh_token plan_check",
-    "deactivation_mail": "preflight mailbox_scan",
     "email_change": "email network submit_email login_password email_otp",
 }
 

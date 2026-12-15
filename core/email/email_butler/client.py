@@ -135,62 +135,6 @@ def test_connection(*, api_base: str | None = None, api_key: str | None = None) 
             'api_base': v2.normalize_base(_api_base(api_base)), 'limits': who['limits']}
 
 
-def _signal_result(payload: dict, target: str, *, strict_family: bool, mailbox_email: str) -> dict:
-    try:
-        code = int(payload.get("code") or 200)
-    except (ValueError, TypeError):
-        raise EmailButlerClientError("signal_receipt_invalid: 邮件信号扫描状态无效") from None
-    if payload.get("ok") is False or code >= 400:
-        error = str(payload.get("error_code") or "signal_scan_failed")
-        raise EmailButlerClientError(f"{error}: {str(payload.get('error') or payload.get('message') or '邮件信号扫描未完成')[:300]}")
-    signal = payload.get("signal")
-    if not isinstance(signal, dict) or not isinstance(signal.get("detected"), bool):
-        raise EmailButlerClientError("signal_receipt_invalid: 邮件信号扫描缺少明确结果")
-    if strict_family:
-        _validate_recipient_match(payload, target, True, mailbox_email)
-        if signal["detected"]:
-            _validate_recipient_receipt(payload, target, True, mailbox_email)
-    return {
-        "ok": True,
-        "detected": signal["detected"],
-        "checked_at": str(payload.get("checked_at") or ""),
-        "received_at": str(signal.get("received_at") or ""),
-        "subject": str(signal.get("subject") or "")[:300],
-        "sender": str(signal.get("from") or "")[:200],
-        "message_id": str(signal.get("message_id") or "")[:300],
-        "confidence": str(signal.get("confidence") or "none"),
-    }
-
-
-def _signal_request(*, lookback_days: int, strict_family: bool, mailbox_email: str) -> dict:
-    result = {
-        "signal_type": "openai_account_deactivation",
-        "lookback_days": max(1, min(int(lookback_days or 120), 365)),
-        "folders": ["inbox", "junk"],
-    }
-    if strict_family:
-        if not mailbox_email.partition("@")[0] or not mailbox_email.partition("@")[2]:
-            raise EmailButlerClientError("mailbox_mismatch: 严格信号扫描必须指定最终收件箱")
-        result.update(recipient_mode=_RECIPIENT_MODE, strict_family=True, mailbox_email=mailbox_email)
-    return result
-
-
-def scan_openai_deactivation(email: str, *, lookback_days: int = 120,
-                            api_base: str | None = None, api_key: str | None = None,
-                            mailbox_email: str = "", strict_family: bool = False) -> dict:
-    """v2 公开接口没有邮件信号扫描，不能用验证码结果推断账号存活。"""
-    raise EmailButlerClientError('signal_scan_unsupported: Email Butler v2 未提供封号邮件扫描接口',
-                                 error_code='signal_scan_unsupported')
-
-
-def scan_openai_deactivation_bulk(emails: list[str], *, lookback_days: int = 120,
-                                 api_base: str | None = None, api_key: str | None = None,
-                                 mailbox_email: str, strict_family: bool = True) -> dict[str, dict]:
-    """逐地址明确不支持扫描，不伪造阴性结果。"""
-    return {_cache_key(email): {'ok': False, 'error_code': 'signal_scan_unsupported',
-            'error': 'Email Butler v2 未提供封号邮件扫描接口'} for email in emails}
-
-
 from .client_contexts import (
     _mailbox_account as _mailbox_account,
     _account_from_legacy_intent as _account_from_legacy_intent,

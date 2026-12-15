@@ -30,7 +30,6 @@ export const accountFilters:readonly AccountColumn[] = [
   filterColumn('quota'),
   filterColumn('promotion'),
   filterColumn('totp'),
-  filterColumn('risk'),
   filterColumn('codex'),
   {key:'date',label:'创建 / 更新',kind:'date-range'},
   filterColumn('email_status'),

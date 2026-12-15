@@ -1,6 +1,7 @@
 """批量操作名单预检、请求校验与新批次受理。"""
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Mapping
 from typing import Any
@@ -114,15 +115,21 @@ def create_selection(payload: dict, request_key: str, *, get_store, wake, logger
     get_store().init()
     key, version = _operation(payload.get("operation"))
     parameters = _catalog().normalize_parameters(key, payload.get("parameters") or {})
-    source = _source(payload.get("source"))
+    raw_source = payload.get("source")
+    previous = get_store().find_selection_request(request_key)
+    previous_source = ((previous or {}).get("query_spec") or {}).get("source", {})
+    # 已受理的原查询即使包含退役条件，也只找回原回执，不重新计算名单。
+    if (previous and previous_source.get("kind") == "query"
+            and json.dumps(raw_source, sort_keys=True) == json.dumps(previous_source, sort_keys=True)):
+        source = previous_source
+    else:
+        source = _source(raw_source)
+        if previous_source.get("kind") == "query":
+            previous_source = {**previous_source, "query": normalize_query(previous_source.get("query"))}
     if key == "team_join" and source["kind"] not in {"query", "ids"}:
         raise _error("query_invalid", "Team 名单来源无效。")
     expected = payload.get("expected_config_revision")
-    previous = get_store().find_selection_request(request_key)
     if previous:
-        previous_source = (previous.get("query_spec") or {}).get("source", {})
-        if previous_source.get("kind") == "query":
-            previous_source = {**previous_source, "query": normalize_query(previous_source.get("query"))}
         if (previous["action_key"] != key or previous["action_version"] != version
                 or previous["parameters"] != parameters or previous_source != source
                 or (expected is not None and str(expected) != str(previous["config_revision"]))):

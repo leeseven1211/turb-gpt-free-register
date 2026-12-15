@@ -189,14 +189,6 @@
           },
           {
             "in": "query",
-            "name": "risk",
-            "description": "逗号多值，保留未知值，由服务端规范化。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "codex",
             "description": "逗号多值，保留未知值，由服务端规范化。",
             "schema": {
@@ -437,14 +429,6 @@
           {
             "in": "query",
             "name": "totp",
-            "description": "逗号多值，保留未知值，由服务端规范化。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "risk",
             "description": "逗号多值，保留未知值，由服务端规范化。",
             "schema": {
               "type": "string"
@@ -865,97 +849,6 @@
         }
       }
     },
-    "/api/accounts/{acc_id}/check-deactivation-mail": {
-      "post": {
-        "operationId": "queueAccountDeactivationMailCheck",
-        "description": "扫描单个账号的封号邮件。",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/AccountOperationRequestKey"
-          },
-          {
-            "in": "path",
-            "name": "acc_id",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "任务已受理。",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountOperationAccepted"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "登录失效。"
-          },
-          "default": {
-            "description": "提交失败或操作当前不可用。",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/accounts/check-deactivation-mail-bulk": {
-      "post": {
-        "operationId": "queueAccountsDeactivationMailCheck",
-        "description": "扫描多个账号的封号邮件。",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/AccountOperationRequestKey"
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "提交已处理，批量接口按项目返回受理结果。",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountOperationBulkAccepted"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "登录失效。"
-          },
-          "default": {
-            "description": "提交失败或操作当前不可用。",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccountOperationBulkTargets"
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/accounts/import": {
       "post": {
         "operationId": "importAccounts",
@@ -1299,12 +1192,6 @@
               "type": "string"
             }
           },
-          "risk": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "codex": {
             "type": "array",
             "items": {
@@ -1340,7 +1227,6 @@
           "password",
           "promotion",
           "totp",
-          "risk",
           "codex",
           "account_status",
           "email_status"
@@ -2167,57 +2053,6 @@
               "null"
             ]
           },
-          "deactivation_mail_checked_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_confidence": {
-            "$ref": "#/components/schemas/PublicScalar"
-          },
-          "deactivation_mail_detected": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "deactivation_mail_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_received_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_scan_status": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_scan_trigger": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_sender": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_subject": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "discount_amount": {
             "type": [
               "number",
@@ -2757,12 +2592,6 @@
               "$ref": "#/components/schemas/AccountFacet"
             }
           },
-          "risk": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AccountFacet"
-            }
-          },
           "codex": {
             "type": "array",
             "items": {
@@ -3131,48 +2960,6 @@
             ]
           },
           "current_plan_type": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_checked_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_detected": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "deactivation_mail_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_received_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_scan_status": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_sender": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "deactivation_mail_subject": {
             "type": [
               "string",
               "null"

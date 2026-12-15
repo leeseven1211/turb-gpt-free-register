@@ -69,8 +69,6 @@ def test_missing_runtime_settings_are_schema_fields_with_explicit_restart_semant
         "AT_REFRESH_BEFORE_HOURS": (1, 168),
         "AT_REFRESH_INITIAL_DELAY_SECONDS": (10, 3600),
         "AT_REFRESH_MAX_PER_CYCLE": (1, 200),
-        "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS": (5, 3600),
-        "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS": (1, 365),
         "OUTLOOK_API_BASE": (None, None),
     }
     fields = schema.CONFIG_SCHEMA
@@ -78,8 +76,7 @@ def test_missing_runtime_settings_are_schema_fields_with_explicit_restart_semant
         field = fields[key]
         assert field.hot_edit == "restart" if key in {
             "AT_REFRESH_BEFORE_HOURS", "AT_REFRESH_INITIAL_DELAY_SECONDS",
-            "AT_REFRESH_MAX_PER_CYCLE", "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS",
-            "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS",
+            "AT_REFRESH_MAX_PER_CYCLE",
         } else field.hot_edit == "safe"
         if lower is not None:
             assert (field.min_value, field.max_value) == (lower, upper)

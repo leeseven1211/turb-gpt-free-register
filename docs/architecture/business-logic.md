@@ -4,6 +4,8 @@
 
 `create_batch` 按名单 ID 和修订号受理批次。固定名单由 `freeze_selection` 保存。报告 `get_task_report` 的“当前结果”逐账号选最近请求轮次，“历史轮次”取指定轮次成员名单。报告读取整个范围，与明细表当前页独立。[批次受理](../../core/bulk_operations/service.py) · [名单冻结](../../core/storage/operations/bulk_selections.py) · [报告读取](../../core/storage/operations/bulk_report.py)
 
+历史账号查询中，已停用的筛选字段只有空数组可按未选处理。原条件有值时，恢复草稿或复制条件后需调整或清空筛选再提交，防止无意扩大账号范围。按原固定名单再次执行仍使用原名单。[查询规范化](../../core/accounts/query.py) · [批量草稿](../../frontend/src/features/bulk/useBulkCreate.ts)
+
 列表成功率的分母是成功、部分成功和失败的账号数之和，分母为零显示“—”。报告按各账号执行链的首次开始至最后结束计算耗时，并行步骤只计一次。只有范围已结束、全部目标进入终态且统计投影已追平，报告才标为完成。[列表统计 `resultSummary`](../../frontend/src/features/bulk/bulkListPresentation.ts) · [报告聚合 `aggregate_report`](../../core/storage/operations/bulk_report.py)
 
 ## 账号与贩卖区

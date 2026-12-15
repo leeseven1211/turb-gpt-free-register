@@ -9,7 +9,7 @@ const categories = [
     'password_setup', 'password_change', 'password_reset_required', 'twofa_setup', 'twofa_change', 'twofa_retry', 'email_change',
   ]},
   {key: 'inspection', label: '账号检测', types: [
-    'live_check', 'token_refresh', 'deactivation_mail',
+    'live_check', 'token_refresh',
   ]},
   {key: 'commerce', label: '套餐与店铺', types: ['plan_check', 'sales_sync']},
   {key: 'platform', label: 'Codex 与平台同步', types: [

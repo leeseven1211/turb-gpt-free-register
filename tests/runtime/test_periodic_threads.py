@@ -153,7 +153,6 @@ class PeriodicLifecycleTests(RuntimeContextTestCase):
 CASES = (
     ("core.accounts.token_refresh", "start_periodic_refresher", "stop_periodic_refresher"),
     ("core.codex.token_refresh_service", "start_periodic_refresher", "stop_periodic_refresher"),
-    ("core.accounts.deactivation.mail_scan", "start_periodic_scanner", "stop_periodic_scanner"),
     ("core.accounts.auth_context_cleanup", "start_periodic_cleanup", "stop_periodic_cleanup"),
     ("core.operations.retention", "start_periodic_cleanup", "stop_periodic_cleanup"),
     ("core.integrations.sub2api.jobs", "start_periodic_sync", "stop_periodic_sync"),

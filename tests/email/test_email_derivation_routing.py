@@ -43,17 +43,6 @@ class Mail:
 
 
 class DerivedForwardIMAPTests(unittest.TestCase):
-    def test_one_parent_two_children_are_indexed_once_and_do_not_mix(self):
-        mail = Mail({1: raw_message(1, PARENT), 2: raw_message(2, CHILD_A), 3: raw_message(3, CHILD_B)})
-        indexed = forward._messages_for_recipients(mail, {PARENT, CHILD_A, CHILD_B}, 0)
-        self.assertEqual({target: [row[2] for row in rows] for target, rows in indexed.items()}, {
-            PARENT: ["1"], CHILD_A: ["2"], CHILD_B: ["3"],
-        })
-        self.assertEqual(len(mail.fetches), 1)
-        self.assertEqual(len(mail.searches), 7)
-        self.assertTrue(any("HEADER Received" in query for query in mail.searches))
-        self.assertTrue(all('SINCE "01-Jan-1970"' in query for query in mail.searches))
-
     def test_latest_otp_skips_sibling_and_old_child_and_observes_uid(self):
         mail = Mail({
             1: raw_message(1, CHILD_A, code="111111", received="20-Oct-2026 00:59:40 +0000"),
@@ -74,9 +63,9 @@ class DerivedForwardIMAPTests(unittest.TestCase):
 
     def test_received_search_uses_existing_limit(self):
         mail = Mail({uid: raw_message(uid, CHILD_A) for uid in range(1, 8)})
-        rows = forward._messages_for_recipient(mail, CHILD_A, 0, limit=2)
+        rows = list(forward._iter_messages_for_recipient(mail, CHILD_A, 0, limit=2))
         self.assertEqual([row[2] for row in rows], ["7", "6"])
-        self.assertEqual(mail.fetches[0][0], b"7,6")
+        self.assertEqual([args[0] for args in mail.fetches], [b"7", b"6"])
 
     def test_profile_is_nested_restored_and_does_not_mutate_global_configuration(self):
         with patch.object(forward._email_cfg, "ICLOUD_HME_FORWARD_IMAP_PASSWORD", "global-password"), patch.object(forward._email_cfg, "ICLOUD_HME_FORWARD_IMAP_EMAIL", "global@example.test"):
@@ -181,104 +170,6 @@ class OutlookDerivedRecipientTests(unittest.TestCase):
         self.assertTrue(candidate_match(CHILD_A, item))
         self.assertFalse(candidate_match(CHILD_B, item))
         self.assertFalse(candidate_match(PARENT, item))
-
-
-class ForwardDeactivationProfileRoutingTests(unittest.TestCase):
-    def profile(self, identifier, mailbox, *, strict=False):
-        return {"id": identifier, "inbox_key": f"inbox-{identifier}", "revision": 1,
-                "connector": "forward_imap", "server": "imap.history.test", "port": 993,
-                "email": mailbox, "password": "test-password", "strict_family": strict}
-
-    def test_same_profile_mother_and_children_share_connection_with_separate_rules(self):
-        def row(uid, original):
-            msg = hme_message(original)
-            msg["From"] = "OpenAI <noreply@openai.com>"
-            msg["Subject"] = "OpenAI account deactivated"
-            msg.set_content("Your OpenAI account has been deactivated.")
-            return (f'7 (UID {uid} BODY[] {{1}}'.encode(), msg.as_bytes())
-
-        mail = Mail({1: row(1, None), 2: row(2, PARENT), 3: row(3, CHILD_A), 4: row(4, CHILD_B)})
-        mailbox = "historical@example.test"
-        profiles = {PARENT: self.profile(1, mailbox, strict=True), CHILD_A: self.profile(1, mailbox), CHILD_B: self.profile(1, mailbox)}
-        with patch("core.email.email_butler.bridge.inbox_profiles_for_addresses", return_value=profiles) as lookup, patch.object(
-            forward, "_connect", return_value=mail
-        ) as connect:
-            results = forward.scan_openai_deactivation_bulk([PARENT, CHILD_A, CHILD_B, CHILD_A])
-        self.assertEqual(connect.call_count, 1)
-        self.assertEqual(lookup.call_count, 1)
-        self.assertEqual(lookup.call_args.args[0], sorted([PARENT, CHILD_A, CHILD_B]))
-        self.assertEqual({target: result["message_id"] for target, result in results.items()}, {PARENT: "2", CHILD_A: "3", CHILD_B: "4"})
-        self.assertEqual(len(mail.fetches), 1)
-        self.assertEqual(len(mail.searches), 7)
-
-    def test_distinct_profiles_and_legacy_group_read_their_own_inboxes(self):
-        seen = []
-        other = "another+tag123@icloud.com"
-        legacy = "legacy@icloud.com"
-        profiles = {CHILD_A: self.profile(1, "first@example.test"), CHILD_B: self.profile(1, "first@example.test"), other: self.profile(2, "second@example.test")}
-
-        def connect():
-            seen.append(forward._settings()[2])
-            return Mock()
-
-        def messages(_mail, targets, _since):
-            return {target: [] for target in targets}
-
-        with patch("core.email.email_butler.bridge.inbox_profiles_for_addresses", return_value=profiles) as lookup, patch.multiple(
-            forward._email_cfg, ICLOUD_HME_FORWARD_IMAP_SERVER="imap.current.test", ICLOUD_HME_FORWARD_IMAP_PORT=993,
-            ICLOUD_HME_FORWARD_IMAP_EMAIL="global@example.test", ICLOUD_HME_FORWARD_IMAP_PASSWORD="global-password",
-        ), patch.object(forward, "_connect", side_effect=connect), patch.object(forward, "_messages_for_recipients", side_effect=messages):
-            results = forward.scan_openai_deactivation_bulk([CHILD_A, CHILD_B, other, legacy])
-        self.assertCountEqual(seen, ["first@example.test", "second@example.test", "global@example.test"])
-        self.assertEqual(set(results), {CHILD_A, CHILD_B, other, legacy})
-        self.assertEqual(lookup.call_count, 1)
-
-    def test_missing_historical_profile_never_falls_back_to_global(self):
-        with patch("core.email.email_butler.bridge.inbox_profiles_for_addresses", side_effect=RuntimeError("原收件配置缺失")), patch.object(forward, "_connect") as connect:
-            with self.assertRaisesRegex(RuntimeError, "原收件配置缺失"):
-                forward.scan_openai_deactivation_bulk([CHILD_A])
-        connect.assert_not_called()
-
-    def test_unsupported_connector_never_falls_back_to_global(self):
-        with patch("core.email.email_butler.bridge.inbox_profiles_for_addresses", return_value={CHILD_A: {"connector": "outlook"}}), patch.object(forward, "_connect") as connect:
-            result = forward.scan_openai_deactivation_bulk([CHILD_A])[CHILD_A]
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["error_code"], "email_scan_connector_unsupported")
-        self.assertIn("不能改读", result["error"])
-        connect.assert_not_called()
-
-    def test_butler_profile_only_fails_own_item_and_keeps_historical_imap_scan(self):
-        profiles = {CHILD_A: self.profile(1, "historical@example.test"), CHILD_B: {
-            "connector": "forward_butler", "id": 2, "api_base": "https://butler.example.test/v1",
-            "mailbox_email": "final@example.test", "api_key": "test-key"}}
-        inboxes = []
-
-        def connect():
-            inboxes.append(forward._settings()[2])
-            return Mock()
-
-        with patch("core.email.email_butler.bridge.inbox_profiles_for_addresses", return_value=profiles), patch.object(
-                forward, "_connect", side_effect=connect), patch.object(forward, "_messages_for_recipients",
-                side_effect=lambda _mail, targets, _since: {target: [] for target in targets}), patch(
-                "core.email.email_butler.client.scan_openai_deactivation_bulk", return_value={CHILD_B: {
-                    "ok": False, "error_code": "signal_history_incomplete", "error": "信号历史不完整"}}):
-            results = forward.scan_openai_deactivation_bulk([CHILD_A, CHILD_B])
-        self.assertEqual(inboxes, ["historical@example.test"])
-        self.assertTrue(results[CHILD_A]["ok"])
-        self.assertFalse(results[CHILD_A]["detected"])
-        self.assertFalse(results[CHILD_B]["ok"])
-        self.assertEqual(results[CHILD_B]["error_code"], "signal_history_incomplete")
-
-    def test_single_scan_uses_same_bulk_profile_resolution(self):
-        with patch.object(forward, "scan_openai_deactivation_bulk", return_value={CHILD_A: {"detected": False}}) as bulk:
-            self.assertEqual(forward.scan_openai_deactivation(CHILD_A.upper(), lookback_days=30), {"detected": False})
-        bulk.assert_called_once_with([CHILD_A], lookback_days=30)
-
-    def test_empty_scan_does_not_query_profiles_or_connect(self):
-        with patch("core.email.email_butler.bridge.inbox_profiles_for_addresses") as lookup, patch.object(forward, "_connect") as connect:
-            self.assertEqual(forward.scan_openai_deactivation_bulk(["", " "]), {})
-        lookup.assert_not_called()
-        connect.assert_not_called()
 
 
 class ForwardProviderSPFRecallTests(unittest.TestCase):

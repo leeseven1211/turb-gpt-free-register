@@ -52,7 +52,7 @@ def read_sources(conn, selected):
 
 
 def classify_sources(sources, accounts):
-    regular, mail, refresh, replies = {}, {}, {}, {}
+    regular, refresh, replies = {}, {}, {}
     for task_id, row in sources.items():
         if not row:
             replies[task_id] = ({"ok": False, "error": "任务实例不存在"}, 404)
@@ -62,15 +62,13 @@ def classify_sources(sources, accounts):
             replies[task_id] = ({"ok": False, "error": "关联账号不存在"}, 404)
         elif db.account_is_deactivated(account):
             replies[task_id] = ({"ok": False, "deactivated": True, "error": "账号已废号，不能重跑"}, 409)
-        elif row["task_type"] == "deactivation_mail":
-            mail[task_id] = row
         elif row["task_type"] == "codex_token_refresh":
             refresh[task_id] = row
         elif row["task_type"] in {*_OPERATIONS, "codex_retry"}:
             regular[task_id] = row
         else:
             replies[task_id] = ({"ok": False, "error": "该任务类型暂不支持重跑"}, 400)
-    return {"regular": regular, "mail": mail, "refresh": refresh, "replies": replies}
+    return {"regular": regular, "refresh": refresh, "replies": replies}
 
 
 def _stage(spec):
@@ -182,23 +180,6 @@ def finish_regular(logs):
     for log in logs:
         run_log.append(log["log_file"], level="INFO", message="任务已加入队列",
             task_id=log["task_id"], run_id=log["id"], stage="queued", event_type="run.queued")
-
-
-def accept_mail(tasks):
-    from core.operations import action_service
-
-    if not tasks:
-        return {}
-    result = action_service.deactivation_mail_service.enqueue_bulk(
-        list(dict.fromkeys(int(row["account_id"]) for row in tasks.values())), trigger="manual_retry")
-    replies = {}
-    for field in ("started", "busy", "skipped"):
-        for item in result.get(field) or []:
-            account_id = int(item.get("account_id") or item.get("id") or 0)
-            replies[account_id] = _reply({**item, "accepted": field == "started",
-                "busy": field == "busy", "error": item.get("error") or item.get("reason")})
-    return {task_id: replies.get(int(row["account_id"]),
-        ({"ok": False, "error": "没有可扫描的账号"}, 400)) for task_id, row in tasks.items()}
 
 
 def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=None):

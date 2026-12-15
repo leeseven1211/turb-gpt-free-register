@@ -270,10 +270,6 @@ describe('任务结果浮窗只保留具体结果与异常证据', () => {
     expect(details).not.toContain('无优惠');
   });
 
-  it('邮件检查结果只读真实业务字段', () => {
-    expect(taskResultDetails(task('deactivation_mail', {detected: false}))).toEqual(['未发现封号邮件']);
-  });
-
   it('取消、部分失败和待确认状态不按 ok 成功精简', () => {
     for (const status of ['cancelled', 'partial_success', 'request_unknown', 'failed']) {
       expect(taskResultSummary(task('token_refresh', {ok: true}, {status})).label).not.toBe('成功');

@@ -122,8 +122,8 @@ it('账号页可查询未确认的受理回执并打开原执行记录', async (
   const queued:AccountQueuedDependencies={
     refresh:vi.fn(),pollStatuses:vi.fn(),refreshSummary:vi.fn(),
     configuredLiveCheckDriver:()=>null,operationWorkers:()=>1,readConfig:vi.fn(),fallbackConfig:()=>[],
-    openReceiptTask,openAccountTaskLog:vi.fn(),openLiveLog:vi.fn(),openTasks:vi.fn(),getRowSnapshot:()=>undefined,
-    isOwnerActive:()=>true,clearScheduled:vi.fn(),
+    openReceiptTask,openAccountTaskLog:vi.fn(),openLiveLog:vi.fn(),openTasks:vi.fn(),
+    isOwnerActive:()=>true,
   };
   const actions=createAccountActions({request,notify:vi.fn(),confirm:()=>true,clipboard:vi.fn(),
     downloadBlob:vi.fn(),downloadUrl:vi.fn(),now:()=>new Date(),schedule:()=>1,reloadCodex:vi.fn(),queued});

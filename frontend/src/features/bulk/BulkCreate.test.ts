@@ -22,7 +22,18 @@ async function openFilter(w:ReturnType<typeof mount>,field:string) {
 }
 afterEach(()=>{vi.unstubAllGlobals();wrappers.splice(0).forEach(w=>w.unmount());sessionStorage.clear();vi.useRealTimers();});
 describe('BulkCreate 实际表单',()=>{
- it('没有密码字段 schema 时仍使用现代筛选选择需改密并保存查询',async()=>{
+ it('旧草稿只包含失效筛选时不会显示为全部账号', async () => {
+    sessionStorage.setItem(
+      'turb_bulk_draft_v1',
+      JSON.stringify({ query: { filters: { retired: ['yes'] } } }),
+    );
+    const { w } = page();
+    await flushPromises();
+    expect(w.get('[data-query-chips]').text()).not.toContain('全部未归档账号');
+    expect(w.get('[data-bulk-create-summary]').text()).toBe('需重新选择账号范围');
+  });
+
+  it('没有密码字段 schema 时仍使用现代筛选选择需改密并保存查询',async()=>{
   const{w}=page({password:[{value:'has',count:3},{value:'change_required',count:1}]},undefined,false);
   await flushPromises();
   const panel=await openFilter(w,'password');

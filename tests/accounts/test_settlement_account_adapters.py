@@ -6,8 +6,6 @@ import pytest
 
 from core import db, operation_task_store
 from core.accounts import completion_execution, operation_settings, setup_execution
-from core.accounts.deactivation import mail_scan
-from core.accounts.deactivation import single_scan
 from core.accounts.email_change import followup
 from core.accounts.email_change import service as email_change
 from core.accounts.liveness import service as liveness
@@ -53,23 +51,6 @@ def test_setup_control_exception_never_becomes_remote_unknown():
     assert business.call_count == 1
     assert ctx.finish.call_count == 0
     assert ctx.remote_request_receipt.call_count == 0
-
-
-def test_scan_pending_success_does_not_write_a_business_failure():
-    ctx = context()
-    with (
-        patch.object(mail_scan.db, "get_account", return_value={
-            "id": 41, "email": ctx.email, "email_source": "email_butler",
-        }),
-        patch.object(single_scan, "scan_openai_deactivation", return_value={"ok": True, "detected": False}) as scan,
-        patch.object(mail_scan.db, "update_account_deactivation_mail") as writeback,
-    ):
-        with pytest.raises(Pending):
-            mail_scan._scan(41, "manual", task_id=42, operation_context=ctx)
-    assert scan.call_count == 1
-    assert [call.args[1]["status"] for call in writeback.call_args_list] == ["running", "success"]
-    assert ctx.finish.call_count == 1
-    assert ctx.finish.call_args.kwargs["status"] == "success"
 
 
 def test_protocol_close_failure_is_observable():

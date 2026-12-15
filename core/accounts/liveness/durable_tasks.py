@@ -193,7 +193,6 @@ def register_maintenance_operation_handlers() -> bool:
     remains the owner of its own handler implementation and no second
     dispatcher is created here.
     """
-    from core.accounts.deactivation import mail_scan as deactivation_mail_service
     from core.accounts.email_change import service as email_change_service
     from core.accounts.liveness import service
     from core.accounts.plans import service as plan_check_service
@@ -201,7 +200,6 @@ def register_maintenance_operation_handlers() -> bool:
     registered = (
         service.register_operation_handlers(),
         plan_check_service.register_operation_handlers(),
-        deactivation_mail_service.register_operation_handlers(),
         email_change_service.register_operation_handlers(),
     )
     return all(registered)

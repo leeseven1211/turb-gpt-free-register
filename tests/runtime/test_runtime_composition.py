@@ -284,12 +284,12 @@ class RuntimeCompositionTests(unittest.TestCase):
             "account_setup_retry", "password_setup", "password_change", "password_reset_required",
             "twofa_setup", "twofa_change",
             "account_completion", "registration_resume", "live_check", "token_refresh",
-            "plan_check", "deactivation_mail", "email_change", "codex_retry",
+            "plan_check", "email_change", "codex_retry",
             "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan", "sub2api_manual_upload",
             "c2a_session_reimport", "c2a_scan",
             "team_probe", "team_sync", "team_reverify", "team_join_request",
             "team_join", "team_invite", "team_accept", "team_outbox_drain", "team_member_roles", "team_member_leave",
-            "sales_sync",
+            "team_member_remove", "sales_sync",
         )
         calls = []
         def resolve(name):

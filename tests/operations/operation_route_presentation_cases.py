@@ -99,7 +99,7 @@ class OperationRoutePresentationCases:
         client = self._client()
         row = {
             "id": 7,
-            "task_type": "deactivation_mail",
+            "task_type": "plan_check",
             "status": "interrupted",
             "error": "WebUI 重启导致任务中断，请重新执行",
         }

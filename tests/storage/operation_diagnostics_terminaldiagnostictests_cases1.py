@@ -111,7 +111,7 @@ class TerminalDiagnosticTestsCases1:
         from core import account_task_store
 
         task_id = account_task_store.create_task(
-            task_type="deactivation_mail", account_id=None, email="source@example.test", trigger="manual"
+            task_type="live_check", account_id=None, email="source@example.test", trigger="manual"
         )
         account_task_store.finish_task(task_id, status="failed", message="错误", result_summary={"cause_code": "first"})
         initial, same, changed, after_error = sources.legacy_source_token_progress(task_id)

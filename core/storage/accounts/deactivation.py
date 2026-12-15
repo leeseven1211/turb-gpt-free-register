@@ -1,4 +1,4 @@
-"""账号封号、恢复及相关邮件证据的仓储。"""
+"""账号封号与恢复的仓储。"""
 from __future__ import annotations
 from sqlalchemy import func, or_, select
 from core.storage.orm.operation_entities import OperationRun, OperationTask
@@ -7,10 +7,8 @@ from core.storage.orm.session import orm_session
 from core.storage.orm.operation_commands import operation_session
 
 import logging
-from datetime import datetime
-from typing import Any
 
-from core.storage import postgres as postgres_store, records as record_store
+from core.storage import records as record_store
 from core.storage._common import _now, _now_utc, _patch_account
 
 
@@ -72,86 +70,6 @@ def account_is_deactivated(account: dict | None) -> bool:
         str((account or {}).get(key) or "").strip().lower() == "deactivated"
         for key in ("account_status", "codex_status", "codex_credential_state")
     )
-
-
-def deactivation_mail_precedes_restoration(account: dict, result: dict) -> bool:
-    """只忽略人工解封前已有的邮件，无法核实的新信号仍按停用处理。"""
-    restored_at = str(account.get("account_restored_at") or "").strip()
-    if not restored_at:
-        return False
-    message_id = str(result.get("message_id") or "").strip()
-    history = account.get("account_deactivation_history")
-    if message_id and isinstance(history, list):
-        for entry in history:
-            if not isinstance(entry, dict):
-                continue
-            evidence = entry.get("deactivation_mail")
-            if isinstance(evidence, dict) and message_id == str(evidence.get("message_id") or "").strip():
-                return True
-    try:
-        received = datetime.fromisoformat(str(result.get("received_at") or "").strip().replace("Z", "+00:00"))
-        restored = datetime.fromisoformat(restored_at.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    # 没有时区的收件时间无法与 UTC 恢复时间可靠比较。
-    return received.tzinfo is not None and restored.tzinfo is not None and received <= restored
-
-
-_deactivation_mail_precedes_restoration = deactivation_mail_precedes_restoration
-
-
-def update_account_deactivation_mail(acc_id: int, result: dict | None = None, *, conn=None) -> bool:
-    """保存封号邮件扫描状态，不读取或修改 OAuth Token。"""
-    result = result or {}
-    if conn is None:
-        with record_store.transaction() as own:
-            updated = update_account_deactivation_mail(acc_id, result, conn=own)
-        return updated
-    row = record_store.get_row(record_store.ACCOUNTS, int(acc_id), conn=conn, for_update=True)
-    if row is None:
-        return False
-    now = _now()
-    status = str(result.get("status") or "failed")
-    detected = False
-    changes: dict[str, Any] = {
-        "deactivation_mail_scan_status": status,
-        "deactivation_mail_scan_trigger": str(result.get("trigger") or ""),
-        "updated_at": now,
-    }
-    if status == "queued":
-        changes["deactivation_mail_scan_queued_at"] = now
-    elif status == "running":
-        changes["deactivation_mail_scan_started_at"] = now
-    elif status == "success":
-        detected = bool(result.get("detected")) and not _deactivation_mail_precedes_restoration(row, result)
-        # 已确认的封号通知是持久证据，后续缩短回溯窗口不能把它清掉。
-        if detected:
-            changes["deactivation_mail_detected"] = True
-        changes["deactivation_mail_checked_at"] = result.get("checked_at") or now
-        changes["deactivation_mail_error"] = None
-        if detected:
-            changes.update({
-                "deactivation_mail_received_at": result.get("received_at") or "",
-                "deactivation_mail_subject": str(result.get("subject") or "")[:300],
-                "deactivation_mail_sender": str(result.get("sender") or "")[:200],
-                "deactivation_mail_message_id": str(result.get("message_id") or "")[:300],
-                "deactivation_mail_confidence": str(result.get("confidence") or "high"),
-            })
-    elif status in {"failed", "unsupported"}:
-        # worker 重启导致的中断没有完成邮箱读取，不能把当前时间伪装成一次成功检查；
-        # 这样调度器仍会按上一次真实检查时间决定是否重新扫描。
-        if not bool(result.get("preserve_checked_at")):
-            changes["deactivation_mail_checked_at"] = result.get("checked_at") or now
-        changes["deactivation_mail_error"] = str(result.get("error") or "")[:500]
-    updated = _patch_account(int(acc_id), changes, conn=conn)
-    if updated and status == "success" and detected:
-        mark_account_deactivated(
-            int(acc_id),
-            reason="account_deactivated",
-            source="deactivation_mail",
-            conn=conn,
-        )
-    return updated
 
 
 def mark_account_deactivated(
@@ -236,10 +154,6 @@ def restore_account_after_deactivation(acc_id: int, *, reason: str) -> bool:
             "codex_status": account.get("codex_status"),
             "codex_credential_state": account.get("codex_credential_state"),
             "live_check_status": account.get("live_check_status"),
-            "deactivation_mail": {
-                key: account.get(f"deactivation_mail_{key}")
-                for key in ("message_id", "received_at", "subject", "sender")
-            },
             "restored_at": now,
             "restore_reason": normalized_reason,
         })
@@ -259,7 +173,6 @@ def restore_account_after_deactivation(acc_id: int, *, reason: str) -> bool:
             "live_check_ok": False,
             "live_check_error": None,
             "live_check_http_status": None,
-            "deactivation_mail_detected": False,
             "updated_at": now,
         }, conn=conn)
         model = record_model(record_store.CODEX_CREDENTIALS)

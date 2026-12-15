@@ -1,6 +1,6 @@
 import { C as e, F as t, L as n, S as r, U as i, _ as a, d as o, g as s, h as c, ht as l, j as u, m as d, nt as f, t as p, ut as m, v as h, x as g, z as _ } from "./_plugin-vue_export-helper-BjR0h-zT.js";
 import { n as v } from "./time-DOD6oyhP.js";
-import { n as y, t as b } from "./errorLabels-C1uT8vPw.js";
+import { n as y, t as b } from "./errorLabels-DFP5AAjD.js";
 import { n as ee, t as x } from "./taskIds-BlchWwUp.js";
 import { n as te } from "./tasks-CZxXcv3L.js";
 // src/features/tasks/taskLabels.ts
@@ -80,11 +80,6 @@ var S = {
 		enabled: "已启用",
 		disabled: "未启用"
 	},
-	risk: {
-		detected: "已收到",
-		clear: "未发现",
-		pending: "待处理"
-	},
 	promotion: {
 		free_trial: "免费试用",
 		half_price: "半价优惠",
@@ -129,7 +124,6 @@ var S = {
 		live_check: "查活",
 		token_refresh: "AT 刷新",
 		plan_check: "查套餐",
-		deactivation_mail: "查封号邮件",
 		bulk_mutation: "批量数据操作",
 		task_terminate_bulk: "批量终止任务",
 		sub2api_manual_upload: "Sub2API 手动上传",
@@ -247,7 +241,6 @@ var S = {
 		plan_check: "查询套餐",
 		plan_request: "请求套餐",
 		refresh_token: "刷新 Token",
-		mailbox_scan: "扫描邮件",
 		login_mfa: "TOTP 验证",
 		complete: "完成",
 		interrupted: "执行中断",
@@ -630,7 +623,6 @@ function pe(e, t = !1) {
 	if (e.error_message) return E(e.error_info, e.error_message);
 	if (e.task_type === "registration" || e.task_type === "registration_resume") return w("target_status", e.target_status) || "注册执行已结束";
 	if (e.task_type === "plan_check") return fe(r, n, t);
-	if (e.task_type === "deactivation_mail") return Object.prototype.hasOwnProperty.call(r, "detected") ? r.detected ? "发现封号邮件" : "未发现封号邮件" : "-";
 	if (e.task_type === "live_check" || e.task_type === "token_refresh") return r.ok ? "账号正常" : e.task_type === "token_refresh" ? "AT 刷新失败" : "查活失败";
 	if (e.task_type === "email_change") return r.email_change_confirmed ? A(r.post_change_live_check).accepted ? "邮箱已换绑 · AT 刷新已排队" : "邮箱已换绑 · AT 刷新待处理" : r.message || r.status || "邮箱换绑未完成";
 	if ([

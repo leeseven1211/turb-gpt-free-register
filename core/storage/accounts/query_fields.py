@@ -47,13 +47,6 @@ def _filter_values(value: str) -> list[str]:
     return list(dict.fromkeys(part.strip().lower() for part in _text(value).split(",") if part.strip()))
 
 
-_ACCOUNT_RISK_VALUE = """CASE
-    WHEN COALESCE(a.account_deactivation_detected, FALSE) THEN 'detected'
-    WHEN COALESCE(a.deactivation_mail_scan_status, '') = 'success' THEN 'clear'
-    ELSE 'pending'
-END"""
-
-
 def _registration_driver_matches(drivers: frozenset[str]) -> tuple[str, list[Any]]:
     """按账号最新注册任务的配置快照匹配注册驱动。"""
     jobs = _q(record_store.JOBS)
@@ -133,7 +126,6 @@ def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dic
         "quota": _ACCOUNT_QUOTA_VALUE,
         "promotion": _ACCOUNT_PROMOTION_FACET_VALUE,
         "totp": f"CASE WHEN {_ACCOUNT_TOTP_PRESENT} THEN 'enabled' ELSE 'disabled' END",
-        "risk": _ACCOUNT_RISK_VALUE,
         "codex": "LOWER(COALESCE(a.codex_status, ''))",
         "account_status": _ACCOUNT_STATUS,
         "email_status": _ACCOUNT_EMAIL_STATUS,

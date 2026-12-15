@@ -86,7 +86,24 @@ describe('批次创建 owner',()=>{
   const writes=h.calls.filter(call=>call.body);expect(writes.map(call=>call.path)).toEqual(['/selections','/batches']);expect(writes[0]!.body).toMatchObject({source:{kind:'ids',entity:'account',ids:['9007199254740993','9007199254740995']},parameters:{timezone_offset_min:new Date().getTimezoneOffset()},expected_config_revision:'r1'});
   expect(writes[1]!.body).toMatchObject({selection_id:'9007199254740993',selection_revision:2,execution:{max_concurrency:3,start_paused:true},expected_config_revision:'r1'});expect(h.callbacks.navigate).toHaveBeenCalledWith('detail',{batch_id:'9007199254740997'});expect(h.store.getItem('turb_bulk_selection_v1')).toBeNull();
  });
- it('旧草稿限额和执行覆盖失效，查询保留但使用配置页参数',async()=>{
+ it('旧草稿有失效条件时阻止扩大范围，调整筛选后再提交', async () => {
+    const h = setup({
+      turb_bulk_draft_v1: { query: { filters: { source: ['outlook'], retired: ['yes'] } } },
+    });
+    await h.owner.initialize();
+    expect(h.owner.hint.value).toContain('原筛选条件已停用');
+    expect(h.owner.summary.value).toBe('需重新选择账号范围');
+    await h.owner.createBatch();
+    expect(h.calls.filter((call) => call.body)).toHaveLength(0);
+    expect(JSON.parse(h.store.getItem('turb_bulk_draft_v1')!).requiresScopeReview).toBe(true);
+    h.owner.setQueryField('email', 'example.test');
+    await h.owner.createBatch();
+    const submitted = h.calls.find((call) => call.path === '/selections')!;
+    expect(submitted.body).toMatchObject({
+      source: { query: { filters: { email: 'example.test', source: ['outlook'] } } },
+    });
+  });
+  it('旧草稿限额和执行覆盖失效，查询保留但使用配置页参数',async()=>{
   const adapter=realAdapter();const h=setup({turb_bulk_draft_v1:{name:'旧草稿',operation_key:'plan_check',limit:5,query:adapter.normalize({limit:2,archived:'only',date_from:'2026-10-01',filters:{promotion:['none']}}),parameters:{countries:['US']},max_concurrency:5},turb_bulk_selection_v1:{id:'71',state:'ready',target_count:2,selection_revision:1,request_parameters:{countries:['US']}}});
   await h.owner.initialize();await h.owner.createBatch();const writes=h.calls.filter(call=>call.body);expect(writes[0]!.path).toBe('/selections');expect(writes[0]!.body).toMatchObject({source:{kind:'query',query:{archived:'only',limit:null,date_from:'2026-10-01',filters:{promotion:['none']}}},parameters:{timezone_offset_min:new Date().getTimezoneOffset()}});expect(h.owner.draft.value).not.toHaveProperty('limit');expect(h.owner.draft.value.parameters).toEqual({});
  });

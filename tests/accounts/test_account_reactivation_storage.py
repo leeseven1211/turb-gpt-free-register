@@ -31,11 +31,6 @@ class AccountReactivationStorageTests(PostgresTestCase):
             "live_check_http_status": 401,
             "access_token": "synthetic-private-access",
             "password": "synthetic-private-password",
-            "deactivation_mail_detected": True,
-            "deactivation_mail_message_id": "old-signal",
-            "deactivation_mail_received_at": "2026-10-19T01:00:00Z",
-            "deactivation_mail_subject": "账号停用通知",
-            "deactivation_mail_sender": "noreply@openai.com",
         }
         payload.update(overrides)
         return record_fixtures.create_account(payload)
@@ -66,7 +61,6 @@ class AccountReactivationStorageTests(PostgresTestCase):
         self.assertNotEqual("deactivated", row.get("live_check_status"))
         self.assertIsNone(row.get("live_check_error"))
         self.assertIsNone(row.get("live_check_http_status"))
-        self.assertFalse(row["deactivation_mail_detected"])
         self.assertEqual(timedelta(0), datetime.fromisoformat(row["account_restored_at"]).utcoffset())
         self.assertEqual("OpenAI 已确认申诉成功", row["account_restored_reason"])
         self.assertEqual("manual", row["account_restored_source"])
@@ -75,7 +69,6 @@ class AccountReactivationStorageTests(PostgresTestCase):
         self.assertEqual("account_deactivated", history[0]["reason"])
         self.assertEqual("token_refresh", history[0]["source"])
         self.assertEqual("deactivated", history[0]["codex_credential_state"])
-        self.assertEqual("old-signal", history[0]["deactivation_mail"]["message_id"])
         self.assertNotIn("synthetic-private", str(history))
         self.assertEqual("synthetic-private-access", row["access_token"])
         self.assertEqual("synthetic-private-password", row["password"])
@@ -133,60 +126,15 @@ class AccountReactivationStorageTests(PostgresTestCase):
             self._restore(account_id)
         self.assertTrue(db.account_is_deactivated(db.get_account(account_id)))
 
-    def test_mail_deactivation_and_credential_failure_roll_back_together(self):
-        account_id = self._account()
-        credential_id = self._credential()
-        self._restore(account_id)
-        before = db.get_account(account_id)
-
-        def fail_credential(entity, _changes):
-            if entity == "codex":
-                raise RuntimeError("邮件停用凭证写回失败")
-
-        with patch("core.storage.records.patch_row", side_effect=account_record_hooks.intercept_writes(fail_credential)):
-            with self.assertRaisesRegex(RuntimeError, "邮件停用凭证写回失败"):
-                db.update_account_deactivation_mail(account_id, {
-                    "status": "success", "detected": True, "message_id": "fresh-signal",
-                })
-        self.assertEqual(before, db.get_account(account_id))
-        self.assertEqual("active", record_fixtures.snapshot_codex_credential(credential_id)["oauth_account_status"])
-
     def test_active_business_projection_prevents_restore(self):
-        for key in ("live_check_status", "plan_check_status", "codex_execution_status", "deactivation_mail_scan_status", "email_change_status"):
+        for key in ("live_check_status", "plan_check_status", "codex_execution_status", "email_change_status"):
             with self.subTest(key=key):
                 account_id = self._account(email=f"{key}@example.test", **{key: "running"})
                 with self.assertRaisesRegex(ValueError, "任务.*执行|任务.*进行"):
                     self._restore(account_id)
 
-    def test_replayed_old_mail_is_ignored_but_new_mail_deactivates_again(self):
-        account_id = self._account()
-        self._restore(account_id)
-        restored_at = datetime.fromisoformat(db.get_account(account_id)["account_restored_at"])
-        signals = [
-            {"message_id": "old-signal"},
-            {"message_id": "different-copy", "received_at": (restored_at - timedelta(days=1)).isoformat()},
-        ]
-        for signal in signals:
-            db.update_account_deactivation_mail(account_id, {"status": "success", "detected": True, **signal})
-            self.assertFalse(db.account_is_deactivated(db.get_account(account_id)))
-            self.assertFalse(db.get_account(account_id)["deactivation_mail_detected"])
-        db.update_account_deactivation_mail(account_id, {
-            "status": "success", "detected": True, "message_id": "new-signal",
-            "received_at": (restored_at + timedelta(seconds=1)).isoformat(),
-        })
-        self.assertTrue(db.account_is_deactivated(db.get_account(account_id)))
-
-    def test_mail_without_reliable_timestamp_or_known_message_id_still_deactivates(self):
-        account_id = self._account()
-        self._restore(account_id)
-        db.update_account_deactivation_mail(account_id, {"status": "success", "detected": True})
-        self.assertTrue(db.account_is_deactivated(db.get_account(account_id)))
-
-    def test_fresh_upstream_deactivation_and_empty_rescan_keep_normal_protection(self):
+    def test_fresh_upstream_deactivation_keeps_normal_protection(self):
         account_id = self._account()
         self._restore(account_id)
         db.update_account_liveness(account_id, {"status": "deactivated", "ok": False, "error": "account_deactivated"})
         self.assertTrue(db.account_is_deactivated(db.get_account(account_id)))
-        db.update_account_deactivation_mail(account_id, {"status": "success", "detected": True, "message_id": "unconfirmed-new"})
-        db.update_account_deactivation_mail(account_id, {"status": "success", "detected": False})
-        self.assertTrue(db.get_account(account_id)["deactivation_mail_detected"])

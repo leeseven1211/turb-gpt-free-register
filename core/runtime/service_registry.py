@@ -1,6 +1,6 @@
 """受管服务的排空顺序、停止接口和心跳采集入口。"""
 
-_PRODUCERS = ('team_maintenance', 'deactivation_scanner', 'at_refresher', 'codex_refresher', 'sub2api_sync',
+_PRODUCERS = ('team_maintenance', 'at_refresher', 'codex_refresher', 'sub2api_sync',
               'sub2api_monitor', 'c2a_monitor', 'auth_context_cleanup', 'task_retention',
               'registration_proxy_backfill', 'sales_sync')
 _CLAIMERS = ('registration_dispatcher', 'operation_dispatcher', 'dependency_dispatcher',
@@ -10,7 +10,6 @@ _STOPS = {
  'projection_worker': 'core.operation_task_store:stop_projection_worker',
  'bulk_workers': 'core.bulk_operations.service:stop_workers',
  'sms_cancel_worker': 'core.sms.provider:stop_cancel_worker',
- 'deactivation_scanner': 'core.accounts.deactivation.mail_scan:stop_periodic_scanner',
  'at_refresher': 'core.accounts.token_refresh:stop_periodic_refresher',
  'codex_refresher': 'core.codex.token_refresh_service:stop_periodic_refresher',
  'sub2api_sync': 'core.integrations.sub2api.jobs:stop_periodic_sync',
@@ -34,7 +33,6 @@ _STATUS = {
  'bulk_workers': 'core.bulk_operations.service:worker_status',
  'butler_import_dispatcher': 'core.email.email_butler.manual_import:dispatcher_status',
  'sms_cancel_worker': 'core.sms.provider:cancel_worker_status',
- 'deactivation_scanner': 'core.accounts.deactivation.mail_scan:scheduler_status',
  'at_refresher': 'core.accounts.token_refresh:scheduler_status',
  'codex_refresher': 'core.codex.token_refresh_service:scheduler_status',
  'sub2api_sync': 'core.integrations.sub2api.jobs:scheduler_status',

@@ -8,28 +8,6 @@ def latest_hme_parent_allocation(address):
         order_by="id DESC", limit=1)
 
 
-def hme_routes(addresses):
-    if not addresses:
-        return []
-    return records.list_rows(records.EMAIL_ADDRESS_ALLOCATIONS,
-        where="source = %s AND (address_norm = ANY(%s) OR LOWER(parent_address) = ANY(%s))",
-        params=("icloud_hide", addresses, addresses), order_by="id DESC")
-
-
-def hme_parent_inventory(addresses):
-    if not addresses:
-        return []
-    return records.list_rows(records.ICLOUD_HIDE_POOL,
-        where="LOWER(email) = ANY(%s)", params=(addresses,))
-
-
-def butler_inventory(addresses):
-    if not addresses:
-        return []
-    return records.list_rows(records.EMAIL_BUTLER_POOL,
-        where="LOWER(email) = ANY(%s)", params=(addresses,))
-
-
 def latest_claimed_intent(address):
     return records.list_rows(records.EMAIL_BUTLER_CLAIM_INTENTS,
         where="address_norm = %s AND status = %s", params=(address, "claimed"), order_by="id DESC", limit=1)

@@ -22,7 +22,7 @@ class AccountMultiFilterTests(AccountMultiFilterTestsCases1, PostgresTestCase):
         self.ids = {}
         samples = {
             "free": {"current_plan_type": "free", "email_source": "outlook", "codex_status": "success", "access_token": "test-token", "password": "test-password", "totp_enabled": True, "plan_check_status": "success", "plus_promo_kind": "free_trial", "plus_trial_eligible": True},
-            "plus": {"current_plan_type": "plus", "email_source": "icloud_hide", "codex_status": "failed", "deactivation_mail_scan_status": "success"},
+            "plus": {"current_plan_type": "plus", "email_source": "icloud_hide", "codex_status": "failed"},
             "empty": {"email_source": "outlook", "codex_status": "skipped"},
             "fallback": {"current_plan_type": "", "plan_type": "free", "email_source": "icloud_hide", "codex_status": "success"},
             "blank": {"current_plan_type": "  ", "plan_type": " ", "email_source": "generic_api", "codex_status": "failed", "account_status": "deactivated"},
@@ -39,6 +39,12 @@ class AccountMultiFilterTests(AccountMultiFilterTestsCases1, PostgresTestCase):
             response = self.client.get(endpoint, query_string={"page_size": 50, **filters}, headers=self.headers)
             self.assertEqual(response.status_code, 200)
             yield endpoint, response.get_json()
+
+    def test_retired_filter_does_not_silently_expand_list_or_polling(self):
+        for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
+            response = self.client.get(endpoint, query_string={"risk": "pending"}, headers=self.headers)
+            self.assertEqual(response.status_code, 422)
+            self.assertEqual(response.json["field"], "filters")
 
 
 class AccountRegistrationDriverFilterTests(AccountRegistrationDriverFilterTestsCases1, PostgresTestCase):

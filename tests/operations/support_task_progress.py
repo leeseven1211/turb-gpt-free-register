@@ -4,7 +4,7 @@ TASK_TYPES = [
     "registration", "registration_resume", "codex_retry", "twofa_retry",
     "account_setup_retry", "password_setup", "password_change", "twofa_setup",
     "twofa_change", "account_completion", "live_check", "token_refresh",
-    "codex_token_refresh", "plan_check", "deactivation_mail",
+    "codex_token_refresh", "plan_check",
     "email_change",
 ]
 

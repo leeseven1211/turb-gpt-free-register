@@ -12,7 +12,6 @@ RUNTIME_FIELDS = [
           ("ACCOUNT_LIVE_CHECK_WORKERS", "查活", "独立查活任务上限。"),
           ("ACCOUNT_TOKEN_REFRESH_WORKERS", "刷新 AT", "独立刷新 AT 任务上限；自动巡检和注册内部同步刷新归属其父任务。"),
           ("ACCOUNT_PLAN_CHECK_WORKERS", "查套餐", "独立查套餐任务上限；自动巡检和注册内部同步查询归属其父任务。"),
-          ("ACCOUNT_DEACTIVATION_MAIL_WORKERS", "查封号邮件", "独立封号邮件扫描上限；HME 合并扫描按一个扫描 Run 计数，覆盖账号数单独展示。"),
           ("ACCOUNT_PASSWORD_SETUP_WORKERS", "补密码", "独立补密码任务上限。"),
           ("ACCOUNT_PASSWORD_CHANGE_WORKERS", "改密码", "独立改密码任务上限。"),
           ("ACCOUNT_TWOFA_SETUP_WORKERS", "补 2FA", "仅执行补 2FA 的独立任务归属此类型；包含补密码、套餐和 2FA 的历史注册补跑归多步骤账号配置。"),
@@ -37,22 +36,6 @@ RUNTIME_FIELDS = [
      "secret": True},
     # ---- 通用配置 ----
     # ---- 定时任务 ----
-    {
-        "key": "EMAIL_BUTLER_RISK_SCAN_ENABLED", "file": "email.py", "type": "bool", "group": "定时任务",
-        "label": "自动查封号邮件", "help": "周期扫描支持的邮箱来源，识别 OpenAI 封号通知；关闭后仍可在账号页手动触发",
-    },
-    {
-        "key": "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS", "file": "email.py", "type": "int", "group": "定时任务",
-        "label": "查封号邮件间隔（秒）", "help": "两轮扫描之间的最短间隔，范围 900-604800；默认 21600（6 小时）",
-    },
-    {
-        "key": "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS", "file": "email.py", "type": "int", "group": "定时任务",
-        "label": "封号扫描首次延迟（秒）", "help": "服务启动后首次扫描封号邮件的等待时间；修改后重启调度线程生效，范围 5-3600",
-    },
-    {
-        "key": "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS", "file": "email.py", "type": "int", "group": "定时任务",
-        "label": "封号邮件回看天数", "help": "扫描封号信号时向邮箱服务查询的历史天数，范围 1-365",
-    },
     {
         "key": "AT_AUTO_REFRESH_ENABLED", "file": "codex.py", "type": "bool", "group": "定时任务",
         "label": "自动刷新账号 AT", "help": "临近过期时自动刷新 ChatGPT accessToken；关闭后仍可在账号页手动刷新",

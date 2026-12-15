@@ -33,8 +33,11 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  const concurrencyMax=computed(()=>Number(catalog.value?.limits?.concurrency_max)||128);
  const pendingReceipts=computed(()=>{pendingRevision.value;try{return deps.intents.pending();}catch{return null;}});
  const pendingCount=computed(()=>pendingReceipts.value?.length??1);
- const count=computed(()=>selectionState.value==='ready'?Number(selection.value?.target_count??selection.value?.total_count):draft.value.source?.kind==='ids'?(draft.value.source.ids as unknown[]).length:draft.value.source?null:matched.value);
+ const scopeReviewHint='原筛选条件已停用，请调整或清空条件后再创建批次。';
+ const reviewScope=computed(()=>draft.value.requiresScopeReview&&!['ready','preparing'].includes(selectionState.value));
+ const count=computed(()=>reviewScope.value?0:selectionState.value==='ready'?Number(selection.value?.target_count??selection.value?.total_count):draft.value.source?.kind==='ids'?(draft.value.source.ids as unknown[]).length:draft.value.source?null:matched.value);
  const scopeLabel=computed(()=>{
+  if(reviewScope.value)return '待重新选择';
   const {source,query}=draft.value;
   if(source?.kind==='ids')return `已选 ${(source.ids as unknown[]).length} 个账号`;
   if(source?.kind==='batch_targets')return `批次 #${source.batch_id} 的固定名单`;
@@ -43,8 +46,8 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   if(query.filters.email)labels.push(`邮箱含「${query.filters.email}」`);
   return labels.join('，')||'按当前筛选';
  });
- const summary=computed(()=>creating.value?'正在固定账号范围…':selectionState.value==='ready'?'账号范围已固定':count.value===0?'没有匹配账号':'匹配账号数量');
- const hint=computed(()=>creating.value?'正在准备本批次，请稍候':selectionState.value==='ready'?'将使用这份固定名单创建批次':count.value===0?'请调整账号筛选条件':draft.value.source?.kind==='batch_targets'?'创建时沿用原批次固定名单':draft.value.source?.kind==='ids'?'将使用已选账号创建批次':matched.value==null?'正在统计，创建时会核对最终数量':`当前条件匹配 ${matched.value} 个账号，将全部执行`);
+ const summary=computed(()=>reviewScope.value?'需重新选择账号范围':creating.value?'正在固定账号范围…':selectionState.value==='ready'?'账号范围已固定':count.value===0?'没有匹配账号':'匹配账号数量');
+ const hint=computed(()=>reviewScope.value?scopeReviewHint:creating.value?'正在准备本批次，请稍候':selectionState.value==='ready'?'将使用这份固定名单创建批次':count.value===0?'请调整账号筛选条件':draft.value.source?.kind==='batch_targets'?'创建时沿用原批次固定名单':draft.value.source?.kind==='ids'?'将使用已选账号创建批次':matched.value==null?'正在统计，创建时会核对最终数量':`当前条件匹配 ${matched.value} 个账号，将全部执行`);
  const availabilityWarning=computed(()=>operation.value?.availability?.available===false?`当前设置不可用：${operation.value.availability.reason||record(operation.value.availability).reason_code||'请检查配置'}。请到配置页调整。`:'');
 
  function saveDraft(){try{deps.storage.setItem(draftKey,JSON.stringify(draft.value));}catch{/* Draft storage is best effort; intent storage remains mandatory. */}}
@@ -54,8 +57,13 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   const value=record(raw),query=deps.adapter.normalize(record(value.query));
   const source=value.source&&typeof value.source==='object'?clone(value.source as BulkRecord):null;
   const limited=!source&&Boolean(value.limit||query.limit);
+  // 失效条件不能在恢复草稿时静默变成无限制查询。
+  const removedFilter=Object.entries(record(record(value.query).filters)).some(
+   ([key, entry])=>!Object.hasOwn(query.filters,key)&&(Array.isArray(entry)?entry.length>0:!!entry),
+  );
+  const review=!source&&(removedFilter||value.requiresScopeReview===true);
   return{limited,draft:{...defaultDraft(),name:String(value.name||''),operation_key:String(value.operation_key||'plan_check'),
-   query:deps.adapter.normalize({...query,limit:null}),source,parameters:{},max_concurrency:Number(value.max_concurrency??10)}};
+   query:deps.adapter.normalize({...query,limit:null}),...(review?{requiresScopeReview:true}:{}),source,parameters:{},max_concurrency:Number(value.max_concurrency??10)}};
  }
  function restoreDraft(raw:unknown,saved:unknown){const next=normalizedDraft(raw);draft.value=next.draft;const selected=record(saved);selection.value=typeof selected.id==='string'?clone(selected) as Selection:null;if(next.limited||hasOverrides(selection.value))selection.value=null;saveDraft();saveSelection();}
  restoreDraft(readSaved(draftKey),readSaved(selectionKey));
@@ -93,7 +101,7 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  function applySeed(value:BulkDraft){invalidate();clearTimeout(facetTimer);restoreDraft(clone(value),null);matched.value=null;clearError();if(initialized)scheduleFacets();}
  function setDraftField(key:'name'|'max_concurrency',value:string|number){if(creating.value)return;if(key==='name')draft.value.name=String(value);else draft.value.max_concurrency=Number(value);saveDraft();}
  function setOperation(key:string){if(creating.value||draft.value.operation_key===key)return;draft.value.operation_key=key;invalidate();clearError();saveDraft();}
- function updateQuery(query:AccountQuerySpec){if(creating.value)return;const next=deps.adapter.normalize({...query,limit:null});if(JSON.stringify(next)===JSON.stringify(draft.value.query))return;draft.value.query=next;matched.value=null;invalidate();clearError();saveDraft();scheduleFacets();}
+ function updateQuery(query:AccountQuerySpec){if(creating.value)return;const next=deps.adapter.normalize({...query,limit:null});if(JSON.stringify(next)===JSON.stringify(draft.value.query))return;draft.value.query=next;delete draft.value.requiresScopeReview;matched.value=null;invalidate();clearError();saveDraft();scheduleFacets();}
  function setQueryField(field:AccountFilterField|'q'|'archived',value:string|readonly string[]){
   const query=clone(draft.value.query);if(['q','archived','date_from','date_to','plan'].includes(field))Object.assign(query,{[field]:value});else Object.assign(query.filters,{[field]:value});updateQuery(query);
  }
@@ -102,7 +110,7 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   if(field==='date'){updateQuery({...draft.value.query,date_from:'',date_to:''});return;}
   setQueryField(field as AccountFilterField,field==='archived'?'0':['q','email','id'].includes(field)?'':[]);
  }
- function clearFilters(){if(creating.value)return;draft.value.source=null;draft.value.query=deps.adapter.normalize();matched.value=null;invalidate();clearError();saveDraft();scheduleFacets();}
+ function clearFilters(){if(creating.value)return;draft.value.source=null;draft.value.query=deps.adapter.normalize();delete draft.value.requiresScopeReview;matched.value=null;invalidate();clearError();saveDraft();scheduleFacets();}
  function facetLabel(group:string,value:string){return deps.callbacks.facetLabel?.(group,value)||value;}
  function filterOptionGroups(key:AccountFilterKey) {
   const column=accountFilters.find(entry=>entry.key===key);
@@ -184,6 +192,7 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   const currentEpoch=epoch;pendingCreation={epoch:currentEpoch,paused};creating.value=true;
   try{
    if(!['ready','preparing'].includes(selectionState.value)){
+    if(draft.value.requiresScopeReview)throw new BulkApiError(scopeReviewHint,0,'query_invalid');
     const op=operation.value,body={operation:{key:op.key,version:op.version||1},source:clone(draft.value.source||{kind:'query',query:deps.adapter.normalize({...draft.value.query,limit:null})}),parameters:parameters(),expected_config_revision:configRevision.value};
     const result=await deps.intents.submit<Selection>('selection','/selections',body);
     if(disposed||currentEpoch!==epoch)return;selection.value={...result,request_parameters:body.parameters,config_revision:body.expected_config_revision};saveSelection();saveDraft();
@@ -198,7 +207,7 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   refreshPromise={epoch:currentEpoch,promise};try{await promise;}finally{if(refreshPromise?.promise===promise)refreshPromise=null;}
  }
  function restoreSelectionRequest(body:BulkRecord,result:BulkRecord){
-  const source=record(body.source),op=record(body.operation),query=deps.adapter.normalize(source.kind==='query'?record(source.query):{});
+  const source=record(body.source),op=record(body.operation),query=source.kind==='query'?record(source.query):{};
   const recovered={...defaultDraft(),operation_key:String(op.key||'plan_check'),query,source:source.kind==='query'?null:source};
   invalidate();restoreDraft(recovered,{...result,request_parameters:record(body.parameters),config_revision:body.expected_config_revision});
  }

@@ -211,7 +211,6 @@ CAUSE_CODE_LABELS = {
     'email_resource_expiry_invalid': '邮箱有效期无效',
     'email_resource_read_failed': '邮箱取码不可用',
     'email_resource_invalid': '邮箱失效',
-    'email_scan_connector_unsupported': '收件连接器不支持',
     'email_submit_unconfirmed': '邮箱提交未确认',
     'email_transition_timeout': '邮箱认证跳转超时',
     'email_verification_required': '仍需邮箱验证',

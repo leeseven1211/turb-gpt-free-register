@@ -14,7 +14,7 @@ _EMPTY_ROUTE_FILTERS = {
     key: ""
     for key in (
         "id", "email", "source", "registration_driver", "token", "password",
-        "promotion", "totp", "risk", "codex", "account_status",
+        "promotion", "totp", "codex", "account_status",
         "email_status",
     )
 }
@@ -46,9 +46,7 @@ class AccountGroupedFacetRoutingTestsCases1:
                 self.assertNotIn("GROUP BY GROUPING SETS", sql)
 
     def test_every_nonempty_query_dimension_keeps_self_excluded_lateral_facets(self):
-        # Ten enum filter keys plus the independent plan argument cover all
-        # eleven facets; id/email, search, dates and future keys
-        # must also keep the original route even when a key is ignored today.
+        # 枚举筛选、独立套餐参数以及暂不识别的筛选键都应沿用自排除统计。
         filtered_requests = (
             ("source", {"source": "outlook,icloud_hide"}, {}),
             ("registration_driver", {"registration_driver": "roxy,protocol"}, {}),
@@ -56,7 +54,6 @@ class AccountGroupedFacetRoutingTestsCases1:
             ("password", {"password": "has,none"}, {}),
             ("promotion", {"promotion": "eligible,discount"}, {}),
             ("totp", {"totp": "enabled,disabled"}, {}),
-            ("risk", {"risk": "detected,clear"}, {}),
             ("codex", {"codex": "success,skipped"}, {}),
             ("account_status", {"account_status": "active,deactivated"}, {}),
             ("email_status", {"email_status": "invalid,unmarked"}, {}),

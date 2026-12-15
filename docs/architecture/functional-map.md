@@ -11,7 +11,6 @@
 | 账号查活 | `live_check` | [查活服务](../../core/accounts/liveness/service.py) → [驱动路由](../../core/accounts/liveness/router.py) |
 | 账号 AT 自动刷新 | `at_refresh` | [定时扫描](../../core/accounts/token_refresh.py) → [查活任务受理](../../core/accounts/liveness/service.py) |
 | Codex 凭证刷新 | `codex_token_refresh` | [凭证路由](../../webui/routes/codex.py) · [凭证刷新服务](../../core/codex/token_refresh_service.py) |
-| 封号邮件扫描 | `deactivation_scan` | [账号路由](../../webui/routes/accounts.py) → [扫描服务](../../core/accounts/deactivation/mail_scan.py) |
 | 邮箱资源与 OTP | `email_resources` | [邮箱来源](../../core/email/provider.py) · [邮箱库存接口](../../webui/routes/email_pool.py) · [总览与供应状态](../../webui/routes/dashboard.py) |
 | 账号页与邮箱变更 | `account_page_operations` | [Vue 列表](../../frontend/src/features/accounts/AccountsList.vue) · [换绑面板](../../frontend/src/features/accounts/EmailChange.vue) · [换绑服务](../../core/accounts/email_change/service.py) |
 | 任务中心 | `account_task_center` | [任务页面](../../frontend/src/features/tasks/TaskCenter.vue) → [操作路由](../../webui/routes/operations.py) → [任务查询](../../core/operations/query_service.py) |

@@ -8,7 +8,7 @@ from webui.routes import operations
 
 class OperationRouteActionsCases:
     def test_registered_maintenance_cancel_action_and_native_codex_cancel_are_separate(self):
-        maintenance_type = "deactivation_mail"
+        maintenance_type = "plan_check"
         task_gateway.register_operation_handler(
             maintenance_type,
             lambda _context: task_gateway.OperationResult.success(),
@@ -59,7 +59,7 @@ class OperationRouteActionsCases:
 
 
     def test_registered_maintenance_terminate_action_and_native_codex_terminate_are_separate(self):
-        maintenance_type = "deactivation_mail"
+        maintenance_type = "plan_check"
         task_gateway.register_operation_handler(
             maintenance_type,
             lambda _context: task_gateway.OperationResult.success(),

@@ -26,6 +26,24 @@ class BulkApiTestsPart2:
         self.assertEqual(again.status_code, 202, again.json)
         self.assertEqual(first.json["data"]["id"], again.json["data"]["id"])
 
+    def test_retired_filter_only_recovers_identical_selection_request(self):
+        from core.accounts.query import normalize_query
+
+        key = uuid.uuid4().hex
+        query = normalize_query({})
+        query["filters"]["risk"] = ["pending"]
+        source = {"kind": "query", "query": query}
+        saved = bulk.create_selection(request_key=key, source=source, query_spec=query,
+                                      operation_key="plan_check", config_revision="old")
+        body = {"operation": {"key": "plan_check"}, "source": source, "expected_config_revision": "old"}
+        replay = self.post("/selections", body, key)
+        self.assertEqual(replay.status_code, 202, replay.json)
+        self.assertEqual(replay.json["data"]["id"], str(saved["id"]))
+        self.assertEqual(self.post("/selections", body).status_code, 422)
+        self.assertEqual(self.post("/selections", {**body, "expected_config_revision": "changed"}, key).status_code, 409)
+        query["q"] = "changed"
+        self.assertEqual(self.post("/selections", body, key).status_code, 422)
+
     def test_old_task_retry_header_keeps_one_round(self):
         from core.bulk_operations import adapters
         batch = self.create()

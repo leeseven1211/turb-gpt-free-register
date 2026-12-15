@@ -105,7 +105,7 @@ defineExpose({resetColumns});
         <td class="col-actions"><div class="account-cell-lines acc-v2-actions"><button type="button" class="acc-v2-detail" :disabled="stale" :data-account-detail-id="entry.id">详情</button>
           <PopoverRoot :open="visible&&!stale&&openAction===entry.id" :modal="false" @update:open="openAction=$event?entry.id:null"><PopoverTrigger as-child><button type="button" class="acc-v2-more-btn" :disabled="stale" aria-label="更多账号操作">更多</button></PopoverTrigger><PopoverPortal><PopoverContent class="ac-row-menu accounts-table-v2" :data-account-menu="entry.id" side="bottom" align="end" :side-offset="4" :collision-padding="8" @open-auto-focus.prevent><div class="acc-v2-more-menu ac-menu-content" @click="handleRowClick($event,entry.row)" v-html="entry.menu"></div></PopoverContent></PopoverPortal></PopoverRoot>
         </div></td>
-      </tr><TableState v-if="!rows.length" class="ac-empty" :colspan="16" :loading="loading" :error="invalidSearch ? '' : error" loading-title="正在加载账号" loading-text="正在同步账号状态和授权信息" error-title="账号加载失败" :title="invalidSearch ? '搜索条件有误' : '暂无匹配账号'" :text="invalidSearch ? '请按输入框旁的提示修改，或清空高级搜索。' : '可移除部分搜索条件，或切换活跃与归档账号视图。'" retry-label="重试" @retry="emit('retry')"/></tbody>
+      </tr><TableState v-if="!rows.length" class="ac-empty" :colspan="accountColumns.length" :loading="loading" :error="invalidSearch ? '' : error" loading-title="正在加载账号" loading-text="正在同步账号状态和授权信息" error-title="账号加载失败" :title="invalidSearch ? '搜索条件有误' : '暂无匹配账号'" :text="invalidSearch ? '请按输入框旁的提示修改，或清空高级搜索。' : '可移除部分搜索条件，或切换活跃与归档账号视图。'" retry-label="重试" @retry="emit('retry')"/></tbody>
     </table>
   </div>
 </template>

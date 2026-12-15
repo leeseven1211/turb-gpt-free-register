@@ -60,7 +60,7 @@ describe('账号筛选定义',()=>{
 
  it('只在选中时保留旧泛称和零命中值，并在摘要中使用分面元数据',()=>{
   const column=accountFilters.find(entry=>entry.key==='promotion')!;
-  const query={plan:[],filters:{promotion:['free_trial','offer_v1_0000000000000000000000000000000a'],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],risk:[],codex:[],email_status:[]}} as never;
+  const query={plan:[],filters:{promotion:['free_trial','offer_v1_0000000000000000000000000000000a'],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],codex:[],email_status:[]}} as never;
   const facets={promotion:[
    {value:'free_trial',group:'legacy',label:'免费试用',count:0},
    {value:'offer_v1_0000000000000000000000000000000a',group:'plus',label:'Plus 其他折扣 12 个月',count:0},
@@ -110,7 +110,7 @@ describe('账号筛选定义',()=>{
  it('动态键缺失 metadata 时使用可读 fallback，不把摘要键泄露到选项和 chip',()=>{
   const column=accountFilters.find(entry=>entry.key==='promotion')!;
   const offer='offer_v1_0000000000000000000000000000000a';
-  const query={plan:[],filters:{promotion:[offer],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],risk:[],codex:[],email_status:[]}} as never;
+  const query={plan:[],filters:{promotion:[offer],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],codex:[],email_status:[]}} as never;
   const options=facetOptions(query,{promotion:[{value:offer,count:0}]} as never,column,(_group,value)=>value);
   expect(options.find(option=>option.value===offer)?.label).toBe('已选优惠（信息暂不可用）');
   expect(filterChips(query,(_group,value)=>value,{promotion:[{value:offer,count:0}]} as never)[0]?.label).toContain('已选优惠（信息暂不可用）');
@@ -120,12 +120,12 @@ describe('账号筛选定义',()=>{
  it('动态键缺 group 时从明确套餐标签分组，label 回调前缀也不泄露原始键',()=>{
   const column=accountFilters.find(entry=>entry.key==='promotion')!;
   const offer='offer_v1_0000000000000000000000000000000b';
-  const query={plan:[],filters:{promotion:[offer],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],risk:[],codex:[],email_status:[]}} as never;
+  const query={plan:[],filters:{promotion:[offer],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],codex:[],email_status:[]}} as never;
   const facets={promotion:[{value:offer,label:'Plus 半价 1 个月',count:2}]} as never;
   const groups=facetOptionGroups(query,facets,column,(_group,value)=>`旧前缀:${value}`);
   expect(groups.find(group=>group.key==='plus')?.options[0]?.label).toBe('Plus 半价 1 个月');
   const missing='offer_v1_0000000000000000000000000000000c';
-  const missingQuery={plan:[],filters:{promotion:[missing],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],risk:[],codex:[],email_status:[]}} as never;
+  const missingQuery={plan:[],filters:{promotion:[missing],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],codex:[],email_status:[]}} as never;
   const fallback=facetOptions(missingQuery,{promotion:[{value:missing,count:0}]} as never,column,(_group,value)=>`旧前缀:${value}`);
   expect(fallback.find(option=>option.value===missing)?.label).toBe('已选优惠（信息暂不可用）');
   expect(fallback.find(option=>option.value===missing)?.label).not.toContain(missing);
@@ -134,7 +134,7 @@ describe('账号筛选定义',()=>{
  it('未选且有计数的动态键缺 metadata 时使用通用 fallback',()=>{
   const column=accountFilters.find(entry=>entry.key==='promotion')!;
   const offer='offer_v1_0000000000000000000000000000000d';
-  const query={plan:[],filters:{promotion:[],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],risk:[],codex:[],email_status:[]}} as never;
+  const query={plan:[],filters:{promotion:[],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],codex:[],email_status:[]}} as never;
   const option=facetOptions(query,{promotion:[{value:offer,count:3}]} as never,column,(_group,value)=>`旧前缀:${value}`).find(option=>option.value===offer);
   expect(option?.label).toBe('优惠信息暂不可用');
   expect(option?.label).not.toContain(offer);
@@ -142,7 +142,7 @@ describe('账号筛选定义',()=>{
 
  it('无分面时已选旧优惠仍使用兼容中文标签',()=>{
   const column=accountFilters.find(entry=>entry.key==='promotion')!;
-  const query={plan:[],filters:{promotion:['none','plus_50'],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],risk:[],codex:[],email_status:[]}} as never;
+  const query={plan:[],filters:{promotion:['none','plus_50'],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],codex:[],email_status:[]}} as never;
   const label=(_group:string,value:string)=>({none:'Plus 无优惠',plus_50:'Plus 半价优惠'}[value]||value);
   expect(facetOptions(query,{},column,label).map(option=>option.label)).toEqual(['无优惠','Plus 无优惠','Plus 半价优惠']);
   expect(filterChips(query,label,{})[0]?.label).toBe('套餐优惠：Plus 无优惠、Plus 半价优惠');

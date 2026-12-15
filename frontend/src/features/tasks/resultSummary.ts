@@ -78,7 +78,6 @@ function businessDetails(task: OperationTask): string[] {
     }
     return parts;
   }
-  if (task.task_type === 'deactivation_mail' && typeof r.detected === 'boolean') return [r.detected ? '发现封号邮件' : '未发现封号邮件'];
   if (task.task_type === 'email_change' && r.email_change_confirmed === true && typeof record(r.post_change_live_check).accepted === 'boolean'
     || task.task_type === 'codex_retry' && r.ok === true && ['success', 'failed', 'cancelled'].includes(text(record(r.sub2api_sync).status))
     || task.task_type === 'codex_token_refresh' && r.ok === true && r.sub2_sync === 'failed') return [resultDetails(businessTask)];
@@ -131,7 +130,7 @@ export const taskCompletionLabels: Record<string, string> = {
   twofa_setup: '双重验证已设', twofa_change: '双重验证已改', account_completion: '账号已补全',
   email_change: '换绑已完成', codex_retry: '授权已完成', codex_token_refresh: '令牌刷新完成',
   sub2api_sync: '凭证同步完成', sub2api_manual_upload: '凭证上传完成', sub2api_scan: '异常扫描完成',
-  live_check: '查活完成', token_refresh: '刷新完成', plan_check: '套餐查询完成', deactivation_mail: '邮件检查完成',
+  live_check: '查活完成', token_refresh: '刷新完成', plan_check: '套餐查询完成',
   c2a_session_reimport: '令牌导入完成', c2a_scan: '异常扫描完成', sentinel_maintenance_check: '维护检查完成',
   bulk_mutation: '批量操作完成', task_terminate_bulk: '批量终止完成',
   sales_sync: '销售联动完成',
@@ -229,7 +228,6 @@ function projectedSummary(task: OperationTask, errorLabel: string): TaskResultSu
     const target = ({account_available: '账号可用', email_verification_pending: '邮箱待验证', credential_valid: '凭证有效', credential_pending_confirmation: '凭证待确认', not_created: '账号未创建', in_progress: '账号处理中'} as Record<string, string>)[text(task.target_status)];
     if (target) return summary(target, ['account_available', 'credential_valid'].includes(text(task.target_status)) ? 'success' : 'warning');
   }
-  if (kind === 'deactivation_mail' && typeof r.detected === 'boolean') return summary(r.detected ? '发现封号邮件' : '未见封号邮件', r.detected ? 'warning' : 'neutral');
   if (kind === 'live_check' && r.ok === true) return summary('账号正常', 'success');
   if (kind === 'token_refresh' && r.ok === true) return summary('令牌已刷新', 'success');
   if (status === 'success' || r.ok === true) return summary(taskCompletionLabels[kind] || '任务已完成', 'success');

@@ -93,10 +93,6 @@ class _DomainWork:
     def create_codex_batch(self, kind, requested, trigger, title):
         return codex.create_batch(self._connection, kind, requested, trigger, title)
 
-    def deactivation_mail_runs(self, account_ids, source_ids, *, first_run):
-        from core.storage.accounts import deactivation_mail
-        return deactivation_mail.submission_runs(account_ids, source_ids, first_run=first_run, conn=self._connection)
-
     def finish_account_batch(self, identity, outcomes):
         return accounts._finish_batch(self._connection, identity, outcomes)
 

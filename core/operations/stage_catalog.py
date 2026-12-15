@@ -143,7 +143,6 @@ def build_stages() -> dict[str, dict[str, str]]:
         "new_email_otp": {"label": "验证新邮箱验证码", "group": "identity"},
         "recent_login": {"label": "登录重认证", "group": "identity"},
         "writeback": {"label": "保存换绑结果", "group": "account"},
-        "mailbox_scan": {"label": "扫描邮件", "group": "account"},
         "bulk_mutation": {"label": "执行批量变更", "group": "system"},
         "bulk_terminate": {"label": "执行批量终止", "group": "system"},
         "sentinel_check": {"label": "检查 Sentinel 资源", "group": "system"},

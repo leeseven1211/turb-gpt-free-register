@@ -5,7 +5,7 @@ import type {AccountActionContext,AccountViewRow,useAccounts} from './useAccount
 import type {AccountFacetLabel,AccountFilterKey} from './filterDefinitions';
 
 export type AccountRenderRow=DeepReadonly<AccountViewRow>;
-export type AccountCellKey='token'|'account_status'|'password'|'plan'|'quota'|'promotion'|'totp'|'risk'|'codex'|'time';
+export type AccountCellKey='token'|'account_status'|'password'|'plan'|'quota'|'promotion'|'totp'|'codex'|'time';
 type AccountHtmlCellKey=Exclude<AccountCellKey,'password'>;
 export interface AccountTableColumn {key:string;label:string;className:string;filter?:AccountFilterKey;cell?:AccountCellKey}
 export const accountColumns:readonly AccountTableColumn[]=[
@@ -21,12 +21,11 @@ export const accountColumns:readonly AccountTableColumn[]=[
   {key:'quota',label:'额度',className:'col-quota',filter:'quota',cell:'quota'},
   {key:'promotion',label:'套餐优惠',className:'col-trial',filter:'promotion',cell:'promotion'},
   {key:'totp',label:'2FA',className:'col-small col-2fa',filter:'totp',cell:'totp'},
-  {key:'risk',label:'封号邮件',className:'col-risk-mail',filter:'risk',cell:'risk'},
   {key:'codex',label:'Codex',className:'col-status',filter:'codex',cell:'codex'},
   {key:'time',label:'创建 / 更新',className:'col-time',filter:'date',cell:'time'},
   {key:'actions',label:'操作',className:'col-actions'},
 ];
-export const accountColumnWeights=[36,72,160,80,104,84,88,72,88,88,192,72,88,72,96,108];
+export const accountColumnWeights=[36,72,160,80,104,84,88,72,88,88,192,72,72,96,108];
 export const accountColumnWidths=accountColumnWeights.map(width=>width/accountColumnWeights.reduce((sum,value)=>sum+value,0)*1500);
 export type AccountActionDescriptor = string;
 export interface AccountCompactDisplay {label:string;style:string;title?:string;secondary?:string;secondaryTitle?:string}
@@ -99,7 +98,7 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
 }
 const actionAttributes=[
   'account-registration-retry','account-registration-task','account-email-change','account-join-team','account-totp-copy',
-  'account-copy-secret','account-action','plan-check','deactivation-mail-check',
+  'account-copy-secret','account-action','plan-check',
   'account-live-check','account-refresh-token','account-task-history','account-delete','account-archive',
   'account-restore','account-email-invalid','codex-stop','codex-retry','copy-id',
 ] as const;

@@ -3,10 +3,6 @@ from __future__ import annotations
 
 from unittest.mock import patch
 from core import db
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.accounts.deactivation import reporting
-from core.accounts.deactivation import single_scan
-from core.accounts.deactivation import settings as mail_settings
 from core.accounts.liveness import service as live_check_service
 from core.accounts.plans import service as plan_check_service
 from core.storage.operations import store as operation
@@ -17,7 +13,6 @@ class SingleAccountGatewayCases:
     def test_native_submissions_capture_canonical_revision_without_secrets(self):
         live_id = self._account("snapshot-live@example.test")
         plan_id = self._account("snapshot-plan@example.test")
-        mail_id = self._account("snapshot-mail@example.test", email_source="cloudflare")
 
         with (
             patch.object(live_check_service, "_captured_proxy_source", return_value="direct"),
@@ -34,10 +29,8 @@ class SingleAccountGatewayCases:
                 access_token="synthetic-access-token",
                 trigger="manual",
             )
-        with patch.object(mail_settings, "_LOOKBACK_DAYS", 123):
-            mail = deactivation_mail_service.enqueue(mail_id, trigger="manual")
-        self.assertTrue(all(item.get("accepted") for item in (live, plan, mail)))
-        for item in (live, plan, mail):
+        self.assertTrue(all(item.get("accepted") for item in (live, plan)))
+        for item in (live, plan):
             run = operation.get_run(item["run_id"])
             snapshot = run["data"].get("config_snapshot")
             self.assertIsInstance(snapshot, dict)
@@ -99,30 +92,6 @@ class SingleAccountGatewayCases:
         self.assertEqual(0.0, seen["retry_delay"])
         self.assertEqual("pool", acquire.call_args.kwargs["source"])
         self.assertEqual(701, operation.get_run(submitted["run_id"])["data"]["config_snapshot"]["config_snapshot_revision"])
-
-    def test_deactivation_handler_uses_submission_lookback_after_global_mutation(self):
-        account_id = self._account("snapshot-mail-execute@example.test", email_source="cloudflare")
-        snapshot = _ConfigSnapshot({}, revision=703)
-        with (
-            patch.object(mail_settings, "get_config_snapshot", return_value=snapshot),
-            patch.object(mail_settings, "_LOOKBACK_DAYS", 123),
-        ):
-            submitted = deactivation_mail_service.enqueue(account_id, trigger="manual")
-
-        with (
-            patch.object(mail_settings, "_LOOKBACK_DAYS", 1),
-            patch.object(single_scan, "scan_cloudflare_deactivation", return_value={
-                "ok": True,
-                "detected": False,
-                "checked_at": "2026-09-14T12:00:00Z",
-                "confidence": "none",
-            }) as scan,
-        ):
-            result = self._run_native("deactivation_mail", submitted["run_id"])
-
-        self.assertEqual("success", result["status"])
-        self.assertEqual(123, scan.call_args.kwargs["lookback_days"])
-        self.assertEqual(703, operation.get_run(submitted["run_id"])["data"]["config_snapshot"]["config_snapshot_revision"])
 
     def test_live_enqueue_claims_native_run_and_writes_account_without_legacy_reporter(self):
         account_id = self._account("live-maintenance@example.test")
@@ -194,26 +163,3 @@ class SingleAccountGatewayCases:
         account = db.get_account(account_id)
         self.assertEqual("success", account["plan_check_status"])
         self.assertTrue(account["plan_check_ok"])
-
-    def test_deactivation_native_handler_scans_mailbox_and_never_uses_hme_consumer(self):
-        account_id = self._account(
-            "mail-maintenance@example.test",
-            email_source="cloudflare",
-        )
-        with (
-            patch.object(single_scan, "scan_cloudflare_deactivation", return_value={
-                "detected": False,
-                "checked_at": "2026-09-14T12:00:00+00:00",
-                "confidence": "none",
-            }),
-            patch.object(deactivation_mail_service.account_task_store, "create_task", side_effect=AssertionError("legacy task")),
-            patch.object(reporting, "TaskReporter", side_effect=AssertionError("legacy reporter")),
-        ):
-            submitted = deactivation_mail_service.enqueue(account_id, trigger="manual")
-            self.assertTrue(submitted["accepted"])
-            self.assertFalse(submitted.get("busy", False))
-            result = self._run_native("deactivation_mail", submitted["run_id"])
-
-        self.assertEqual("success", result["status"])
-        self.assertEqual("success", operation.get_run(submitted["run_id"])["status"])
-        self.assertEqual("success", db.get_account(account_id)["deactivation_mail_scan_status"])

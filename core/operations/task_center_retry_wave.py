@@ -134,12 +134,6 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
             legacy.finish_regular(logs)
             if any(value.get("accepted") and not value.get("reused") for value in created.values()):
                 task_gateway.notify_dispatch()
-            try:
-                replies.update(legacy.accept_mail(groups["mail"]))
-            except Exception:
-                logger.exception("任务中心邮件扫描批量受理失败")
-                replies.update({task_id: ({"ok": False, "error": "邮件扫描重跑入队失败，请刷新后重试"}, 503)
-                    for task_id in groups["mail"]})
             return _finish_registration(registration, replies, logger)
         except (refresh.ResolvedAccountsChanged, SerializationFailure):
             if attempt < 2:

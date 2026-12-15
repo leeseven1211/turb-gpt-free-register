@@ -9,12 +9,6 @@ from unittest.mock import patch
 from core.operations import executor as account_operation_executor
 from core import db, account_task_store
 from core.storage import postgres as postgres_store, records as record_store
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.accounts.deactivation import hme_scan
-from core.accounts.deactivation import reporting
-from core.accounts.deactivation import single_scan
-from core.accounts.deactivation import settings as mail_settings
-from core.email import forward_imap
 from core.accounts.liveness import service as live_check_service
 from core.accounts.plans import service as plan_check_service
 from core.operations import task_gateway
@@ -27,7 +21,6 @@ from tests.operations.maintenance_gateway_lifecycle_cases import MaintenanceGate
 from tests.operations.maintenance_gateway_refresh_receipts_cases import RefreshReceiptCases
 from tests.operations.maintenance_gateway_refresh_dispatch_cases import RefreshDispatchCases
 from tests.operations.maintenance_gateway_retry_cases import MaintenanceRetryCases
-from tests.operations.maintenance_gateway_hme_cases import HmeGatewayCases
 from tests.storage_support import record_fixtures
 
 
@@ -37,7 +30,6 @@ class MaintenanceDurableGatewayTests(
     RefreshReceiptCases,
     RefreshDispatchCases,
     MaintenanceRetryCases,
-    HmeGatewayCases,
     PostgresTestCase,
 ):
     def setUp(self):

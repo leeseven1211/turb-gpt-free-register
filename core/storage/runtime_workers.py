@@ -26,7 +26,7 @@ COMPONENT_NAMES = frozenset({
     'registration_dispatcher', 'operation_dispatcher', 'dependency_handler',
     'dependency_dispatcher', 'bulk_workers', 'bulk_mutations', 'recover_ready_dependencies',
     'recover_local_artifacts', 'sms_cancel_worker', 'recover_account_background_state',
-    'deactivation_scanner', 'at_refresher', 'codex_refresher', 'sub2api_sync',
+    'at_refresher', 'codex_refresher', 'sub2api_sync',
     'sub2api_monitor', 'c2a_monitor', 'auth_context_cleanup', 'task_retention', 'email_usage_reports',
     'registration_proxy_backfill', 'email_service_sync', 'config_observer',
     'account_executor',

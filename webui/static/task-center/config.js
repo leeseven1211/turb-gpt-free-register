@@ -467,7 +467,6 @@ function Ne(e, t) {
 	}];
 	let n = le[e];
 	if (e === "定时任务" && (n = [
-		["Email Butler 风险扫描", ["EMAIL_BUTLER_"]],
 		["ChatGPT AT 自动刷新", ["AT_"]],
 		["Codex Token 自动刷新", ["CODEX_TOKEN_"]],
 		["Sub2API 同步与异常巡检", ["SUB2API_"]],
@@ -1768,11 +1767,11 @@ var Yt = ["data-config-setting"], Xt = { class: "config-vue-field-copy" }, Zt = 
 			n[6] ||= _("details", { class: "config-concurrency-details-v2" }, [
 				_("summary", null, "业务附加限制与计量说明"),
 				_("p", { class: "hint" }, " 注册批次并发填写正整数，并与全局、类型限制同时生效。调试保留、停止清理和已预约执行仍计入占用。 "),
-				_("p", { class: "hint" }, " 账号补全等待独立子任务时不重复占全局槽；HME 合并扫描按一个扫描 Run 计数；邮箱导入按实际远端交接调用计数。Sub2API 远端账号并发属性在服务集成中维护。 ")
+				_("p", { class: "hint" }, " 账号补全等待独立子任务时不重复占全局槽；邮箱导入按实际远端交接调用计数。Sub2API 远端账号并发属性在服务集成中维护。 ")
 			], -1)
 		], 64));
 	}
-}), [["__scopeId", "data-v-9e5df534"]]);
+}), [["__scopeId", "data-v-82a50d96"]]);
 // src/features/config/tools/useConfigToolPresentation.ts
 function Wn(e) {
 	let t = x(() => e.actions.states[e.tool]), n = x(() => t.value.loading || t.value.posting), r = x(() => `${e.owner.readField("ROXY_WORKSPACE_ID") || ""}::${e.owner.readField("ROXY_PROJECT_ID") || ""}`), i = x(() => e.actions.roxyWorkspaces.value.map((e) => ({

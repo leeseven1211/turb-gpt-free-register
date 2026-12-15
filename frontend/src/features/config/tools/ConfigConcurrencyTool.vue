@@ -84,7 +84,7 @@ const {concurrencyTypes, details, preview, globalLimit, isTypeLimitedByGlobal} =
       注册批次并发填写正整数，并与全局、类型限制同时生效。调试保留、停止清理和已预约执行仍计入占用。
     </p>
     <p class="hint">
-      账号补全等待独立子任务时不重复占全局槽；HME 合并扫描按一个扫描 Run 计数；邮箱导入按实际远端交接调用计数。Sub2API
+      账号补全等待独立子任务时不重复占全局槽；邮箱导入按实际远端交接调用计数。Sub2API
       远端账号并发属性在服务集成中维护。
     </p>
   </details>
