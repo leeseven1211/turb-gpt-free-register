@@ -98,3 +98,12 @@ def test_write_error_keeps_original_failure(reports, capsys):
     assert runner.main(["--timing", "--schema", "public"]) == 2
     assert "计时" in capsys.readouterr().err
     assert reports.read_text() == "已有文件"
+
+
+def test_failed_report_publish_cleans_staging_file(reports, monkeypatch):
+    def reject(*args):
+        raise OSError("无法发布")
+
+    monkeypatch.setattr(os, "replace", reject)
+    assert runner.main(["--timing", "--dry-run"]) == 0
+    assert not list(reports.iterdir())

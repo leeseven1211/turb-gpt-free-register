@@ -24,6 +24,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.isolated_env_keys import TestEnvironmentError, _SAFE_IDENTIFIER, collect_application_env_keys
+from tools.local_validation.env_index import scan_keys
 from tools.local_validation.timing import RunTiming
 from tools.test_profiles import PROFILES, apply_profile
 
@@ -134,6 +135,7 @@ def _prepare_environment(
     schema: str | None,
     root: Path,
     timing: RunTiming | None = None,
+    index_mode: str = "off",
 ) -> tuple[dict[str, str], int]:
     source = dict(os.environ if source_environment is None else source_environment)
     configured_database = str(database_url if database_url is not None else source.get("DATABASE_URL") or "").strip()
@@ -143,7 +145,7 @@ def _prepare_environment(
         application_env_keys = collect_application_env_keys(root)
     else:
         with timing.phase("scan_ms"):
-            application_env_keys = collect_application_env_keys(root)
+            application_env_keys = scan_keys(root, index_mode)
 
     env = {
         key: value
@@ -193,6 +195,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="在独立 PostgreSQL 与无 dotenv 环境中运行 pytest")
     parser.add_argument("--database-url", help="独立测试数据库 DSN；默认读取已存在的进程环境")
     parser.add_argument("--schema", help="测试 schema，必须以 test_ 开头")
+    parser.add_argument("--env-index", choices=("off", "compare", "use"), default="off",
+                        help="环境键索引模式，默认关闭")
     parser.add_argument("--timing", action="store_true", help="将阶段耗时写入本地诊断目录")
     parser.add_argument("--dry-run", action="store_true", help="只校验环境，不启动 pytest")
     parser.add_argument("--profile", choices=PROFILES, default="default", help="pytest 测试 profile")
@@ -220,7 +224,7 @@ def _execute(args: argparse.Namespace, root: Path, timing: RunTiming) -> tuple[i
     failure = "environment_error"
     try:
         environment, key_count = _prepare_environment(
-            None, args.database_url, args.schema, root, timing,
+            None, args.database_url, args.schema, root, timing, args.env_index,
         )
         if args.dry_run:
             print(json.dumps({

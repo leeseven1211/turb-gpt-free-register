@@ -26,6 +26,19 @@ python tools/test_isolated.py --profile all -- tests/storage/test_record_store.p
 
 回执的 `scan_ms`、`probe_ms` 和 `pytest_process_ms` 分别记录环境键扫描、探库和 pytest 子进程耗时。未执行的阶段为 `null`，未启用排队时 `queue_ms` 为 0。`total_ms` 已包含各阶段，不能重复相加。用 `status` 和 `exit_code` 区分仅校验、拒绝连接、执行失败与完成。回执不保存环境值、连接或原始命令。
 
+### 本地环境键扫描
+
+在 `--` 前加 `--env-index compare`，对照原始扫描与索引的完整键集合，实际隔离仍采用原结果。比对结果写入标准错误。确认一致后，可在同一工作树使用 `--env-index use`。省略选项或指定 `--env-index off` 会直接全扫。示例命令如下。
+
+```sh
+python tools/test_isolated.py --timing --env-index compare --profile all -- tests/tools/test_test_profiles.py -q
+python tools/test_isolated.py --timing --env-index use --profile all -- tests/tools/test_test_profiles.py -q
+```
+
+本机私有索引位于 `~/.cache/turb-validation/`，按工作树分区，记录源码相对路径、摘要、规则版本和变量名，不保存环境值或测试结果。每次重新枚举、核对内容并按当前进程环境构建隔离环境。索引不可用时退回完整扫描。源码解析失败仍中止。若比对不一致，保留诊断信息，改回 off 重新验证相关范围。
+
+### 隔离环境与前端依赖
+
 数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。真实建数、锁、SQL 观测及独立数据库断言归 `tests/storage_support/`，普通测试通过有限场景接口编排；详见[测试数据归属](../architecture/storage-architecture.md#工具ci-与测试数据归属)。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
 
 正式前端产物在工作副本自身安装的 `frontend/node_modules` 下构建，依赖使用 `npm --prefix frontend ci` 准备。当前 library 构建会在源码注释中记录模块路径；跨工作副本复用的依赖软链接会使注释包含外部路径，并连带改变 chunk 哈希，导致 CI 重建校验失败。

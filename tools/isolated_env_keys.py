@@ -108,8 +108,16 @@ def _assigned_env_key_names(node: ast.Assign | ast.AnnAssign) -> set[str]:
 def _collect_from_python(path: Path) -> set[str]:
     """Extract configuration key names without importing application modules."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, SyntaxError) as exc:
+        return _extract_keys(path, path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise TestEnvironmentError(f"无法扫描配置环境变量 {path}: {exc}") from exc
+
+
+def _extract_keys(path: Path, text: str) -> set[str]:
+    """对内容摘要所对应的同一份源码提取键名。"""
+    try:
+        tree = ast.parse(text, filename=str(path))
+    except SyntaxError as exc:
         raise TestEnvironmentError(f"无法扫描配置环境变量 {path}: {exc}") from exc
 
     config_schema = (

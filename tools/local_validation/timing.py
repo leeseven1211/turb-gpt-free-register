@@ -1,7 +1,7 @@
 """仅记录阶段耗时和结果，不收集连接、环境值或命令行。"""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
 import os
 from pathlib import Path
@@ -35,12 +35,19 @@ class RunTiming:
             version=1, run_id=run_id, profile=self.profile, status=status, exit_code=exit_code,
             total_ms=round((time.monotonic() - self.started) * 1000, 3), **self.phases,
         )
+        staging = None
         try:
             self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             with NamedTemporaryFile(
                 mode="w", encoding="utf-8", dir=self.directory, delete=False
             ) as stream:
+                staging = Path(stream.name)
                 json.dump(summary, stream)
-            os.replace(stream.name, self.directory / f"{run_id}.json")
+            os.replace(staging, self.directory / f"{run_id}.json")
+            staging = None
         except OSError:
             print("计时回执无法写入，保留原验证结果", file=sys.stderr)
+        finally:
+            if staging is not None:
+                with suppress(OSError):
+                    staging.unlink()
