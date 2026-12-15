@@ -63,3 +63,36 @@ class DeviceSnapshotStoreTests(
             "captured_at": "2026-11-28T02:03:04+00:00",
             "observation_status": "partial",
         }
+
+    def test_contradictory_registration_evidence_cannot_claim_first_snapshot(self):
+        for kind, action in (
+            ("registration", "registration_resume"), ("registration", "registration_login"),
+            ("registration", "legacy_import"), ("operation", "registration"),
+        ):
+            with self.subTest(kind=kind, action=action):
+                with self.assertRaisesRegex(self.store.DeviceSnapshotError, "operation_mismatch"):
+                    self.store.save_snapshot(
+                        self.account_id, self.email, dict(self.snapshot, capture_kind=kind, operation=action),
+                    )
+        self.assertEqual([], self.store.list_snapshot_metadata(self.account_id, self.email))
+        for action in ("registration_resume", "registration_login"):
+            self.store.save_snapshot(
+                self.account_id, self.email, dict(self.snapshot, capture_kind="operation", operation=action),
+            )
+        self.assertTrue(self.store.save_snapshot(self.account_id, self.email, self.snapshot)["created"])
+        self.assertEqual("registration", self.store.load_registration_snapshot(self.account_id, self.email)["operation"])
+
+    def test_snapshot_drops_connection_details_and_nested_credential_paths(self):
+        self.snapshot.update(
+            raw_payload={"nested": [{
+                "proxyUrl": "sensitive", "debugger_address": "sensitive",
+                "webDriverUrl": "sensitive", "wsEndpoint": "sensitive", "sessionToken": "sensitive",
+                "accessToken": "sensitive", "screen": 1,
+            }]},
+            captured_fields=["nested[0].cookies[0].value", "nested[0].proxyUrl", "nested[0].screen"],
+        )
+        metadata = self.store.save_snapshot(self.account_id, self.email, self.snapshot)
+        saved = self.store.load_registration_snapshot(self.account_id, self.email)
+        self.assertNotIn("sensitive", str(saved))
+        self.assertEqual(["nested[0].screen"], metadata["captured_fields"])
+        self.assertEqual(1, saved["raw_payload"]["nested"][0]["screen"])

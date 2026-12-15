@@ -50,6 +50,8 @@ Team 的 `read_snapshot()` 使用一条连接和 `REPEATABLE READ READ ONLY`，�
 
 [显式回填](../../core/storage/accounts/device_profile_backfill.py)由写入方单独调用，已有完整行直接返回副本。优先使用绑定一致的历史会话，其次取账号旧资料中的一组完整字段。只含数字账号 ID 的历史派生记录无法确认归属，跳过。回填不恢复登录态，也不批量更改既有账号。
 
+**取证快照。** [快照写入校验](../../core/storage/accounts/device_snapshot_codec.py)要求首次注册的 `capture_kind` 和 `operation` 同为 `registration`。续跑和存量登录只能写操作快照。新增快照过滤凭据、代理和调试连接字段及其嵌套路径，历史快照不重写，不重新计算存储摘要。
+
 **邮箱换绑。** [换绑事务](../../core/storage/accounts/email_change.py)核验未完成的密码恢复、邮箱分配及旧池记录的归属。首次成功在同一事务推进账号 `email_binding_version`（缺失按 0），更新凭据、重绑档案并清除旧短期会话。任一写入失败或归属冲突均回滚。未携带操作证据的同邮箱提交、已受控账号的旧式占用或写回均拒绝。
 
 [受控写回](../../core/storage/accounts/email_change_guard.py)要求占用、标记运行和提交传递同一执行身份与请求号。事务中先锁 Run 再锁账号。账号只保存操作摘要和版本，目标与原绑定的校验摘要、操作归属及本地提交标记保存在 Run 的 `email_change_binding` 中。只有匹配的同代已提交回执可只读返回成功。执行失效、矛盾回执、核验材料不足均不得重写账号。此能力目前只在存储层生效，业务执行方尚未接入，旧接口无法判别跨代迟到回执，禁止把旧写入当作自动补偿入口。回退时须隔离旧版本的档案覆盖写入并核实备份可恢复。

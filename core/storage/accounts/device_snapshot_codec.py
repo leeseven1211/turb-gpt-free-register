@@ -22,8 +22,10 @@ _CREDENTIAL_KEYS = frozenset({
     "session", "sessions", "session_token", "session_cookie", "session_id",
     "otp", "otp_code", "verification_code", "password", "passwords",
     "current_password", "new_password", "client_secret", "api_key",
-    "code_verifier", "code_challenge", "csrf_token", "auth_code",
+    "code_verifier", "code_challenge", "csrf_token", "auth_code", "proxy",
+    "proxy_url", "code_url", "debugger_address", "webdriver_url", "ws_endpoint",
 })
+_PRIVATE_NAMES = frozenset(key.replace("_", "") for key in _CREDENTIAL_KEYS)
 _DEVICE_HEADERS = frozenset({
     "user-agent", "accept-language", "sec-ch-ua", "sec-ch-ua-mobile",
     "sec-ch-ua-platform", "sec-ch-ua-platform-version", "sec-ch-ua-arch",
@@ -48,8 +50,8 @@ class DeviceSnapshotConflict(DeviceSnapshotError):
 
 
 def _credential_key(key: str) -> bool:
-    normalized = key.lower().replace("-", "_")
-    return (normalized in _CREDENTIAL_KEYS or normalized.startswith("react_")
+    normalized = key.strip().lower().replace("-", "_")
+    return (normalized.replace("_", "") in _PRIVATE_NAMES or normalized.startswith("react_")
             or normalized.startswith("__react"))
 
 
@@ -138,18 +140,21 @@ def _snapshot(source: dict) -> dict:
     if not isinstance(source, dict):
         raise DeviceSnapshotError("device_snapshot_invalid_envelope")
     payload = {key: _device_tree(source.get(key)) for key in _FIELDS}
-    if payload["capture_kind"] not in {"registration", "operation"}:
+    if payload["capture_kind"] not in ("registration", "operation"):
         raise DeviceSnapshotError("device_snapshot_invalid_capture_kind")
     for field in ("operation", "profile_driver", "profile_source", "observation_status"):
         if not isinstance(payload[field], str) or not payload[field].strip():
             raise DeviceSnapshotError("device_snapshot_missing_" + field)
+    # 只在新增时拦截矛盾证据，旧版已保存快照的解码和摘要计算保持不变。
+    if (payload["capture_kind"] == "registration") != (payload["operation"] == "registration"):
+        raise DeviceSnapshotError("device_snapshot_operation_mismatch")
     if not isinstance(payload["raw_payload"], dict) or not payload["raw_payload"]:
         raise DeviceSnapshotError("device_snapshot_missing_raw_payload")
     fields = payload["captured_fields"]
     if not isinstance(fields, list) or not fields or any(not isinstance(item, str) for item in fields):
         raise DeviceSnapshotError("device_snapshot_missing_captured_fields")
     payload["captured_fields"] = [
-        field for field in fields if not _credential_key(field.rsplit(".", 1)[-1])
+        field for field in fields if not any(_credential_key(part) for part in re.split(r"[.\[\]]", field))
     ]
     if not payload["captured_fields"]:
         raise DeviceSnapshotError("device_snapshot_missing_captured_fields")
