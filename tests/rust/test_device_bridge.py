@@ -249,7 +249,8 @@ def test_strict_success_with_different_native_device_id_is_rejected():
         _strict_refresh(_bound_snapshot(), returned_device_id="different-native-device")
 
 
-def test_native_registration_profile_falls_back_to_raw_timezone_when_vm_unobserved():
+def test_native_registration_profile_does_not_claim_unobserved_timezone_and_consumers_stay_valid():
+    from core.accounts.device_profile_service import build_protocol_identity
     from core.kernels.rust.sentinel_rs.device_bridge import native_registration_profile
 
     snap = {
@@ -275,10 +276,19 @@ def test_native_registration_profile_falls_back_to_raw_timezone_when_vm_unobserv
             },
             "webgl_vendor": "Google Inc. (NVIDIA)",
             "webgl_renderer": "ANGLE (NVIDIA, D3D11)",
-            "timezone_status": "unobserved",
-            "timezone_iana": None,
+            "timezone_status": "unavailable",
+            "timezone_iana": "America/New_York",
         },
     }
     projected = native_registration_profile(snap)
     assert projected is not None
-    assert projected["timezone_iana"] == "America/New_York"
+    assert projected["timezone_iana"] is None
+
+    consumed = build_protocol_identity({"device_id": "native-did", "browser_profile": projected})
+    assert consumed["browser_profile"]["timezone_iana"]
+    assert consumed["browser_profile"]["timezone_iana"] != "None"
+
+    snap["vm_observation"]["timezone_status"] = "observed"
+    snap["vm_observation"]["timezone_iana"] = " Asia/Tokyo "
+    observed = native_registration_profile(snap)
+    assert observed["timezone_iana"] == "Asia/Tokyo"

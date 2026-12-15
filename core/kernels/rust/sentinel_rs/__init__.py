@@ -294,9 +294,15 @@ def _run_sentinel_rs_flow(
 
     _install_cookies(session, account.cookies)
     if isinstance(account.device_snapshot, dict):
-        # This carrier belongs to the registration kernel. The Python session
-        # still has its own profile for post-processing requests.
+        # 决策 6B：在落库前 _session_info 之前同步后处理会话为同一 Windows 设备画像；
+        # 异常退回原会话，且 _session_info 已保留 JWT 声明兜底，不阻断核心账号落库。
         session._registration_device_snapshot = account.device_snapshot
+        try:
+            from core.registration.device_profile_capture import sync_postprocess_session
+
+            sync_postprocess_session(session, account.device_snapshot)
+        except Exception:
+            pass
     session_info = _session_info(session, account.access_token, email)
     return {
         "access_token": account.access_token,

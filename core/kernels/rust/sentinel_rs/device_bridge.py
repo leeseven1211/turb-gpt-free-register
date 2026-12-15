@@ -110,8 +110,6 @@ def native_registration_profile(value) -> dict | None:
     timezone = vm.get("timezone_iana")
     if vm.get("timezone_status") == "observed" and isinstance(timezone, str) and timezone.strip():
         profile["timezone_iana"] = timezone.strip()
-    elif isinstance(raw.get("timezone"), str) and raw["timezone"].strip():
-        profile["timezone_iana"] = raw["timezone"].strip()
     profile["impersonate"] = str(profile["impersonate"]).removeprefix("Profile.").lower()
     return profile
 
