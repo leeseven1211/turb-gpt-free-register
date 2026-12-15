@@ -37,6 +37,23 @@ python tools/test_isolated.py --timing --env-index use --profile all -- tests/to
 
 本机私有索引位于 `~/.cache/turb-validation/`，按工作树分区，记录源码相对路径、摘要、规则版本和变量名，不保存环境值或测试结果。每次重新枚举、核对内容并按当前进程环境构建隔离环境。索引不可用时退回完整扫描。源码解析失败仍中止。若比对不一致，保留诊断信息，改回 off 重新验证相关范围。
 
+### 本机 PostgreSQL 测试调度
+
+在 macOS 等支持文件锁的本机系统上，按需添加 `--local-schedule`。同一系统用户的各个工作树按测试库端口共用名额，只管理显式启用该选项的命令。默认关闭，`--dry-run` 不排队。试行时可配合 `--timing` 查看 `resource` 和 `queue_ms`。
+
+```sh
+python tools/test_isolated.py --local-schedule --timing --profile all -- tests/storage/test_record_store.py::QueryTests tests/storage/test_record_store.py::PartialUpdateTests -q
+```
+
+| 资源类型 | 试行范围 | 并发约束 |
+| --- | --- | --- |
+| offline | 已确认的隔离替身和 profile 规则测试 | 保留探库，运行时不占数据库名额 |
+| normal | 上例两个测试类及其节点 | 最多 3 组，含重型组 |
+| heavy | `tests/storage/test_orm_transactions.py` | 最多 2 组，同时占用普通名额 |
+| exclusive | 在线索引、结算恢复、未知范围、目录或不明插件 | 等其他受管数据库组退出，独占 3 个名额 |
+
+混合范围取最严格级别，不因 `-k` 或 profile 放宽。排队先到先服务，等待期间可取消。测试进程继承名额，父进程异常退出也不会让尚在运行的 pytest 提前释放名额。禁止嵌套启动受管测试。锁目录 `~/.turb-validation-locks` 必须由本人私有，运行中不要移动或删除锁文件。若无法安全加锁，先核对权限和正在运行的进程。回退时等受管测试全部结束，再省略该选项并手工串行安排重测。
+
 ### 隔离环境与前端依赖
 
 数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。真实建数、锁、SQL 观测及独立数据库断言归 `tests/storage_support/`，普通测试通过有限场景接口编排；详见[测试数据归属](../architecture/storage-architecture.md#工具ci-与测试数据归属)。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。

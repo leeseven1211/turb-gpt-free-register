@@ -10,6 +10,7 @@ still use ``patch.dict(os.environ, ...)`` inside the pytest process.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import json
 import os
 import shlex
@@ -25,6 +26,8 @@ if __name__ == "__main__":
 
 from tools.isolated_env_keys import TestEnvironmentError, _SAFE_IDENTIFIER, collect_application_env_keys
 from tools.local_validation.env_index import scan_keys
+from tools.local_validation.resources import classify_targets
+from tools.local_validation.slots import ScheduleError, reserve, run_child
 from tools.local_validation.timing import RunTiming
 from tools.test_profiles import PROFILES, apply_profile
 
@@ -197,6 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--schema", help="测试 schema，必须以 test_ 开头")
     parser.add_argument("--env-index", choices=("off", "compare", "use"), default="off",
                         help="环境键索引模式，默认关闭")
+    parser.add_argument("--local-schedule", action="store_true", help="协调本机同端口的测试并发")
     parser.add_argument("--timing", action="store_true", help="将阶段耗时写入本地诊断目录")
     parser.add_argument("--dry-run", action="store_true", help="只校验环境，不启动 pytest")
     parser.add_argument("--profile", choices=PROFILES, default="default", help="pytest 测试 profile")
@@ -209,7 +213,11 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parents[1]
     timing = RunTiming(root, args.profile, args.timing)
     try:
-        code, status = _execute(args, root, timing)
+        with ExitStack() as stack:
+            code, status = _execute(args, root, timing, stack)
+    except ScheduleError as exc:
+        print(f"本地测试调度失败，{exc}", file=sys.stderr)
+        code, status = 2, "schedule_error"
     except KeyboardInterrupt:
         timing.finish(130, "interrupted")
         raise
@@ -220,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     return code
 
 
-def _execute(args: argparse.Namespace, root: Path, timing: RunTiming) -> tuple[int, str]:
+def _execute(args: argparse.Namespace, root: Path, timing: RunTiming, stack: ExitStack) -> tuple[int, str]:
     failure = "environment_error"
     try:
         environment, key_count = _prepare_environment(
@@ -235,6 +243,15 @@ def _execute(args: argparse.Namespace, root: Path, timing: RunTiming) -> tuple[i
                 "application_env_keys_removed": key_count,
             }, ensure_ascii=False, sort_keys=True))
             return 0, "dry_run"
+        lease = None
+        if args.local_schedule:
+            kind = classify_targets(args.pytest_args)
+            if environment.get("PYTEST_ADDOPTS") or environment.get("PYTEST_PLUGINS"):
+                kind = "exclusive"
+            port = int(parse_conninfo(environment["DATABASE_URL"]).get("port") or 5432)
+            timing.phases["resource"] = kind
+            with timing.phase("queue_ms"):
+                lease = stack.enter_context(reserve(kind, port=port))
         failure = "probe_error"
         with timing.phase("probe_ms"):
             _probe_database(environment)
@@ -249,13 +266,17 @@ def _execute(args: argparse.Namespace, root: Path, timing: RunTiming) -> tuple[i
         return 2, "profile_error"
     command = _pytest_command(profile_args)
     with timing.phase("pytest_process_ms"):
-        completed = subprocess.run(command, cwd=root, env=environment, check=False)
-    code = int(completed.returncode)
+        if lease is None:
+            code = int(subprocess.run(command, cwd=root, env=environment, check=False).returncode)
+        else:
+            code = run_child(command, root, environment, lease)
     print(json.dumps({
         "elapsed_seconds": round(time.monotonic() - timing.started, 3),
         "profile": args.profile,
         "returncode": code,
     }, sort_keys=True))
+    if lease is not None and (code < 0 or code in {129, 130, 143}):
+        return code, "interrupted"
     return code, "completed" if code == 0 else "pytest_error"
 
 
