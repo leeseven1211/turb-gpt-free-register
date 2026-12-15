@@ -48,6 +48,8 @@ Team 的 `read_snapshot()` 使用一条连接和 `REPEATABLE READ READ ONLY`，�
 
 **长期档案与短期会话。** [档案仓储](../../core/storage/accounts/device_profiles.py)按当前账号、规范化邮箱与 v1 密文信封共同校验归属。只读缺表返回空，不负责初始化。历史签名中的 `overwrite=True` 仅允许同源、同 ID 的完整补全或同值命中，`False` 仅首次插入。原行不可读、绑定冲突或内容不一致时保留原行。仅同值命中或显式触碰推进已有完整主档的使用时间。副档案独立保存，同一槽位的不同身份不得覆盖。原位变更保留原信封及审计扩展，读取只投影许可字段。
 
+[只读完整性检查](../../core/accounts/device_profile_service.py)区分不可读取、残缺和完整。已有按国家查询只读取完整主档案，不拼接副槽、不回填。读取失败的日志不包含原始异常。
+
 [显式回填](../../core/storage/accounts/device_profile_backfill.py)由写入方单独调用，已有完整行直接返回副本。优先使用绑定一致的历史会话，其次取账号旧资料中的一组完整字段。只含数字账号 ID 的历史派生记录无法确认归属，跳过。回填不恢复登录态，也不批量更改既有账号。
 
 **取证快照。** [快照写入校验](../../core/storage/accounts/device_snapshot_codec.py)要求首次注册的 `capture_kind` 和 `operation` 同为 `registration`。续跑和存量登录只能写操作快照。新增快照过滤凭据、代理和调试连接字段及其嵌套路径，历史快照不重写，不重新计算存储摘要。
