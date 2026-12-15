@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {computed} from 'vue';
-import type {BulkRecord} from './contracts';
+import { computed } from 'vue';
+import type { BulkRecord } from './contracts';
 import {
   object,
   rows,
@@ -16,7 +16,7 @@ import {
   railWidth,
 } from './bulkReportPresentation';
 import BulkBusinessStats from './BulkBusinessStats.vue';
-const props = defineProps<{report: BulkRecord; formatDateTime: (value: unknown) => string}>();
+const props = defineProps<{ report: BulkRecord; formatDateTime: (value: unknown) => string }>();
 const supported = computed(() => Object.hasOwn(operationNames, String(props.report.operation_key)));
 const totals = computed(() => object(props.report.totals)),
   timing = computed(() => object(props.report.duration)),
@@ -89,7 +89,7 @@ const offerTotals = [
           <h3 id="bulkPlanReportTitle">
             {{ operationLabel(report.operation_key) }}{{ completed ? '完成报告' : '实时报告' }}
           </h3>
-          <span class="bulk-report-phase" :class="{'is-completed': completed}">{{
+          <span class="bulk-report-phase" :class="{ 'is-completed': completed }">{{
             completed ? '已完成' : report.phase === 'preparing' ? '名单准备中' : '统计更新中'
           }}</span>
         </div>
@@ -205,7 +205,7 @@ const offerTotals = [
             v-for="[title, key, note] in offerTotals"
             :key="key"
             class="bulk-report-metric"
-            :class="{'is-accent': key === 'with_offer_accounts'}"
+            :class="{ 'is-accent': key === 'with_offer_accounts' }"
           >
             <dt>{{ title }}</dt>
             <dd>{{ number(offers[key]) }}<span>个</span></dd>
@@ -215,13 +215,12 @@ const offerTotals = [
         <div class="bulk-report-offer-list">
           <div v-for="row in offerRows" :key="String(row.plan)" class="bulk-report-offer-row">
             <div class="bulk-report-offer-line">
-              <strong>{{ planName(row.plan) }}</strong
-              ><span
+              <strong>{{ planName(row.plan) }}</strong><span
                 ><b>{{ number(row.accounts) }}</b> 个账号</span
               >
             </div>
             <span class="bulk-report-rail" aria-hidden="true"
-              ><span :style="{width: railWidth(row.accounts, maxOffers)}"></span
+              ><span :style="{ width: railWidth(row.accounts, maxOffers) }"></span
             ></span>
             <dl class="bulk-report-kind-list">
               <div v-for="kind in rows(row.kinds)" :key="String(kind.kind)">
@@ -231,9 +230,7 @@ const offerTotals = [
             </dl>
           </div>
           <p v-if="!offerRows.length" class="bulk-report-empty">
-            {{
-              numeric(offers.with_offer_accounts) === 0 ? '本次尚未查到可用优惠。' : '暂无优惠套餐明细。'
-            }}
+            {{ numeric(offers.with_offer_accounts) === 0 ? '本次尚未查到可用优惠。' : '暂无优惠套餐明细。' }}
           </p>
         </div>
         <p class="bulk-report-note">同一账号可符合多个套餐或优惠，分项数量可能重叠。</p>
@@ -246,19 +243,15 @@ const offerTotals = [
           </div>
         </div>
         <dl class="bulk-report-plan-list">
-          <div
-            v-for="row in plans"
-            :key="String(row.plan)"
-            :class="{'is-unknown': row.plan === 'unknown'}"
-          >
+          <div v-for="row in plans" :key="String(row.plan)" :class="{ 'is-unknown': row.plan === 'unknown' }">
             <dt>{{ planName(row.plan) }}</dt>
             <dd>
               <span>{{ number(row.accounts) }}<small>个</small></span
               ><span
                 class="bulk-report-rail"
-                :class="{'is-muted': row.plan === 'unknown'}"
+                :class="{ 'is-muted': row.plan === 'unknown' }"
                 aria-hidden="true"
-                ><span :style="{width: railWidth(row.accounts, maxPlans)}"></span
+                ><span :style="{ width: railWidth(row.accounts, maxPlans) }"></span
               ></span>
             </dd>
           </div>

@@ -80,11 +80,11 @@ function closePageDialogsForNavigation() {
   window.EmailPage?.closeDialogs();
   window.ProxyTraffic?.closeDetail({restoreFocus:false});
   window.TaskCenter?.closeDetail();
+  window.AccountsPage?.closeDetail?.(false);
+  window.AccountsPage?.closeEmailChange?.({restoreFocus:false});
+  window.AccountsPage?.closeLiveLog?.();
   // 离开页面时走完整关闭逻辑，清理轮询、焦点状态和滚动锁。
   const dialogs = [
-    ['accountDetailDrawer', typeof closeAccountDetail === 'function' ? () => closeAccountDetail(false) : null],
-    ['emailChangeModal', typeof closeEmailChangeModal === 'function' ? () => closeEmailChangeModal({restoreFocus:false}) : null],
-    ['liveLogPanel', typeof closeLiveLogModal === 'function' ? closeLiveLogModal : null],
     ['overviewCustomizer', typeof closeOverviewCustomizer === 'function' ? closeOverviewCustomizer : null],
   ];
   for (const [id, close] of dialogs) {

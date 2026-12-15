@@ -1,4 +1,3 @@
-
 /* 开关项：宽屏固定双列紧凑网格，窄屏自适应 */
 .config-vue-switch-grid {
   display: grid;
@@ -30,7 +29,10 @@
   border-radius: 10px;
   background: var(--config-surface);
   scroll-margin-block: 12px 140px;
-  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .config-vue-switch-grid > .config-vue-field:hover {

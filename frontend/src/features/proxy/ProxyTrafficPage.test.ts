@@ -9,7 +9,7 @@ import {
   fixturePage,
   fixtureSummary,
   fixturePool,
-} from './fixtures';
+} from '../../../tests/support/proxy/fixtures';
 const wrappers: ReturnType<typeof mount>[] = [];
 function setup(view: 'pool' | 'records' = 'pool') {
   const api = fixtureApi(),

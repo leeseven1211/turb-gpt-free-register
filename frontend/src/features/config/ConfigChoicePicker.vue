@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import ChoiceSurface from '../../components/ChoiceSurface.vue';
-import {computed, ref, watch} from 'vue';
-import type {ConfigOption} from './contracts';
+import { computed, ref, watch } from 'vue';
+import type { ConfigOption } from './contracts';
 
-defineOptions({inheritAttrs: false});
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(
   defineProps<{
@@ -24,7 +24,7 @@ const props = withDefaults(
     emptyOptionsText: '暂无可选项',
   },
 );
-const emit = defineEmits<{change: [values: string[]]}>();
+const emit = defineEmits<{ change: [values: string[]] }>();
 const query = ref('');
 const open = ref(false);
 const searchInput = ref<HTMLInputElement>();
@@ -33,20 +33,28 @@ let leavingByTab = false;
 
 const all = computed<ConfigOption[]>(() => [
   ...props.values
-    .filter(value => value !== '' && !props.options.some(item => item.value === value))
-    .map(value => ({value, label: `当前值（${value}）`})),
+    .filter((value) => value !== '' && !props.options.some((item) => item.value === value))
+    .map((value) => ({ value, label: `当前值（${value}）` })),
   ...props.options,
 ]);
 
 const searchable = computed(() => {
   let englishNames: Intl.DisplayNames | undefined;
   if (props.country) {
-    try {englishNames = new Intl.DisplayNames(['en'], {type: 'region'});} catch { /* 不支持时仍可搜索中文和代码。 */ }
+    try {
+      englishNames = new Intl.DisplayNames(['en'], { type: 'region' });
+    } catch {
+      /* 不支持时仍可搜索中文和代码。 */
+    }
   }
-  return all.value.map(item => {
+  return all.value.map((item) => {
     let english = '';
     if (englishNames && /^[A-Za-z]{2}$/.test(item.value)) {
-      try {english = englishNames.of(item.value.toUpperCase()) || '';} catch { /* 历史未知值保留原标签。 */ }
+      try {
+        english = englishNames.of(item.value.toUpperCase()) || '';
+      } catch {
+        /* 历史未知值保留原标签。 */
+      }
     }
     const normalizedValue = item.value.replace(/::/g, ' ');
     return {
@@ -60,31 +68,33 @@ const filtered = computed(() => {
   const search = query.value.trim().toLowerCase();
   if (!search) return all.value;
   if (props.country && /^[a-z]{2}$/.test(search)) {
-    const exactCode = all.value.find(item => item.value.toLowerCase() === search);
+    const exactCode = all.value.find((item) => item.value.toLowerCase() === search);
     if (exactCode) {
       if (props.single) return [exactCode];
       return [
         exactCode,
         ...searchable.value
-          .filter(({item, text}) => item.value !== exactCode.value && text.includes(search))
-          .map(({item}) => item),
+          .filter(({ item, text }) => item.value !== exactCode.value && text.includes(search))
+          .map(({ item }) => item),
       ];
     }
   }
   const tokens = search.split(/\s+/);
   const matches = searchable.value
-    .filter(({text}) => tokens.every(token => text.includes(token)))
-    .map(({item}) => item);
+    .filter(({ text }) => tokens.every((token) => text.includes(token)))
+    .map(({ item }) => item);
   const exactMatches = matches.filter(
-    item => item.value.toLowerCase() === search || item.label.toLowerCase() === search,
+    (item) => item.value.toLowerCase() === search || item.label.toLowerCase() === search,
   );
   if (!exactMatches.length || exactMatches.length === matches.length) return matches;
   const exactSet = new Set(exactMatches);
-  return [...exactMatches, ...matches.filter(item => !exactSet.has(item))];
+  return [...exactMatches, ...matches.filter((item) => !exactSet.has(item))];
 });
 
 const summary = computed(
-  () => props.values.map(value => all.value.find(item => item.value === value)?.label || value).join('、') || props.emptyLabel,
+  () =>
+    props.values.map((value) => all.value.find((item) => item.value === value)?.label || value).join('、') ||
+    props.emptyLabel,
 );
 
 const searchPlaceholder = computed(
@@ -102,7 +112,10 @@ function toggle(value: string) {
     emit('change', []);
     return;
   }
-  emit('change', props.values.includes(value) ? props.values.filter(item => item !== value) : [...props.values, value]);
+  emit(
+    'change',
+    props.values.includes(value) ? props.values.filter((item) => item !== value) : [...props.values, value],
+  );
 }
 
 function isSelected(value: string) {
@@ -116,7 +129,7 @@ function setOpen(value: boolean) {
 
 function focusSearch(event: Event) {
   event.preventDefault();
-  searchInput.value?.focus({preventScroll: true});
+  searchInput.value?.focus({ preventScroll: true });
 }
 
 function leaveOnTab(event: KeyboardEvent) {
@@ -131,7 +144,7 @@ function leaveOnTab(event: KeyboardEvent) {
   event.stopPropagation();
   if (event.shiftKey) event.preventDefault();
   leavingByTab = true;
-  trigger.value.focus({preventScroll: true});
+  trigger.value.focus({ preventScroll: true });
   open.value = false;
 }
 
@@ -140,9 +153,12 @@ function onCloseAutoFocus(event: Event) {
   leavingByTab = false;
 }
 
-watch(() => props.disabled, disabled => {
-  if (disabled) open.value = false;
-});
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled) open.value = false;
+  },
+);
 
 function keyboard(event: KeyboardEvent) {
   if (event.isComposing) return;
@@ -150,7 +166,7 @@ function keyboard(event: KeyboardEvent) {
   if (event.target === searchInput.value) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      const first = filtered.value.find(item => !item.disabled);
+      const first = filtered.value.find((item) => !item.disabled);
       if (first) toggle(first.value);
     } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
       event.preventDefault();
@@ -175,8 +191,15 @@ function keyboard(event: KeyboardEvent) {
 </script>
 
 <template>
-  <ChoiceSurface :open="open" :label="label" sheet keep-input @update:open="setOpen"
-    @open-auto-focus="focusSearch" @close-auto-focus="onCloseAutoFocus">
+  <ChoiceSurface
+    :open="open"
+    :label="label"
+    sheet
+    keep-input
+    @update:open="setOpen"
+    @open-auto-focus="focusSearch"
+    @close-auto-focus="onCloseAutoFocus"
+  >
     <template #trigger>
       <button
         ref="trigger"
@@ -186,10 +209,12 @@ function keyboard(event: KeyboardEvent) {
         :aria-label="`${label}：${summary}`"
         :disabled="disabled"
         :title="summary"
-      >{{ summary }}</button>
+      >
+        {{ summary }}
+      </button>
     </template>
     <div
-      v-bind="typeof $attrs.id === 'string' ? {'aria-labelledby': $attrs.id} : {}"
+      v-bind="typeof $attrs.id === 'string' ? { 'aria-labelledby': $attrs.id } : {}"
       class="config-vue-picker-menu"
       @keydown.capture="leaveOnTab"
       @keydown="keyboard"
@@ -215,7 +240,7 @@ function keyboard(event: KeyboardEvent) {
           :aria-label="`移除 ${value}`"
           @click="toggle(value)"
         >
-          {{ all.find(item => item.value === value)?.label || value }} ×
+          {{ all.find((item) => item.value === value)?.label || value }} ×
         </button>
       </div>
       <div v-if="open" class="config-vue-picker-options" :aria-label="label" role="group">
@@ -229,7 +254,9 @@ function keyboard(event: KeyboardEvent) {
           :title="option.reason"
           @click="toggle(option.value)"
         >
-          <span class="config-vue-choice-mark" aria-hidden="true">{{ isSelected(option.value) ? '✓' : '○' }}</span>
+          <span class="config-vue-choice-mark" aria-hidden="true">{{
+            isSelected(option.value) ? '✓' : '○'
+          }}</span>
           <span class="config-vue-choice-label">
             {{ option.label }}{{ option.disabled && option.reason ? `（${option.reason}）` : '' }}
           </span>
@@ -243,7 +270,22 @@ function keyboard(event: KeyboardEvent) {
 </template>
 
 <style>
-.choice-sheet[open] .config-vue-picker-menu {width:100%;max-height:none;min-height:0;padding:12px;overflow:auto}
-.choice-sheet[open] .config-vue-picker-options {flex:1 1 auto;min-height:48px;max-height:42dvh;overscroll-behavior:contain}
-.choice-sheet[open] .config-vue-picker-menu input[type=search] {flex:none;min-height:44px;font-size:16px}
+.choice-sheet[open] .config-vue-picker-menu {
+  width: 100%;
+  max-height: none;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+.choice-sheet[open] .config-vue-picker-options {
+  flex: 1 1 auto;
+  min-height: 48px;
+  max-height: 42dvh;
+  overscroll-behavior: contain;
+}
+.choice-sheet[open] .config-vue-picker-menu input[type='search'] {
+  flex: none;
+  min-height: 44px;
+  font-size: 16px;
+}
 </style>

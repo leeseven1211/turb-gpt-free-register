@@ -1,0 +1,122 @@
+.ov-task-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.ov-task-block {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 13px 15px;
+  border: 1px solid #eef1f6;
+  border-radius: 11px;
+  background: #fafbfd;
+}
+.ov-task-block h4 {
+  margin: 0;
+  color: #566175;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.ov-task-block h4 small {
+  margin-left: 6px;
+  color: #7c86a2;
+  font-size: 11px;
+  font-weight: 600;
+}
+.ov-task-block .ov-mini-grid {
+  background: transparent;
+  padding: 0;
+}
+.ov-stack {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  background: #eef1f6;
+  overflow: hidden;
+}
+.ov-stack--empty {
+  background: repeating-linear-gradient(-45deg, #eef1f6, #eef1f6 6px, #f6f8fb 6px, #f6f8fb 12px);
+}
+.ov-stack i {
+  display: block;
+  height: 100%;
+}
+.ov-stack i + i {
+  box-shadow: inset 1px 0 rgba(255, 255, 255, 0.65);
+}
+.ov-stack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: #566175;
+  font-size: 11.5px;
+}
+.ov-stack-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ov-stack-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+.ov-stack-empty-text {
+  color: #7c86a2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-card {
+    transition: none;
+  }
+  .ov-bar i {
+    transition: none;
+  }
+}
+@media (max-width: 1180px) {
+  .ov-card--email,
+  .ov-card--accounts,
+  .ov-card--codex,
+  .ov-card--plans,
+  .ov-card--proxy {
+    grid-column: span 6;
+  }
+  .ov-task-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ov-task-block--wide {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 900px) {
+  .ov-card--jobs {
+    grid-column: span 6;
+  }
+}
+@media (max-width: 620px) {
+  .ov-card--email,
+  .ov-card--accounts,
+  .ov-card--codex,
+  .ov-card--plans,
+  .ov-card--proxy,
+  .ov-card--jobs {
+    grid-column: 1/-1;
+  }
+  .ov-card {
+    padding: 16px;
+  }
+  .ov-figure strong {
+    font-size: 30px;
+  }
+  .ov-task-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ov-mini-grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

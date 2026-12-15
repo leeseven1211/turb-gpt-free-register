@@ -1,7 +1,7 @@
-import type {AccountQuerySerializer, AccountQuerySpec} from '../../api/accounts/query';
+import type { AccountQuerySerializer, AccountQuerySpec } from '../../api/accounts/query';
 
 // 保留原查询类型入口，调用方继续使用同一生成契约。
-export type {AccountQuerySpec} from '../../api/accounts/query';
+export type { AccountQuerySpec } from '../../api/accounts/query';
 
 export type AccountListView = 'active' | 'team' | 'plus' | 'archived';
 export interface AccountQueryAdapter extends AccountQuerySerializer {
@@ -13,9 +13,9 @@ export interface AccountQueryAdapter extends AccountQuerySerializer {
 /** The shared legacy AccountQuery remains the only normalizer/serializer. */
 export function createAccountQueryAdapter(legacy: AccountQueryAdapter): AccountQueryAdapter {
   return {
-    viewScope: view => legacy.viewScope(view),
-    normalize: raw => legacy.normalize(raw),
-    fromLegacy: params => legacy.fromLegacy(params),
+    viewScope: (view) => legacy.viewScope(view),
+    normalize: (raw) => legacy.normalize(raw),
+    fromLegacy: (params) => legacy.fromLegacy(params),
     toLegacy: (raw, paging) => legacy.toLegacy(raw, paging),
   };
 }
@@ -23,8 +23,8 @@ export function createAccountQueryAdapter(legacy: AccountQueryAdapter): AccountQ
 export function accountScopePayload(archived: string, plusScope = 'all', teamScope = 'all') {
   return {
     archived,
-    ...(plusScope === 'all' ? {} : {plus_scope: plusScope}),
-    ...(teamScope === 'all' ? {} : {team_scope: teamScope}),
+    ...(plusScope === 'all' ? {} : { plus_scope: plusScope }),
+    ...(teamScope === 'all' ? {} : { team_scope: teamScope }),
   };
 }
 
@@ -33,7 +33,8 @@ export function accountScopeLabel(archived: string, plusScope = 'all', teamScope
   if (teamScope === 'team') groups.push('Team');
   if (plusScope === 'plus') groups.push('Plus');
   const group = groups.length ? `${groups.join(' 成员中的 ')} 账号` : '账号';
-  const prefix = archived === 'all' ? (groups.length ? '' : '全部') : archived === 'only' ? '已归档' : '未归档';
+  const prefix =
+    archived === 'all' ? (groups.length ? '' : '全部') : archived === 'only' ? '已归档' : '未归档';
   const qualifiers = [];
   if (archived === 'all' && groups.length) qualifiers.push('含已归档');
   const excluded = [];

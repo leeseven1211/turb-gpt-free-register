@@ -1,16 +1,18 @@
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { onBeforeUnmount, reactive, ref, watch } from 'vue';
 import type { TeamsApi } from '../../api/teams';
 import {
-  projectTeamInvitationFacets, readTeamInvitations, readTrackedTeamJoinRequest,
-  type TeamInvitationFacets, type TeamInvitationFilters,
+  projectTeamInvitationFacets,
+  readTeamInvitations,
+  readTrackedTeamJoinRequest,
+  type TeamInvitationFacets,
+  type TeamInvitationFilters,
 } from '../../api/teams/invitationRead';
 import type { TeamDecimalId, TeamInvitationDTO } from './contracts';
 import { TEAM_ACTIVE_EXECUTION_STATUSES } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
-import { invitationFilterChips } from './teamInvitationFilters';
+import { useTeamInvitationFilters } from './useTeamInvitationFilters';
 import { useTeamInvitationSelection } from './useTeamInvitationSelection';
 import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
-import { useTeamSearch } from './useTeamSearch';
 import { useTeamVisibility } from './useTeamVisibility';
 
 export function useTeamInvitationsList(
@@ -43,7 +45,6 @@ export function useTeamInvitationsList(
 
   const selection = useTeamInvitationSelection(items);
   const { clearSelection } = selection;
-  const activeFilterChips = computed(() => invitationFilterChips(query.filters));
 
   let activeController: AbortController | null = null;
   let requestSeq = 0;
@@ -56,77 +57,35 @@ export function useTeamInvitationsList(
   let operationEpoch = 0;
 
   function operationScope() {
-    const teamId = props.teamId, epoch = operationEpoch;
+    const teamId = props.teamId,
+      epoch = operationEpoch;
     return { teamId, current: () => epoch === operationEpoch && teamId === props.teamId };
   }
 
-  const isFiltered = computed(() => activeFilterChips.value.length > 0);
-
-  function removeFilter(key: string): void {
-    if (key === 'q') {
-      clearSearch();
-      return;
-    } else if (key === 'joinRequestId') {
-      query.filters.joinRequestId = '';
-      events.clearJoinRequest();
-    } else if (key === 'invitationState') {
-      query.filters.invitationState = '';
-    } else if (key === 'membershipState') {
-      query.filters.membershipState = '';
-    } else if (key === 'executionStatus') {
-      query.filters.executionStatus = '';
-    } else if (key === 'stage') {
-      query.filters.stage = '';
-    }
-    query.page = 1;
-    pagination.scheduleRead();
-  }
-
-  function clearAllFilters(): void {
-    resetSearchDraft();
-    query.filters.q = '';
-    query.filters.invitationState = '';
-    query.filters.membershipState = '';
-    query.filters.executionStatus = '';
-    query.filters.stage = '';
-    if (query.filters.joinRequestId) {
-      query.filters.joinRequestId = '';
-      events.clearJoinRequest();
-    }
-    query.page = 1;
-    pagination.scheduleRead();
-  }
-
-  function commitSearch(value: string): void {
-    query.filters.q = value;
-    query.page = 1;
-    pagination.scheduleRead();
-  }
-
   const {
-    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
-  } = useTeamSearch(() => query.filters.q, commitSearch);
-
-  function clearSearch(): void {
-    resetSearchDraft();
-    if (query.filters.q) commitSearch('');
-  }
-
-  function applyBusinessFilter(field: 'invitationState' | 'membershipState', value: string): void {
-    query.filters[field] = value;
-    query.page = 1;
-    pagination.scheduleRead();
-  }
-
-  function applyExecutionFilter(field: 'executionStatus' | 'stage', value: string): void {
-    query.filters[field] = value;
-    query.page = 1;
-    pagination.scheduleRead();
-  }
+    activeFilterChips,
+    isFiltered,
+    searchDraft,
+    setSearchDraft,
+    resetSearchDraft,
+    submitSearch,
+    flushPendingSearch,
+    compositionStart,
+    compositionEnd,
+    removeFilter,
+    clearAllFilters,
+    clearSearch,
+    applyBusinessFilter,
+    applyExecutionFilter,
+    clearBusinessFilters,
+    clearExecutionFilters,
+  } = useTeamInvitationFilters(query, events, pagination.scheduleRead);
 
   const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
 
-  async function fetchInvitations(options: { silent?: boolean; includeFacets?: boolean } = {}): Promise<void> {
+  async function fetchInvitations(
+    options: { silent?: boolean; includeFacets?: boolean } = {},
+  ): Promise<void> {
     if (!pagination.startRead(options.silent) || !visible.value) return;
     if (!props.teamId) return;
     activeController?.abort();
@@ -146,11 +105,14 @@ export function useTeamInvitationsList(
     const isCurrent = () => !controller.signal.aborted && seq === requestSeq && props.teamId === teamId;
     try {
       const result = await pagination.readPage(
-        page => readTeamInvitations(props.api, teamId, { ...requestQuery, page }, readOptions, controller.signal),
+        (page) =>
+          readTeamInvitations(props.api, teamId, { ...requestQuery, page }, readOptions, controller.signal),
         isCurrent,
         {
           silent: options.silent,
-          clearRows: () => { items.value = []; },
+          clearRows: () => {
+            items.value = [];
+          },
         },
       );
       if (!result || !isCurrent()) return;
@@ -163,7 +125,9 @@ export function useTeamInvitationsList(
         const receipt = await readTrackedTeamJoinRequest(props.api, teamId, receiptId, controller.signal);
         if (!isCurrent()) return;
         if (trackedRequestId.value === receiptId) {
-          requestActive.value = ['preparing', ...TEAM_ACTIVE_EXECUTION_STATUSES].includes(receipt.request.status);
+          requestActive.value = ['preparing', ...TEAM_ACTIVE_EXECUTION_STATUSES].includes(
+            receipt.request.status,
+          );
         }
       }
       const nextFacets = projectTeamInvitationFacets(res.facets);
@@ -184,25 +148,11 @@ export function useTeamInvitationsList(
     }
   }
 
-  function clearBusinessFilters(): void {
-    query.filters.invitationState = '';
-    query.filters.membershipState = '';
-    query.page = 1;
-    events.closeFilters();
-    pagination.scheduleRead();
-  }
-
-  function clearExecutionFilters(): void {
-    query.filters.executionStatus = '';
-    query.filters.stage = '';
-    query.page = 1;
-    events.closeFilters();
-    pagination.scheduleRead();
-  }
-
   useTeamPolling({
     visible: () => props.visible,
-    shouldPoll: () => requestActive.value || items.value.some(row => TEAM_ACTIVE_EXECUTION_STATUSES.has(row.latest_execution.status)),
+    shouldPoll: () =>
+      requestActive.value ||
+      items.value.some((row) => TEAM_ACTIVE_EXECUTION_STATUSES.has(row.latest_execution.status)),
     onPoll: async () => {
       const teamId = props.teamId;
       const priorSeq = requestSeq;
@@ -243,15 +193,19 @@ export function useTeamInvitationsList(
     { immediate: true },
   );
 
-  watch(visible, active => {
-    if (active) {
-      pagination.scheduleRead(flushPendingSearch);
-    } else {
-      pagination.cancel();
-      invalidateRead();
-      loading.value = false;
-    }
-  }, { flush: 'sync' });
+  watch(
+    visible,
+    (active) => {
+      if (active) {
+        pagination.scheduleRead(flushPendingSearch);
+      } else {
+        pagination.cancel();
+        invalidateRead();
+        loading.value = false;
+      }
+    },
+    { flush: 'sync' },
+  );
 
   onBeforeUnmount(() => {
     operationEpoch += 1;
@@ -259,10 +213,34 @@ export function useTeamInvitationsList(
   });
 
   return {
-    setSearchDraft, submitSearch, compositionStart, compositionEnd,
-    query, searchDraft, loading, bulkBusy, error, items, total, facets, trackedRequestId, requestActive, actingIds,
-    ...selection, activeFilterChips, isFiltered, operationScope, fetchInvitations, removeFilter, clearAllFilters,
-    clearSearch, applyBusinessFilter, applyExecutionFilter, handlePageChange, handleSizeChange,
-    clearBusinessFilters, clearExecutionFilters,
+    setSearchDraft,
+    submitSearch,
+    compositionStart,
+    compositionEnd,
+    query,
+    searchDraft,
+    loading,
+    bulkBusy,
+    error,
+    items,
+    total,
+    facets,
+    trackedRequestId,
+    requestActive,
+    actingIds,
+    ...selection,
+    activeFilterChips,
+    isFiltered,
+    operationScope,
+    fetchInvitations,
+    removeFilter,
+    clearAllFilters,
+    clearSearch,
+    applyBusinessFilter,
+    applyExecutionFilter,
+    handlePageChange,
+    handleSizeChange,
+    clearBusinessFilters,
+    clearExecutionFilters,
   };
 }

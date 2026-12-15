@@ -1,0 +1,150 @@
+.registration-steps {
+  display: grid;
+  grid-template-columns: repeat(var(--reg-step-cols, 4), minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+.registration-steps.is-count-1 {
+  grid-template-columns: minmax(0, 380px);
+}
+.registration-steps.is-count-2 {
+  grid-template-columns: repeat(2, minmax(0, 340px));
+}
+.registration-steps li {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface);
+  overflow: hidden;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    border-color 0.15s ease;
+}
+.registration-steps li:hover {
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+  transform: translateY(-1px);
+}
+.registration-progress .registration-steps li > button:first-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 5px;
+  border: 0;
+  border-radius: inherit;
+  min-height: 68px;
+  padding: 10px 12px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s ease;
+}
+.registration-progress .registration-steps li > button:first-child:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.36);
+  color: inherit;
+}
+.registration-progress .registration-steps li > button + button {
+  flex: 0 0 auto;
+  align-self: stretch;
+  border: 0;
+  border-left: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 0;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.32);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.registration-progress .registration-steps li > button + button:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.65);
+  color: inherit;
+}
+.registration-steps li button:focus-visible {
+  outline-offset: -2px;
+}
+.registration-step-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.registration-step-name {
+  min-width: 0;
+}
+.registration-step-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.registration-steps small {
+  color: inherit;
+  opacity: 0.88;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.registration-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.registration-step-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.registration-step-dot.is-pulse {
+  background: #4f46e5;
+  box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.45);
+  animation: reg-step-pulse 1.8s ease-out infinite;
+}
+.registration-step-dot.is-warning {
+  background: #d97706;
+}
+.registration-step-dot.is-muted {
+  background: #94a3b8;
+}
+@keyframes reg-step-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(79, 70, 229, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0);
+  }
+}
+.registration-step-dep {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: var(--ui-radius-pill);
+  background: rgba(255, 255, 255, 0.64);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.35;
+}

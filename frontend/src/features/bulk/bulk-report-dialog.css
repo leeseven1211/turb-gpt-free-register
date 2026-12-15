@@ -1,0 +1,92 @@
+.bulk-report-dialog {
+  position: fixed;
+  inset: 24px;
+  gap: 0;
+  flex-direction: column;
+  width: calc(100% - 48px);
+  max-width: 1280px;
+  height: min(900px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-text);
+  font-family: var(--ui-font-sans);
+  box-shadow: var(--ui-shadow-lg);
+  box-sizing: border-box;
+}
+.bulk-report-dialog:not([open]) {
+  display: none;
+}
+.bulk-report-dialog[open] {
+  display: flex;
+}
+.bulk-report-dialog::backdrop {
+  background: color-mix(in srgb, var(--ui-color-text) 38%, transparent);
+}
+.bulk-report-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface);
+}
+.bulk-report-dialog-heading > div:first-child {
+  min-width: 0;
+}
+.bulk-report-dialog-heading h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.5;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.bulk-report-dialog-heading p {
+  margin: 4px 0 0;
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.bulk-report-dialog-heading > .bulk-actions {
+  flex-shrink: 0;
+  gap: 8px;
+}
+.bulk-report-dialog-body[data-bulk-plan-report] {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 16px;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+@media (max-width: 680px) {
+  .bulk-report-dialog {
+    inset: 8px;
+    width: calc(100% - 16px);
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  .bulk-report-dialog-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px;
+  }
+  .bulk-report-dialog-heading > .bulk-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .bulk-report-dialog-heading h2 {
+    font-size: 16px;
+  }
+  .bulk-report-dialog-body[data-bulk-plan-report] {
+    padding: 10px;
+  }
+}

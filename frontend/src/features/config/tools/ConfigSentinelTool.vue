@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type {ConfigActionState} from '../configActions';
-import {display} from './configToolPresentation';
-import type {useConfigToolPresentation} from './useConfigToolPresentation';
+import type { ConfigActionState } from '../configActions';
+import { display } from './configToolPresentation';
+import type { useConfigToolPresentation } from './useConfigToolPresentation';
 
 const props = defineProps<{
   busy: boolean;
@@ -14,7 +14,7 @@ const emit = defineEmits<{
   refresh: [];
 }>();
 
-const {candidate, builtin, comparison, staticStatus, checkedAt} = props.presentation;
+const { candidate, builtin, comparison, staticStatus, checkedAt } = props.presentation;
 </script>
 
 <template>

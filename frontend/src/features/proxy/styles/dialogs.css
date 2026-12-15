@@ -33,7 +33,9 @@
   background: transparent;
   color: var(--ui-color-text);
   font-size: 13px;
-  transition: background .12s ease, color .12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 .pt-filter-options button:hover {
   background: var(--ui-color-surface-subtle);

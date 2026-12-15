@@ -3,11 +3,21 @@ import type { TeamDecimalId } from './contracts';
 import { isAbortError, type TeamJoinEmit, type TeamJoinProps, type TeamJoinState } from './teamJoinState';
 
 export function useTeamJoinLimit(
-  props: TeamJoinProps, state: TeamJoinState, emit: TeamJoinEmit,
+  props: TeamJoinProps,
+  state: TeamJoinState,
+  emit: TeamJoinEmit,
   runPreview: (teamId: TeamDecimalId) => Promise<void>,
 ) {
-  const { isActiveDialog, selectedTeam, selectedTeamId, availableTeams, savingLimit,
-    inlineLimitInput, limitError, dialogEpoch } = state;
+  const {
+    isActiveDialog,
+    selectedTeam,
+    selectedTeamId,
+    availableTeams,
+    savingLimit,
+    inlineLimitInput,
+    limitError,
+    dialogEpoch,
+  } = state;
   let limitController: AbortController | null = null;
 
   function abortLimit() {
@@ -37,20 +47,28 @@ export function useTeamJoinLimit(
     const savedEpoch = dialogEpoch.value;
     const controller = new AbortController();
     limitController = controller;
-    const isCurrentSave = () => !controller.signal.aborted && savedEpoch === dialogEpoch.value &&
-      isActiveDialog.value && selectedTeam.value?.id === savedTeamId && selectedTeamId.value === savedTeamId;
+    const isCurrentSave = () =>
+      !controller.signal.aborted &&
+      savedEpoch === dialogEpoch.value &&
+      isActiveDialog.value &&
+      selectedTeam.value?.id === savedTeamId &&
+      selectedTeamId.value === savedTeamId;
     savingLimit.value = true;
     try {
-      const res = await props.api.updateTeam(savedTeamId, {
-        expected_revision: savedRevision,
-        planned_member_limit: parsed,
-      }, controller.signal);
+      const res = await props.api.updateTeam(
+        savedTeamId,
+        {
+          expected_revision: savedRevision,
+          planned_member_limit: parsed,
+        },
+        controller.signal,
+      );
       if (!isCurrentSave()) return;
       if (res.team.id !== savedTeamId) {
         throw new Error('保存响应的工作区与当前目标不一致，请刷新后重试');
       }
       selectedTeam.value = res.team;
-      const idx = availableTeams.value.findIndex(t => t.id === res.team.id);
+      const idx = availableTeams.value.findIndex((t) => t.id === res.team.id);
       if (idx >= 0) {
         availableTeams.value.splice(idx, 1, res.team);
       }

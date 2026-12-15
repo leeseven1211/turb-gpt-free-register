@@ -1,18 +1,34 @@
 import type { TeamInvitationFilters } from '../../api/teams/invitationRead';
-import { TEAM_EXECUTION_LABELS, TEAM_JOIN_STAGE_LABELS, teamExecutionLabel,
-  teamInvitationStateLabel, teamJoinStageLabel, teamMembershipLabel } from './statusLabels';
+import {
+  TEAM_EXECUTION_LABELS,
+  TEAM_JOIN_STAGE_LABELS,
+  teamExecutionLabel,
+  teamInvitationStateLabel,
+  teamJoinStageLabel,
+  teamMembershipLabel,
+} from './statusLabels';
 
 export const INVITATION_STATE_OPTIONS = [
-  { value: 'not_sent', label: '未发邀请' }, { value: 'pending', label: '待接受邀请' },
-  { value: 'accepted', label: '邀请已接受' }, { value: 'revoked', label: '邀请已撤回' },
-  { value: 'expired', label: '邀请已过期' }, { value: 'unconfirmed', label: '邀请待确认' },
+  { value: 'not_sent', label: '未发邀请' },
+  { value: 'pending', label: '待接受邀请' },
+  { value: 'accepted', label: '邀请已接受' },
+  { value: 'revoked', label: '邀请已撤回' },
+  { value: 'expired', label: '邀请已过期' },
+  { value: 'unconfirmed', label: '邀请待确认' },
 ];
 export const MEMBERSHIP_STATE_OPTIONS = [
-  { value: 'joined', label: '已加入' }, { value: 'left', label: '已退出' },
+  { value: 'joined', label: '已加入' },
+  { value: 'left', label: '已退出' },
   { value: 'unconfirmed', label: '待确认' },
 ];
-export const EXECUTION_STATUS_OPTIONS = Object.entries(TEAM_EXECUTION_LABELS).map(([value, label]) => ({ value, label }));
-export const STAGE_OPTIONS = Object.entries(TEAM_JOIN_STAGE_LABELS).map(([value, label]) => ({ value, label }));
+export const EXECUTION_STATUS_OPTIONS = Object.entries(TEAM_EXECUTION_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+export const STAGE_OPTIONS = Object.entries(TEAM_JOIN_STAGE_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 export function invitationFilterChips(filters: TeamInvitationFilters) {
   const chips: Array<{ key: string; label: string; removeLabel: string }> = [];

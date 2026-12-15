@@ -6,7 +6,12 @@ const TEAM_ID = '9007199254740993';
 const MEMBER_ID = '1844674407370955161';
 const OTHER_ID = '9223372036854775807';
 const RECEIPT = {
-  accepted: true, reused: false, team_id: TEAM_ID, task_id: MEMBER_ID, run_id: OTHER_ID, status: 'queued',
+  accepted: true,
+  reused: false,
+  team_id: TEAM_ID,
+  task_id: MEMBER_ID,
+  run_id: OTHER_ID,
+  status: 'queued',
 };
 
 function response(data: unknown, status = 202): Response {
@@ -24,7 +29,9 @@ afterEach(() => {
 
 describe('母号移出 Team 成员 API', () => {
   it('发送精确成员 ID 并去重，网络重发复用原幂等键', async () => {
-    const fetch = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(response(RECEIPT));
     vi.stubGlobal('fetch', fetch);
     const api = createTeamsApi();
@@ -57,8 +64,9 @@ describe('母号移出 Team 成员 API', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
 
-    expect(() => createTeamsApi().removeMembers(TEAM_ID, { member_ids: ['9223372036854775808'] }))
-      .toThrow('成员 ID格式无效');
+    expect(() => createTeamsApi().removeMembers(TEAM_ID, { member_ids: ['9223372036854775808'] })).toThrow(
+      '成员 ID格式无效',
+    );
     expect(fetch).not.toHaveBeenCalled();
   });
 });

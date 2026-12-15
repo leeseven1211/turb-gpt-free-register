@@ -3,9 +3,25 @@ import { optionalTeamDecimalId } from './contracts';
 import { teamReasonLabel } from './statusLabels';
 import type { TeamBindingEmit, TeamBindingProps, TeamBindingState } from './teamBindingState';
 
-export function useTeamBindingSubmit(props: TeamBindingProps, state: TeamBindingState, emit: TeamBindingEmit) {
-  const { isActiveDialog, isChangeManager, canSubmit, probe, selectedWorkspace, dialogSession,
-    formError, conflictExistingTeamId, displayNameInput, plannedLimitInput, submitting, forceProbeExpired } = state;
+export function useTeamBindingSubmit(
+  props: TeamBindingProps,
+  state: TeamBindingState,
+  emit: TeamBindingEmit,
+) {
+  const {
+    isActiveDialog,
+    isChangeManager,
+    canSubmit,
+    probe,
+    selectedWorkspace,
+    dialogSession,
+    formError,
+    conflictExistingTeamId,
+    displayNameInput,
+    plannedLimitInput,
+    submitting,
+    forceProbeExpired,
+  } = state;
 
   function parsePlannedLimit(): { ok: true; value: number | null } | { ok: false; message: string } {
     const raw = plannedLimitInput.value.trim();

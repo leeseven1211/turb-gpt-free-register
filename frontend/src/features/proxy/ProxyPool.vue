@@ -48,8 +48,9 @@ const count = (value: unknown) => number(value) ?? '—';
         <span>代理池容量</span><strong data-proxy-summary="poolCapacity">{{ pool ? capacity : '—' }}</strong>
       </div>
       <div v-for="[key, state, label] in summaries" :key="key">
-        <span>{{ label }}</span
-        ><strong :data-proxy-summary="key">{{ pool ? counts[state!] || 0 : '—' }}</strong>
+        <span>{{ label }}</span><strong :data-proxy-summary="key">{{
+          pool ? counts[state!] || 0 : '—'
+        }}</strong>
       </div>
     </div>
     <section class="ui-list pt-panel" aria-label="独立代理池库存">
@@ -64,7 +65,14 @@ const count = (value: unknown) => number(value) ?? '—';
           ><span v-else role="status">{{ loading ? '正在加载代理池库存' : '代理池快照暂不可用' }}</span>
         </div>
         <div class="ui-list-toolbar__actions">
-          <button type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="emit('refresh')">{{ loading ? '刷新中…' : '刷新' }}</button>
+          <button
+            type="button"
+            class="ui-button ui-refresh-button"
+            :disabled="loading"
+            @click="emit('refresh')"
+          >
+            {{ loading ? '刷新中…' : '刷新' }}
+          </button>
         </div>
       </header>
       <div v-if="countries.length" class="pt-country-summary" aria-label="分国家代理池统计">
@@ -84,7 +92,10 @@ const count = (value: unknown) => number(value) ?? '—';
                 v-for="[key, label] in countryCounts"
                 :key="key"
                 class="pt-country-metric"
-                :class="{ 'is-nonzero': Number(object(country.counts)[key!]) > 0, 'is-warn': key === 'quarantine' && Number(object(country.counts)[key!]) > 0 }"
+                :class="{
+                  'is-nonzero': Number(object(country.counts)[key!]) > 0,
+                  'is-warn': key === 'quarantine' && Number(object(country.counts)[key!]) > 0,
+                }"
               >
                 {{ label }} {{ count(object(country.counts)[key!]) }}
               </span>
@@ -104,8 +115,13 @@ const count = (value: unknown) => number(value) ?? '—';
           </div>
         </div>
       </div>
-        <div ref="tableScroll" class="ui-table-scroll pt-table-scroll" tabindex="0" aria-label="代理池库存，可横向滚动">
-          <table class="ui-table pt-table pt-pool-table" data-proxy-table="pool">
+      <div
+        ref="tableScroll"
+        class="ui-table-scroll pt-table-scroll"
+        tabindex="0"
+        aria-label="代理池库存，可横向滚动"
+      >
+        <table class="ui-table pt-table pt-pool-table" data-proxy-table="pool">
           <thead>
             <tr>
               <th
@@ -155,18 +171,25 @@ const count = (value: unknown) => number(value) ?? '—';
                 >
               </td>
             </tr>
-              <TableState v-if="!inventory.length" :colspan="7" :loading="loading && !pool" loading-title="正在加载代理池库存" :title="pool ? '暂无脱敏库存' : '暂时没有代理池快照'" :text="pool ? '等待后台补货或复检' : '代理池服务或旧版本接口暂未返回脱敏库存'"/>
+            <TableState
+              v-if="!inventory.length"
+              :colspan="7"
+              :loading="loading && !pool"
+              loading-title="正在加载代理池库存"
+              :title="pool ? '暂无脱敏库存' : '暂时没有代理池快照'"
+              :text="pool ? '等待后台补货或复检' : '代理池服务或旧版本接口暂未返回脱敏库存'"
+            />
           </tbody>
         </table>
       </div>
-        <ListPagination
-          v-if="pool"
-          v-model:page="page"
-          v-model:size="pageSize"
-          :total="inventory.length"
-          class="pt-pool-pagination"
-          label="代理池库存分页"
-        />
+      <ListPagination
+        v-if="pool"
+        v-model:page="page"
+        v-model:size="pageSize"
+        :total="inventory.length"
+        class="pt-pool-pagination"
+        label="代理池库存分页"
+      />
     </section>
   </div>
 </template>

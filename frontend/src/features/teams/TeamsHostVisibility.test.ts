@@ -19,12 +19,16 @@ async function mountBridge() {
   tab.append(root);
   const style = document.createElement('link');
   const elements: Record<string, HTMLElement> = {
-    'tab-teams': tab, 'teams-page-root': root, 'task-center-style': style,
+    'tab-teams': tab,
+    'teams-page-root': root,
+    'task-center-style': style,
   };
   const visibilityEvents = new EventTarget();
   let hidden = false;
   const hostDocument = {
-    get hidden() { return hidden; },
+    get hidden() {
+      return hidden;
+    },
     getElementById: (id: string) => elements[id] ?? null,
     addEventListener: visibilityEvents.addEventListener.bind(visibilityEvents),
   };
@@ -35,7 +39,11 @@ async function mountBridge() {
   };
   const browser: { TeamsPage?: Adapter } = {};
   const run = new Function(
-    'window', 'document', 'loadModule', 'activateTab', 'showToast',
+    'window',
+    'document',
+    'loadModule',
+    'activateTab',
+    'showToast',
     script.replace('import(root.dataset.moduleUrl)', 'loadModule(root.dataset.moduleUrl)'),
   );
   const loadModule = vi.fn().mockResolvedValue({ mountTeams: () => instance });
@@ -55,7 +63,10 @@ async function mountBridge() {
 }
 
 const join: AccountsJoinRequestPayload = {
-  mode: 'explicit', accountIds: ['9007199254740993'], expectedEmails: {}, targetTeamId: '7',
+  mode: 'explicit',
+  accountIds: ['9007199254740993'],
+  expectedEmails: {},
+  targetTeamId: '7',
 };
 
 it('浏览器标签隐藏和恢复同步给 Vue，恢复时仍检查应用页签是否激活', async () => {
@@ -112,7 +123,11 @@ it('应用切离 Team 时使原导航失效，浏览器恢复不会再打开旧�
 it('当前入组正在交付时，恢复和新导航等待原请求收尾并各交付一次', async () => {
   const { page, instance, setDocumentHidden, toast } = await mountBridge();
   let done!: () => void;
-  instance.openJoinFromAccounts.mockReturnValueOnce(new Promise<void>(resolve => { done = resolve; }));
+  instance.openJoinFromAccounts.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      done = resolve;
+    }),
+  );
   const first = page.openJoinFromAccounts(join);
   await flushPromises();
   expect(instance.openJoinFromAccounts).toHaveBeenCalledExactlyOnceWith(join);

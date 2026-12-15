@@ -1,12 +1,31 @@
 import { TeamApiError } from '../../api/teams';
-import { teamDecimalId, type BindingProbeDTO, type BindingProbeWorkspaceDTO, type TeamDecimalId } from './contracts';
+import {
+  teamDecimalId,
+  type BindingProbeDTO,
+  type BindingProbeWorkspaceDTO,
+  type TeamDecimalId,
+} from './contracts';
 import { teamReasonLabel } from './statusLabels';
 import { isAbortError, type TeamBindingProps, type TeamBindingState } from './teamBindingState';
 
 export function useTeamBindingProbe(props: TeamBindingProps, state: TeamBindingState) {
-  const { isActiveDialog, isChangeManager, selectedAccountId, probe, probeLoading, probeError,
-    selectedWorkspaceId, nowMs, isProbeRunning, isProbeExpired, isWorkspaceSelectable,
-    submitting, formError, conflictExistingTeamId, forceProbeExpired } = state;
+  const {
+    isActiveDialog,
+    isChangeManager,
+    selectedAccountId,
+    probe,
+    probeLoading,
+    probeError,
+    selectedWorkspaceId,
+    nowMs,
+    isProbeRunning,
+    isProbeExpired,
+    isWorkspaceSelectable,
+    submitting,
+    formError,
+    conflictExistingTeamId,
+    forceProbeExpired,
+  } = state;
   let probeController: AbortController | null = null;
   let pollTimer: number | null = null;
   let expiryTimer: number | null = null;
@@ -56,22 +75,21 @@ export function useTeamBindingProbe(props: TeamBindingProps, state: TeamBindingS
   function applySuggestedWorkspace(probeData: BindingProbeDTO) {
     const workspaces = probeData.workspaces || [];
     if (isChangeManager.value) {
-      const target = workspaces.find(ws => isWorkspaceSelectable(ws));
+      const target = workspaces.find((ws) => isWorkspaceSelectable(ws));
       selectedWorkspaceId.value = target?.workspace_id ?? '';
       return;
     }
     if (
       probeData.suggested_workspace_id &&
       workspaces.some(
-        ws => ws.workspace_id === probeData.suggested_workspace_id && isWorkspaceSelectable(ws),
+        (ws) => ws.workspace_id === probeData.suggested_workspace_id && isWorkspaceSelectable(ws),
       )
     ) {
       selectedWorkspaceId.value = probeData.suggested_workspace_id;
       return;
     }
     const selectableList = workspaces.filter(isWorkspaceSelectable);
-    selectedWorkspaceId.value =
-      selectableList.length === 1 ? selectableList[0]!.workspace_id : '';
+    selectedWorkspaceId.value = selectableList.length === 1 ? selectableList[0]!.workspace_id : '';
   }
 
   function ensureExpiryTimer() {
@@ -101,21 +119,19 @@ export function useTeamBindingProbe(props: TeamBindingProps, state: TeamBindingS
       if (nextProbe.status === 'success') {
         applySuggestedWorkspace(nextProbe);
         ensureExpiryTimer();
-      } else if (nextProbe.status === 'failed' || nextProbe.status === 'interrupted' || nextProbe.status === 'cancelled') {
+      } else if (
+        nextProbe.status === 'failed' ||
+        nextProbe.status === 'interrupted' ||
+        nextProbe.status === 'cancelled'
+      ) {
         probeError.value =
-          nextProbe.error_info?.message ||
-          teamReasonLabel(nextProbe.error_info?.code) ||
-          '工作区核验失败';
+          nextProbe.error_info?.message || teamReasonLabel(nextProbe.error_info?.code) || '工作区核验失败';
       }
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
       probeLoading.value = false;
       probeError.value =
-        err instanceof TeamApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : '轮询探测状态失败';
+        err instanceof TeamApiError ? err.message : err instanceof Error ? err.message : '轮询探测状态失败';
     }
   }
 
@@ -140,9 +156,7 @@ export function useTeamBindingProbe(props: TeamBindingProps, state: TeamBindingS
       const created = await props.api.createBindingProbe(
         {
           manager_account_id: teamDecimalId(targetId, '管理母号 ID'),
-          ...(isChangeManager.value && props.team
-            ? { target_workspace_id: props.team.workspace_id }
-            : {}),
+          ...(isChangeManager.value && props.team ? { target_workspace_id: props.team.workspace_id } : {}),
         },
         controller.signal,
       );
@@ -153,11 +167,7 @@ export function useTeamBindingProbe(props: TeamBindingProps, state: TeamBindingS
       if (isAbortError(err) || controller.signal.aborted) return;
       probeLoading.value = false;
       probeError.value =
-        err instanceof TeamApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : '发起绑定探测失败';
+        err instanceof TeamApiError ? err.message : err instanceof Error ? err.message : '发起绑定探测失败';
     }
   }
 

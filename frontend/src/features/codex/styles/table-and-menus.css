@@ -1,0 +1,104 @@
+.cx-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: #f8fafc;
+}
+.cx-table thead th:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 12;
+  background: #f8fafc;
+  border-left: 1px solid var(--ui-color-border);
+  box-shadow: -6px 0 12px -6px rgba(15, 23, 42, 0.08);
+  text-align: center;
+}
+.cx-table tbody td {
+  background: #fff;
+}
+.cx-table tbody tr:hover td {
+  background: #f8fafc;
+}
+.cx-table tbody tr.is-selected td {
+  background: #eef2ff;
+}
+.cx-table tbody td.cx-actions {
+  position: sticky;
+  right: 0;
+  z-index: 4;
+  background: #fff;
+  border-left: 1px solid var(--ui-color-border);
+  box-shadow: -6px 0 12px -6px rgba(15, 23, 42, 0.08);
+}
+.cx-table tbody tr:hover td.cx-actions {
+  background: #f8fafc;
+}
+.cx-table tbody tr.is-selected td.cx-actions {
+  background: #eef2ff;
+}
+.cx-mobile-summary {
+  display: none;
+}
+.cx-all-filters {
+  display: none;
+}
+/* Portal 浮层拥有独立样式，不能依赖 cx-root 祖先。 */
+.cx-filter-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cx-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 500;
+}
+.cx-filter-field input,
+.cx-filter-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: 5px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  font: inherit;
+}
+.cx-row-menu {
+  z-index: 1200;
+  box-sizing: border-box;
+  min-width: 176px;
+  max-width: min(260px, calc(100vw - 16px));
+  max-height: min(520px, var(--reka-popover-content-available-height));
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 8px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  box-shadow: 0 8px 28px rgb(23 32 51 / 16%);
+  font: 13px/1.5 var(--ui-font-sans);
+}
+.cx-menu-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1px;
+}
+.cx-menu-actions button {
+  padding: 6px 9px;
+  min-height: 34px;
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+}
+.cx-menu-actions button:hover:not(:disabled) {
+  background: var(--ui-color-brand-soft);
+  color: var(--ui-color-brand);
+}
+.cx-menu-actions .cx-danger {
+  color: var(--ui-color-danger);
+}

@@ -7,14 +7,24 @@ import type { TeamsApi } from '../../api/teams';
 import type { TeamDTO, TeamDetailResponse, TeamMembersListResponse, TeamsHostCallbacks } from './contracts';
 
 const team: TeamDTO = {
-  id: '9007199254740993', revision: 4, workspace_id: 'workspace-loading',
-  name: '加载状态团队', display_name: null, role: 'owner',
+  id: '9007199254740993',
+  revision: 4,
+  workspace_id: 'workspace-loading',
+  name: '加载状态团队',
+  display_name: null,
+  role: 'owner',
   manager_account: { id: '71', email: 'owner@example.test', archived: false },
-  purchased_seats: 10, planned_member_limit: 8, confirmed_member_count: 0,
-  pending_invite_count: 0, processing_count: 0, last_synced_at: null, last_sync_status: 'never',
+  purchased_seats: 10,
+  planned_member_limit: 8,
+  confirmed_member_count: 0,
+  pending_invite_count: 0,
+  processing_count: 0,
+  last_synced_at: null,
+  last_sync_status: 'never',
 };
 const detailResponse: TeamDetailResponse = {
-  team, permission_verified_at: null,
+  team,
+  permission_verified_at: null,
   actions: {
     sync: { enabled: true, reason_code: null },
     reverify: { enabled: true, reason_code: null },
@@ -22,16 +32,28 @@ const detailResponse: TeamDetailResponse = {
   },
 };
 const membersResponse: TeamMembersListResponse = {
-  items: [], total: 0, page: 1, page_size: 20, revision: 'members:1',
+  items: [],
+  total: 0,
+  page: 1,
+  page_size: 20,
+  revision: 'members:1',
 };
 const callbacks: TeamsHostCallbacks = {
-  notify: vi.fn(), formatDateTime: value => value || '—', openTask: vi.fn(),
-  openTasksForTeam: vi.fn(), openAccountDetail: vi.fn(), openAccountsCandidateMode: vi.fn(), onNavigation: vi.fn(),
+  notify: vi.fn(),
+  formatDateTime: (value) => value || '—',
+  openTask: vi.fn(),
+  openTasksForTeam: vi.fn(),
+  openAccountDetail: vi.fn(),
+  openAccountsCandidateMode: vi.fn(),
+  onNavigation: vi.fn(),
 };
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
   return { promise, resolve, reject };
 }
 const mounted: VueWrapper[] = [];
@@ -56,9 +78,13 @@ function detailRefreshButton(wrapper: VueWrapper) {
 }
 
 describe('Team 读取请求接替时正确结束加载状态', () => {
-  it.each(['成功', '失败'] as const)('详情静默读取接替普通读取，当前请求%s后解除 loading', async result => {
-    const old = deferred<TeamDetailResponse>(), current = deferred<TeamDetailResponse>();
-    const detail = vi.fn<TeamsApi['detail']>().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+  it.each(['成功', '失败'] as const)('详情静默读取接替普通读取，当前请求%s后解除 loading', async (result) => {
+    const old = deferred<TeamDetailResponse>(),
+      current = deferred<TeamDetailResponse>();
+    const detail = vi
+      .fn<TeamsApi['detail']>()
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(current.promise);
     const wrapper = mountDetail(detail);
     expect(detailRefreshButton(wrapper).element.disabled).toBe(true);
     const refresh = wrapper.vm.refresh({ silent: true });
@@ -78,8 +104,12 @@ describe('Team 读取请求接替时正确结束加载状态', () => {
   });
 
   it('详情旧普通请求收尾不能清除新普通请求的 loading', async () => {
-    const old = deferred<TeamDetailResponse>(), current = deferred<TeamDetailResponse>();
-    const detail = vi.fn<TeamsApi['detail']>().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+    const old = deferred<TeamDetailResponse>(),
+      current = deferred<TeamDetailResponse>();
+    const detail = vi
+      .fn<TeamsApi['detail']>()
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(current.promise);
     const wrapper = mountDetail(detail);
     const refresh = wrapper.vm.refresh();
     old.resolve(detailResponse);
@@ -92,11 +122,21 @@ describe('Team 读取请求接替时正确结束加载状态', () => {
   });
 
   it('成员旧普通请求收尾不能清除新普通请求的 loading', async () => {
-    const old = deferred<TeamMembersListResponse>(), current = deferred<TeamMembersListResponse>();
-    const listMembers = vi.fn<TeamsApi['listMembers']>().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
-    const wrapper = mount(TeamMembersTab, { attachTo: document.body, props: {
-      api: { listMembers } as unknown as TeamsApi, teamId: team.id, visible: true, callbacks,
-    } });
+    const old = deferred<TeamMembersListResponse>(),
+      current = deferred<TeamMembersListResponse>();
+    const listMembers = vi
+      .fn<TeamsApi['listMembers']>()
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(current.promise);
+    const wrapper = mount(TeamMembersTab, {
+      attachTo: document.body,
+      props: {
+        api: { listMembers } as unknown as TeamsApi,
+        teamId: team.id,
+        visible: true,
+        callbacks,
+      },
+    });
     mounted.push(wrapper);
     const refreshButton = () => wrapper.get<HTMLButtonElement>('.ui-refresh-button');
     expect(refreshButton().element.disabled).toBe(true);

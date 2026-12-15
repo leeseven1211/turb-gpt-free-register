@@ -64,14 +64,11 @@ export function createTeamBindingState(props: TeamBindingProps) {
   const isChangeManager = computed(() => props.mode === 'change_manager');
 
   const selectedAccount = computed(
-    () => accounts.value.find(acc => acc.id === selectedAccountId.value) ?? null,
+    () => accounts.value.find((acc) => acc.id === selectedAccountId.value) ?? null,
   );
 
   const isProbeRunning = computed(
-    () =>
-      probeLoading.value ||
-      probe.value?.status === 'queued' ||
-      probe.value?.status === 'running',
+    () => probeLoading.value || probe.value?.status === 'queued' || probe.value?.status === 'running',
   );
 
   const isProbeExpired = computed(() => {
@@ -83,9 +80,7 @@ export function createTeamBindingState(props: TeamBindingProps) {
   });
 
   const selectedWorkspace = computed(
-    () =>
-      probe.value?.workspaces.find(ws => ws.workspace_id === selectedWorkspaceId.value) ??
-      null,
+    () => probe.value?.workspaces.find((ws) => ws.workspace_id === selectedWorkspaceId.value) ?? null,
   );
 
   const probeStageIndex = computed(() => {
@@ -94,7 +89,7 @@ export function createTeamBindingState(props: TeamBindingProps) {
     if (current.status === 'success' || current.stage === 'complete') {
       return PROBE_STAGE_STEPS.length;
     }
-    const idx = PROBE_STAGE_STEPS.findIndex(step => step.key === current.stage);
+    const idx = PROBE_STAGE_STEPS.findIndex((step) => step.key === current.stage);
     if (idx >= 0) return idx;
     return current.status === 'queued' ? 0 : 1;
   });
@@ -110,21 +105,22 @@ export function createTeamBindingState(props: TeamBindingProps) {
   });
 
   function isCurrentManager(acc: LocalAccountOption): boolean {
-    return (
-      isChangeManager.value &&
-      props.team?.manager_account.id === acc.id
-    );
+    return isChangeManager.value && props.team?.manager_account.id === acc.id;
   }
 
   function isWorkspaceSelectable(ws: BindingProbeWorkspaceDTO): boolean {
-    return ws.workspace_type === 'team' && ws.can_manage === true &&
-      (!isChangeManager.value || ws.workspace_id === props.team?.workspace_id);
+    return (
+      ws.workspace_type === 'team' &&
+      ws.can_manage === true &&
+      (!isChangeManager.value || ws.workspace_id === props.team?.workspace_id)
+    );
   }
 
   function workspaceDisabledReason(ws: BindingProbeWorkspaceDTO): string {
     if (ws.workspace_type !== 'team') return '尚未确认是 Team 工作区';
     if (ws.can_manage !== true) return '母号管理权限尚未确认';
-    if (isChangeManager.value && ws.workspace_id !== props.team?.workspace_id) return '更换母号仅核验当前工作区';
+    if (isChangeManager.value && ws.workspace_id !== props.team?.workspace_id)
+      return '更换母号仅核验当前工作区';
     return '当前工作区不可选';
   }
 

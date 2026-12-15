@@ -61,15 +61,9 @@ function badgeClass(tone: BadgeTone): string {
         >
           查看同步任务 #{{ team.latest_sync_task.task_id }}
         </button>
-        <button
-          type="button"
-          class="tm-btn tm-btn--sm"
-          :disabled="syncDisabled"
-          @click="emit('sync')"
-        >
+        <button type="button" class="tm-btn tm-btn--sm" :disabled="syncDisabled" @click="emit('sync')">
           立即重新同步
         </button>
-
       </div>
     </div>
 
@@ -88,27 +82,39 @@ function badgeClass(tone: BadgeTone): string {
         >
           {{ reverifying ? '核验提交中…' : '重新核验权限' }}
         </button>
-        <button
-          type="button"
-          class="tm-btn tm-btn--sm tm-btn--danger"
-          @click="emit('open-change-manager')"
-        >
+        <button type="button" class="tm-btn tm-btn--sm tm-btn--danger" @click="emit('open-change-manager')">
           更换管理母号
         </button>
       </div>
     </div>
-
   </template>
   <template v-else>
-    <div v-if="trackedTasks.length" class="tm-banner tm-banner--info" aria-label="本页提交的工作区任务" aria-live="polite">
+    <div
+      v-if="trackedTasks.length"
+      class="tm-banner tm-banner--info"
+      aria-label="本页提交的工作区任务"
+      aria-live="polite"
+    >
       <div class="tm-banner__copy">
-        <div v-for="tracked in trackedTasks" :key="`${tracked.receipt.task_id}:${tracked.receipt.run_id}`" class="tm-row-actions">
+        <div
+          v-for="tracked in trackedTasks"
+          :key="`${tracked.receipt.task_id}:${tracked.receipt.run_id}`"
+          class="tm-row-actions"
+        >
           <span>{{ tracked.label }}</span>
-          <span class="tm-badge" :class="badgeClass(teamExecutionTone(tracked.status))">{{ teamExecutionLabel(tracked.status) }}</span>
-          <button type="button" class="tm-link-btn" @click="callbacks.openTask(tracked.receipt.task_id, tracked.receipt.run_id)">
+          <span class="tm-badge" :class="badgeClass(teamExecutionTone(tracked.status))">{{
+            teamExecutionLabel(tracked.status)
+          }}</span>
+          <button
+            type="button"
+            class="tm-link-btn"
+            @click="callbacks.openTask(tracked.receipt.task_id, tracked.receipt.run_id)"
+          >
             查看任务 #{{ tracked.receipt.task_id }} 及逐项结果
           </button>
-          <span v-if="tracked.progressError" class="tm-cell-sub">任务进度暂不可读取，{{ tracked.progressError }}</span>
+          <span v-if="tracked.progressError" class="tm-cell-sub"
+            >任务进度暂不可读取，{{ tracked.progressError }}</span
+          >
         </div>
       </div>
     </div>

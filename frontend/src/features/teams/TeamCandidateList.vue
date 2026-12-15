@@ -29,7 +29,7 @@ const emit = defineEmits<{
   </div>
 
   <!-- 候选账号列表 -->
-  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px;">
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px">
     <button
       type="button"
       class="tm-link-btn"
@@ -46,13 +46,13 @@ const emit = defineEmits<{
   <div class="tm-candidate-list" :aria-busy="loading">
     <div
       v-if="loading && !items.length"
-      style="padding: 24px; text-align: center; color: var(--ui-color-text-secondary);"
+      style="padding: 24px; text-align: center; color: var(--ui-color-text-secondary)"
     >
       正在加载候选账号…
     </div>
     <div
       v-else-if="!items.length"
-      style="padding: 24px; text-align: center; color: var(--ui-color-text-secondary);"
+      style="padding: 24px; text-align: center; color: var(--ui-color-text-secondary)"
     >
       当前筛选条件下暂无候选账号，可放宽筛选或使用批量粘贴。
     </div>
@@ -62,43 +62,37 @@ const emit = defineEmits<{
       class="tm-candidate-row"
       :class="{ 'is-disabled': row.disabled }"
     >
-      <div class="tm-candidate-row__left" style="min-width: 0; flex: 1;">
+      <div class="tm-candidate-row__left" style="min-width: 0; flex: 1">
         <input
           type="checkbox"
           :checked="selectedSet.has(row.account.id)"
           :disabled="row.disabled"
           @change="emit('toggleCandidate', row.account.id, row.account.email, !row.disabled)"
         />
-        <div class="tm-cell-stack" style="min-width: 0;">
-          <div class="tm-cell-primary" style="flex-wrap: wrap;">
+        <div class="tm-cell-stack" style="min-width: 0">
+          <div class="tm-cell-primary" style="flex-wrap: wrap">
             <span>{{ row.account.email }}</span>
-            <span class="tm-mono" style="color: var(--ui-color-text-muted);">#{{ row.account.id }}</span>
+            <span class="tm-mono" style="color: var(--ui-color-text-muted)">#{{ row.account.id }}</span>
             <span v-if="row.account.archived" class="tm-badge tm-badge--neutral">已归档</span>
             <span v-if="row.has_access_token" class="tm-badge tm-badge--success">Token</span>
             <span v-if="row.has_password" class="tm-badge tm-badge--neutral">密码</span>
             <span v-if="row.totp_enabled" class="tm-badge tm-badge--neutral">2FA</span>
             <span v-if="row.email_status === 'invalid'" class="tm-badge tm-badge--danger">邮箱失效</span>
           </div>
-          <div
-            v-if="row.disabled || row.other_teams.length"
-            class="tm-cell-sub"
-          >
+          <div v-if="row.disabled || row.other_teams.length" class="tm-cell-sub">
             {{ rowReasonText(row) }}
           </div>
         </div>
       </div>
 
-      <div style="display: flex; align-items: center; gap: 6px; flex: none;">
+      <div style="display: flex; align-items: center; gap: 6px; flex: none">
         <span
           v-if="row.category === 'another_team' && row.other_teams.length"
           class="tm-badge tm-badge--warning"
         >
-          {{ row.other_teams.map(team => team.display_name || team.name || team.workspace_id).join('、') }}
+          {{ row.other_teams.map((team) => team.display_name || team.name || team.workspace_id).join('、') }}
         </span>
-        <span
-          class="tm-badge"
-          :class="`tm-badge--${badgeFor(row.category).tone}`"
-        >
+        <span class="tm-badge" :class="`tm-badge--${badgeFor(row.category).tone}`">
           {{ badgeFor(row.category).label }}
         </span>
       </div>
@@ -106,10 +100,7 @@ const emit = defineEmits<{
   </div>
 
   <!-- 分页 -->
-  <div
-    v-if="totalPages > 1"
-    style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;"
-  >
+  <div v-if="totalPages > 1" style="display: flex; align-items: center; justify-content: flex-end; gap: 8px">
     <button
       type="button"
       class="tm-btn tm-btn--sm"

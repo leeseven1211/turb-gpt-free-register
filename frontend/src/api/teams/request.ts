@@ -102,7 +102,10 @@ export async function teamEnvelopeRequest<T>(path: string, options: RequestInit 
     }
   }
 
-  const record = parsed && typeof parsed === 'object' ? (parsed as TeamErrorEnvelope & Partial<TeamSuccessEnvelope<T>>) : null;
+  const record =
+    parsed && typeof parsed === 'object'
+      ? (parsed as TeamErrorEnvelope & Partial<TeamSuccessEnvelope<T>>)
+      : null;
 
   if (!response.ok || !record || record.ok !== true || !('data' in record)) {
     const errObj = record && typeof record.error === 'object' && record.error ? record.error : null;
@@ -138,9 +141,10 @@ export async function teamMutate<T>(
 ): Promise<T> {
   const signature = JSON.stringify({ method, path, body: body ?? null });
   const storageKey = `turb_team_intent:${intentScope}:${signature}`;
-  const bodyKey = body && 'idempotency_key' in body && typeof body.idempotency_key === 'string'
-    ? body.idempotency_key.trim()
-    : '';
+  const bodyKey =
+    body && 'idempotency_key' in body && typeof body.idempotency_key === 'string'
+      ? body.idempotency_key.trim()
+      : '';
   let idempotencyKey = bodyKey;
   try {
     idempotencyKey ||= sessionStorage.getItem(storageKey) || '';

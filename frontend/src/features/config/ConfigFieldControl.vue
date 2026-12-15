@@ -6,11 +6,11 @@ import type {
   ConfigOption,
   ConfigValue,
 } from './contracts';
-import type {ConfigActions} from './configActions';
+import type { ConfigActions } from './configActions';
 import ConfigChoicePicker from './ConfigChoicePicker.vue';
 import ConfigFieldActions from './ConfigFieldActions.vue';
 import ConfigSub2ApiGroups from './ConfigSub2ApiGroups.vue';
-import {schemaOptions} from './navigation';
+import { schemaOptions } from './navigation';
 
 defineProps<{
   owner: Pick<ConfigDraftOwner, 'field' | 'readField'>;
@@ -46,9 +46,7 @@ const emit = defineEmits<{
   locateConcurrencyTasks: [];
 }>();
 
-const fieldActionKeys = [
-  'SALES_LIANDONG_TOKEN',
-];
+const fieldActionKeys = ['SALES_LIANDONG_TOKEN'];
 </script>
 
 <template>
@@ -56,8 +54,9 @@ const fieldActionKeys = [
     <p v-if="legacy" class="config-vue-readonly-note">兼容保留</p>
     <p v-else-if="accountCodex" class="config-vue-readonly-note">
       {{
-        schemaOptions(owner.field('CODEX_OAUTH_DRIVER')).find(item => item.value === owner.readField('CODEX_OAUTH_DRIVER'))
-          ?.label || owner.readField('CODEX_OAUTH_DRIVER')
+        schemaOptions(owner.field('CODEX_OAUTH_DRIVER')).find(
+          (item) => item.value === owner.readField('CODEX_OAUTH_DRIVER'),
+        )?.label || owner.readField('CODEX_OAUTH_DRIVER')
       }}
       · 由注册主链路统一维护
     </p>
@@ -65,7 +64,7 @@ const fieldActionKeys = [
       v-else
       :disabled="readonly"
       class="config-vue-control-group"
-      :class="{'has-multiline': field.type === 'list_str_multiline', 'has-secret': !!field.secret}"
+      :class="{ 'has-multiline': field.type === 'list_str_multiline', 'has-secret': !!field.secret }"
     >
       <ConfigSub2ApiGroups
         v-if="field.key === 'SUB2API_MONITOR_GROUP_IDS' && actions"
@@ -75,7 +74,10 @@ const fieldActionKeys = [
         :actions="actions"
         @change="emit('set', $event)"
       />
-      <div v-else-if="['PROXY_POOL_WAIT_TIMEOUT', 'SMS_MAX_PRICE'].includes(field.key)" class="config-vue-composite">
+      <div
+        v-else-if="['PROXY_POOL_WAIT_TIMEOUT', 'SMS_MAX_PRICE'].includes(field.key)"
+        class="config-vue-composite"
+      >
         <select
           :id="id"
           :data-key="field.key"
@@ -101,7 +103,9 @@ const fieldActionKeys = [
           :step="field.key === 'SMS_MAX_PRICE' ? '0.001' : '1'"
           :aria-label="field.key === 'SMS_MAX_PRICE' ? '短信价格上限' : '限时等待秒数'"
           :aria-invalid="!!error"
-          @input="emit('setComposite', {mode: composite.mode, raw: ($event.target as HTMLInputElement).value})"
+          @input="
+            emit('setComposite', { mode: composite.mode, raw: ($event.target as HTMLInputElement).value })
+          "
         />
       </div>
       <ConfigChoicePicker
@@ -123,7 +127,9 @@ const fieldActionKeys = [
               ? '未选择额外预热国家'
               : '未选择'
         "
-        @change="values => (searchableSingleSelect ? emit('set', values[0] ?? '') : emit('setList', values))"
+        @change="
+          (values) => (searchableSingleSelect ? emit('set', values[0] ?? '') : emit('setList', values))
+        "
       />
       <select
         v-else-if="hasSelect"
@@ -133,7 +139,7 @@ const fieldActionKeys = [
         :aria-label="field.label"
         :aria-invalid="!!error"
         :aria-describedby="`${id}-help ${id}-error`"
-        :disabled="options.length === 1 || options.every(item => item.disabled)"
+        :disabled="options.length === 1 || options.every((item) => item.disabled)"
         @change="emit('set', ($event.target as HTMLSelectElement).value)"
       >
         <option
@@ -157,7 +163,7 @@ const fieldActionKeys = [
         :placeholder="field.secret ? '留空保留已有值' : '每行一条，可留空'"
         @input="emit('input', $event)"
       />
-      <label v-else-if="field.type === 'bool'" class="config-vue-switch" :class="{'is-checked': !!value}">
+      <label v-else-if="field.type === 'bool'" class="config-vue-switch" :class="{ 'is-checked': !!value }">
         <input
           :id="id"
           :data-key="field.key"
@@ -199,10 +205,16 @@ const fieldActionKeys = [
       </button>
     </fieldset>
 
-    <p v-if="accountCodex" class="hint">注册和账号补全共用同一套 Codex OAuth 执行方式，请到注册主链路修改。</p>
+    <p v-if="accountCodex" class="hint">
+      注册和账号补全共用同一套 Codex OAuth 执行方式，请到注册主链路修改。
+    </p>
     <p v-if="field.reason" class="hint" role="status">{{ field.reason }}</p>
     <p v-if="error" :id="`${id}-error`" class="config-vue-error" role="alert">{{ error }}</p>
-    <ConfigFieldActions v-if="actions && fieldActionKeys.includes(field.key)" :actions="actions" :field-key="field.key" />
+    <ConfigFieldActions
+      v-if="actions && fieldActionKeys.includes(field.key)"
+      :actions="actions"
+      :field-key="field.key"
+    />
     <button
       v-if="actions && field.group === '并发控制' && field.key !== 'GLOBAL_TASK_WORKERS'"
       type="button"

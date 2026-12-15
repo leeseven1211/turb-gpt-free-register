@@ -4,8 +4,21 @@ import type { JoinPreviewTargetPayload, TeamDecimalId } from './contracts';
 import { isAbortError, type TeamJoinProps, type TeamJoinState } from './teamJoinState';
 
 export function useTeamJoinPreview(props: TeamJoinProps, state: TeamJoinState) {
-  const { isActiveDialog, availableTeams, teamsLoading, teamsError, selectedTeamId, selectedTeam,
-    preview, previewLoading, previewError, savingLimit, submitting, submitError, submitNotice } = state;
+  const {
+    isActiveDialog,
+    availableTeams,
+    teamsLoading,
+    teamsError,
+    selectedTeamId,
+    selectedTeam,
+    preview,
+    previewLoading,
+    previewError,
+    savingLimit,
+    submitting,
+    submitError,
+    submitNotice,
+  } = state;
   let teamController: AbortController | null = null;
   let previewController: AbortController | null = null;
 
@@ -61,11 +74,7 @@ export function useTeamJoinPreview(props: TeamJoinProps, state: TeamJoinState) {
       if (isAbortError(err) || controller.signal.aborted) return;
       preview.value = null;
       previewError.value =
-        err instanceof TeamApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : '生成加入预览失败';
+        err instanceof TeamApiError ? err.message : err instanceof Error ? err.message : '生成加入预览失败';
     } finally {
       if (previewController === controller) {
         previewController = null;
@@ -77,7 +86,7 @@ export function useTeamJoinPreview(props: TeamJoinProps, state: TeamJoinState) {
   async function selectAndLoadTeam(teamId: TeamDecimalId) {
     if (!teamId) return;
     selectedTeamId.value = teamId;
-    const fromList = availableTeams.value.find(t => t.id === teamId);
+    const fromList = availableTeams.value.find((t) => t.id === teamId);
     if (fromList) {
       selectedTeam.value = fromList;
       await runPreview(teamId);
@@ -120,7 +129,11 @@ export function useTeamJoinPreview(props: TeamJoinProps, state: TeamJoinState) {
     teamsError.value = '';
 
     try {
-      const res = await readUnfilteredTeamWorkspacePage(props.api, { page: 1, pageSize: 50 }, controller.signal);
+      const res = await readUnfilteredTeamWorkspacePage(
+        props.api,
+        { page: 1, pageSize: 50 },
+        controller.signal,
+      );
       if (controller.signal.aborted || !isActiveDialog.value) return;
       availableTeams.value = res.items;
       if (res.items.length === 1) {
@@ -159,5 +172,13 @@ export function useTeamJoinPreview(props: TeamJoinProps, state: TeamJoinState) {
     void selectAndLoadTeam(nextId);
   }
 
-  return { buildTargetPayload, runPreview, selectAndLoadTeam, loadTeamOptions, onTeamDropdownChange, abortTeam, abortPreview };
+  return {
+    buildTargetPayload,
+    runPreview,
+    selectAndLoadTeam,
+    loadTeamOptions,
+    onTeamDropdownChange,
+    abortTeam,
+    abortPreview,
+  };
 }

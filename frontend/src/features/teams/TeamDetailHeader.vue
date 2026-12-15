@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import type { TeamDTO, TeamDetailResponse, TeamsHostCallbacks } from './contracts';
 import {
-  teamDisplayName, teamAvailabilityTone, teamAvailabilityLabel, teamAvailabilityReason,
-  teamRoleTone, teamRoleLabel, workspaceAvatarHue, workspaceInitials, type BadgeTone,
+  teamDisplayName,
+  teamAvailabilityTone,
+  teamAvailabilityLabel,
+  teamAvailabilityReason,
+  teamRoleTone,
+  teamRoleLabel,
+  workspaceAvatarHue,
+  workspaceInitials,
+  type BadgeTone,
 } from './statusLabels';
 import type { formatSeatLimitDisplay } from './statusLabels';
 import TeamDetailFacts from './TeamDetailFacts.vue';
@@ -73,9 +80,15 @@ function badgeClass(tone: BadgeTone): string {
             </button>
           </div>
           <div class="tm-hero-meta-row">
-            <span v-if="teamAvailabilityReason(team)" class="tm-availability-reason">{{ teamAvailabilityReason(team) }}</span>
+            <span v-if="teamAvailabilityReason(team)" class="tm-availability-reason">{{
+              teamAvailabilityReason(team)
+            }}</span>
             <span>
-              可用性核验：{{ team.availability?.checked_at ? callbacks.formatDateTime(team.availability.checked_at) : '待核验' }}
+              可用性核验：{{
+                team.availability?.checked_at
+                  ? callbacks.formatDateTime(team.availability.checked_at)
+                  : '待核验'
+              }}
             </span>
           </div>
 
@@ -132,7 +145,11 @@ function badgeClass(tone: BadgeTone): string {
           title="同步工作区成员、邀请与席位"
           @click="emit('sync')"
         >
-          {{ syncing || team.last_sync_status === 'queued' || team.last_sync_status === 'running' ? '同步中…' : '同步' }}
+          {{
+            syncing || team.last_sync_status === 'queued' || team.last_sync_status === 'running'
+              ? '同步中…'
+              : '同步'
+          }}
         </button>
         <details class="tm-inline-menu">
           <summary aria-label="工作区更多操作">···</summary>

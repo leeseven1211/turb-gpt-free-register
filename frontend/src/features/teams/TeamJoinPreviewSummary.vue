@@ -10,10 +10,10 @@ defineProps<{
 <template>
   <!-- 七类互斥统计，合格目标包含可复用执行。 -->
   <section class="tm-field">
-    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-      <span class="tm-field__label">
-        本次选定名单拆解（去重共 {{ preview.counts.unique_count }} 个）
-      </span>
+    <div
+      style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap"
+    >
+      <span class="tm-field__label"> 本次选定名单拆解（去重共 {{ preview.counts.unique_count }} 个） </span>
       <span class="tm-field__hint">
         最近同步：{{ preview.team_last_synced_at ? formatDateTime(preview.team_last_synced_at) : '尚未同步' }}
       </span>

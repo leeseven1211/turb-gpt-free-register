@@ -15,7 +15,6 @@ BUNDLES = {f"webui/static/task-center/{area}.js": area for area in FRONTEND_AREA
 BUNDLES["webui/static/task-center/task-center.js"] = "tasks"
 FRONTEND_API_READERS = {
     "frontend/src/features/accounts/queryAdapter.ts": {"accounts.test.ts", "accounts-import.test.ts"},
-    "frontend/src/features/accounts/uiTestSupport.ts": {"accounts.test.ts", "accounts-import.test.ts"},
     "frontend/src/features/teams/contracts.ts": {"teams.test.ts"},
 }
 PYTHON_NEIGHBORS = {

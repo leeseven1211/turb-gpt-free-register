@@ -1,8 +1,10 @@
-import { C as e, F as t, L as n, M as r, S as i, U as a, _ as o, b as s, d as c, ft as l, h as u, ht as d, j as f, k as p, m, mt as h, n as g, nt as _, o as v, q as y, t as b, ut as x, v as S, x as C } from "./_plugin-vue_export-helper-BjR0h-zT.js";
-import { r as w, t as T } from "./client-B5R_MNgP.js";
+import { C as e, F as t, L as n, M as r, S as i, U as a, _ as o, b as s, d as c, ft as l, g as u, h as d, ht as f, j as p, k as m, m as h, mt as g, n as _, nt as v, o as y, q as b, t as x, ut as S, v as C, x as w } from "./_plugin-vue_export-helper-BjR0h-zT.js";
+import { t as T } from "./useAbortableRequest-D161P9N1.js";
+import { t as E } from "./useVisibilityGate-DALiip42.js";
+import { r as D, t as O } from "./client-B5R_MNgP.js";
 // src/features/dashboard/useDashboard.ts
-var E = 2e4;
-function D(e) {
+var k = 2e4;
+function A(e) {
 	let t = String(e || "").trim();
 	return {
 		"1024proxy": "1024Proxy",
@@ -14,80 +16,86 @@ function D(e) {
 		direct: "直连"
 	}[t.toLowerCase()] || t || "未配置";
 }
-function O(e, t = {}) {
-	let n = _(null), i = _({}), o = _(null), s = _(!1), c = _(""), l = _(null), u = _({ recentDataDays: 3 }), d = _(null), p = _(""), h = _(!1), g = _(""), v = _(null), y = _(!!t.visible), b = _(!1), x, S, C, w, T, D = "", O = !1, k = !1, A = 0, j = 0, M = { recentDataDays: 3 }, N = (e) => e.recentDataDays === void 0 ? JSON.stringify([
+function j(e, t = {}) {
+	let n = v(null), i = v({}), o = v(null), s = v(!1), c = v(""), l = v(null), u = v({ recentDataDays: 3 }), d = v(null), f = v(""), m = v(!1), g = v(""), _ = v(null), y = v(!!t.visible), b = E(() => y.value), x = v(!1), S = T(), C = T(), w, D, O, A = "", j = !1, M = !1, N = !1, P = { recentDataDays: 3 }, F = (e) => e.recentDataDays === void 0 ? JSON.stringify([
 		"custom",
 		e.from || "",
 		e.to || ""
 	]) : JSON.stringify(["recent", e.recentDataDays]);
-	function P(t) {
-		if (k || !y.value || document.hidden || !e.registrationDaily) return Promise.resolve();
-		let n = t === void 0 ? M : { ...t }, r = N(n);
-		if (T && D === r) return T;
-		M = n, u.value = n;
-		let i = ++j;
-		C?.abort(), C = new AbortController(), s.value = !0, c.value = "";
-		let a = C.signal, f = (async () => {
+	function I(t) {
+		if (N || !b.value || !e.registrationDaily) return Promise.resolve();
+		let n = t === void 0 ? P : { ...t }, r = F(n);
+		if (O && A === r) return O;
+		P = n, u.value = n;
+		let i = C.start();
+		s.value = !0, c.value = "";
+		let a = () => !N && i.isCurrent() && b.value, p = (async () => {
 			try {
-				let t = await e.registrationDaily?.(n, a);
-				if (i !== j || !y.value || document.hidden) return;
+				let t = await e.registrationDaily?.(n, i.signal);
+				if (!a()) return;
 				if (!t || t.ok === !1) throw Error(t?.message || "每日注册统计读取失败");
 				o.value = t, d.value = {
 					from: typeof t.date_from == "string" ? t.date_from : void 0,
 					to: typeof t.date_to == "string" ? t.date_to : void 0,
 					...n.recentDataDays === void 0 ? {} : { recentDataDays: n.recentDataDays }
-				}, p.value = r, l.value = typeof t.updated_at == "string" ? t.updated_at : (/* @__PURE__ */ new Date()).toISOString();
+				}, f.value = r, l.value = typeof t.updated_at == "string" ? t.updated_at : (/* @__PURE__ */ new Date()).toISOString();
 			} catch (e) {
-				i === j && !String(e?.name || "").includes("Abort") && (c.value = e?.message || "每日注册统计读取失败");
+				!N && i.isCurrent() && !String(e?.name || "").includes("Abort") && (c.value = e?.message || "每日注册统计读取失败");
 			} finally {
-				i === j && (s.value = !1, T = void 0);
+				i.finish(), i.isCurrent() && (s.value = !1, O = void 0);
 			}
 		})();
-		return T = f, D = r, f;
+		return O = p, A = r, p;
 	}
-	function F(e) {
-		k || y.value === !!e || (y.value = !!e, A++, j++, S?.abort(), C?.abort(), w = void 0, T = void 0, O = !1, y.value ? (I(), L(!0)) : (x && window.clearInterval(x), x = void 0, h.value = !1, s.value = !1, D = ""));
+	function L() {
+		w && window.clearInterval(w), w = void 0;
 	}
-	function I() {
-		x && window.clearInterval(x), x = window.setInterval(() => void L(!0), E);
+	function R() {
+		S.cancel(), C.cancel(), D = void 0, O = void 0, A = "", j = !1, m.value = !1, s.value = !1, L();
 	}
-	function L(r = !1) {
-		if (k || !y.value || document.hidden) return Promise.resolve();
-		let a = r && b.value;
-		if (w) return !a && O && (h.value = !0), w;
-		P();
-		let o = ++A;
-		S?.abort(), S = new AbortController(), O = !0, a || (h.value = !0), r || (g.value = "");
-		let s = S.signal, c = () => o === A && y.value && !document.hidden, l = (async () => {
+	function z(e) {
+		N || y.value === !!e || (y.value = !!e);
+	}
+	function B() {
+		L(), w = window.setInterval(() => void V(!0), k);
+	}
+	function V(r = !1) {
+		if (N || !b.value) return Promise.resolve();
+		let a = r && x.value;
+		if (D) return !a && j && (m.value = !0), D;
+		I();
+		let o = S.start();
+		j = !0, a || (m.value = !0), r || (g.value = "");
+		let s = () => !N && o.isCurrent() && b.value, c = (async () => {
 			try {
-				let r = await e.dashboard(s);
-				if (!c()) return;
-				n.value = r, b.value = !0, g.value = "", v.value = Date.now(), t.onReady?.();
+				let r = await e.dashboard(o.signal);
+				if (!s()) return;
+				n.value = r, x.value = !0, g.value = "", _.value = Date.now(), t.onReady?.();
 			} catch (e) {
-				c() && !String(e?.name || "").includes("Abort") && (g.value = e?.message || "总览加载失败");
+				s() && !String(e?.name || "").includes("Abort") && (g.value = e?.message || "总览加载失败");
 			} finally {
-				o === A && (O = !1, h.value = !1);
+				o.isCurrent() && (j = !1, m.value = !1);
 			}
-		})(), u = (async () => {
+		})(), l = (async () => {
 			try {
-				let n = await e.capabilities(s);
-				if (!c() || n == null) return;
+				let n = await e.capabilities(o.signal);
+				if (!s() || n == null) return;
 				i.value = n || {}, t.onCapabilities?.(i.value);
 			} catch {}
-		})(), d = Promise.allSettled([l, u]).then(() => {
-			o === A && (w = void 0);
+		})(), u = Promise.allSettled([c, l]).then(() => {
+			o.finish(), o.isCurrent() && (D = void 0);
 		});
-		return w = d, d;
+		return D = u, u;
 	}
-	let R = () => {
-		!document.hidden && y.value ? L(!0) : (A++, j++, S?.abort(), C?.abort(), w = void 0, T = void 0, D = "", O = !1, h.value = !1, s.value = !1);
-	};
+	let H = a(b, (e) => {
+		M && !N && (e ? (B(), V(!0)) : R());
+	}, { flush: "sync" });
 	r(() => {
-		document.addEventListener("visibilitychange", R), y.value && (I(), L());
-	}), f(() => {
-		k = !0, y.value = !1, A++, j++, w = void 0, T = void 0, D = "", O = !1, h.value = !1, s.value = !1, document.removeEventListener("visibilitychange", R), S?.abort(), C?.abort(), x && window.clearInterval(x), x = void 0;
-	}), a(() => t.visible, (e) => F(!!e));
-	let z = m(() => !!n.value);
+		M = !0, b.value && (B(), V());
+	}), p(() => {
+		N = !0, H(), y.value = !1, R();
+	}), a(() => t.visible, (e) => z(!!e));
+	let U = h(() => !!n.value);
 	return {
 		data: n,
 		caps: i,
@@ -97,22 +105,22 @@ function O(e, t = {}) {
 		dailyUpdatedAt: l,
 		dailyRequestedRange: u,
 		dailyDisplayedRange: d,
-		dailyScopeCurrent: m(() => !o.value || !u.value || N(u.value) === p.value),
-		loading: h,
+		dailyScopeCurrent: h(() => !o.value || !u.value || F(u.value) === f.value),
+		loading: m,
 		error: g,
-		updatedAt: v,
+		updatedAt: _,
 		visible: y,
-		hasData: z,
-		load: L,
-		loadDaily: P,
-		setVisible: F
+		hasData: U,
+		load: V,
+		loadDaily: I,
+		setVisible: z
 	};
 }
 // src/features/dashboard/dashboardViewModel.ts
-var k = (e) => new Intl.NumberFormat("zh-CN").format(Number(e || 0)), A = (e) => Number(e || 0), j = (e, t) => {
-	let n = A(t);
-	return n > 0 ? Math.max(0, Math.min(100, Math.round(A(e) / n * 100))) : 0;
-}, M = {
+var M = (e) => new Intl.NumberFormat("zh-CN").format(Number(e || 0)), N = (e) => Number(e || 0), P = (e, t) => {
+	let n = N(t);
+	return n > 0 ? Math.max(0, Math.min(100, Math.round(N(e) / n * 100))) : 0;
+}, F = {
 	free: "Free",
 	free_trial_eligible: "Free · 试用资格",
 	free_half_price_eligible: "Free · 半价资格",
@@ -124,88 +132,88 @@ var k = (e) => new Intl.NumberFormat("zh-CN").format(Number(e || 0)), A = (e) =>
 	go: "Go",
 	unknown: "未检测"
 };
-function N(e, t) {
-	let n = e?.accounts || {}, r = e?.email?.supply || {}, i = (Array.isArray(r?.sources) ? r.sources : Array.isArray(e?.email?.sources) ? e.email.sources : []).filter((e) => e?.kind === "local_pool"), a = i.filter((e) => A(e.total) > 0 || A(e.available) > 0), o = Math.max(0, i.length - a.length), s = r?.status === "error" ? "读取失败" : A(r?.available), c = r?.status === "error" ? "—" : k(s), l = A(r?.total), u = A(r?.used), d = A(r?.failed) + A(r?.disabled), f = r?.status === "error" ? "danger" : l > 0 && A(r?.available) === 0 ? "warn" : A(r?.available) > 0 ? "ok" : "idle", p = r?.status === "error" ? "读取失败" : l === 0 ? "未配置" : A(r?.available) === 0 ? "库存耗尽" : "库存正常", m = e?.codex || {}, h = A(m.pending) > 0 ? "warn" : A(m.total) > 0 ? "ok" : "idle", g = Object.entries(n?.plans || {}).map(([e, t]) => ({
+function I(e, t) {
+	let n = e?.accounts || {}, r = e?.email?.supply || {}, i = (Array.isArray(r?.sources) ? r.sources : Array.isArray(e?.email?.sources) ? e.email.sources : []).filter((e) => e?.kind === "local_pool"), a = i.filter((e) => N(e.total) > 0 || N(e.available) > 0), o = Math.max(0, i.length - a.length), s = r?.status === "error" ? "读取失败" : N(r?.available), c = r?.status === "error" ? "—" : M(s), l = N(r?.total), u = N(r?.used), d = N(r?.failed) + N(r?.disabled), f = r?.status === "error" ? "danger" : l > 0 && N(r?.available) === 0 ? "warn" : N(r?.available) > 0 ? "ok" : "idle", p = r?.status === "error" ? "读取失败" : l === 0 ? "未配置" : N(r?.available) === 0 ? "库存耗尽" : "库存正常", m = e?.codex || {}, h = N(m.pending) > 0 ? "warn" : N(m.total) > 0 ? "ok" : "idle", g = Object.entries(n?.plans || {}).map(([e, t]) => ({
 		key: e,
-		label: M[e] || e,
-		count: A(t)
-	})).sort((e, t) => t.count - e.count), _ = Math.max(1, ...g.map((e) => e.count)), v = g.reduce((e, t) => e + t.count, 0), y = e?.jobs || {}, b = t?.features?.register?.enabled === !1, x = { ...y?.counts || {} }, S = { ...y?.today_counts || {} }, C = A(x.pending) + A(x.running) + A(x.stopping), w = A(S.success) + A(S.partial_success) + A(S.failed), T = [
+		label: F[e] || e,
+		count: N(t)
+	})).sort((e, t) => t.count - e.count), _ = Math.max(1, ...g.map((e) => e.count)), v = g.reduce((e, t) => e + t.count, 0), y = e?.jobs || {}, b = t?.features?.register?.enabled === !1, x = { ...y?.counts || {} }, S = { ...y?.today_counts || {} }, C = N(x.pending) + N(x.running) + N(x.stopping), w = N(S.success) + N(S.partial_success) + N(S.failed), T = [
 		{
 			key: "success",
 			label: "成功",
-			value: A(x.success),
+			value: N(x.success),
 			color: "#1f9d75"
 		},
 		{
 			key: "partial_success",
 			label: "部分成功",
-			value: A(x.partial_success),
+			value: N(x.partial_success),
 			color: "#d99a2b"
 		},
 		{
 			key: "failed",
 			label: "失败",
-			value: A(x.failed),
+			value: N(x.failed),
 			color: "#d9534f"
 		},
 		{
 			key: "cancelled",
 			label: "停止/取消",
-			value: A(x.stopped) + A(x.cancelled),
+			value: N(x.stopped) + N(x.cancelled),
 			color: "#98a2b3"
 		}
-	].filter((e) => e.value > 0), E = C > 0 ? "active" : A(S.failed) > 0 ? "warn" : "idle", O = e?.proxy || {}, j = Array.isArray(O.leases) ? O.leases.slice(0, 3) : [], N = Math.max(0, A(O.active_leases) - j.length), P = t?.proxy?.registration?.enabled === !1, F = A(O.active_leases) > 0 ? "ok" : "idle", I = [
+	].filter((e) => e.value > 0), E = C > 0 ? "active" : N(S.failed) > 0 ? "warn" : "idle", D = e?.proxy || {}, O = Array.isArray(D.leases) ? D.leases.slice(0, 3) : [], k = Math.max(0, N(D.active_leases) - O.length), j = t?.proxy?.registration?.enabled === !1, P = N(D.active_leases) > 0 ? "ok" : "idle", I = [
 		{
 			id: "email",
 			label: "邮箱",
 			value: c,
-			badge: r?.status === "error" ? "读取失败" : A(r?.available) === 0 ? "库存耗尽" : `${c} 可用`,
-			hint: A(r?.available) === 0 ? "库存耗尽" : `邮箱总量 ${k(l)}`,
+			badge: r?.status === "error" ? "读取失败" : N(r?.available) === 0 ? "库存耗尽" : `${c} 可用`,
+			hint: N(r?.available) === 0 ? "库存耗尽" : `邮箱总量 ${M(l)}`,
 			tone: f,
 			tab: "outlook"
 		},
 		{
 			id: "accounts",
 			label: "账号",
-			value: k(n.active),
-			badge: `${k(n.active)} 活跃`,
-			hint: `归档 ${k(n.archived)}`,
+			value: M(n.active),
+			badge: `${M(n.active)} 活跃`,
+			hint: `归档 ${M(n.archived)}`,
 			tone: "ok",
 			tab: "accounts"
 		},
 		{
 			id: "codex",
 			label: "Codex",
-			value: k(m.total),
-			badge: A(m.pending) > 0 ? `待导 ${k(m.pending)}` : `${k(m.total)} 凭证`,
-			hint: `待导出 ${k(m.pending)}`,
+			value: M(m.total),
+			badge: N(m.pending) > 0 ? `待导 ${M(m.pending)}` : `${M(m.total)} 凭证`,
+			hint: `待导出 ${M(m.pending)}`,
 			tone: h,
 			tab: "codex"
 		},
 		{
 			id: "plans",
 			label: "套餐",
-			value: k(g.length),
-			badge: `${k(g.length)} 类`,
-			hint: `${k(v)} 个已归类`,
+			value: M(g.length),
+			badge: `${M(g.length)} 类`,
+			hint: `${M(v)} 个已归类`,
 			tone: "ok",
 			tab: "accounts"
 		},
 		{
 			id: "proxy",
 			label: "代理",
-			value: k(O.active_leases),
-			badge: A(O.active_leases) > 0 ? `${k(O.active_leases)} 出口` : D(O.platform),
-			hint: D(O.platform),
-			tone: F,
+			value: M(D.active_leases),
+			badge: N(D.active_leases) > 0 ? `${M(D.active_leases)} 出口` : A(D.platform),
+			hint: A(D.platform),
+			tone: P,
 			tab: "proxy-traffic"
 		},
 		{
 			id: "jobs",
 			label: "任务",
-			value: k(C),
-			badge: C > 0 ? `运行 ${k(C)}` : A(S.failed) > 0 ? `异常 ${k(S.failed)}` : "空闲",
-			hint: `累计 ${k(y.total)}`,
+			value: M(C),
+			badge: C > 0 ? `运行 ${M(C)}` : N(S.failed) > 0 ? `异常 ${M(S.failed)}` : "空闲",
+			hint: `累计 ${M(y.total)}`,
 			tone: E,
 			tab: "tasks"
 		}
@@ -215,9 +223,9 @@ function N(e, t) {
 		text: "邮箱池统计读取失败，暂时无法判断可用库存。",
 		tab: "outlook",
 		label: "检查邮箱池"
-	}) : l > 0 && A(r?.available) === 0 && L.push({
+	}) : l > 0 && N(r?.available) === 0 && L.push({
 		tone: "warning",
-		text: `邮箱池已用完（已用 ${k(u)} / 邮箱总量 ${k(l)}），新的注册任务取不到邮箱。`,
+		text: `邮箱池已用完（已用 ${M(u)} / 邮箱总量 ${M(l)}），新的注册任务取不到邮箱。`,
 		tab: "outlook",
 		label: "添加邮箱库存"
 	}), {
@@ -238,10 +246,10 @@ function N(e, t) {
 			plans: g,
 			planMax: _,
 			planTotal: v,
-			proxy: O,
-			leases: j,
-			remainingLeases: N,
-			registrationProxyDisabled: P
+			proxy: D,
+			leases: O,
+			remainingLeases: k,
+			registrationProxyDisabled: j
 		},
 		jobsCard: {
 			jobs: y,
@@ -256,26 +264,26 @@ function N(e, t) {
 	};
 }
 // src/features/dashboard/DashboardEmailCard.vue?vue&type=script&setup=true&lang.ts
-var P = {
+var L = {
 	class: "ov-card ov-card--email",
 	"data-overview-card": "email",
 	style: {
 		"--accent": "#1f9d75",
 		"--accent-soft": "#e7f6f0"
 	}
-}, F = { class: "ov-card-head" }, I = { class: "ov-figure" }, L = { class: "ov-mini-grid ov-mini-grid--3" }, R = {
+}, R = { class: "ov-card-head" }, z = { class: "ov-figure" }, B = { class: "ov-mini-grid ov-mini-grid--3" }, V = {
 	key: 0,
 	class: "ov-bars"
-}, z = { class: "ov-bar-label" }, B = {
+}, H = { class: "ov-bar-label" }, U = {
 	key: 1,
 	class: "ov-empty"
-}, V = {
+}, ee = {
 	key: 2,
 	class: "ov-foot"
-}, H = {
+}, te = {
 	key: 3,
 	class: "ov-foot"
-}, U = /*#__PURE__*/ b(/* @__PURE__ */ e({
+}, ne = /*#__PURE__*/ x(/* @__PURE__ */ e({
 	__name: "DashboardEmailCard",
 	props: {
 		emailSources: {},
@@ -290,80 +298,80 @@ var P = {
 	emits: ["navigate"],
 	setup(e, { emit: r }) {
 		let i = r, a = (e) => i("navigate", e);
-		return (r, i) => (t(), S("article", P, [
-			u("header", F, [i[2] ||= s("<div class=\"ov-card-title\" data-v-245b9765><span class=\"ov-icon\" data-v-245b9765><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-245b9765><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\" data-v-245b9765></rect><path d=\"m3 7 9 6 9-6\" data-v-245b9765></path></svg></span><div data-v-245b9765><h3 data-v-245b9765>邮箱池</h3><p data-v-245b9765>本地库存与来源</p></div></div>", 1), u("button", {
+		return (r, i) => (t(), C("article", L, [
+			d("header", R, [i[2] ||= s("<div class=\"ov-card-title\" data-v-3c3e7f54><span class=\"ov-icon\" data-v-3c3e7f54><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-3c3e7f54><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\" data-v-3c3e7f54></rect><path d=\"m3 7 9 6 9-6\" data-v-3c3e7f54></path></svg></span><div data-v-3c3e7f54><h3 data-v-3c3e7f54>邮箱池</h3><p data-v-3c3e7f54>本地库存与来源</p></div></div>", 1), d("button", {
 				type: "button",
 				class: "ov-link",
 				"data-overview-action": "email",
 				onClick: i[0] ||= (e) => a("outlook")
-			}, [...i[1] ||= [C("管理", -1), u("svg", {
+			}, [...i[1] ||= [w(" 管理", -1), d("svg", {
 				viewBox: "0 0 24 24",
 				"aria-hidden": "true"
-			}, [u("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
-			u("div", I, [
-				u("strong", { class: l({ "is-danger": e.emailTone === "warn" }) }, d(e.emailNumber), 3),
-				i[3] ||= u("span", null, "可用", -1),
-				e.emailTone === "ok" ? o("", !0) : (t(), S("em", {
+			}, [d("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
+			d("div", z, [
+				d("strong", { class: l({ "is-danger": e.emailTone === "warn" }) }, f(e.emailNumber), 3),
+				i[3] ||= d("span", null, "可用", -1),
+				e.emailTone === "ok" ? o("", !0) : (t(), C("em", {
 					key: 0,
 					class: l(["ov-chip", `is-${e.emailTone}`])
-				}, d(e.emailChip), 3))
+				}, f(e.emailChip), 3))
 			]),
-			u("div", L, [
-				u("div", null, [i[4] ||= u("span", null, "邮箱总量", -1), u("strong", null, d(x(k)(e.emailTotal)), 1)]),
-				u("div", null, [i[5] ||= u("span", null, "已使用", -1), u("strong", null, d(x(k)(e.emailUsed)), 1)]),
-				u("div", null, [i[6] ||= u("span", null, "停用 / 失败", -1), u("strong", null, d(x(k)(e.emailBroken)), 1)])
+			d("div", B, [
+				d("div", null, [i[4] ||= d("span", null, "邮箱总量", -1), d("strong", null, f(S(M)(e.emailTotal)), 1)]),
+				d("div", null, [i[5] ||= d("span", null, "已使用", -1), d("strong", null, f(S(M)(e.emailUsed)), 1)]),
+				d("div", null, [i[6] ||= d("span", null, "停用 / 失败", -1), d("strong", null, f(S(M)(e.emailBroken)), 1)])
 			]),
-			e.emailSources.length ? (t(), S("ul", R, [(t(!0), S(c, null, n(e.emailSources, (e) => (t(), S("li", { key: e.source }, [u("div", z, [u("span", null, d(e.label), 1), u("small", null, d(x(A)(e.available) === 0 ? "已用尽" : `可用 ${x(k)(e.available)}`) + " / " + d(x(k)(e.total)), 1)]), u("div", { class: l(["ov-bar", { "is-spent": x(A)(e.available) === 0 && x(A)(e.total) > 0 }]) }, [u("i", { style: h({ width: x(j)(e.available, e.total) + "%" }) }, null, 4)], 2)]))), 128))])) : (t(), S("p", B, "还没有可统计的邮箱库存。")),
-			e.emailIdle ? (t(), S("p", V, "另有 " + d(e.emailIdle) + " 个来源暂无库存 · 仅统计本地库存", 1)) : (t(), S("p", H, "仅统计本地库存，用完后需手动导入"))
+			e.emailSources.length ? (t(), C("ul", V, [(t(!0), C(c, null, n(e.emailSources, (e) => (t(), C("li", { key: e.source }, [d("div", H, [d("span", null, f(e.label), 1), d("small", null, f(S(N)(e.available) === 0 ? "已用尽" : `可用 ${S(M)(e.available)}`) + " / " + f(S(M)(e.total)), 1)]), d("div", { class: l(["ov-bar", { "is-spent": S(N)(e.available) === 0 && S(N)(e.total) > 0 }]) }, [d("i", { style: g({ width: S(P)(e.available, e.total) + "%" }) }, null, 4)], 2)]))), 128))])) : (t(), C("p", U, "还没有可统计的邮箱库存。")),
+			e.emailIdle ? (t(), C("p", ee, "另有 " + f(e.emailIdle) + " 个来源暂无库存 · 仅统计本地库存", 1)) : (t(), C("p", te, "仅统计本地库存，用完后需手动导入"))
 		]));
 	}
-}), [["__scopeId", "data-v-245b9765"]]), W = {
+}), [["__scopeId", "data-v-3c3e7f54"]]), re = {
 	class: "ov-card ov-card--accounts",
 	"data-overview-card": "accounts",
 	style: {
 		"--accent": "#5b5ce2",
 		"--accent-soft": "#eeeefe"
 	}
-}, G = { class: "ov-card-head" }, K = { class: "ov-figure" }, q = {
+}, ie = { class: "ov-card-head" }, ae = { class: "ov-figure" }, oe = {
 	class: "ov-split",
 	"aria-hidden": "true"
-}, J = { class: "ov-legend" }, Y = { class: "ov-mini-grid ov-mini-grid--2" }, X = { class: "ov-meter" }, Z = { class: "ov-bar" }, Q = {
+}, se = { class: "ov-legend" }, W = { class: "ov-mini-grid ov-mini-grid--2" }, G = { class: "ov-meter" }, K = { class: "ov-bar" }, ce = {
 	class: "ov-card ov-card--codex",
 	"data-overview-card": "codex",
 	style: {
 		"--accent": "#377dff",
 		"--accent-soft": "#e9f1ff"
 	}
-}, ee = { class: "ov-card-head" }, te = { class: "ov-figure" }, ne = {
+}, le = { class: "ov-card-head" }, ue = { class: "ov-figure" }, de = {
 	key: 0,
 	class: "ov-chip is-warn"
-}, re = { class: "ov-bar-label" }, ie = { class: "ov-bar ov-bar--thick" }, ae = { class: "ov-mini-grid ov-mini-grid--3" }, oe = { class: "ov-foot" }, se = {
+}, fe = { class: "ov-bar-label" }, pe = { class: "ov-bar ov-bar--thick" }, me = { class: "ov-mini-grid ov-mini-grid--3" }, he = { class: "ov-foot" }, ge = {
 	class: "ov-card ov-card--plans",
 	"data-overview-card": "plans",
 	style: {
 		"--accent": "#8b5cf6",
 		"--accent-soft": "#f3edff"
 	}
-}, ce = { class: "ov-card-head" }, le = { class: "ov-figure ov-figure--small" }, ue = { class: "ov-bars" }, de = { class: "ov-bar-label" }, fe = { class: "ov-bar" }, pe = {
+}, _e = { class: "ov-card-head" }, ve = { class: "ov-figure ov-figure--small" }, ye = { class: "ov-bars" }, be = { class: "ov-bar-label" }, xe = { class: "ov-bar" }, Se = {
 	key: 1,
 	class: "ov-empty"
-}, me = {
+}, Ce = {
 	class: "ov-card ov-card--proxy",
 	"data-overview-card": "proxy",
 	style: {
 		"--accent": "#0e9aa7",
 		"--accent-soft": "#e6f6f7"
 	}
-}, he = { class: "ov-card-head" }, ge = { class: "ov-figure" }, _e = { class: "ov-chip" }, ve = {
+}, we = { class: "ov-card-head" }, Te = { class: "ov-figure" }, Ee = { class: "ov-chip" }, De = {
 	key: 0,
 	class: "ov-lease-list"
-}, ye = {
+}, Oe = {
 	key: 1,
 	class: "ov-empty"
-}, be = {
+}, ke = {
 	key: 2,
 	class: "ov-foot"
-}, xe = /*#__PURE__*/ b(/* @__PURE__ */ e({
+}, Ae = /*#__PURE__*/ x(/* @__PURE__ */ e({
 	__name: "DashboardInventoryCards",
 	props: {
 		accounts: {},
@@ -380,112 +388,112 @@ var P = {
 	emits: ["navigate"],
 	setup(e, { emit: r }) {
 		let i = r, a = (e) => i("navigate", e);
-		return (r, i) => (t(), S(c, null, [
-			u("article", W, [
-				u("header", G, [i[5] ||= s("<div class=\"ov-card-title\" data-v-fca2ce24><span class=\"ov-icon\" data-v-fca2ce24><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-fca2ce24><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" data-v-fca2ce24></path><circle cx=\"9\" cy=\"7\" r=\"4\" data-v-fca2ce24></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.9\" data-v-fca2ce24></path></svg></span><div data-v-fca2ce24><h3 data-v-fca2ce24>账号</h3><p data-v-fca2ce24>账号资产</p></div></div>", 1), u("button", {
+		return (r, i) => (t(), C(c, null, [
+			d("article", re, [
+				d("header", ie, [i[5] ||= s("<div class=\"ov-card-title\" data-v-0ece22bb><span class=\"ov-icon\" data-v-0ece22bb><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0ece22bb><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" data-v-0ece22bb></path><circle cx=\"9\" cy=\"7\" r=\"4\" data-v-0ece22bb></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.9\" data-v-0ece22bb></path></svg></span><div data-v-0ece22bb><h3 data-v-0ece22bb>账号</h3><p data-v-0ece22bb>账号资产</p></div></div>", 1), d("button", {
 					type: "button",
 					class: "ov-link",
 					"data-overview-action": "accounts",
 					onClick: i[0] ||= (e) => a("accounts")
-				}, [...i[4] ||= [C("管理", -1), u("svg", {
+				}, [...i[4] ||= [w(" 管理", -1), d("svg", {
 					viewBox: "0 0 24 24",
 					"aria-hidden": "true"
-				}, [u("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
-				u("div", K, [u("strong", null, d(x(k)(e.accounts.active)), 1), i[6] ||= u("span", null, "活跃账号", -1)]),
-				u("div", q, [u("i", {
+				}, [d("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
+				d("div", ae, [d("strong", null, f(S(M)(e.accounts.active)), 1), i[6] ||= d("span", null, "活跃账号", -1)]),
+				d("div", oe, [d("i", {
 					class: "is-active",
-					style: h({ width: x(j)(e.accounts.active, e.accounts.total) + "%" })
-				}, null, 4), u("i", {
+					style: g({ width: S(P)(e.accounts.active, e.accounts.total) + "%" })
+				}, null, 4), d("i", {
 					class: "is-idle",
-					style: h({ width: x(j)(e.accounts.archived, e.accounts.total) + "%" })
+					style: g({ width: S(P)(e.accounts.archived, e.accounts.total) + "%" })
 				}, null, 4)]),
-				u("div", J, [u("span", null, [i[7] ||= u("i", { style: { background: "#5b5ce2" } }, null, -1), C("活跃 " + d(x(k)(e.accounts.active)), 1)]), u("span", null, [i[8] ||= u("i", { style: { background: "#d7dbe5" } }, null, -1), C("归档 " + d(x(k)(e.accounts.archived)), 1)])]),
-				u("div", Y, [u("div", null, [i[9] ||= u("span", null, "账号总数", -1), u("strong", null, d(x(k)(e.accounts.total)), 1)]), u("div", null, [i[10] ||= u("span", null, "Codex 就绪", -1), u("strong", null, d(x(k)(e.accounts.codex_ready)), 1)])]),
-				u("div", X, [
-					i[11] ||= u("span", null, "Codex 就绪率", -1),
-					u("div", Z, [u("i", { style: h({ width: x(j)(e.accounts.codex_ready, e.accounts.active) + "%" }) }, null, 4)]),
-					u("strong", null, d(x(j)(e.accounts.codex_ready, e.accounts.active)) + "%", 1)
+				d("div", se, [d("span", null, [i[7] ||= d("i", { style: { background: "#5b5ce2" } }, null, -1), w("活跃 " + f(S(M)(e.accounts.active)), 1)]), d("span", null, [i[8] ||= d("i", { style: { background: "#d7dbe5" } }, null, -1), w("归档 " + f(S(M)(e.accounts.archived)), 1)])]),
+				d("div", W, [d("div", null, [i[9] ||= d("span", null, "账号总数", -1), d("strong", null, f(S(M)(e.accounts.total)), 1)]), d("div", null, [i[10] ||= d("span", null, "Codex 就绪", -1), d("strong", null, f(S(M)(e.accounts.codex_ready)), 1)])]),
+				d("div", G, [
+					i[11] ||= d("span", null, "Codex 就绪率", -1),
+					d("div", K, [d("i", { style: g({ width: S(P)(e.accounts.codex_ready, e.accounts.active) + "%" }) }, null, 4)]),
+					d("strong", null, f(S(P)(e.accounts.codex_ready, e.accounts.active)) + "%", 1)
 				])
 			]),
-			u("article", Q, [
-				u("header", ee, [i[13] ||= s("<div class=\"ov-card-title\" data-v-fca2ce24><span class=\"ov-icon\" data-v-fca2ce24><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-fca2ce24><rect x=\"3\" y=\"11\" width=\"18\" height=\"10\" rx=\"2\" data-v-fca2ce24></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\" data-v-fca2ce24></path></svg></span><div data-v-fca2ce24><h3 data-v-fca2ce24>Codex</h3><p data-v-fca2ce24>授权凭证</p></div></div>", 1), u("button", {
+			d("article", ce, [
+				d("header", le, [i[13] ||= s("<div class=\"ov-card-title\" data-v-0ece22bb><span class=\"ov-icon\" data-v-0ece22bb><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0ece22bb><rect x=\"3\" y=\"11\" width=\"18\" height=\"10\" rx=\"2\" data-v-0ece22bb></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\" data-v-0ece22bb></path></svg></span><div data-v-0ece22bb><h3 data-v-0ece22bb>Codex</h3><p data-v-0ece22bb>授权凭证</p></div></div>", 1), d("button", {
 					type: "button",
 					class: "ov-link",
 					"data-overview-action": "codex",
 					onClick: i[1] ||= (e) => a("codex")
-				}, [...i[12] ||= [C("查看", -1), u("svg", {
+				}, [...i[12] ||= [w(" 查看", -1), d("svg", {
 					viewBox: "0 0 24 24",
 					"aria-hidden": "true"
-				}, [u("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
-				u("div", te, [
-					u("strong", null, d(x(k)(e.codex.total)), 1),
-					i[14] ||= u("span", null, "已导出凭证", -1),
-					e.codexTone === "warn" ? (t(), S("em", ne, "待导出")) : o("", !0)
+				}, [d("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
+				d("div", ue, [
+					d("strong", null, f(S(M)(e.codex.total)), 1),
+					i[14] ||= d("span", null, "已导出凭证", -1),
+					e.codexTone === "warn" ? (t(), C("em", de, "待导出")) : o("", !0)
 				]),
-				u("div", re, [i[15] ||= u("span", null, "导出进度", -1), u("small", null, d(x(k)(e.codex.exported)) + " / " + d(x(k)(e.codex.total)), 1)]),
-				u("div", ie, [u("i", { style: h({ width: x(j)(e.codex.exported, e.codex.total) + "%" }) }, null, 4)]),
-				u("div", ae, [
-					u("div", null, [i[16] ||= u("span", null, "已导出", -1), u("strong", null, d(x(k)(e.codex.exported)), 1)]),
-					u("div", null, [i[17] ||= u("span", null, "待导出", -1), u("strong", null, d(x(k)(e.codex.pending)), 1)]),
-					u("div", null, [i[18] ||= u("span", null, "账号就绪", -1), u("strong", null, d(x(k)(e.accounts.codex_ready)), 1)])
+				d("div", fe, [i[15] ||= d("span", null, "导出进度", -1), d("small", null, f(S(M)(e.codex.exported)) + " / " + f(S(M)(e.codex.total)), 1)]),
+				d("div", pe, [d("i", { style: g({ width: S(P)(e.codex.exported, e.codex.total) + "%" }) }, null, 4)]),
+				d("div", me, [
+					d("div", null, [i[16] ||= d("span", null, "已导出", -1), d("strong", null, f(S(M)(e.codex.exported)), 1)]),
+					d("div", null, [i[17] ||= d("span", null, "待导出", -1), d("strong", null, f(S(M)(e.codex.pending)), 1)]),
+					d("div", null, [i[18] ||= d("span", null, "账号就绪", -1), d("strong", null, f(S(M)(e.accounts.codex_ready)), 1)])
 				]),
-				u("p", oe, "账号 Codex 就绪 " + d(x(k)(e.accounts.codex_ready)) + " · 覆盖 " + d(x(j)(e.accounts.codex_ready, e.accounts.active)) + "% 活跃账号", 1)
+				d("p", he, " 账号 Codex 就绪 " + f(S(M)(e.accounts.codex_ready)) + " · 覆盖 " + f(S(P)(e.accounts.codex_ready, e.accounts.active)) + "% 活跃账号 ", 1)
 			]),
-			u("article", se, [u("header", ce, [i[20] ||= s("<div class=\"ov-card-title\" data-v-fca2ce24><span class=\"ov-icon\" data-v-fca2ce24><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-fca2ce24><path d=\"M12 2 2 7l10 5 10-5-10-5Z\" data-v-fca2ce24></path><path d=\"m2 12 10 5 10-5\" data-v-fca2ce24></path><path d=\"m2 17 10 5 10-5\" data-v-fca2ce24></path></svg></span><div data-v-fca2ce24><h3 data-v-fca2ce24>套餐</h3><p data-v-fca2ce24>账号套餐分布</p></div></div>", 1), u("button", {
+			d("article", ge, [d("header", _e, [i[20] ||= s("<div class=\"ov-card-title\" data-v-0ece22bb><span class=\"ov-icon\" data-v-0ece22bb><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0ece22bb><path d=\"M12 2 2 7l10 5 10-5-10-5Z\" data-v-0ece22bb></path><path d=\"m2 12 10 5 10-5\" data-v-0ece22bb></path><path d=\"m2 17 10 5 10-5\" data-v-0ece22bb></path></svg></span><div data-v-0ece22bb><h3 data-v-0ece22bb>套餐</h3><p data-v-0ece22bb>账号套餐分布</p></div></div>", 1), d("button", {
 				type: "button",
 				class: "ov-link",
 				"data-overview-action": "plans",
 				onClick: i[2] ||= (e) => a("accounts")
-			}, [...i[19] ||= [C("账号", -1), u("svg", {
+			}, [...i[19] ||= [w(" 账号", -1), d("svg", {
 				viewBox: "0 0 24 24",
 				"aria-hidden": "true"
-			}, [u("path", { d: "m9 6 6 6-6 6" })], -1)]])]), e.plans.length ? (t(), S(c, { key: 0 }, [u("div", le, [u("strong", null, d(x(k)(e.plans.length)), 1), u("span", null, "种套餐 · " + d(x(k)(e.planTotal)) + " 个账号", 1)]), u("ul", ue, [(t(!0), S(c, null, n(e.plans, (n) => (t(), S("li", { key: n.key }, [u("div", de, [u("span", null, d(n.label), 1), u("small", null, d(x(k)(n.count)) + " · " + d(x(j)(n.count, e.planTotal)) + "%", 1)]), u("div", fe, [u("i", { style: h({ width: Math.max(4, Math.round(n.count / e.planMax * 100)) + "%" }) }, null, 4)])]))), 128))])], 64)) : (t(), S("p", pe, "还没有可用的套餐数据。"))]),
-			u("article", me, [
-				u("header", he, [i[22] ||= s("<div class=\"ov-card-title\" data-v-fca2ce24><span class=\"ov-icon\" data-v-fca2ce24><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-fca2ce24><circle cx=\"12\" cy=\"12\" r=\"9\" data-v-fca2ce24></circle><path d=\"M3 12h18\" data-v-fca2ce24></path><path d=\"M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3Z\" data-v-fca2ce24></path></svg></span><div data-v-fca2ce24><h3 data-v-fca2ce24>代理</h3><p data-v-fca2ce24>网络出口</p></div></div>", 1), u("button", {
+			}, [d("path", { d: "m9 6 6 6-6 6" })], -1)]])]), e.plans.length ? (t(), C(c, { key: 0 }, [d("div", ve, [d("strong", null, f(S(M)(e.plans.length)), 1), d("span", null, "种套餐 · " + f(S(M)(e.planTotal)) + " 个账号", 1)]), d("ul", ye, [(t(!0), C(c, null, n(e.plans, (n) => (t(), C("li", { key: n.key }, [d("div", be, [d("span", null, f(n.label), 1), d("small", null, f(S(M)(n.count)) + " · " + f(S(P)(n.count, e.planTotal)) + "%", 1)]), d("div", xe, [d("i", { style: g({ width: Math.max(4, Math.round(n.count / e.planMax * 100)) + "%" }) }, null, 4)])]))), 128))])], 64)) : (t(), C("p", Se, "还没有可用的套餐数据。"))]),
+			d("article", Ce, [
+				d("header", we, [i[22] ||= s("<div class=\"ov-card-title\" data-v-0ece22bb><span class=\"ov-icon\" data-v-0ece22bb><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0ece22bb><circle cx=\"12\" cy=\"12\" r=\"9\" data-v-0ece22bb></circle><path d=\"M3 12h18\" data-v-0ece22bb></path><path d=\"M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3Z\" data-v-0ece22bb></path></svg></span><div data-v-0ece22bb><h3 data-v-0ece22bb>代理</h3><p data-v-0ece22bb>网络出口</p></div></div>", 1), d("button", {
 					type: "button",
 					class: "ov-link",
 					"data-overview-action": "proxy",
 					onClick: i[3] ||= (e) => a("proxy-traffic")
-				}, [...i[21] ||= [C("查看", -1), u("svg", {
+				}, [...i[21] ||= [w(" 查看", -1), d("svg", {
 					viewBox: "0 0 24 24",
 					"aria-hidden": "true"
-				}, [u("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
-				u("div", ge, [
-					u("strong", null, d(x(k)(e.proxy.active_leases)), 1),
-					i[23] ||= u("span", null, "活跃出口", -1),
-					u("em", _e, d(x(D)(e.proxy.platform)), 1)
+				}, [d("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
+				d("div", Te, [
+					d("strong", null, f(S(M)(e.proxy.active_leases)), 1),
+					i[23] ||= d("span", null, "活跃出口", -1),
+					d("em", Ee, f(S(A)(e.proxy.platform)), 1)
 				]),
-				e.leases.length ? (t(), S("ul", ve, [(t(!0), S(c, null, n(e.leases, (e, n) => (t(), S("li", { key: n }, [
-					i[24] ||= u("i", { "aria-hidden": "true" }, null, -1),
-					u("span", null, d(e.endpoint || e.exit_ip || "活跃出口"), 1),
-					u("small", null, d(e.region || e.provider || ""), 1)
-				]))), 128))])) : (t(), S("p", ye, d(e.registrationProxyDisabled ? "注册代理未启用，当前没有活跃租约。" : `当前没有活跃的代理租约，新任务会走 ${x(D)(e.proxy.platform)}。`), 1)),
-				e.leases.length ? (t(), S("p", be, [C(d(e.registrationProxyDisabled ? "注册代理未启用，已有租约仍保留" : `代理平台 ${x(D)(e.proxy.platform)}`), 1), e.remainingLeases ? (t(), S(c, { key: 0 }, [C(" · 另有 " + d(e.remainingLeases) + " 个活跃出口", 1)], 64)) : o("", !0)])) : o("", !0)
+				e.leases.length ? (t(), C("ul", De, [(t(!0), C(c, null, n(e.leases, (e, n) => (t(), C("li", { key: n }, [
+					i[24] ||= d("i", { "aria-hidden": "true" }, null, -1),
+					d("span", null, f(e.endpoint || e.exit_ip || "活跃出口"), 1),
+					d("small", null, f(e.region || e.provider || ""), 1)
+				]))), 128))])) : (t(), C("p", Oe, f(e.registrationProxyDisabled ? "注册代理未启用，当前没有活跃租约。" : `当前没有活跃的代理租约，新任务会走 ${S(A)(e.proxy.platform)}。`), 1)),
+				e.leases.length ? (t(), C("p", ke, [w(f(e.registrationProxyDisabled ? "注册代理未启用，已有租约仍保留" : `代理平台 ${S(A)(e.proxy.platform)}`), 1), e.remainingLeases ? (t(), C(c, { key: 0 }, [w(" · 另有 " + f(e.remainingLeases) + " 个活跃出口", 1)], 64)) : o("", !0)])) : o("", !0)
 			])
 		], 64));
 	}
-}), [["__scopeId", "data-v-fca2ce24"]]), Se = {
+}), [["__scopeId", "data-v-0ece22bb"]]), je = {
 	class: "ov-card ov-card--jobs",
 	"data-overview-card": "jobs",
 	style: {
 		"--accent": "#475569",
 		"--accent-soft": "#eef1f5"
 	}
-}, Ce = { class: "ov-card-head" }, we = { class: "ov-task-columns" }, Te = { class: "ov-task-block" }, Ee = { class: "ov-mini-grid ov-mini-grid--3" }, De = { class: "ov-task-block" }, Oe = { class: "ov-mini-grid ov-mini-grid--3" }, ke = { class: "is-ok" }, Ae = { class: "is-warn" }, je = { class: "is-danger" }, Me = { class: "ov-task-block ov-task-block--wide" }, Ne = {
+}, Me = { class: "ov-card-head" }, Ne = { class: "ov-task-columns" }, Pe = { class: "ov-task-block" }, Fe = { class: "ov-mini-grid ov-mini-grid--3" }, Ie = { class: "ov-task-block" }, Le = { class: "ov-mini-grid ov-mini-grid--3" }, Re = { class: "is-ok" }, ze = { class: "is-warn" }, Be = { class: "is-danger" }, Ve = { class: "ov-task-block ov-task-block--wide" }, He = {
 	key: 0,
 	class: "ov-stack",
 	"aria-hidden": "true"
-}, Pe = {
+}, Ue = {
 	key: 1,
 	class: "ov-stack ov-stack--empty",
 	"aria-hidden": "true"
-}, Fe = { class: "ov-stack-legend" }, Ie = {
+}, We = { class: "ov-stack-legend" }, Ge = {
 	key: 0,
 	class: "ov-stack-empty-text"
-}, Le = {
+}, Ke = {
 	key: 0,
 	class: "ov-foot"
-}, Re = /*#__PURE__*/ b(/* @__PURE__ */ e({
+}, qe = /*#__PURE__*/ x(/* @__PURE__ */ e({
 	__name: "DashboardJobsCard",
 	props: {
 		jobs: {},
@@ -498,90 +506,170 @@ var P = {
 	emits: ["navigate"],
 	setup(e, { emit: r }) {
 		let i = r, a = (e) => i("navigate", e);
-		return (r, i) => (t(), S("article", Se, [
-			u("header", Ce, [i[2] ||= s("<div class=\"ov-card-title\" data-v-4dd3d9bd><span class=\"ov-icon\" data-v-4dd3d9bd><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-4dd3d9bd><path d=\"M9 5h11\" data-v-4dd3d9bd></path><path d=\"M9 12h11\" data-v-4dd3d9bd></path><path d=\"M9 19h11\" data-v-4dd3d9bd></path><circle cx=\"4\" cy=\"5\" r=\"1\" data-v-4dd3d9bd></circle><circle cx=\"4\" cy=\"12\" r=\"1\" data-v-4dd3d9bd></circle><circle cx=\"4\" cy=\"19\" r=\"1\" data-v-4dd3d9bd></circle></svg></span><div data-v-4dd3d9bd><h3 data-v-4dd3d9bd>任务</h3><p data-v-4dd3d9bd>注册流水线与队列</p></div></div>", 1), u("button", {
+		return (r, i) => (t(), C("article", je, [
+			d("header", Me, [i[2] ||= s("<div class=\"ov-card-title\" data-v-9ebdedce><span class=\"ov-icon\" data-v-9ebdedce><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-9ebdedce><path d=\"M9 5h11\" data-v-9ebdedce></path><path d=\"M9 12h11\" data-v-9ebdedce></path><path d=\"M9 19h11\" data-v-9ebdedce></path><circle cx=\"4\" cy=\"5\" r=\"1\" data-v-9ebdedce></circle><circle cx=\"4\" cy=\"12\" r=\"1\" data-v-9ebdedce></circle><circle cx=\"4\" cy=\"19\" r=\"1\" data-v-9ebdedce></circle></svg></span><div data-v-9ebdedce><h3 data-v-9ebdedce>任务</h3><p data-v-9ebdedce>注册流水线与队列</p></div></div>", 1), d("button", {
 				type: "button",
 				class: "ov-link",
 				"data-overview-action": "jobs",
 				onClick: i[0] ||= (e) => a("tasks")
-			}, [...i[1] ||= [C("任务中心", -1), u("svg", {
+			}, [...i[1] ||= [w(" 任务中心", -1), d("svg", {
 				viewBox: "0 0 24 24",
 				"aria-hidden": "true"
-			}, [u("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
-			u("div", we, [
-				u("section", Te, [i[6] ||= u("h4", null, "当前队列", -1), u("div", Ee, [
-					u("div", null, [i[3] ||= u("span", null, "运行中", -1), u("strong", null, d(x(k)(e.jobCounts.running)), 1)]),
-					u("div", null, [i[4] ||= u("span", null, "待处理", -1), u("strong", null, d(x(k)(e.jobCounts.pending)), 1)]),
-					u("div", null, [i[5] ||= u("span", null, "停止中", -1), u("strong", null, d(x(k)(e.jobCounts.stopping)), 1)])
+			}, [d("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
+			d("div", Ne, [
+				d("section", Pe, [i[6] ||= d("h4", null, "当前队列", -1), d("div", Fe, [
+					d("div", null, [i[3] ||= d("span", null, "运行中", -1), d("strong", null, f(S(M)(e.jobCounts.running)), 1)]),
+					d("div", null, [i[4] ||= d("span", null, "待处理", -1), d("strong", null, f(S(M)(e.jobCounts.pending)), 1)]),
+					d("div", null, [i[5] ||= d("span", null, "停止中", -1), d("strong", null, f(S(M)(e.jobCounts.stopping)), 1)])
 				])]),
-				u("section", De, [u("h4", null, [i[7] ||= C("今日结果 ", -1), u("small", null, d(e.jobs.today), 1)]), u("div", Oe, [
-					u("div", null, [i[8] ||= u("span", null, "成功", -1), u("strong", ke, d(x(k)(e.todayCounts.success)), 1)]),
-					u("div", null, [i[9] ||= u("span", null, "部分成功", -1), u("strong", Ae, d(x(k)(e.todayCounts.partial_success)), 1)]),
-					u("div", null, [i[10] ||= u("span", null, "失败", -1), u("strong", je, d(x(k)(e.todayCounts.failed)), 1)])
+				d("section", Ie, [d("h4", null, [i[7] ||= w(" 今日结果 ", -1), d("small", null, f(e.jobs.today), 1)]), d("div", Le, [
+					d("div", null, [i[8] ||= d("span", null, "成功", -1), d("strong", Re, f(S(M)(e.todayCounts.success)), 1)]),
+					d("div", null, [i[9] ||= d("span", null, "部分成功", -1), d("strong", ze, f(S(M)(e.todayCounts.partial_success)), 1)]),
+					d("div", null, [i[10] ||= d("span", null, "失败", -1), d("strong", Be, f(S(M)(e.todayCounts.failed)), 1)])
 				])]),
-				u("section", Me, [
-					u("h4", null, [i[11] ||= C("累计结果 ", -1), u("small", null, d(x(k)(e.jobs.total)) + " 个任务", 1)]),
-					e.cumulative.length ? (t(), S("div", Ne, [(t(!0), S(c, null, n(e.cumulative, (n) => (t(), S("i", {
+				d("section", Ve, [
+					d("h4", null, [i[11] ||= w(" 累计结果 ", -1), d("small", null, f(S(M)(e.jobs.total)) + " 个任务", 1)]),
+					e.cumulative.length ? (t(), C("div", He, [(t(!0), C(c, null, n(e.cumulative, (n) => (t(), C("i", {
 						key: n.key,
-						style: h({
+						style: g({
 							width: n.value / Math.max(1, e.jobs.total) * 100 + "%",
 							background: n.color
 						})
-					}, null, 4))), 128))])) : (t(), S("div", Pe)),
-					u("div", Fe, [(t(!0), S(c, null, n(e.cumulative, (e) => (t(), S("span", { key: e.key }, [u("i", { style: h({ background: e.color }) }, null, 4), C(d(e.label) + " " + d(x(k)(e.value)), 1)]))), 128)), e.cumulative.length ? o("", !0) : (t(), S("span", Ie, "暂无累计结果"))])
+					}, null, 4))), 128))])) : (t(), C("div", Ue)),
+					d("div", We, [(t(!0), C(c, null, n(e.cumulative, (e) => (t(), C("span", { key: e.key }, [d("i", { style: g({ background: e.color }) }, null, 4), w(f(e.label) + " " + f(S(M)(e.value)), 1)]))), 128)), e.cumulative.length ? o("", !0) : (t(), C("span", Ge, "暂无累计结果"))])
 				])
 			]),
-			e.registrationDisabled ? (t(), S("p", Le, "注册功能未启用，历史任务仍可查看。")) : o("", !0)
+			e.registrationDisabled ? (t(), C("p", Ke, "注册功能未启用，历史任务仍可查看。")) : o("", !0)
 		]));
 	}
-}), [["__scopeId", "data-v-4dd3d9bd"]]), ze = {
-	class: "daily-stats",
-	"aria-labelledby": "daily-registration-title"
-}, Be = { class: "daily-stats-head" }, Ve = { class: "daily-stats-meta" }, He = { "data-daily-range": "" }, Ue = {
-	class: "daily-stats-controls",
-	role: "group",
-	"aria-label": "统计日期范围"
-}, We = [
-	"data-daily-range-3",
-	"data-daily-range-7",
-	"data-daily-range-30",
-	"aria-pressed",
-	"onClick"
-], Ge = ["aria-pressed"], Ke = {
-	key: 0,
-	class: "daily-stats-error",
-	"data-daily-error": "",
-	role: "alert"
-}, qe = ["disabled"], Je = {
-	key: 1,
-	class: "daily-stats-stale",
-	"data-daily-stale": "",
-	role: "status"
-}, Ye = {
-	key: 2,
-	class: "daily-stats-loading",
-	"aria-live": "polite"
-}, Xe = {
-	key: 0,
-	class: "daily-chart-card"
-}, Ze = { class: "daily-section-heading" }, Qe = { class: "daily-chart-note" }, $e = { key: 0 }, et = { key: 1 }, tt = { key: 2 }, nt = { key: 3 }, rt = { key: 4 }, it = {
+}), [["__scopeId", "data-v-9ebdedce"]]), q = [
+	{
+		key: "eligible",
+		label: "有优惠",
+		color: "#5b5ce2"
+	},
+	{
+		key: "none",
+		label: "无优惠",
+		color: "#8b95a7"
+	},
+	{
+		key: "unknown",
+		label: "待确认",
+		color: "#c9a45c"
+	}
+], Je = [
+	100,
+	75,
+	50,
+	25,
+	0
+];
+function J(e) {
+	if (e == null) return null;
+	let t = Number(e);
+	return Number.isFinite(t) ? t : null;
+}
+function Y(e) {
+	let t = J(e);
+	return t === null ? "—" : new Intl.NumberFormat("zh-CN").format(t);
+}
+function X(e) {
+	return e === null ? "—" : e > 0 && e < .01 ? "<0.01%" : `${new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(e)}%`;
+}
+function Z(e, t) {
+	if (!e || typeof e != "object" || t === null || t < 0) return null;
+	let n = e, r = q.map((e) => J(n[e.key]));
+	return r.some((e) => e === null || e < 0) || r.reduce((e, t) => e + (t ?? 0), 0) !== t ? null : q.map((e, t) => ({
+		...e,
+		count: r[t]
+	}));
+}
+function Ye(e) {
+	return e.filter((e) => {
+		let t = J(e.accounts_total);
+		return t !== null && t > 0;
+	}).map((e, t) => {
+		let n = J(e.accounts_total), r = Z(e.promotion_presence, n), i = r && n !== null && n > 0 ? r.map((e) => ({
+			...e,
+			percent: e.count / n * 100
+		})) : [], a = i.find((e) => e.key === "eligible")?.count ?? null;
+		return {
+			row: e,
+			index: t,
+			total: n,
+			segments: i,
+			share: a !== null && n ? a / n * 100 : null
+		};
+	});
+}
+function Xe(e) {
+	let t = Math.max(0, ...e.map((e) => e.total ?? 0)), n = Math.max(1, Math.ceil(t / 4));
+	return {
+		axisMax: n * 4,
+		axisTicks: [
+			4,
+			3,
+			2,
+			1,
+			0
+		].map((e) => e * n)
+	};
+}
+function Ze(e) {
+	return e.flatMap((t) => t.share === null || !e.length ? [] : [{
+		date: t.row.date,
+		share: t.share,
+		left: (t.index + .5) / e.length * 100,
+		top: 100 - t.share
+	}]);
+}
+function Qe(e) {
+	let t = [], n = [];
+	for (let r of e) r.share === null || !e.length ? (n.length && t.push(n), n = []) : n.push({
+		left: (r.index + .5) / e.length * 100,
+		top: 100 - r.share
+	});
+	return n.length && t.push(n), t.filter((e) => e.length > 1).map((e) => e.map((e) => `${e.left},${e.top}`).join(" "));
+}
+function $e(e) {
+	let t = /* @__PURE__ */ new Map();
+	for (let n of e) for (let e of n.segments) t.set(e.key, (t.get(e.key) || 0) + e.count);
+	return q.filter((e) => (t.get(e.key) || 0) > 0);
+}
+function Q(e) {
+	let t = [`${e.row.date}，账号总数 ${Y(e.total)}`];
+	return e.segments.length ? (t.push(...e.segments.map((e) => `${e.label} ${Y(e.count)} 个，占比 ${X(e.percent)}`)), t.push(`优惠占比 ${X(e.share)}`)) : t.push("优惠数据待查"), t.push("点击选择日期"), t.join("，");
+}
+function et(e) {
+	let t = e?.summary;
+	if (!t) return null;
+	let n = J(t.accounts_total), r = Z(t.promotion_presence, n), i = r?.find((e) => e.key === "eligible")?.count ?? null;
+	return {
+		total: n,
+		values: r,
+		share: i !== null && n ? i / n * 100 : null
+	};
+}
+// src/features/dashboard/DailyRegistrationChart.vue?vue&type=script&setup=true&lang.ts
+var tt = { class: "daily-chart-card" }, nt = { class: "daily-section-heading" }, rt = { class: "daily-chart-note" }, it = { key: 0 }, at = { key: 1 }, ot = { key: 2 }, st = { key: 3 }, ct = { key: 4 }, lt = {
 	key: 0,
 	class: "daily-legend",
 	"aria-label": "图例"
-}, at = { key: 0 }, ot = {
+}, ut = { key: 0 }, dt = {
 	class: "daily-chart-axis daily-chart-axis--left",
 	"data-daily-axis": ""
-}, st = { "aria-hidden": "true" }, ct = { class: "daily-chart-scroll" }, lt = {
+}, ft = { "aria-hidden": "true" }, pt = { class: "daily-chart-scroll" }, mt = {
 	class: "daily-chart-grid",
 	"aria-hidden": "true"
-}, ut = {
+}, ht = {
 	key: 0,
 	class: "daily-share-overlay",
 	"aria-hidden": "true"
-}, dt = {
+}, gt = {
 	viewBox: "0 0 100 100",
 	preserveAspectRatio: "none"
-}, ft = ["points"], pt = ["points"], mt = ["data-daily-share-point", "title"], ht = [
+}, _t = ["points"], vt = ["points"], yt = ["data-daily-share-point", "title"], bt = [
 	"data-daily-bar",
 	"aria-label",
 	"title",
@@ -590,195 +678,222 @@ var P = {
 	"onClick",
 	"onFocus",
 	"onKeydown"
-], gt = { class: "daily-bar-head" }, _t = { "data-daily-account-total": "" }, vt = {
+], xt = { class: "daily-bar-head" }, St = { "data-daily-account-total": "" }, Ct = {
 	key: 0,
 	class: "is-empty"
-}, yt = {
+}, wt = {
 	key: 1,
 	"data-daily-share-label": ""
-}, bt = {
+}, Tt = {
 	key: 2,
 	class: "is-pending"
-}, xt = {
+}, Et = {
 	class: "daily-quantity-track",
 	"aria-hidden": "true"
-}, St = ["data-daily-segment"], Ct = { class: "daily-date-label" }, wt = {
+}, Dt = ["data-daily-segment"], Ot = { class: "daily-date-label" }, kt = {
 	key: 0,
 	class: "daily-chart-axis daily-chart-axis--right",
 	"data-daily-share-axis": ""
-}, Tt = { "aria-hidden": "true" }, Et = {
+}, At = { "aria-hidden": "true" }, jt = {
 	key: 0,
 	class: "daily-scroll-hint"
-}, Dt = {
-	key: 1,
-	class: "daily-stats-empty"
-}, Ot = {
-	key: 2,
-	class: "daily-stats-summary",
-	"data-daily-summary": ""
-}, kt = { key: 0 }, At = { key: 1 }, jt = /*#__PURE__*/ b(/* @__PURE__ */ e({
-	__name: "DailyRegistrationStats",
-	props: { state: {} },
-	setup(e) {
-		let r = e, i = _(r.state.requestedRange ? r.state.requestedRange.recentDataDays === void 0 ? "custom" : String(r.state.requestedRange.recentDataDays) : r.state.data?.recent_data_days ? String(r.state.data.recent_data_days) : "3"), s = _(""), f = _(""), p = _(""), g = m(() => Array.isArray(r.state.data?.rows) ? r.state.data.rows : []), b = m(() => ({
-			from: r.state.data?.date_from || g.value[0]?.date || "",
-			to: r.state.data?.date_to || g.value[g.value.length - 1]?.date || ""
-		})), x = m(() => {
-			if (!b.value.from || !b.value.to) return r.state.data ? "暂无有账号数据的日期" : "日期范围待返回";
-			let e = `${b.value.from} 至 ${b.value.to}`;
-			return r.state.data?.recent_data_days ? `${e} · 实际 ${r.state.data.data_day_count ?? I.value.length} 个有数据日` : e;
-		}), w = m(() => r.state.data?.cohort_basis_label || "按账号首次入库日期统计"), T = m(() => r.state.updatedAt ? `更新于 ${new Date(r.state.updatedAt).toLocaleString("zh-CN", {
-			month: "2-digit",
-			day: "2-digit",
-			hour: "2-digit",
-			minute: "2-digit",
-			hour12: !1,
-			timeZone: "Asia/Shanghai"
-		})}` : r.state.loading ? "正在读取…" : "尚未读取"), E = m(() => r.state.error && r.state.data ? `${r.state.error}，当前仍显示上次成功的统计。` : r.state.error), D = [
-			{
-				key: "eligible",
-				label: "有优惠",
-				color: "#5b5ce2"
-			},
-			{
-				key: "none",
-				label: "无优惠",
-				color: "#8b95a7"
-			},
-			{
-				key: "unknown",
-				label: "待确认",
-				color: "#c9a45c"
-			}
-		];
-		function O(e) {
-			if (e == null) return null;
-			let t = Number(e);
-			return Number.isFinite(t) ? t : null;
+}, Mt = /*#__PURE__*/ x(/* @__PURE__ */ e({
+	__name: "DailyRegistrationChart",
+	props: {
+		chartRows: {},
+		hiddenDataDays: {},
+		selectedDate: {}
+	},
+	emits: ["select"],
+	setup(e, { emit: r }) {
+		let i = e, a = r, s = h(() => Xe(i.chartRows)), u = h(() => s.value.axisMax), p = h(() => s.value.axisTicks), m = h(() => Ze(i.chartRows)), _ = h(() => Qe(i.chartRows)), v = h(() => $e(i.chartRows)), y = h(() => m.value.length > 0);
+		function b(e) {
+			return Math.max(0, Math.min(100, (e ?? 0) / u.value * 100));
 		}
-		function k(e) {
-			let t = O(e);
-			return t === null ? "—" : new Intl.NumberFormat("zh-CN").format(t);
-		}
-		function A(e) {
-			return e === null ? "—" : e > 0 && e < .01 ? "<0.01%" : `${new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(e)}%`;
-		}
-		function j(e, t) {
-			if (!e || typeof e != "object" || t === null || t < 0) return null;
-			let n = e, r = D.map((e) => O(n[e.key]));
-			return r.some((e) => e === null || e < 0) || r.reduce((e, t) => e + (t ?? 0), 0) !== t ? null : D.map((e, t) => ({
-				...e,
-				count: r[t]
-			}));
-		}
-		function M(e) {
-			return j(e.promotion_presence, O(e.accounts_total));
-		}
-		function N(e) {
-			return Math.max(0, Math.min(100, (e ?? 0) / z.value * 100));
-		}
-		function P(e) {
-			let t = [`${e.row.date}，账号总数 ${k(e.total)}`];
-			return e.segments.length ? (t.push(...e.segments.map((e) => `${e.label} ${k(e.count)} 个，占比 ${A(e.percent)}`)), t.push(`优惠占比 ${A(e.share)}`)) : t.push("优惠数据待查"), t.push("点击选择日期"), t.join("，");
-		}
-		function F(e) {
-			let t = O(e.accounts_total);
-			return t !== null && t > 0;
-		}
-		let I = m(() => g.value.filter(F).map((e, t) => {
-			let n = O(e.accounts_total), r = M(e), i = r && n !== null && n > 0 ? r.map((e) => ({
-				...e,
-				percent: e.count / n * 100
-			})) : [], a = i.find((e) => e.key === "eligible")?.count ?? null;
-			return {
-				row: e,
-				index: t,
-				total: n,
-				segments: i,
-				share: a !== null && n ? a / n * 100 : null
-			};
-		})), L = m(() => Math.max(0, ...I.value.map((e) => e.total ?? 0))), R = m(() => Math.max(1, Math.ceil(L.value / 4))), z = m(() => R.value * 4), B = m(() => [
-			4,
-			3,
-			2,
-			1,
-			0
-		].map((e) => e * R.value)), V = [
-			100,
-			75,
-			50,
-			25,
-			0
-		], H = m(() => I.value.flatMap((e) => e.share === null || !I.value.length ? [] : [{
-			date: e.row.date,
-			share: e.share,
-			left: (e.index + .5) / I.value.length * 100,
-			top: 100 - e.share
-		}])), U = m(() => {
-			let e = [], t = [];
-			for (let n of I.value) n.share === null || !I.value.length ? (t.length && e.push(t), t = []) : t.push({
-				left: (n.index + .5) / I.value.length * 100,
-				top: 100 - n.share
-			});
-			return t.length && e.push(t), e.filter((e) => e.length > 1).map((e) => e.map((e) => `${e.left},${e.top}`).join(" "));
-		}), W = m(() => {
-			let e = /* @__PURE__ */ new Map();
-			for (let t of I.value) for (let n of t.segments) e.set(n.key, (e.get(n.key) || 0) + n.count);
-			return D.filter((t) => (e.get(t.key) || 0) > 0);
-		}), G = m(() => H.value.length > 0), K = m(() => g.value.length - I.value.length), q = m(() => {
-			let e = r.state.data?.summary;
-			if (!e) return null;
-			let t = O(e.accounts_total), n = j(e.promotion_presence, t), i = n?.find((e) => e.key === "eligible")?.count ?? null;
-			return {
-				total: t,
-				values: n,
-				share: i !== null && t ? i / t * 100 : null
-			};
-		});
-		function J(e) {
-			p.value = e;
-		}
-		function Y(e, t) {
-			let n = I.value, r = t;
+		function x(e, t) {
+			let n = i.chartRows, r;
 			if (e.key === "ArrowRight") r = Math.min(n.length - 1, t + 1);
 			else if (e.key === "ArrowLeft") r = Math.max(0, t - 1);
 			else if (e.key === "Home") r = 0;
 			else if (e.key === "End") r = n.length - 1;
 			else return;
 			e.preventDefault();
-			let i = n[r]?.row;
-			if (!i) return;
-			J(i.date);
-			let a = e.currentTarget.parentElement?.querySelectorAll("[data-daily-bar]");
-			a?.[r]?.focus({ preventScroll: !0 }), a?.[r]?.scrollIntoView?.({
+			let o = n[r]?.row;
+			if (!o) return;
+			a("select", o.date);
+			let s = e.currentTarget.parentElement?.querySelectorAll("[data-daily-bar]");
+			s?.[r]?.focus({ preventScroll: !0 }), s?.[r]?.scrollIntoView?.({
 				block: "nearest",
 				inline: "nearest"
 			});
 		}
-		function X(e) {
+		return (r, i) => (t(), C("div", tt, [
+			d("div", nt, [d("div", null, [i[1] ||= d("h3", { id: "daily-combined-title" }, "每日账号数与优惠占比", -1), d("p", rt, [
+				d("span", null, [i[0] ||= w("柱形：账号数", -1), v.value.length ? (t(), C(c, { key: 0 }, [w("（按优惠拆分）")], 64)) : o("", !0)]),
+				y.value ? (t(), C("span", it, "柱顶：账号数 / 优惠占比")) : (t(), C("span", at, "柱顶：账号数")),
+				y.value ? (t(), C("span", ot, "折线：优惠占比")) : o("", !0),
+				y.value ? (t(), C("span", st, "占比 = 有优惠 ÷ 总账号")) : o("", !0),
+				e.hiddenDataDays > 0 ? (t(), C("span", ct, "仅显示有账号的日期")) : o("", !0)
+			])]), v.value.length || y.value ? (t(), C("div", lt, [(t(!0), C(c, null, n(v.value, (e) => (t(), C("span", { key: e.key }, [d("i", { style: g({ background: e.color }) }, null, 4), w(f(e.label), 1)]))), 128)), y.value ? (t(), C("span", ut, [...i[2] ||= [d("i", { class: "is-line" }, null, -1), w("优惠占比", -1)]])) : o("", !0)])) : o("", !0)]),
+			d("div", {
+				class: l(["daily-combo-chart", { "has-share": y.value }]),
+				role: "group",
+				"aria-label": "每日账号数与优惠占比组合图"
+			}, [
+				d("div", dt, [i[3] ||= d("span", null, "账号数", -1), d("div", ft, [(t(!0), C(c, null, n(p.value, (e) => (t(), C("span", {
+					key: e,
+					"data-daily-axis-tick": ""
+				}, f(S(Y)(e)), 1))), 128))])]),
+				d("div", pt, [d("div", {
+					class: "daily-quantity-plot",
+					style: g({
+						gridTemplateColumns: `repeat(${e.chartRows.length},minmax(80px,1fr))`,
+						minWidth: `${e.chartRows.length * 80}px`
+					})
+				}, [
+					d("div", mt, [(t(!0), C(c, null, n(p.value, (e) => (t(), C("i", { key: e }))), 128))]),
+					y.value ? (t(), C("div", ht, [(t(), C("svg", gt, [(t(!0), C(c, null, n(_.value, (e, n) => (t(), C(c, { key: n }, [d("polyline", {
+						class: "daily-share-line-halo",
+						points: e,
+						"vector-effect": "non-scaling-stroke"
+					}, null, 8, _t), d("polyline", {
+						class: "daily-share-line",
+						points: e,
+						"vector-effect": "non-scaling-stroke"
+					}, null, 8, vt)], 64))), 128))])), (t(!0), C(c, null, n(m.value, (e) => (t(), C("i", {
+						key: e.date,
+						"data-daily-share-point": e.date,
+						class: "daily-share-dot",
+						style: g({
+							left: `${e.left}%`,
+							top: `${e.top}%`
+						}),
+						title: `${e.date} 有优惠 ${S(X)(e.share)}`
+					}, null, 12, yt))), 128))])) : o("", !0),
+					(t(!0), C(c, null, n(e.chartRows, (r, i) => (t(), C("button", {
+						key: r.row.date,
+						type: "button",
+						class: l(["daily-bar-column", {
+							selected: r.row.date === e.selectedDate,
+							"is-empty": r.total === 0
+						}]),
+						"data-daily-bar": r.row.date,
+						"aria-label": S(Q)(r),
+						title: S(Q)(r),
+						"aria-pressed": r.row.date === e.selectedDate,
+						tabindex: r.row.date === e.selectedDate ? 0 : -1,
+						onClick: (e) => a("select", r.row.date),
+						onFocus: (e) => a("select", r.row.date),
+						onKeydown: (e) => x(e, i)
+					}, [
+						d("span", xt, [d("strong", St, f(S(Y)(r.total)), 1), r.total === 0 ? (t(), C("em", Ct, "无账号")) : r.share === null ? (t(), C("em", Tt, "待确认")) : (t(), C("em", wt, f(S(X)(r.share)), 1))]),
+						d("span", Et, [r.segments.length ? (t(), C("span", {
+							key: 0,
+							class: "daily-stack",
+							"data-daily-quantity": "",
+							style: g({ height: `${b(r.total)}%` })
+						}, [(t(!0), C(c, null, n(r.segments.filter((e) => e.count > 0), (e) => (t(), C("i", {
+							key: e.key,
+							"data-daily-segment": e.key,
+							style: g({
+								height: `${e.percent}%`,
+								backgroundColor: e.color
+							})
+						}, null, 12, Dt))), 128))], 4)) : (t(), C("span", {
+							key: 1,
+							class: "daily-stack daily-stack--neutral",
+							"data-daily-quantity": "",
+							"data-daily-neutral": "",
+							style: g({ height: `${b(r.total)}%` })
+						}, null, 4))]),
+						d("span", Ot, f(r.row.date.slice(5)), 1)
+					], 42, bt))), 128))
+				], 4)]),
+				y.value ? (t(), C("div", kt, [i[4] ||= d("span", null, "优惠占比", -1), d("div", At, [(t(!0), C(c, null, n(S(Je), (e) => (t(), C("span", { key: e }, f(e) + "%", 1))), 128))])])) : o("", !0)
+			], 2),
+			e.chartRows.length > 3 ? (t(), C("p", jt, "左右滑动查看全部日期")) : o("", !0)
+		]));
+	}
+}), [["__scopeId", "data-v-42c109d7"]]), Nt = {
+	class: "daily-stats",
+	"aria-labelledby": "daily-registration-title"
+}, Pt = { class: "daily-stats-head" }, Ft = { class: "daily-stats-meta" }, It = { "data-daily-range": "" }, Lt = {
+	class: "daily-stats-controls",
+	role: "group",
+	"aria-label": "统计日期范围"
+}, Rt = [
+	"data-daily-range-3",
+	"data-daily-range-7",
+	"data-daily-range-30",
+	"aria-pressed",
+	"onClick"
+], zt = ["aria-pressed"], Bt = {
+	key: 0,
+	class: "daily-stats-error",
+	"data-daily-error": "",
+	role: "alert"
+}, Vt = ["disabled"], Ht = {
+	key: 1,
+	class: "daily-stats-stale",
+	"data-daily-stale": "",
+	role: "status"
+}, Ut = {
+	key: 2,
+	class: "daily-stats-loading",
+	"aria-live": "polite"
+}, Wt = {
+	key: 1,
+	class: "daily-stats-empty"
+}, Gt = {
+	key: 2,
+	class: "daily-stats-summary",
+	"data-daily-summary": ""
+}, Kt = { key: 0 }, qt = { key: 1 }, $ = /*#__PURE__*/ x(/* @__PURE__ */ e({
+	__name: "DailyRegistrationStats",
+	props: { state: {} },
+	setup(e) {
+		let r = e, i = v(r.state.requestedRange ? r.state.requestedRange.recentDataDays === void 0 ? "custom" : String(r.state.requestedRange.recentDataDays) : r.state.data?.recent_data_days ? String(r.state.data.recent_data_days) : "3"), s = v(""), p = v(""), m = v(""), g = h(() => Array.isArray(r.state.data?.rows) ? r.state.data.rows : []), _ = h(() => Ye(g.value)), x = h(() => g.value.length - _.value.length), T = h(() => ({
+			from: r.state.data?.date_from || g.value[0]?.date || "",
+			to: r.state.data?.date_to || g.value[g.value.length - 1]?.date || ""
+		})), E = h(() => {
+			if (!T.value.from || !T.value.to) return r.state.data ? "暂无有账号数据的日期" : "日期范围待返回";
+			let e = `${T.value.from} 至 ${T.value.to}`;
+			return r.state.data?.recent_data_days ? `${e} · 实际 ${r.state.data.data_day_count ?? _.value.length} 个有数据日` : e;
+		}), D = h(() => r.state.data?.cohort_basis_label || "按账号首次入库日期统计"), O = h(() => r.state.updatedAt ? `更新于 ${new Date(r.state.updatedAt).toLocaleString("zh-CN", {
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			hour12: !1,
+			timeZone: "Asia/Shanghai"
+		})}` : r.state.loading ? "正在读取…" : "尚未读取"), k = h(() => r.state.error && r.state.data ? `${r.state.error}，当前仍显示上次成功的统计。` : r.state.error), A = h(() => et(r.state.data));
+		function j(e) {
+			m.value = e;
+		}
+		function M(e) {
 			i.value = e, r.state.load({ recentDataDays: Number(e) });
 		}
-		function Z() {
-			i.value = "custom", s.value = r.state.displayedRange?.from || b.value.from, f.value = r.state.displayedRange?.to || b.value.to;
+		function N() {
+			i.value = "custom", s.value = r.state.displayedRange?.from || T.value.from, p.value = r.state.displayedRange?.to || T.value.to;
 		}
-		function Q() {
-			i.value === "custom" && s.value && f.value && s.value <= f.value && r.state.load({
+		function P() {
+			i.value === "custom" && s.value && p.value && s.value <= p.value && r.state.load({
 				from: s.value,
-				to: f.value
+				to: p.value
 			});
 		}
 		return a(() => r.state.requestedRange, (e) => {
 			e && (i.value = e.recentDataDays === void 0 ? "custom" : String(e.recentDataDays));
-		}), a(I, (e) => {
-			e.some((e) => e.row.date === p.value) || (p.value = e[0]?.row.date || "");
-		}, { immediate: !0 }), (r, a) => (t(), S("section", ze, [
-			u("header", Be, [u("div", null, [a[3] ||= u("h2", { id: "daily-registration-title" }, "每日账号注册与优惠", -1), u("p", null, "北京时间 · " + d(w.value) + " · 包含归档账号", 1)]), u("div", Ve, [u("span", He, d(x.value), 1), u("span", null, d(T.value), 1)])]),
-			u("div", Ue, [
-				(t(), S(c, null, n([
+		}), a(_, (e) => {
+			e.some((e) => e.row.date === m.value) || (m.value = e[0]?.row.date || "");
+		}, { immediate: !0 }), (r, a) => (t(), C("section", Nt, [
+			d("header", Pt, [d("div", null, [a[3] ||= d("h2", { id: "daily-registration-title" }, "每日账号注册与优惠", -1), d("p", null, "北京时间 · " + f(D.value) + " · 包含归档账号", 1)]), d("div", Ft, [d("span", It, f(E.value), 1), d("span", null, f(O.value), 1)])]),
+			d("div", Lt, [
+				(t(), C(c, null, n([
 					"3",
 					"7",
 					"30"
-				], (e) => u("button", {
+				], (e) => d("button", {
 					key: e,
 					type: "button",
 					"data-daily-range-3": e === "3" ? "" : void 0,
@@ -786,224 +901,149 @@ var P = {
 					"data-daily-range-30": e === "30" ? "" : void 0,
 					class: l({ active: i.value === e }),
 					"aria-pressed": i.value === e,
-					onClick: (t) => X(e)
-				}, "最近 " + d(e) + " 个有数据日", 11, We)), 64)),
-				u("button", {
+					onClick: (t) => M(e)
+				}, " 最近 " + f(e) + " 个有数据日 ", 11, Rt)), 64)),
+				d("button", {
 					type: "button",
 					"data-daily-range-custom": "",
 					class: l({ active: i.value === "custom" }),
 					"aria-pressed": i.value === "custom",
-					onClick: Z
-				}, "自定义", 10, Ge),
-				i.value === "custom" ? (t(), S(c, { key: 0 }, [u("label", null, [a[4] ||= C("开始日期", -1), y(u("input", {
+					onClick: N
+				}, " 自定义 ", 10, zt),
+				i.value === "custom" ? (t(), C(c, { key: 0 }, [d("label", null, [a[4] ||= w("开始日期", -1), b(d("input", {
 					"onUpdate:modelValue": a[0] ||= (e) => s.value = e,
 					"aria-label": "开始日期",
 					type: "date",
-					onChange: Q
-				}, null, 544), [[v, s.value]])]), u("label", null, [a[5] ||= C("结束日期", -1), y(u("input", {
-					"onUpdate:modelValue": a[1] ||= (e) => f.value = e,
+					onChange: P
+				}, null, 544), [[y, s.value]])]), d("label", null, [a[5] ||= w("结束日期", -1), b(d("input", {
+					"onUpdate:modelValue": a[1] ||= (e) => p.value = e,
 					"aria-label": "结束日期",
 					type: "date",
-					onChange: Q
-				}, null, 544), [[v, f.value]])])], 64)) : o("", !0)
+					onChange: P
+				}, null, 544), [[y, p.value]])])], 64)) : o("", !0)
 			]),
-			e.state.error ? (t(), S("div", Ke, [u("span", null, d(E.value), 1), u("button", {
+			e.state.error ? (t(), C("div", Bt, [d("span", null, f(k.value), 1), d("button", {
 				type: "button",
 				"data-daily-retry": "",
 				disabled: e.state.loading,
 				onClick: a[2] ||= (t) => e.state.load()
-			}, "重试", 8, qe)])) : o("", !0),
-			e.state.data && !e.state.scopeCurrent ? (t(), S("div", Je, d(e.state.loading ? "正在读取新日期范围，当前仍显示上一成功范围。" : "新日期范围读取失败，当前仍显示上一成功范围，请重试。"), 1)) : o("", !0),
-			e.state.loading && !e.state.data ? (t(), S("div", Ye, "正在读取每日账号与优惠统计…")) : e.state.data ? (t(), S(c, { key: 3 }, [I.value.length ? (t(), S("div", Xe, [
-				u("div", Ze, [u("div", null, [a[7] ||= u("h3", { id: "daily-combined-title" }, "每日账号数与优惠占比", -1), u("p", Qe, [
-					u("span", null, [a[6] ||= C("柱形：账号数", -1), W.value.length ? (t(), S(c, { key: 0 }, [C("（按优惠拆分）")], 64)) : o("", !0)]),
-					G.value ? (t(), S("span", $e, "柱顶：账号数 / 优惠占比")) : (t(), S("span", et, "柱顶：账号数")),
-					G.value ? (t(), S("span", tt, "折线：优惠占比")) : o("", !0),
-					G.value ? (t(), S("span", nt, "占比 = 有优惠 ÷ 总账号")) : o("", !0),
-					K.value > 0 ? (t(), S("span", rt, "仅显示有账号的日期")) : o("", !0)
-				])]), W.value.length || G.value ? (t(), S("div", it, [(t(!0), S(c, null, n(W.value, (e) => (t(), S("span", { key: e.key }, [u("i", { style: h({ background: e.color }) }, null, 4), C(d(e.label), 1)]))), 128)), G.value ? (t(), S("span", at, [...a[8] ||= [u("i", { class: "is-line" }, null, -1), C("优惠占比", -1)]])) : o("", !0)])) : o("", !0)]),
-				u("div", {
-					class: l(["daily-combo-chart", { "has-share": G.value }]),
-					role: "group",
-					"aria-label": "每日账号数与优惠占比组合图"
-				}, [
-					u("div", ot, [a[9] ||= u("span", null, "账号数", -1), u("div", st, [(t(!0), S(c, null, n(B.value, (e) => (t(), S("span", {
-						key: e,
-						"data-daily-axis-tick": ""
-					}, d(k(e)), 1))), 128))])]),
-					u("div", ct, [u("div", {
-						class: "daily-quantity-plot",
-						style: h({
-							gridTemplateColumns: `repeat(${I.value.length},minmax(80px,1fr))`,
-							minWidth: `${I.value.length * 80}px`
-						})
-					}, [
-						u("div", lt, [(t(!0), S(c, null, n(B.value, (e) => (t(), S("i", { key: e }))), 128))]),
-						G.value ? (t(), S("div", ut, [(t(), S("svg", dt, [(t(!0), S(c, null, n(U.value, (e, n) => (t(), S(c, { key: n }, [u("polyline", {
-							class: "daily-share-line-halo",
-							points: e,
-							"vector-effect": "non-scaling-stroke"
-						}, null, 8, ft), u("polyline", {
-							class: "daily-share-line",
-							points: e,
-							"vector-effect": "non-scaling-stroke"
-						}, null, 8, pt)], 64))), 128))])), (t(!0), S(c, null, n(H.value, (e) => (t(), S("i", {
-							key: e.date,
-							"data-daily-share-point": e.date,
-							class: "daily-share-dot",
-							style: h({
-								left: `${e.left}%`,
-								top: `${e.top}%`
-							}),
-							title: `${e.date} 有优惠 ${A(e.share)}`
-						}, null, 12, mt))), 128))])) : o("", !0),
-						(t(!0), S(c, null, n(I.value, (e, r) => (t(), S("button", {
-							key: e.row.date,
-							type: "button",
-							class: l(["daily-bar-column", {
-								selected: e.row.date === p.value,
-								"is-empty": e.total === 0
-							}]),
-							"data-daily-bar": e.row.date,
-							"aria-label": P(e),
-							title: P(e),
-							"aria-pressed": e.row.date === p.value,
-							tabindex: e.row.date === p.value ? 0 : -1,
-							onClick: (t) => J(e.row.date),
-							onFocus: (t) => J(e.row.date),
-							onKeydown: (e) => Y(e, r)
-						}, [
-							u("span", gt, [u("strong", _t, d(k(e.total)), 1), e.total === 0 ? (t(), S("em", vt, "无账号")) : e.share === null ? (t(), S("em", bt, "待确认")) : (t(), S("em", yt, d(A(e.share)), 1))]),
-							u("span", xt, [e.segments.length ? (t(), S("span", {
-								key: 0,
-								class: "daily-stack",
-								"data-daily-quantity": "",
-								style: h({ height: `${N(e.total)}%` })
-							}, [(t(!0), S(c, null, n(e.segments.filter((e) => e.count > 0), (e) => (t(), S("i", {
-								key: e.key,
-								"data-daily-segment": e.key,
-								style: h({
-									height: `${e.percent}%`,
-									backgroundColor: e.color
-								})
-							}, null, 12, St))), 128))], 4)) : (t(), S("span", {
-								key: 1,
-								class: "daily-stack daily-stack--neutral",
-								"data-daily-quantity": "",
-								"data-daily-neutral": "",
-								style: h({ height: `${N(e.total)}%` })
-							}, null, 4))]),
-							u("span", Ct, d(e.row.date.slice(5)), 1)
-						], 42, ht))), 128))
-					], 4)]),
-					G.value ? (t(), S("div", wt, [a[10] ||= u("span", null, "优惠占比", -1), u("div", Tt, [(t(), S(c, null, n(V, (e) => u("span", { key: e }, d(e) + "%", 1)), 64))])])) : o("", !0)
-				], 2),
-				I.value.length > 3 ? (t(), S("p", Et, "左右滑动查看全部日期")) : o("", !0)
-			])) : (t(), S("p", Dt, "所选日期暂无账号统计。")), q.value ? (t(), S("div", Ot, [a[11] ||= u("strong", null, "区间汇总", -1), q.value.values ? (t(), S("span", kt, "账号 " + d(k(q.value.total)) + " · 有优惠 " + d(k(q.value.values[0]?.count)) + "（" + d(A(q.value.share)) + "） · 无优惠 " + d(k(q.value.values[1]?.count)) + " · 待确认 " + d(k(q.value.values[2]?.count)), 1)) : (t(), S("span", At, "账号 " + d(k(q.value.total)) + " · 优惠数据待查", 1))])) : o("", !0)], 64)) : o("", !0)
+			}, " 重试 ", 8, Vt)])) : o("", !0),
+			e.state.data && !e.state.scopeCurrent ? (t(), C("div", Ht, f(e.state.loading ? "正在读取新日期范围，当前仍显示上一成功范围。" : "新日期范围读取失败，当前仍显示上一成功范围，请重试。"), 1)) : o("", !0),
+			e.state.loading && !e.state.data ? (t(), C("div", Ut, " 正在读取每日账号与优惠统计… ")) : e.state.data ? (t(), C(c, { key: 3 }, [_.value.length ? (t(), u(Mt, {
+				key: 0,
+				"chart-rows": _.value,
+				"hidden-data-days": x.value,
+				"selected-date": m.value,
+				onSelect: j
+			}, null, 8, [
+				"chart-rows",
+				"hidden-data-days",
+				"selected-date"
+			])) : (t(), C("p", Wt, "所选日期暂无账号统计。")), A.value ? (t(), C("div", Gt, [a[6] ||= d("strong", null, "区间汇总", -1), A.value.values ? (t(), C("span", Kt, "账号 " + f(S(Y)(A.value.total)) + " · 有优惠 " + f(S(Y)(A.value.values[0]?.count)) + "（" + f(S(X)(A.value.share)) + "） · 无优惠 " + f(S(Y)(A.value.values[1]?.count)) + " · 待确认 " + f(S(Y)(A.value.values[2]?.count)), 1)) : (t(), C("span", qt, "账号 " + f(S(Y)(A.value.total)) + " · 优惠数据待查", 1))])) : o("", !0)], 64)) : o("", !0)
 		]));
 	}
-}), [["__scopeId", "data-v-c4267c2d"]]), Mt = { class: "ov-section-head" }, Nt = { class: "ov-section-actions" }, $ = { class: "ov-updated" }, Pt = ["disabled"], Ft = {
+}), [["__scopeId", "data-v-2188b78c"]]), Jt = { class: "ov-section-head" }, Yt = { class: "ov-section-actions" }, Xt = { class: "ov-updated" }, Zt = ["disabled"], Qt = {
 	key: 0,
 	class: "ov-error",
 	role: "alert"
-}, It = {
+}, $t = {
 	key: 1,
 	class: "ov-alerts",
 	"aria-label": "需要关注"
-}, Lt = ["onClick"], Rt = {
+}, en = ["onClick"], tn = {
 	key: 2,
 	class: "ov-skeleton",
 	"aria-label": "正在读取总览"
-}, zt = {
+}, nn = {
 	key: 3,
 	class: "ov-pulse",
 	"aria-label": "服务脉搏"
-}, Bt = ["title", "onClick"], Vt = { class: "ov-pulse-top" }, Ht = { class: "ov-pulse-badge" }, Ut = {
+}, rn = ["title", "onClick"], an = { class: "ov-pulse-top" }, on = { class: "ov-pulse-badge" }, sn = {
 	key: 4,
 	class: "ov-grid"
-}, Wt = /*#__PURE__*/ b(/* @__PURE__ */ e({
+}, cn = /*#__PURE__*/ x(/* @__PURE__ */ e({
 	__name: "DashboardPage",
 	props: {
 		api: {},
 		deps: {}
 	},
 	setup(e, { expose: a }) {
-		let s = e, f = O(s.api, s.deps), { data: h, caps: g, daily: v, dailyLoading: y, dailyError: b, dailyUpdatedAt: w, dailyRequestedRange: T, dailyDisplayedRange: E, dailyScopeCurrent: D, loading: k, error: A, updatedAt: j } = f, M = _(!1);
+		let s = e, u = j(s.api, s.deps), { data: p, caps: g, daily: _, dailyLoading: y, dailyError: b, dailyUpdatedAt: x, dailyRequestedRange: T, dailyDisplayedRange: E, dailyScopeCurrent: D, loading: O, error: k, updatedAt: A } = u, M = v(!1);
 		r(() => {
 			M.value = !0;
 		});
-		let P = m(() => N(h.value, g.value)), F = m(() => j.value ? `数据更新 ${new Date(j.value).toLocaleTimeString("zh-CN", { hour12: !1 })}` : k.value ? "正在读取…" : "尚未读取"), I = (e) => s.deps.onNavigate?.(e), L = m(() => ({
-			data: v.value,
+		let N = h(() => I(p.value, g.value)), P = h(() => A.value ? `数据更新 ${new Date(A.value).toLocaleTimeString("zh-CN", { hour12: !1 })}` : O.value ? "正在读取…" : "尚未读取"), F = (e) => s.deps.onNavigate?.(e), L = h(() => ({
+			data: _.value,
 			loading: y.value,
 			error: b.value,
-			updatedAt: w.value,
+			updatedAt: x.value,
 			requestedRange: T.value,
 			displayedRange: E.value,
 			scopeCurrent: D.value,
-			load: f.loadDaily
+			load: u.loadDaily
 		}));
 		return a({
-			load: f.load,
-			setVisible: f.setVisible,
+			load: u.load,
+			setVisible: u.setVisible,
 			openCustomizer: () => {},
 			closeCustomizer: () => {},
 			resetLayout: () => {}
-		}), (e, r) => (t(), S("div", { class: l(["ov-page", { "is-mounted": M.value }]) }, [
-			u("div", Mt, [u("div", Nt, [u("span", $, [r[2] ||= u("i", { "aria-hidden": "true" }, null, -1), C(d(F.value), 1)]), u("button", {
+		}), (e, r) => (t(), C("div", { class: l(["ov-page", { "is-mounted": M.value }]) }, [
+			d("div", Jt, [d("div", Yt, [d("span", Xt, [r[2] ||= d("i", { "aria-hidden": "true" }, null, -1), w(f(P.value), 1)]), d("button", {
 				type: "button",
 				class: "ov-refresh ui-refresh-button",
-				disabled: x(k),
-				onClick: r[0] ||= (e) => x(f).load()
-			}, [r[3] ||= u("svg", {
+				disabled: S(O),
+				onClick: r[0] ||= (e) => S(u).load()
+			}, [r[3] ||= d("svg", {
 				viewBox: "0 0 24 24",
 				"aria-hidden": "true"
-			}, [u("path", { d: "M20 11a8 8 0 1 0-2.3 6.7" }), u("path", { d: "M20 4v7h-7" })], -1), C(" " + d(x(k) ? "刷新中" : "刷新"), 1)], 8, Pt)])]),
-			x(A) ? (t(), S("div", Ft, [u("div", null, [r[4] ||= u("strong", null, "总览加载失败", -1), u("span", null, d(x(A)), 1)]), u("button", {
+			}, [d("path", { d: "M20 11a8 8 0 1 0-2.3 6.7" }), d("path", { d: "M20 4v7h-7" })], -1), w(" " + f(S(O) ? "刷新中" : "刷新"), 1)], 8, Zt)])]),
+			S(k) ? (t(), C("div", Qt, [d("div", null, [r[4] ||= d("strong", null, "总览加载失败", -1), d("span", null, f(S(k)), 1)]), d("button", {
 				type: "button",
-				onClick: r[1] ||= (e) => x(f).load()
+				onClick: r[1] ||= (e) => S(u).load()
 			}, "重试")])) : o("", !0),
-			P.value.alerts.length ? (t(), S("section", It, [(t(!0), S(c, null, n(P.value.alerts, (e) => (t(), S("article", {
+			N.value.alerts.length ? (t(), C("section", $t, [(t(!0), C(c, null, n(N.value.alerts, (e) => (t(), C("article", {
 				key: e.text,
 				class: l(["ov-alert", `is-${e.tone}`])
 			}, [
-				r[5] ||= u("svg", {
+				r[5] ||= d("svg", {
 					viewBox: "0 0 24 24",
 					"aria-hidden": "true"
 				}, [
-					u("path", { d: "M12 9v4" }),
-					u("path", { d: "M12 17h.01" }),
-					u("path", { d: "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" })
+					d("path", { d: "M12 9v4" }),
+					d("path", { d: "M12 17h.01" }),
+					d("path", { d: "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" })
 				], -1),
-				u("p", null, d(e.text), 1),
-				u("button", {
+				d("p", null, f(e.text), 1),
+				d("button", {
 					type: "button",
-					onClick: (t) => I(e.tab)
-				}, d(e.label), 9, Lt)
+					onClick: (t) => F(e.tab)
+				}, f(e.label), 9, en)
 			], 2))), 128))])) : o("", !0),
-			!x(h) && x(k) ? (t(), S("section", Rt, [...r[6] ||= [u("div", { class: "ov-skeleton-pulse" }, null, -1), u("div", { class: "ov-skeleton-grid" }, [
-				u("i"),
-				u("i"),
-				u("i"),
-				u("i")
+			!S(p) && S(O) ? (t(), C("section", tn, [...r[6] ||= [d("div", { class: "ov-skeleton-pulse" }, null, -1), d("div", { class: "ov-skeleton-grid" }, [
+				d("i"),
+				d("i"),
+				d("i"),
+				d("i")
 			], -1)]])) : o("", !0),
-			x(h) ? (t(), S("nav", zt, [(t(!0), S(c, null, n(P.value.pulse, (e) => (t(), S("button", {
+			S(p) ? (t(), C("nav", nn, [(t(!0), C(c, null, n(N.value.pulse, (e) => (t(), C("button", {
 				key: e.id,
 				type: "button",
 				class: l(["ov-pulse-item", [`is-${e.tone}`, { "is-zero": e.value === "0" }]]),
 				title: `${e.label} · ${e.hint}`,
-				onClick: (t) => I(e.tab)
-			}, [u("span", Vt, [r[7] ||= u("i", { "aria-hidden": "true" }, null, -1), C(d(e.label), 1)]), u("span", Ht, [u("strong", null, d(e.badge), 1)])], 10, Bt))), 128))])) : o("", !0),
-			i(jt, { state: L.value }, null, 8, ["state"]),
-			x(h) ? (t(), S("div", Ut, [
-				i(U, p(P.value.emailCard, { onNavigate: I }), null, 16),
-				i(xe, p(P.value.inventoryCards, { onNavigate: I }), null, 16),
-				i(Re, p(P.value.jobsCard, { onNavigate: I }), null, 16)
+				onClick: (t) => F(e.tab)
+			}, [d("span", an, [r[7] ||= d("i", { "aria-hidden": "true" }, null, -1), w(f(e.label), 1)]), d("span", on, [d("strong", null, f(e.badge), 1)])], 10, rn))), 128))])) : o("", !0),
+			i($, { state: L.value }, null, 8, ["state"]),
+			S(p) ? (t(), C("div", sn, [
+				i(ne, m(N.value.emailCard, { onNavigate: F }), null, 16),
+				i(Ae, m(N.value.inventoryCards, { onNavigate: F }), null, 16),
+				i(qe, m(N.value.jobsCard, { onNavigate: F }), null, 16)
 			])) : o("", !0)
 		], 2));
 	}
-}), [["__scopeId", "data-v-bfe70266"]]);
+}), [["__scopeId", "data-v-82cc9749"]]);
 // src/api/dashboard.ts
-async function Gt(e, t) {
+async function ln(e, t) {
 	if (!t) return e;
 	t.throwIfAborted();
 	let n, r = new Promise((e, r) => {
@@ -1015,7 +1055,7 @@ async function Gt(e, t) {
 		t.removeEventListener("abort", n);
 	}
 }
-function Kt(e = (e, t) => w(e, t), t) {
+function un(e = (e, t) => D(e, t), t) {
 	let n = (t, n) => e(t, n ? { signal: n } : void 0);
 	return {
 		dashboard: (e) => n("/api/dashboard", e),
@@ -1028,16 +1068,16 @@ function Kt(e = (e, t) => w(e, t), t) {
 		async capabilities(e) {
 			let r = t?.();
 			if (!r) return n("/api/capabilities", e);
-			let i = await Gt(r, e);
-			if (typeof i != "object" || !i || !("ok" in i) || i.ok !== !0) throw new T("能力检查返回无效数据", 200);
+			let i = await ln(r, e);
+			if (typeof i != "object" || !i || !("ok" in i) || i.ok !== !0) throw new O("能力检查返回无效数据", 200);
 			return i;
 		}
 	};
 }
 // src/dashboard.ts
-function qt(e, t = {}) {
-	let n = g(Wt, {
-		api: t.api || Kt(void 0, t.pendingCapabilities),
+function dn(e, t = {}) {
+	let n = _(cn, {
+		api: t.api || un(void 0, t.pendingCapabilities),
 		deps: t
 	}), r = n.mount(e);
 	return {
@@ -1049,4 +1089,4 @@ function qt(e, t = {}) {
 		destroy: () => n.unmount()
 	};
 }
-export { qt as mountDashboard };
+export { dn as mountDashboard };

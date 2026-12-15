@@ -1,25 +1,25 @@
 <script setup lang="ts">
-import {computed, ref} from 'vue';
-import type {ConfigActions} from './configActions';
+import { computed, ref } from 'vue';
+import type { ConfigActions } from './configActions';
 
-const props = defineProps<{id: string; label: string; value: string; actions: ConfigActions}>();
-const emit = defineEmits<{change: [value: string]}>();
+const props = defineProps<{ id: string; label: string; value: string; actions: ConfigActions }>();
+const emit = defineEmits<{ change: [value: string] }>();
 const filterQuery = ref('');
 const selected = computed(() => [...new Set(props.value.split(/[,，\s]+/).filter(Boolean))]);
 const state = computed(() => props.actions.states.sub2apiGroups);
 const options = computed(() => [
   ...props.actions.sub2apiGroups.value,
   ...selected.value
-    .filter(value => !props.actions.sub2apiGroups.value.some(item => item.value === value))
-    .map(value => ({value, label: `已配置分组（ID ${value}）`})),
+    .filter((value) => !props.actions.sub2apiGroups.value.some((item) => item.value === value))
+    .map((value) => ({ value, label: `已配置分组（ID ${value}）` })),
 ]);
 const filteredOptions = computed(() => {
   const query = filterQuery.value.trim().toLowerCase();
   if (!query) return options.value;
   const tokens = query.split(/\s+/);
-  return options.value.filter(option => {
+  return options.value.filter((option) => {
     const haystack = `${option.value} ${option.label}`.toLowerCase();
-    return tokens.every(token => haystack.includes(token));
+    return tokens.every((token) => haystack.includes(token));
   });
 });
 const status = computed(() =>
@@ -29,7 +29,10 @@ const status = computed(() =>
 );
 
 function toggle(id: string, checked: boolean) {
-  emit('change', (checked ? [...selected.value, id] : selected.value.filter(value => value !== id)).join(','));
+  emit(
+    'change',
+    (checked ? [...selected.value, id] : selected.value.filter((value) => value !== id)).join(','),
+  );
 }
 </script>
 
@@ -85,7 +88,7 @@ function toggle(id: string, checked: boolean) {
         v-for="option in filteredOptions"
         :key="option.value"
         class="config-multi-option-v2"
-        :class="{'is-selected': selected.includes(option.value)}"
+        :class="{ 'is-selected': selected.includes(option.value) }"
       >
         <input
           type="checkbox"

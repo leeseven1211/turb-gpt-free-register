@@ -17,7 +17,11 @@ export interface MountTeamsOptions {
 
 export interface MountedTeamsApp {
   setVisible(visible: boolean): void;
-  navigate(state: Partial<TeamsNavigationState>, mode?: 'push' | 'replace', options?: { emit?: boolean }): void;
+  navigate(
+    state: Partial<TeamsNavigationState>,
+    mode?: 'push' | 'replace',
+    options?: { emit?: boolean },
+  ): void;
   navigationState(): TeamsNavigationState;
   openJoinFromAccounts(payload: AccountsJoinRequestPayload): void;
   openBindModal(): void;
@@ -38,12 +42,12 @@ export function mountTeams(root: HTMLElement, options: MountTeamsOptions): Mount
   const instance = app.mount(root) as InstanceType<typeof TeamsPageShell>;
 
   return {
-    setVisible: nextVisible => instance.setVisible(nextVisible),
+    setVisible: (nextVisible) => instance.setVisible(nextVisible),
     navigate: (state, mode = 'push', navOptions) => instance.navigate(state, mode, navOptions),
     navigationState: () => instance.navigationState(),
-    openJoinFromAccounts: payload => instance.openJoinFromAccounts(payload),
+    openJoinFromAccounts: (payload) => instance.openJoinFromAccounts(payload),
     openBindModal: () => instance.openBindModal(),
-    closeDialogs: options => instance.closeDialogs(options),
+    closeDialogs: (options) => instance.closeDialogs(options),
     refresh: () => instance.refresh(),
     destroy: () => app.unmount(),
   };

@@ -6,10 +6,11 @@ export type ClassifiedError = Readonly<Record<string, unknown>>;
 const codes: Record<string, string> = catalog.codeOverrides;
 const displays: Record<string, string> = catalog.displayOverrides;
 const categories: Record<string, string> = catalog.categoryLabels;
-const rules = catalog.rules.map(rule => ({...rule, match: new RegExp(rule.pattern)}));
+const rules = catalog.rules.map((rule) => ({ ...rule, match: new RegExp(rule.pattern) }));
 const reasons: Record<string, string> = diagnosticCatalog.reasonLabels;
 const aliases: Record<string, string> = diagnosticCatalog.aliases;
-const lookup = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key] : undefined;
+const lookup = (labels: Record<string, string>, key: string) =>
+  Object.hasOwn(labels, key) ? labels[key] : undefined;
 
 export function shortErrorLabel(info?: ClassifiedError | null): string {
   if (!info) return catalog.fallback;
@@ -21,8 +22,12 @@ export function shortErrorLabel(info?: ClassifiedError | null): string {
     const canonical = lookup(aliases, value) || value;
     const diagnostic = lookup(reasons, canonical);
     if (diagnostic) return diagnostic;
-    const rule = rules.find(rule => rule.fields.includes(field) && rule.match.test(value));
+    const rule = rules.find((rule) => rule.fields.includes(field) && rule.match.test(value));
     if (rule) return rule.label;
   }
-  return lookup(categories, String(info.category ?? '')) || lookup(categories, String(info.source ?? '')) || catalog.fallback;
+  return (
+    lookup(categories, String(info.category ?? '')) ||
+    lookup(categories, String(info.source ?? '')) ||
+    catalog.fallback
+  );
 }

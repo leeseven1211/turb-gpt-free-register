@@ -1,0 +1,116 @@
+/* 选中邮箱后的批量操作并入顶部工具栏，避免再占一行。 */
+.em-toolbar .ui-list-toolbar__main {
+  flex-wrap: wrap;
+}
+.em-bulk-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 2px;
+  padding-left: 10px;
+  border-left: 1px solid var(--ui-color-border);
+}
+.em-bulk-actions .ui-button {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+@media (max-width: 680px) {
+  .em-bulk-actions {
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* 表格值语义色：状态、使用情况、来源类型与凭证配置。 */
+.em-source,
+.em-tone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.em-source i {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  flex: none;
+}
+.em-tone i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: #98a2b3;
+}
+.em-tone.is-success {
+  color: #17805f;
+}
+.em-tone.is-success i {
+  background: #1f9d75;
+}
+.em-tone.is-active {
+  color: #4f51be;
+}
+.em-tone.is-active i {
+  background: #5b5ce2;
+}
+.em-tone.is-warning {
+  color: #a9660f;
+}
+.em-tone.is-warning i {
+  background: #d9822b;
+}
+.em-tone.is-danger {
+  color: #b03a44;
+}
+.em-tone.is-danger i {
+  background: #d94a55;
+}
+.em-tone.is-neutral {
+  color: #6f7a90;
+}
+
+/* 行内“更多”使用锚定菜单，和账号/Codex 列表保持一致。 */
+.em-row-menu {
+  z-index: 1200;
+  box-sizing: border-box;
+  min-width: 148px;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: var(--reka-popover-content-available-height, 320px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 8px;
+  background: var(--ui-color-surface);
+  box-shadow: 0 8px 28px #00000024;
+}
+.em-row-menu button {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ui-color-text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.em-row-menu button:hover:not(:disabled) {
+  background: var(--ui-color-brand-soft);
+  color: var(--ui-color-brand);
+}
+.em-row-menu button.is-danger {
+  color: var(--ui-color-danger);
+}
+.em-row-menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

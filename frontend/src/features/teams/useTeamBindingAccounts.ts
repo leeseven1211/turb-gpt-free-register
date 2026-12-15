@@ -2,7 +2,15 @@ import { readTeamBindingAccounts, parseTeamBindingAccounts } from '../../api/tea
 import { isAbortError, type TeamBindingState } from './teamBindingState';
 
 export function useTeamBindingAccounts(state: TeamBindingState) {
-  const { isActiveDialog, searchQuery, accountsLoading, accountsError, accounts, selectedAccountId, isCurrentManager } = state;
+  const {
+    isActiveDialog,
+    searchQuery,
+    accountsLoading,
+    accountsError,
+    accounts,
+    selectedAccountId,
+    isCurrentManager,
+  } = state;
   let searchController: AbortController | null = null;
   let searchDebounceTimer: number | null = null;
 
@@ -66,7 +74,11 @@ export function useTeamBindingAccounts(state: TeamBindingState) {
   }
 
   return {
-    fetchAccounts, scheduleSearch, clearSearch, abortSearch, clearSearchTimer,
-    hasSearchController: () => searchController !== null
+    fetchAccounts,
+    scheduleSearch,
+    clearSearch,
+    abortSearch,
+    clearSearchTimer,
+    hasSearchController: () => searchController !== null,
   };
 }

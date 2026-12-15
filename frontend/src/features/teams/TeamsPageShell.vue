@@ -8,10 +8,7 @@ import TeamEditModal from './TeamEditModal.vue';
 import TeamExternalInviteModal from './TeamExternalInviteModal.vue';
 import TeamJoinModal from './TeamJoinModal.vue';
 import TeamsListView from './TeamsListView.vue';
-import {
-  type TeamsHostCallbacks,
-  type TeamsNavigationState,
-} from './contracts';
+import { type TeamsHostCallbacks, type TeamsNavigationState } from './contracts';
 import { useTeamsNavigation } from './useTeamsNavigation';
 import { useTeamModalSessions } from './useTeamModalSessions';
 import './teams.css';
@@ -36,7 +33,7 @@ const navigation = useTeamsNavigation({
   initialNavigation: props.initialNavigation,
   callbacks: () => props.callbacks,
   listRef,
-  closeExternalInviteForNavigation: next => modalSessions.closeExternalInviteForNavigation(next),
+  closeExternalInviteForNavigation: (next) => modalSessions.closeExternalInviteForNavigation(next),
 });
 const {
   view,
@@ -171,7 +168,12 @@ defineExpose({
       :visible="visible"
       @close="candidateModalOpen = false"
       @confirm-candidates="handleConfirmCandidates"
-      @open-advanced-in-accounts="(team) => { candidateModalOpen = false; callbacks.openAccountsCandidateMode(team); }"
+      @open-advanced-in-accounts="
+        (team) => {
+          candidateModalOpen = false;
+          callbacks.openAccountsCandidateMode(team);
+        }
+      "
       @notify="callbacks.notify"
     />
 
@@ -185,7 +187,12 @@ defineExpose({
       @close="joinModalOpen = false"
       @submitted="handleJoinSubmitted"
       @open-task="(taskId, runId) => callbacks.openTask(taskId, runId)"
-      @open-team-detail="(teamId) => { joinModalOpen = false; navigate({ view: 'detail', team_id: teamId, section: 'invitations' }, 'push'); }"
+      @open-team-detail="
+        (teamId) => {
+          joinModalOpen = false;
+          navigate({ view: 'detail', team_id: teamId, section: 'invitations' }, 'push');
+        }
+      "
       @team-updated="handleTeamUpdated"
       @notify="callbacks.notify"
     />

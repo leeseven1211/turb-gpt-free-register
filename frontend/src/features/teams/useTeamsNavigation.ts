@@ -37,7 +37,9 @@ export function useTeamsNavigation(context: TeamsNavigationOptions) {
   const activeTeamId = ref<TeamDecimalId | null>(initialState.team_id ?? null);
   const activeSection = ref<'members' | 'invitations'>(initialState.section ?? 'members');
   const joinRequestFilters = ref<Record<string, string>>({});
-  const joinRequestFilterId = computed(() => activeTeamId.value ? joinRequestFilters.value[activeTeamId.value] || '' : '');
+  const joinRequestFilterId = computed(() =>
+    activeTeamId.value ? joinRequestFilters.value[activeTeamId.value] || '' : '',
+  );
   const savedScrollY = ref(0);
   const activeDetailTeam = shallowRef<TeamDTO | null>(null);
 

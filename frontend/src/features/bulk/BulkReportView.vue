@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import {computed} from 'vue';
+import { computed } from 'vue';
 import BulkReport from './BulkReport.vue';
-import {operationNames} from './bulkReportPresentation';
-import type {BulkReportState} from './mountBulkReport';
+import { operationNames } from './bulkReportPresentation';
+import type { BulkReportState } from './mountBulkReport';
 
 const props = defineProps<BulkReportState>();
 const supported = computed(() => Object.hasOwn(operationNames, props.operationKey));

@@ -1,4 +1,4 @@
-import type {components} from '../accounts-schema';
+import type { components } from '../accounts-schema';
 
 export type AccountQuerySpec = components['schemas']['AccountQuerySpec'];
 
@@ -10,11 +10,13 @@ export interface AccountQuerySerializer {
 export function accountQuerySignature(
   serializer: AccountQuerySerializer,
   query: AccountQuerySpec,
-  pagination?: {page: number; pageSize: number},
+  pagination?: { page: number; pageSize: number },
 ): string {
   if (!pagination) return serializer.toLegacy(query).toString();
-  return serializer.toLegacy(query, {
-    page: pagination.page,
-    page_size: pagination.pageSize,
-  }).toString();
+  return serializer
+    .toLegacy(query, {
+      page: pagination.page,
+      page_size: pagination.pageSize,
+    })
+    .toString();
 }

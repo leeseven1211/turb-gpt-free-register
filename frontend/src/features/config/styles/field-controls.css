@@ -1,4 +1,3 @@
-
 /* 控件区与内联组合 */
 .config-vue-field-control {
   min-width: 0;
@@ -42,13 +41,13 @@
   align-items: flex-start;
 }
 
-.config-vue-control-group :is(input:not([type=checkbox]), select, textarea) {
+.config-vue-control-group :is(input:not([type='checkbox']), select, textarea) {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
 }
 
-.config-vue-control-group.has-secret :is(input[type=password], input[type=text]) {
+.config-vue-control-group.has-secret :is(input[type='password'], input[type='text']) {
   flex: 1 1 120px;
   width: auto;
 }

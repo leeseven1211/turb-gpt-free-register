@@ -16,9 +16,14 @@ export async function readTeamJoinReceiptPage(
   query: TeamJoinReceiptPageQuery,
   signal?: AbortSignal,
 ): Promise<TeamJoinReceiptPage> {
-  const { page_size: pageSize, ...receipt } = await api.getJoinRequest(teamId, requestId, {
-    page: query.page,
-    page_size: query.pageSize,
-  }, signal);
+  const { page_size: pageSize, ...receipt } = await api.getJoinRequest(
+    teamId,
+    requestId,
+    {
+      page: query.page,
+      page_size: query.pageSize,
+    },
+    signal,
+  );
   return { ...receipt, pageSize };
 }

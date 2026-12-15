@@ -6,10 +6,34 @@ import { useConfigFieldOptions } from './useConfigFieldOptions';
 
 const props = defineProps<ConfigFieldProps>();
 const fieldValue = useConfigFieldValue(props);
-const { value, id, error, readonly, multi, composite, compositeActive,
-  status, statusTone, accountCodex, isSwitch, setCompositeMode, set, input, normalizeText, setList } = fieldValue;
-const { isCountry, list, selectValue, options, hasSelect, searchableSingleSelect,
-  isCountryPicker, pickerDisabled } = useConfigFieldOptions(props, fieldValue);
+const {
+  value,
+  id,
+  error,
+  readonly,
+  multi,
+  composite,
+  compositeActive,
+  status,
+  statusTone,
+  accountCodex,
+  isSwitch,
+  setCompositeMode,
+  set,
+  input,
+  normalizeText,
+  setList,
+} = fieldValue;
+const {
+  isCountry,
+  list,
+  selectValue,
+  options,
+  hasSelect,
+  searchableSingleSelect,
+  isCountryPicker,
+  pickerDisabled,
+} = useConfigFieldOptions(props, fieldValue);
 </script>
 
 <template>
@@ -30,7 +54,9 @@ const { isCountry, list, selectValue, options, hasSelect, searchableSingleSelect
           <label :for="id" :title="field.key">{{ field.label || field.key }}</label>
           <code v-if="field.label && field.label !== field.key" :title="field.key">{{ field.key }}</code>
         </span>
-        <span v-if="status" class="config-vue-field-status" :class="statusTone" role="status">{{ status }}</span>
+        <span v-if="status" class="config-vue-field-status" :class="statusTone" role="status">{{
+          status
+        }}</span>
       </div>
       <ConfigFieldHelp :field="field" :id="id" />
     </div>

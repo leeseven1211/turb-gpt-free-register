@@ -23,8 +23,11 @@ export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: 
   const query = reactive<TeamCandidateQuery>({ page: 1, pageSize: PAGE_SIZE, filters: defaultFilters() });
   const { page } = toRefs(query);
   const {
-    scopeUnassignedOnly, includeArchived: filterIncludeArchived, hasAccessToken: filterHasToken,
-    hasPassword: filterHasPassword, totpEnabled: filterTotpEnabled,
+    scopeUnassignedOnly,
+    includeArchived: filterIncludeArchived,
+    hasAccessToken: filterHasToken,
+    hasPassword: filterHasPassword,
+    totpEnabled: filterTotpEnabled,
   } = toRefs(query.filters);
   const total = ref(0);
   const loading = ref(false);
@@ -74,9 +77,13 @@ export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: 
     const isCurrent = () => loadController === controller && active.value && props.team?.id === teamId;
     try {
       const result = await pagination.readPage(
-        page => readTeamCandidatePage(props.api, teamId, { ...requestQuery, page }, controller.signal),
+        (page) => readTeamCandidatePage(props.api, teamId, { ...requestQuery, page }, controller.signal),
         isCurrent,
-        { clearRows: () => { items.value = []; } },
+        {
+          clearRows: () => {
+            items.value = [];
+          },
+        },
       );
       if (!result || !isCurrent()) return;
       items.value = result.outOfRange ? [] : result.response.items;
@@ -114,10 +121,28 @@ export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: 
   }
 
   return {
-    page, scopeUnassignedOnly, filterHasToken, filterHasPassword, filterTotpEnabled, filterIncludeArchived,
-    total, loading, loadError, items, totalPages, fetchCandidates, applyFilters, clearSearch, goPage,
-    abortCandidates, resetCandidates, resumeCandidates,
-    searchDraft: search.searchDraft, setSearchDraft: search.setSearchDraft, submitSearch: search.submitSearch,
-    compositionStart: search.compositionStart, compositionEnd: search.compositionEnd,
+    page,
+    scopeUnassignedOnly,
+    filterHasToken,
+    filterHasPassword,
+    filterTotpEnabled,
+    filterIncludeArchived,
+    total,
+    loading,
+    loadError,
+    items,
+    totalPages,
+    fetchCandidates,
+    applyFilters,
+    clearSearch,
+    goPage,
+    abortCandidates,
+    resetCandidates,
+    resumeCandidates,
+    searchDraft: search.searchDraft,
+    setSearchDraft: search.setSearchDraft,
+    submitSearch: search.submitSearch,
+    compositionStart: search.compositionStart,
+    compositionEnd: search.compositionEnd,
   };
 }

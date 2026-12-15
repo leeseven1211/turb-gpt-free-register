@@ -1,14 +1,20 @@
 // Account list/query/selection state belongs to the Vue page.
 let ACCOUNT_BATCH_WORKERS = 3;
 
-let _accountsTooltipNode = null;
-let _accountsTooltipTarget = null;
-let _accountsTooltipDescription = null;
-let _accountsTooltipHideTimer = null;
-let _accountsTooltipSession = null;
-let _accountsTooltipOpenGeneration = 0;
-let _accountsTooltipBound = false;
+function getAccountOperationWorkers() {
+  const configured = CONFIG.find(item => item.key === 'ACCOUNT_BATCH_WORKERS');
+  return Math.max(1, Number(configured?.value ?? ACCOUNT_BATCH_WORKERS) || 3);
+}
 
-// ---------- 查活日志面板 ----------
-let liveLogEmail = null, liveLogTimer = null;
-$('#btnCloseLiveLog').addEventListener('click', closeLiveLogModal);
+function configuredLiveCheckDriver() {
+  const configured = CONFIG.find(item => item.key === 'ACCOUNT_LIVE_CHECK_DRIVER');
+  const value = String(configured?.value ?? '').trim().toLowerCase();
+  return value || null;
+}
+
+async function loadRuntimeUiSettings() {
+  try {
+    const settings = await apiCached('/api/ui-settings', {}, 30000);
+    ACCOUNT_BATCH_WORKERS = Math.max(1, Number(settings.account_batch_workers) || 3);
+  } catch (e) {}
+}

@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { TeamDTO, TeamsHostCallbacks } from './contracts';
-import { teamEffectiveLimit, formatNullableCount, teamSyncLabel, teamSyncTone, type BadgeTone } from './statusLabels';
+import {
+  teamEffectiveLimit,
+  formatNullableCount,
+  teamSyncLabel,
+  teamSyncTone,
+  type BadgeTone,
+} from './statusLabels';
 import type { formatSeatLimitDisplay } from './statusLabels';
 
 defineProps<{
@@ -74,13 +80,8 @@ function badgeClass(tone: BadgeTone): string {
       </div>
 
       <div class="tm-seat-meter__foot">
-        <span>
-          已占待预检 /
-          有效上限 {{ formatNullableCount(teamEffectiveLimit(team), '未设置') }}
-        </span>
-        <span>
-          可用余量待预检
-        </span>
+        <span> 已占待预检 / 有效上限 {{ formatNullableCount(teamEffectiveLimit(team), '未设置') }} </span>
+        <span> 可用余量待预检 </span>
       </div>
       <div class="tm-seat-meter__foot">
         <span>已购 {{ formatNullableCount(team.purchased_seats, '未返回', ' 席') }}</span>

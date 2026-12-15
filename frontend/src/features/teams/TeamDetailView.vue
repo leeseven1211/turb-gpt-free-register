@@ -36,27 +36,49 @@ const membersTabRef = ref<InstanceType<typeof TeamMembersTab> | null>(null);
 const invitationsTabRef = ref<InstanceType<typeof TeamInvitationsTab> | null>(null);
 const visible = useTeamVisibility(() => props.visible);
 const visibilityEpoch = ref(0);
-const query = useTeamDetailQuery(props, () => visible.value, team => emit('team-loaded', team));
+const query = useTeamDetailQuery(
+  props,
+  () => visible.value,
+  (team) => emit('team-loaded', team),
+);
 const {
-  loading, error, team, actions, permissionVerifiedAt, showPermissionBanner,
-  permissionBannerMessage, joinButtonDisabled, joinButtonTitle, externalInviteAction,
-  externalInviteTitle, seatDisplay, fetchDetail,
+  loading,
+  error,
+  team,
+  actions,
+  permissionVerifiedAt,
+  showPermissionBanner,
+  permissionBannerMessage,
+  joinButtonDisabled,
+  joinButtonTitle,
+  externalInviteAction,
+  externalInviteTitle,
+  seatDisplay,
+  fetchDetail,
 } = query;
 const tasks = useTeamDetailTasks(props, {
   query,
   closeMenus,
   visible: () => visible.value,
-  refreshMembers: options => membersTabRef.value?.refresh(options),
+  refreshMembers: (options) => membersTabRef.value?.refresh(options),
 });
 const {
-  syncing, reverifying, trackedTasks, syncDisabled, handleSync, handleReverify,
-  handleOpenTasks, handleRoleChangeAccepted, handleMemberLeaveAccepted, handleMemberRemoveAccepted,
+  syncing,
+  reverifying,
+  trackedTasks,
+  syncDisabled,
+  handleSync,
+  handleReverify,
+  handleOpenTasks,
+  handleRoleChangeAccepted,
+  handleMemberLeaveAccepted,
+  handleMemberRemoveAccepted,
 } = tasks;
 
 function closeMenus(): void {
   const root = rootRef.value;
   if (!root) return;
-  root.querySelectorAll<HTMLDetailsElement>('details.tm-inline-menu[open]').forEach(el => {
+  root.querySelectorAll<HTMLDetailsElement>('details.tm-inline-menu[open]').forEach((el) => {
     el.open = false;
   });
 }
@@ -106,12 +128,16 @@ onMounted(() => {
   document.addEventListener('click', handleDocumentClick);
 });
 
-watch(visible, active => {
-  if (active) return;
-  query.abortDetail();
-  tasks.abortTasks();
-  visibilityEpoch.value += 1;
-}, { flush: 'sync' });
+watch(
+  visible,
+  (active) => {
+    if (active) return;
+    query.abortDetail();
+    tasks.abortTasks();
+    visibilityEpoch.value += 1;
+  },
+  { flush: 'sync' },
+);
 
 onBeforeUnmount(() => {
   query.abortDetail();
@@ -130,15 +156,8 @@ defineExpose({
   <div ref="rootRef" class="tm-root">
     <!-- 顶部返回条 -->
     <nav class="tm-detail-nav" aria-label="Team 详情导航">
-      <button type="button" class="tm-back-btn" @click="emit('back')">
-        ← 返回工作区列表
-      </button>
-      <button
-        type="button"
-        class="tm-btn tm-btn--ghost tm-btn--sm"
-        :disabled="loading"
-        @click="refreshAll"
-      >
+      <button type="button" class="tm-back-btn" @click="emit('back')">← 返回工作区列表</button>
+      <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" :disabled="loading" @click="refreshAll">
         {{ loading ? '刷新中…' : '刷新详情' }}
       </button>
     </nav>
@@ -185,7 +204,7 @@ defineExpose({
 
     <!-- 加载占位 -->
     <section v-else-if="loading" class="tm-hero-card" aria-busy="true">
-      <div class="ui-table-state" style="min-height: 120px;">
+      <div class="ui-table-state" style="min-height: 120px">
         <span class="ui-spinner" aria-hidden="true"></span>
         <strong>正在加载工作区详情…</strong>
       </div>

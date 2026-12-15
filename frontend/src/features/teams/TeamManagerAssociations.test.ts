@@ -2,7 +2,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import type { TeamDTO } from './contracts';
-import { registerTeamBindTestHooks, team, apiFor, bind, submitButton, probeAccount, deferred, TeamPage, managerTeamPage } from './teamBindTestFixtures';
+import {
+  registerTeamBindTestHooks,
+  team,
+  apiFor,
+  bind,
+  submitButton,
+  probeAccount,
+  deferred,
+  TeamPage,
+  managerTeamPage,
+} from '../../../tests/support/teams/teamBindTestFixtures';
 
 registerTeamBindTestHooks();
 
@@ -17,7 +27,10 @@ describe('绑定弹窗区分本地管理母号与已确认成员', () => {
     expect(row.text()).toContain('尚未同步的 Team3');
     expect(row.text()).not.toContain('已关联 Team：');
     expect(row.text()).not.toContain('已入组');
-    expect(api.list).toHaveBeenCalledWith({ page: 1, page_size: 100, include_facets: '0' }, expect.any(AbortSignal));
+    expect(api.list).toHaveBeenCalledWith(
+      { page: 1, page_size: 100, include_facets: '0' },
+      expect.any(AbortSignal),
+    );
     const search = wrapper.get('input[aria-label="搜索管理母号"]');
     await search.setValue('first');
     await search.trigger('keydown', { key: 'Enter' });
@@ -32,21 +45,30 @@ describe('绑定弹窗区分本地管理母号与已确认成员', () => {
   it('按服务端实际页大小遍历，在后页找到母号关联', async () => {
     const api = apiFor();
     const unrelated = Array.from({ length: 20 }, (_, index): TeamDTO => ({
-      ...team, id: String(1000 + index), manager_account: { id: '999', email: null, archived: false },
+      ...team,
+      id: String(1000 + index),
+      manager_account: { id: '999', email: null, archived: false },
     }));
     const list = vi.mocked(api.list);
-    list.mockResolvedValueOnce({ ...managerTeamPage(unrelated, 1, 21), page_size: 20 })
-      .mockResolvedValueOnce({ ...managerTeamPage([{ ...team, display_name: '第二页母号 Team' }], 2, 21), page_size: 20 });
+    list
+      .mockResolvedValueOnce({ ...managerTeamPage(unrelated, 1, 21), page_size: 20 })
+      .mockResolvedValueOnce({
+        ...managerTeamPage([{ ...team, display_name: '第二页母号 Team' }], 2, 21),
+        page_size: 20,
+      });
     const wrapper = bind(api);
     await flushPromises();
     const signal = list.mock.calls[0]?.[1];
-    expect(list.mock.calls).toEqual([1, 2].map(page => [{ page, page_size: 100, include_facets: '0' }, signal]));
+    expect(list.mock.calls).toEqual(
+      [1, 2].map((page) => [{ page, page_size: 100, include_facets: '0' }, signal]),
+    );
     expect(list.mock.calls[1]?.[1]).toBe(signal);
     expect(wrapper.findAll('.tm-candidate-row')[0]!.text()).toContain('第二页母号 Team');
   });
 
-  it.each(['成功', '失败'] as const)('旧会话关联读取%s不覆盖新会话索引或清除读取状态', async result => {
-    const old = deferred<TeamPage>(), current = deferred<TeamPage>();
+  it.each(['成功', '失败'] as const)('旧会话关联读取%s不覆盖新会话索引或清除读取状态', async (result) => {
+    const old = deferred<TeamPage>(),
+      current = deferred<TeamPage>();
     const api = apiFor();
     vi.mocked(api.list).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
     const wrapper = bind(api);
@@ -68,7 +90,8 @@ describe('绑定弹窗区分本地管理母号与已确认成员', () => {
   });
 
   it('隐藏时中止未完成读取，返回后重读且忽略旧回包', async () => {
-    const old = deferred<TeamPage>(), current = deferred<TeamPage>();
+    const old = deferred<TeamPage>(),
+      current = deferred<TeamPage>();
     const api = apiFor();
     vi.mocked(api.list).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
     const wrapper = bind(api);
@@ -88,8 +111,13 @@ describe('绑定弹窗区分本地管理母号与已确认成员', () => {
 
   it('后页读取失败独立报错，不把部分结果当完整关联且不阻断探测绑定', async () => {
     const api = apiFor();
-    const partial = Array.from({ length: 100 }, (_, index): TeamDTO => ({ ...team, id: String(1000 + index) }));
-    vi.mocked(api.list).mockResolvedValueOnce(managerTeamPage(partial, 1, 101)).mockRejectedValueOnce(new Error('关联后页暂不可读'));
+    const partial = Array.from({ length: 100 }, (_, index): TeamDTO => ({
+      ...team,
+      id: String(1000 + index),
+    }));
+    vi.mocked(api.list)
+      .mockResolvedValueOnce(managerTeamPage(partial, 1, 101))
+      .mockRejectedValueOnce(new Error('关联后页暂不可读'));
     const wrapper = bind(api);
     await flushPromises();
     expect(wrapper.text()).toContain('读取本地管理母号关联失败');
@@ -102,7 +130,7 @@ describe('绑定弹窗区分本地管理母号与已确认成员', () => {
     expect(wrapper.emitted('bound')).toEqual([[team]]);
   });
 
-  it.each(['更换目标', '卸载'] as const)('%s会中止独立的管理母号关联读取', async action => {
+  it.each(['更换目标', '卸载'] as const)('%s会中止独立的管理母号关联读取', async (action) => {
     const pending = deferred<TeamPage>();
     const api = apiFor();
     vi.mocked(api.list).mockReturnValueOnce(pending.promise);

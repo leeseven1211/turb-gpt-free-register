@@ -15,15 +15,23 @@ function createAccountMountDependencies(bridgeState) {
       if (managed) bridgeState.instance?.setToolbarBusyLabel(action);
       else if (button) { if (old != null) button.textContent = old; button.disabled = false; }
       selectionChanged();
-      applyFeatureGates();
     };
   }
   return {
     query: window.AccountQuery,
     capabilities: CAPABILITIES.features || {},
-    presentation: createAccountVuePresentation(),
-    detailPresentation: {renderBody: _accountDetailMarkup, sourceLabel: value => facetLabel('source', value)},
     syncModalScrollLock: () => updateModalScrollLock(),
+    getConfigFields: () => CONFIG,
+    teamBridge: {
+      openJoinFromAccounts: payload => window.TeamsPage?.openJoinFromAccounts?.(payload),
+      navigate: nav => window.TeamsPage?.navigate?.(nav),
+    },
+    onOpenSales: () => {
+      setModuleView('accounts', 'sales');
+      return window.SalesPage?.refresh?.();
+    },
+    onOpenBulkFromAccounts: (selected, payload) => BulkTasks.fromAccounts(selected, 'plan_check', payload),
+    onOpenTaskHistory: email => window.TaskCenter.open({filters: {target: email}}),
     emailChangeDependencies: {
       notify: (message, options) => showToast(message, options), refreshAccounts: refresh,
       openTasks: options => window.TaskCenter.open(options),
@@ -37,7 +45,7 @@ function createAccountMountDependencies(bridgeState) {
       beginBusy: (trigger, label) => beginBusy('reimportSelectedC2a', trigger, label),
     },
     actionDependencies: {
-      notify: (message, options) => showToast(message, options), confirm: message => confirm(message),
+      notify: (message, options) => showToast(message, options),
       clipboard: (text, feedback) => copyText(text, feedback), reloadCodex: () => loadCodex(),
       setup: {
         refresh, pollStatuses,
@@ -46,15 +54,14 @@ function createAccountMountDependencies(bridgeState) {
         showRegistrationResult: (result, context, open) => bridgeState.owner().showRegistrationResult(result, context, open),
       },
       local: {
-        prompt: (message, initial) => prompt(message, initial), refresh, refreshSummary: () => loadSummary(),
-        removeAcknowledgedSelection: accountActionRemoveAcknowledged,
+        refresh, refreshSummary: () => loadSummary(),
         clearSelection: () => bridgeState.instance?.clearSelection(), selectionChanged,
       },
       queued: {
         refresh, pollStatuses,
         refreshSummary: () => loadSummary(), operationWorkers: () => getAccountOperationWorkers(),
         configuredLiveCheckDriver: () => configuredLiveCheckDriver(), readConfig: () => apiCached('/api/config', {}, 30000), fallbackConfig: () => CONFIG,
-        openLiveLog: email => openLiveLog(email), openAccountTaskLog: (id, runId) => openAccountTaskLog(id, runId),
+        openAccountTaskLog: (id, runId) => openAccountTaskLog(id, runId),
         openTasks: options => window.TaskCenter.open(options),
         openReceiptTask: (taskId, runId) => window.TaskCenter.open({taskId, runId}),
         isOwnerActive: () => bridgeState.visible && !document.hidden,
@@ -68,10 +75,8 @@ function createAccountMountDependencies(bridgeState) {
     },
     callbacks: {
       notify: (message, options) => showToast(message, options),
-      invoke: invokeAccountAction,
+      invoke: () => {},
       onStateChange: selectionChanged,
-      afterRender: () => { applyFeatureGates(); syncAccountsVueTooltip(); },
-      closeConsumers: () => closeAccountsVueTooltip(),
     },
   };
 }

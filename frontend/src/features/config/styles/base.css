@@ -44,7 +44,11 @@
   padding: 6px 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 :is(.config-vue-page, .config-vue-picker-menu) button:hover:not(:disabled) {
@@ -58,7 +62,7 @@
   cursor: not-allowed;
 }
 
-:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea) {
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type='checkbox']), select, textarea) {
   min-width: 0;
   max-width: 100%;
   min-height: 36px;
@@ -67,14 +71,18 @@
   background: var(--config-surface);
   color: inherit;
   padding: 6px 10px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
 }
 
-:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea):hover:not(:disabled) {
+:is(.config-vue-page, .config-vue-picker-menu)
+  :is(input:not([type='checkbox']), select, textarea):hover:not(:disabled) {
   border-color: #bcc3d4;
 }
 
-:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea):focus {
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type='checkbox']), select, textarea):focus {
   outline: none;
   border-color: var(--config-brand);
   box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.14);

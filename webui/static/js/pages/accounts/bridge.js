@@ -34,7 +34,6 @@ window.AccountsPage = (() => {
         get visible() { return visible; },
         owner, refresh, actionButton: module.accountActionButton,
       }));
-      bindAccountsHoverTooltips();
       instance.setAccountView(accountView);
       if (pendingTargetTeam) {
         const target = pendingTargetTeam;
@@ -161,6 +160,7 @@ window.AccountsPage = (() => {
     openPlanDetailsConsumer: id => owner().openPlanDetailsConsumer(String(id)),
     openDetailById,
     closeDetail: (restoreFocus = true) => instance?.closeDetail(restoreFocus),
+    closeLiveLog: () => instance?.closeLiveLog?.(),
     setCapabilities: value => instance?.setCapabilities(value),
     closeEmailChange: options => instance?.closeEmailChange(options),
     removeAcknowledgedSelection: ids => instance?.removeAcknowledgedSelection(ids),

@@ -8,8 +8,18 @@ export function useTeamInvitationActions(
   list: ReturnType<typeof useTeamInvitationsList>,
   refreshTeam: () => void,
 ) {
-  const { actingIds, bulkBusy, trackedRequestId, requestActive, selectedIds, selectedInviteOnlyIds,
-    bulkRetryLabel, operationScope, clearSelection, fetchInvitations } = list;
+  const {
+    actingIds,
+    bulkBusy,
+    trackedRequestId,
+    requestActive,
+    selectedIds,
+    selectedInviteOnlyIds,
+    bulkRetryLabel,
+    operationScope,
+    clearSelection,
+    fetchInvitations,
+  } = list;
   async function handleContinueRow(row: TeamInvitationDTO): Promise<void> {
     if (isInviteOnlyInvitation(row)) return;
     const scope = operationScope();
@@ -61,7 +71,13 @@ export function useTeamInvitationActions(
       if (scope.current()) refreshTeam();
     } catch (err) {
       if (!scope.current()) return;
-      props.callbacks.notify(err instanceof Error ? err.message : isInviteOnlyInvitation(row) ? '重试发送提交失败' : '重跑提交失败');
+      props.callbacks.notify(
+        err instanceof Error
+          ? err.message
+          : isInviteOnlyInvitation(row)
+            ? '重试发送提交失败'
+            : '重跑提交失败',
+      );
     } finally {
       if (scope.current()) {
         const cleaned = new Set(actingIds.value);
@@ -81,9 +97,7 @@ export function useTeamInvitationActions(
       if (!scope.current()) return;
       trackedRequestId.value = res.id;
       requestActive.value = true;
-      props.callbacks.notify(
-        `批量继续加入已持久受理 ${res.counts.unique_count} 项，等待后台逐项处理`,
-      );
+      props.callbacks.notify(`批量继续加入已持久受理 ${res.counts.unique_count} 项，等待后台逐项处理`);
       clearSelection();
       await fetchInvitations({ silent: true, includeFacets: false });
       if (scope.current()) refreshTeam();

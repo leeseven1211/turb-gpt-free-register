@@ -29,7 +29,7 @@ export interface ConfigField {
   csv_options?: string[];
   country_codes?: string[];
   country_names?: Record<string, string>;
-  range?: {min?: number; max?: number};
+  range?: { min?: number; max?: number };
   min?: number;
   max?: number;
   readonly?: boolean;
@@ -83,7 +83,7 @@ export interface ConfigSaveResponse {
 }
 
 export interface ConfigApi {
-  getSchema(options?: {signal?: AbortSignal; force?: boolean}): Promise<ConfigField[]>;
+  getSchema(options?: { signal?: AbortSignal; force?: boolean }): Promise<ConfigField[]>;
   save(updates: ConfigUpdates): Promise<ConfigSaveResponse>;
   invalidate(): void;
 }

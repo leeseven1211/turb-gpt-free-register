@@ -21,7 +21,11 @@ const emit = defineEmits<{
 
 const isActiveDialog = computed(() => props.open && props.visible);
 const dialogRef = ref<HTMLDialogElement>();
-useNativeDialog(dialogRef, () => isActiveDialog.value, () => props.visible);
+useNativeDialog(
+  dialogRef,
+  () => isActiveDialog.value,
+  () => props.visible,
+);
 
 const displayNameInput = ref('');
 const plannedLimitInput = ref('');
@@ -41,7 +45,9 @@ watch(
   },
   { flush: 'sync' },
 );
-onBeforeUnmount(() => { ++dialogSession; });
+onBeforeUnmount(() => {
+  ++dialogSession;
+});
 
 const purchasedSeatsText = computed(() => {
   const seats = props.team?.purchased_seats;
@@ -54,8 +60,7 @@ const purchasedSeatsText = computed(() => {
 function syncFromTeam() {
   displayNameInput.value = props.team?.display_name ?? '';
   plannedLimitInput.value =
-    props.team?.planned_member_limit !== null &&
-    props.team?.planned_member_limit !== undefined
+    props.team?.planned_member_limit !== null && props.team?.planned_member_limit !== undefined
       ? String(props.team.planned_member_limit)
       : '';
   errorMessage.value = '';
@@ -107,8 +112,7 @@ async function submit() {
   }
 
   const session = dialogSession;
-  const current = () =>
-    session === dialogSession && props.open && props.team?.id === team.id;
+  const current = () => session === dialogSession && props.open && props.team?.id === team.id;
   submitting.value = true;
   try {
     const res = await props.api.updateTeam(team.id, {
@@ -123,14 +127,9 @@ async function submit() {
   } catch (err) {
     if (!current()) return;
     if (err instanceof TeamApiError) {
-      if (
-        err.code === 'team_revision_conflict' ||
-        err.code === 'revision_conflict' ||
-        err.status === 409
-      ) {
+      if (err.code === 'team_revision_conflict' || err.code === 'revision_conflict' || err.status === 409) {
         hasConflict.value = true;
-        errorMessage.value =
-          '工作区状态已变更（版本冲突），请关闭后刷新最新信息再重新编辑';
+        errorMessage.value = '工作区状态已变更（版本冲突），请关闭后刷新最新信息再重新编辑';
         emit('conflict');
         return;
       }
@@ -182,7 +181,9 @@ function onBackdropClick(event: MouseEvent) {
         <h3 id="teamEditDialogTitle" class="tm-dialog__title">编辑工作区设置</h3>
         <p class="tm-dialog__desc">
           <template v-if="team">
-            工作区：<strong class="tm-mono">{{ team.workspace_id }}</strong> · 远端名称「{{ team.name || '未返回' }}」
+            工作区：<strong class="tm-mono">{{ team.workspace_id }}</strong> · 远端名称「{{
+              team.name || '未返回'
+            }}」
           </template>
         </p>
       </div>
@@ -249,24 +250,15 @@ function onBackdropClick(event: MouseEvent) {
         <div class="tm-banner__copy">{{ errorMessage }}</div>
       </div>
 
-      <div class="tm-dialog__foot" style="margin: 4px -22px -18px;">
+      <div class="tm-dialog__foot" style="margin: 4px -22px -18px">
         <span class="tm-field__hint">
           <template v-if="team">当前修订版本 v{{ team.revision }}</template>
         </span>
         <div class="tm-dialog__foot-right">
-          <button
-            type="button"
-            class="tm-btn"
-            :disabled="submitting"
-            @click="requestClose"
-          >
+          <button type="button" class="tm-btn" :disabled="submitting" @click="requestClose">
             {{ hasConflict ? '关闭并刷新' : '取消' }}
           </button>
-          <button
-            type="submit"
-            class="tm-btn tm-btn--primary"
-            :disabled="submitting || !team"
-          >
+          <button type="submit" class="tm-btn tm-btn--primary" :disabled="submitting || !team">
             {{ submitting ? '保存中…' : '保存修改' }}
           </button>
         </div>

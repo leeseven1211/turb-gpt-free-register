@@ -6,11 +6,12 @@ const MAX_LOCAL_ID = '9223372036854775807';
 
 /** 校验并原样返回正整数十进制字符串，禁止转成 JavaScript Number。 */
 export function teamDecimalId(value: unknown, label = '标识'): TeamDecimalId {
-  const normalized = typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-    ? String(value)
-    : typeof value === 'string'
-      ? value.trim()
-      : '';
+  const normalized =
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+      ? String(value)
+      : typeof value === 'string'
+        ? value.trim()
+        : '';
   if (
     !POSITIVE_DECIMAL_RE.test(normalized) ||
     normalized.length > MAX_LOCAL_ID.length ||
