@@ -16,6 +16,18 @@ from tests.storage_support.orm_rows import query_count
 from tests.support_pg import PostgresTestCase
 
 
+class InitializedProfileReadTests(PostgresTestCase):
+    def test_missing_initialized_table_is_not_a_cold_read(self):
+        email = "schema-failure@example.test"
+        account_id = records.create_account({"email": email})
+        store.init()
+        facts.hide_initialized_profile_table()
+        with self.assertRaises(Exception) as failure:
+            store.load_profile(account_id, email)
+        self.assertEqual(getattr(failure.exception, "sqlstate", None), "42P01")
+        self.assertFalse(facts.has_profile_table())
+
+
 class ColdProfileReadTests(PostgresTestCase):
     def test_missing_table_does_not_initialize_or_leave_an_aborted_transaction(self):
         email = "cold@example.test"

@@ -160,6 +160,8 @@ def load_profile(account_id: int, email: str) -> dict | None:
     except UndefinedTable as exc:
         # 此处只读事务及连接上下文均已退出；不得在失败的事务里探测或建表。
         schema = postgres_store.schema_name()
+        if _READY_KEY == (postgres_store.database_url(), schema):
+            raise
         detail = exc.diag.message_primary or ""
         if any(f'"{schema}.{name}"' in detail for name in (_TABLE, AccountIdentity.__tablename__)):
             return None

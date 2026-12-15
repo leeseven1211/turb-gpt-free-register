@@ -31,6 +31,18 @@ class AccountDeviceBackfillTests(PostgresTestCase):
     def recover(self):
         return backfill_existing_profile(self.account_id, self.email)
 
+    def test_session_objects_are_never_stringified_into_the_long_term_profile(self):
+        source = {
+            **self.pair, "impersonate": [{"cookie": "private"}],
+            "browser_profile": {**self.profile, "impersonate": {"token": "private"}},
+        }
+        self.assertTrue(protocol_sessions.save_session(self.account_id, self.email, source))
+        saved = self.recover()
+        self.assertNotIn("private", str(saved))
+        self.assertNotIn("impersonate", saved)
+        self.assertEqual(saved["browser_profile"], self.profile)
+        self.assertEqual(protocol_sessions.load_session(self.account_id, self.email), source)
+
     def test_session_precedes_legacy_and_does_not_export_session_secrets(self):
         legacy = {**self.pair, "device_id": "legacy"}
         record_fixtures.update_account(self.account_id, legacy)

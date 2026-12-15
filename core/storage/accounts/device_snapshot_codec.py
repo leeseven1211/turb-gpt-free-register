@@ -50,7 +50,7 @@ class DeviceSnapshotConflict(DeviceSnapshotError):
 
 
 def _credential_key(key: str) -> bool:
-    normalized = key.strip().lower().replace("-", "_")
+    normalized = key.strip().strip("'\"").lower().replace("-", "_")
     return (normalized.replace("_", "") in _PRIVATE_NAMES or normalized.startswith("react_")
             or normalized.startswith("__react"))
 

@@ -89,7 +89,10 @@ class DeviceSnapshotStoreTests(
                 "webDriverUrl": "sensitive", "wsEndpoint": "sensitive", "sessionToken": "sensitive",
                 "accessToken": "sensitive", "screen": 1,
             }]},
-            captured_fields=["nested[0].cookies[0].value", "nested[0].proxyUrl", "nested[0].screen"],
+            captured_fields=[
+                "nested[0].cookies[0].value", "nested['cookies'][0].value", 'nested["accessToken"]',
+                "nested[0].proxyUrl", "nested[0].screen",
+            ],
         )
         metadata = self.store.save_snapshot(self.account_id, self.email, self.snapshot)
         saved = self.store.load_registration_snapshot(self.account_id, self.email)

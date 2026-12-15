@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from cryptography.fernet import Fernet, InvalidToken
 from psycopg import sql
 
+from .legacy_device_payload import _clean_profile
 from .device_support import (
     _REQUIRED_PROFILE_FIELDS,
     _SOURCE,
@@ -42,10 +43,14 @@ def _device_payload(row: dict, email: str, cipher: Fernet) -> tuple[dict | None,
         return None, "device_id_missing"
     if not isinstance(profile, dict) or not _REQUIRED_PROFILE_FIELDS.issubset(profile):
         return None, "incomplete_profile"
-    payload = {"device_id": device_id, "browser_profile": profile}
+    # 离线迁移和显式回填共用白名单，禁止把未知对象转成包含私密材料的字符串。
+    clean = _clean_profile(profile)
+    if not _REQUIRED_PROFILE_FIELDS.issubset(clean):
+        return None, "incomplete_profile"
+    payload = {"device_id": device_id, "browser_profile": clean}
     impersonate = source.get("impersonate") or profile.get("impersonate")
-    if impersonate:
-        payload["impersonate"] = str(impersonate)
+    if isinstance(impersonate, str) and impersonate.strip():
+        payload["impersonate"] = impersonate
     return payload, None
 
 def _scan(config: Config) -> dict:

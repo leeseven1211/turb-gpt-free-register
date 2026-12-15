@@ -48,3 +48,12 @@ def has_profile_table():
         return connection.execute(
             "SELECT to_regclass(%s) IS NOT NULL", (postgres.qualified("account_device_profiles"),),
         ).fetchone()[0]
+
+
+def hide_initialized_profile_table():
+    """仅在隔离 schema 临时改名，模拟运行中缺表。"""
+    require_isolated()
+    with postgres.connect() as connection:
+        connection.execute(
+            f"ALTER TABLE {postgres.qualified('account_device_profiles')} RENAME TO hidden_device_profiles"
+        )
