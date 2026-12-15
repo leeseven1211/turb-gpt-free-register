@@ -1,8 +1,6 @@
-import { accountHelperSource } from '../../../tests/support/shared/legacyHostScriptsTestSupport';
-import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-
-const script = accountHelperSource('action-dispatch.js');
+import { addSelectedAccountsToSales } from './salesActions';
+import type { AccountActionContext } from './useAccounts';
 
 function setup(result: unknown) {
   const selected = new Set(['7', '11', '13', '17', '23', '50']);
@@ -12,33 +10,22 @@ function setup(result: unknown) {
     querySnapshot: { archived: '0' },
     archived: '0',
     rowHints: [],
-  };
-  const api = vi.fn(async (_path: string, _options?: RequestInit) => result),
-    setModuleView = vi.fn(),
-    refresh = vi.fn(async () => {}),
-    showToast = vi.fn();
-  const runtime = {
-    window: {
-      AccountsPage: {
-        removeAcknowledgedSelection: (ids: string[]) => ids.forEach((id) => selected.delete(id)),
-      },
-      SalesPage: { refresh },
-    },
-    api,
-    setModuleView,
-    showToast,
-  };
-  runInNewContext(script, runtime);
-  const invoke = (
-    runtime as unknown as { invokeAccountAction: (action: string, context: unknown) => Promise<unknown> }
-  ).invokeAccountAction;
+  } as unknown as AccountActionContext;
+  const request = vi.fn(async (_path: string, _options?: RequestInit) => result),
+    openSales = vi.fn(async () => {}),
+    notify = vi.fn();
   return {
     selected,
-    api,
-    setModuleView,
-    refresh,
-    showToast,
-    invoke: () => invoke('addSelectedAccountsToSales', context),
+    api: request,
+    openSales,
+    notify,
+    invoke: () =>
+      addSelectedAccountsToSales(context, {
+        request,
+        notify,
+        removeAcknowledgedSelection: (ids) => ids.forEach((id) => selected.delete(id)),
+        openSales,
+      }),
   };
 }
 
@@ -77,8 +64,7 @@ describe('加入贩卖区后的账号选择', () => {
       account_ids: [7, 11, 13, 17, 23],
     });
     expect([...f.selected]).toEqual(['11', '23', '50']);
-    expect(f.setModuleView).toHaveBeenCalledExactlyOnceWith('accounts', 'sales');
-    expect(f.refresh).toHaveBeenCalledTimes(1);
+    expect(f.openSales).toHaveBeenCalledTimes(1);
   });
 
   it('没有成功回执时保留全部选择，仍沿用贩卖区跳转与刷新', async () => {
@@ -99,15 +85,13 @@ describe('加入贩卖区后的账号选择', () => {
     });
     await f.invoke();
     expect([...f.selected]).toEqual(['7', '11', '13', '17', '23', '50']);
-    expect(f.setModuleView).toHaveBeenCalledExactlyOnceWith('accounts', 'sales');
-    expect(f.refresh).toHaveBeenCalledTimes(1);
+    expect(f.openSales).toHaveBeenCalledTimes(1);
   });
 
   it('无效回执不会清理选择或切换页面', async () => {
     const f = setup({ ok: true, success_count: 1, items: null });
     await expect(f.invoke()).rejects.toThrow('加入贩卖区的回执无效');
     expect([...f.selected]).toEqual(['7', '11', '13', '17', '23', '50']);
-    expect(f.setModuleView).not.toHaveBeenCalled();
-    expect(f.refresh).not.toHaveBeenCalled();
+    expect(f.openSales).not.toHaveBeenCalled();
   });
 });

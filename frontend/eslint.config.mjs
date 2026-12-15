@@ -21,6 +21,9 @@ export default tseslint.config(
   ...pluginVue.configs['flat/recommended'],
   {
     files: ['**/*.vue'],
+    rules: {
+      'no-undef': 'off',
+    },
     languageOptions: {
       parserOptions: {
         parser: tseslint.parser,
@@ -40,7 +43,7 @@ export default tseslint.config(
       'vue/require-default-prop': 'off',
       'vue/first-attribute-linebreak': 'off',
       'vue/attributes-order': 'off',
-      'vue/no-v-html': 'warn',
+      'vue/no-v-html': 'error',
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/ban-ts-comment': 'error',
       '@typescript-eslint/no-unused-vars': [

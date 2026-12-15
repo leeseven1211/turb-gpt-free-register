@@ -43,9 +43,16 @@ export async function addSelectedAccountsToSales(
   if (result?.ok !== true || !Array.isArray(result.items)) {
     throw new Error(result?.error || '加入贩卖区的回执无效');
   }
-  const acknowledged = result.items
-    .filter((item) => !item.error_code && ['for_sale', 'listed', 'sold'].includes(String(item.status ?? '')))
-    .map((item) => String(item.account_id));
+  const requested = new Set(context.accountIds.map(String));
+  const acknowledged = [
+    ...new Set(
+      result.items
+        .filter(
+          (item) => !item.error_code && ['for_sale', 'listed', 'sold'].includes(String(item.status ?? '')),
+        )
+        .map((item) => String(item.account_id)),
+    ),
+  ].filter((id) => requested.has(id));
   deps.removeAcknowledgedSelection(acknowledged, context);
   const added = Number(result.success_count || 0);
   const failed = Number(result.failed_count || 0);

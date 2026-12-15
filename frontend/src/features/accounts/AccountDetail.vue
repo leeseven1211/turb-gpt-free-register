@@ -56,9 +56,7 @@ const subtitle = computed(() =>
     ? `账号 #${account.value.id} · ${props.presentation.sourceLabel(account.value.email_source) || '未知来源'}`
     : '',
 );
-const sections = computed(() =>
-  account.value ? props.presentation.buildSections(account.value) : [],
-);
+const sections = computed(() => (account.value ? props.presentation.buildSections(account.value) : []));
 
 function open(id: string, row: AccountViewRow, lease: PlanDetailsConsumer, trigger: HTMLElement | null) {
   const active =

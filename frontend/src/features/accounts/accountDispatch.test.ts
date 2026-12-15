@@ -1,10 +1,10 @@
-import { runInNewContext } from 'node:vm';
+import { ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { accountHelperSource } from '../../../tests/support/shared/legacyHostScriptsTestSupport';
 import AccountsPageShell from './AccountsPageShell.vue';
 import { deferred, presentation, readApi, realAdapter } from '../../../tests/support/accounts/uiTestSupport';
 import { createAccountActions } from './actions';
+import { createAccountShellDispatch } from './useAccountShellDispatch';
 import { teamsApi } from '../../api/teams';
 import type { AccountQueuedDependencies } from './queuedActions';
 
@@ -139,28 +139,50 @@ it('账号页直接打开换绑、C2A 和 Team，沿用触发时的跨页选区�
   expect(host).not.toHaveBeenCalled();
 });
 
-it('宿主仅处理建批和任务历史，缺少上下文或未知描述符时拒绝派发', () => {
-  const open = vi.fn(),
-    fromAccounts = vi.fn();
-  const runtime = { window: { TaskCenter: { open } }, BulkTasks: { fromAccounts } };
-  const dispatch = runInNewContext(
-    accountHelperSource('action-dispatch.js') + '\ninvokeAccountAction',
-    runtime,
-  );
+it('外壳派发仅路由建批与任务历史，空选区提示选号且领域执行器拒绝未知描述符', async () => {
+  const onOpenBulkFromAccounts = vi.fn(),
+    onOpenTaskHistory = vi.fn(),
+    notify = vi.fn(),
+    fallbackInvoke = vi.fn();
+  const actions = createAccountActions({
+    request: vi.fn(),
+    notify,
+    confirm: () => true,
+    clipboard: vi.fn(async () => true),
+    downloadBlob: vi.fn(),
+    downloadUrl: vi.fn(),
+    now: () => new Date(),
+    schedule: () => 1,
+    reloadCodex: vi.fn(),
+  });
+  const dispatch = createAccountShellDispatch({
+    actions,
+    callbacks: { invoke: fallbackInvoke, openDetail: vi.fn(), notify },
+    teamJoin: vi.fn(),
+    removeAcknowledgedSelection: vi.fn(),
+    emailChange: ref(undefined),
+    c2a: ref(undefined),
+    onOpenBulkFromAccounts,
+    onOpenTaskHistory,
+  });
   const snapshot = {
     accountIds: ['1', '2'],
     expectedEmails: { 1: 'old@example.test' },
-    querySnapshot: { archived: '0' },
+    querySnapshot: realAdapter().normalize({ archived: '0' }),
+    archived: '0' as const,
+    rowHints: [],
   };
-  dispatch('bulk-from-account-filters', snapshot);
-  expect(fromAccounts).toHaveBeenCalledExactlyOnceWith(false, 'plan_check', {
+  await dispatch('bulk-from-account-filters', snapshot, null);
+  expect(onOpenBulkFromAccounts).toHaveBeenCalledExactlyOnceWith(false, {
     ids: ['1', '2'],
     query: snapshot.querySnapshot,
   });
-  dispatch('account-task-history', snapshot);
-  expect(open).toHaveBeenCalledExactlyOnceWith({ filters: { target: 'old@example.test' } });
-  expect(() => dispatch('account-action:unknown', snapshot)).toThrow('未支持的账号动作');
-  expect(() => dispatch('account-task-history')).toThrow('账号动作上下文不可用');
+  await dispatch('account-task-history', snapshot, null);
+  expect(onOpenTaskHistory).toHaveBeenCalledExactlyOnceWith('old@example.test');
+  await dispatch('account-task-history', { ...snapshot, accountIds: [], expectedEmails: {} }, null);
+  expect(notify).toHaveBeenCalledWith('请先选择账号');
+  expect(onOpenTaskHistory).toHaveBeenCalledTimes(1);
+  await expect(actions.invoke('account-action:unknown', snapshot, null)).rejects.toThrow('未支持的账号动作');
 });
 
 it('详情抽屉翻页后仍按打开时的账号派发导入资料复制', async () => {

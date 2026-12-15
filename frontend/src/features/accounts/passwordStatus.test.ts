@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { legacyFacetLabel } from '../../../tests/support/shared/legacyAccountScriptsTestSupport';
+import { accountFacetLabel } from './accountFilterLabels';
 import AccountDetailSections from './AccountDetailSections.vue';
 import { buildAccountDetailSections } from './accountDetailModel';
 import { accountFilters, facetOptions, filterChips } from './filterDefinitions';
@@ -92,7 +92,7 @@ describe('需要修改密码状态', () => {
         { value: 'change_required', count: 3 },
       ],
     };
-    const label = legacyFacetLabel();
+    const label = accountFacetLabel;
     expect(
       facetOptions(query, facets, column, label).map((item) => [item.value, item.label, item.count]),
     ).toEqual([

@@ -10,7 +10,11 @@ import { request } from './api/client';
 import type { AccountEmailChangeDependencies } from './features/accounts/useAccountEmailChange';
 import type { C2aReimportDependencies } from './features/accounts/useC2aReimport';
 import type { AccountToolbarCapabilities } from './features/accounts/accountToolbar';
-import { createAccountQueryAdapter, type AccountQueryAdapter, type AccountQuerySpec } from './features/accounts/queryAdapter';
+import {
+  createAccountQueryAdapter,
+  type AccountQueryAdapter,
+  type AccountQuerySpec,
+} from './features/accounts/queryAdapter';
 import type { AccountDetailPresentation } from './features/accounts/useAccountDetail';
 import {
   createAccountPresentation,
@@ -32,19 +36,9 @@ export function mountAccounts(
     syncModalScrollLock: () => void;
     actionDependencies: Pick<
       AccountActionDependencies,
-      | 'notify'
-      | 'confirm'
-      | 'clipboard'
-      | 'reloadCodex'
-      | 'canInvoke'
-      | 'beginBusy'
-      | 'queued'
-      | 'setup'
+      'notify' | 'confirm' | 'clipboard' | 'reloadCodex' | 'canInvoke' | 'beginBusy' | 'queued' | 'setup'
     > & {
-      local?: Omit<
-        NonNullable<AccountActionDependencies['local']>,
-        'removeAcknowledgedSelection'
-      > & {
+      local?: Omit<NonNullable<AccountActionDependencies['local']>, 'removeAcknowledgedSelection'> & {
         removeAcknowledgedSelection?: (ids: readonly string[], context: AccountActionContext) => void;
       };
     };
@@ -97,7 +91,8 @@ export function mountAccounts(
   const instance = createApp(AccountsPageShell, {
     adapter,
     api: createAccountsApi(adapter),
-    presentation: options.presentation ?? createAccountPresentation({ getConfigFields: options.getConfigFields }),
+    presentation:
+      options.presentation ?? createAccountPresentation({ getConfigFields: options.getConfigFields }),
     callbacks: options.callbacks,
     detailApi: createAccountDetailApi(),
     detailPresentation: options.detailPresentation,

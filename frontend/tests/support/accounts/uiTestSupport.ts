@@ -1,5 +1,5 @@
 import type { AccountRow, AccountsListResponse, AccountsReadApi } from '../../../src/api/accounts';
-import { runAccountScript } from '../shared/legacyAccountScriptsTestSupport';
+import { runSharedHostScript } from '../shared/legacyHostScriptsTestSupport';
 import {
   createAccountQueryAdapter,
   type AccountQueryAdapter,
@@ -10,7 +10,7 @@ import {
 } from '../../../src/features/accounts/presentation';
 export function realAdapter() {
   const context = { window: {} as { AccountQuery: AccountQueryAdapter }, URLSearchParams };
-  runAccountScript('account-query.js', context);
+  runSharedHostScript('account-query.js', context);
   return createAccountQueryAdapter(context.window.AccountQuery);
 }
 export function accountRow(id = 1, fields: Partial<AccountRow> = {}): AccountRow {

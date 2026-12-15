@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { accountHelperSource } from '../../../tests/support/shared/legacyHostScriptsTestSupport';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import AccountsToolbar from './AccountsToolbar.vue';
@@ -325,16 +324,10 @@ it('宿主与工具栏按同一动作查找按钮，能力限制与忙碌提示�
   const f = fixture();
   await f.flush();
   const source = readFileSync('../webui/static/js/pages/accounts/mount-dependencies.js', 'utf8');
-  const createDependencies = runInNewContext(
-    accountHelperSource('action-dispatch.js') + source + '\ncreateAccountMountDependencies',
-    {
-      window,
-      CAPABILITIES: {},
-      createAccountVuePresentation: vi.fn(),
-      _accountDetailMarkup: vi.fn(),
-      applyFeatureGates: vi.fn(),
-    },
-  );
+  const createDependencies = runInNewContext(`${source}\ncreateAccountMountDependencies`, {
+    window,
+    CAPABILITIES: {},
+  });
   const instance = { setToolbarBusyLabel: vi.fn(), syncToolbarPending: vi.fn() };
   const {
     actionDependencies: actions,

@@ -1,6 +1,6 @@
-import { runInNewContext, type Context } from 'node:vm';
+import { runInNewContext } from 'node:vm';
 import { expect, it, vi } from 'vitest';
-import { runAccountScript } from '../../tests/support/shared/legacyAccountScriptsTestSupport';
+import { runSharedHostScript } from '../../tests/support/shared/legacyHostScriptsTestSupport';
 
 type Entry = { hash: string; state: Record<string, unknown> };
 const tick = async () => {
@@ -65,7 +65,14 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
       pending++;
     }),
   };
-  const sandbox: Context = {
+  const sandbox: Record<string, unknown> & {
+    window?: unknown;
+    initializeNavigationHistory?: () => void;
+    activateTab?: (tab: string) => void;
+    closeMobileSidebar?: () => void;
+    setModuleView?: (mod: string, view: string, sync?: boolean, focus?: string) => void;
+    openMobileSidebar?: () => void;
+  } = {
     document: doc,
     location,
     history,
@@ -86,8 +93,8 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
     CodexCredentials: { setArchived: vi.fn(), setVisible: vi.fn() },
   };
   sandbox.window = sandbox;
-  runAccountScript('common.js', sandbox);
-  sandbox.initializeNavigationHistory();
+  runSharedHostScript('common.js', sandbox);
+  sandbox.initializeNavigationHistory?.();
   async function move(delta: number) {
     expect(index + delta).toBeGreaterThanOrEqual(0);
     expect(index + delta).toBeLessThan(stack.length);

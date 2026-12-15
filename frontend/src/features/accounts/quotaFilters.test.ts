@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legacyFacetLabel } from '../../../tests/support/shared/legacyAccountScriptsTestSupport';
+import { accountFacetLabel } from './accountFilterLabels';
 import { accountFilters, facetOptions, filterChips } from './filterDefinitions';
 import { accountColumns } from './presentation';
 import { realAdapter } from '../../../tests/support/accounts/uiTestSupport';
@@ -17,8 +17,7 @@ describe('额度列筛选', () => {
         { value: 'failed', count: 1 },
       ],
     };
-    const label = legacyFacetLabel();
-    const options = facetOptions(query, facets as never, column!, label);
+    const options = facetOptions(query, facets as never, column!, accountFacetLabel);
     expect(options).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ value: 'five_hour+daily', count: 2, label: '5H + DAY' }),
@@ -26,7 +25,7 @@ describe('额度列筛选', () => {
         expect.objectContaining({ value: 'failed', count: 1, label: '查询失败' }),
       ]),
     );
-    expect(filterChips(query, label, facets as never)).toContainEqual(
+    expect(filterChips(query, accountFacetLabel, facets as never)).toContainEqual(
       expect.objectContaining({ key: 'quota', label: '额度：DAY、5H + DAY' }),
     );
   });
@@ -43,7 +42,7 @@ describe('额度列筛选', () => {
   });
 
   it('窗口与空窗口状态使用和额度单元格一致的标签', () => {
-    const label = legacyFacetLabel();
+    const label = accountFacetLabel;
     for (const [value, expected] of Object.entries({
       'five_hour+weekly': '5H + WEEKLY',
       monthly: 'MONTH',

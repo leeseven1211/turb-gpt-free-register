@@ -65,8 +65,7 @@ const emit = defineEmits<{
       <div class="acc-v2-sub account-cell-line account-cell-line--sub account-email-meta">
         <span v-if="!entry.row.team_memberships?.length" class="account-email-name">{{
           entry.row.user_name || '-'
-        }}</span
-        ><span
+        }}</span><span
           v-if="entry.invalidBadge"
           class="pill status-failed account-email-invalid-badge"
           :title="entry.invalidBadge.title"
@@ -109,11 +108,7 @@ const emit = defineEmits<{
           stale || !visible || isRowActionPending?.('account-copy-secret:account_password', entry.id) === true
         "
       />
-      <AccountTableCell
-        v-else-if="column.cell"
-        :cell="entry.cells[column.cell]"
-        :stale="stale"
-      />
+      <AccountTableCell v-else-if="column.cell" :cell="entry.cells[column.cell]" :stale="stale" />
     </td>
     <td class="col-actions">
       <div class="account-cell-lines acc-v2-actions">
@@ -134,12 +129,8 @@ const emit = defineEmits<{
               :side-offset="4"
               :collision-padding="8"
               @open-auto-focus.prevent
-              ><div
-                class="acc-v2-more-menu ac-menu-content"
-                @click="emit('rowClick', $event, entry.row)"
-              >
-                <AccountRowMenu :menu="entry.menu" :stale="stale" />
-              </div></PopoverContent></PopoverPortal
+              ><div class="acc-v2-more-menu ac-menu-content" @click="emit('rowClick', $event, entry.row)">
+                <AccountRowMenu :menu="entry.menu" :stale="stale" /></div></PopoverContent></PopoverPortal
         ></PopoverRoot>
       </div>
     </td>

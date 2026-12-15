@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legacyFacetLabel } from '../../../tests/support/shared/legacyAccountScriptsTestSupport';
+import { accountFacetLabel } from './accountFilterLabels';
 import { accountFilters, facetOptionGroups, facetOptions, filterChips } from './filterDefinitions';
 
 describe('账号筛选定义', () => {
@@ -374,11 +374,10 @@ describe('账号筛选定义', () => {
   });
 });
 
-describe('旧版账号分面标签', () => {
+describe('账号分面标签', () => {
   it('将 team_eligible 显示为 Team 优惠', () => {
-    const label = legacyFacetLabel();
-    expect(label('promotion', 'team_eligible')).toBe('Team 优惠');
-    expect(label('promotion', 'pending')).toBe('待查询 / 查询中');
-    expect(label('promotion', 'all_none')).toBe('无优惠');
+    expect(accountFacetLabel('promotion', 'team_eligible')).toBe('Team 优惠');
+    expect(accountFacetLabel('promotion', 'pending')).toBe('待查询 / 查询中');
+    expect(accountFacetLabel('promotion', 'all_none')).toBe('无优惠');
   });
 });

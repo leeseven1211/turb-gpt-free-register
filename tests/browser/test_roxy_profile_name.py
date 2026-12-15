@@ -17,14 +17,14 @@ class RoxyProfileNameTests(unittest.TestCase):
     def test_recent_fingerprint_section_exposes_roxy_profile_window_name(self):
         source = (
             Path(__file__).resolve().parents[2]
-            / "webui/static/js/pages/accounts/legacy/detail-markup.js"
+            / "frontend/src/features/accounts/accountDetailSections.ts"
         ).read_text(encoding="utf-8")
         fingerprint_section = source[
-            source.index("function _accountDetailFingerprintMarkup"):
-            source.index("function _accountDetailRoxyProfileState")
+            source.index("export function buildFingerprintSection"):
+            source.index("export function buildCountryDetailItems")
         ]
 
-        self.assertIn("_accountDetailRoxyProfileState(r)", fingerprint_section)
+        self.assertIn("buildRoxyProfileState(r)", fingerprint_section)
 
     def test_account_route_returns_saved_profile_window_name_and_id(self):
         app = Flask("roxy-profile-name")

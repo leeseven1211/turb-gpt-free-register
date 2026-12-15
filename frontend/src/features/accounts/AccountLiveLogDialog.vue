@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onScopeDispose, ref } from 'vue';
-import { request } from '../../api/client';
+import { request as clientRequest } from '../../api/client';
 import { useAbortableRequest } from '../../shared/useAbortableRequest';
 import { useNativeDialog } from '../../shared/useNativeDialog';
 
@@ -34,7 +34,7 @@ async function poll(): Promise<void> {
   const target = email.value;
   if (!opened.value || !target) return;
   const req = fetchReq.start();
-  const send = props.request ?? request;
+  const send = props.request ?? clientRequest;
   try {
     const res = (await send(`/api/accounts/live-check-log?email=${encodeURIComponent(target)}`, {
       signal: req.signal,

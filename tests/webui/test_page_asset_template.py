@@ -62,14 +62,8 @@ class PageAssetTemplateTests(unittest.TestCase):
                 self.assertNotIn("async", attributes)
                 self.assertNotIn("type", attributes)
         self.assertIn("/static/js/pages/config/page.js", paths)
-        account_helpers = [
-            "runtime-status", "tooltip", "plan-quota",
-            "promotion-results", "promotion-display", "status-actions", "detail-markup",
-            "presentation-adapter", "live-log", "action-dispatch",
-        ]
-        account_order = ["/static/js/shared/account-query.js"] + [
-            f"/static/js/pages/accounts/legacy/{name}.js" for name in account_helpers
-        ] + [
+        account_order = [
+            "/static/js/shared/account-query.js",
             "/static/js/pages/accounts/page.js",
             "/static/js/pages/accounts/mount-dependencies.js",
             "/static/js/pages/accounts/bridge.js",

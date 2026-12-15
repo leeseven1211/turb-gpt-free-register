@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { accountHostSource } from '../../../tests/support/shared/legacyHostScriptsTestSupport';
-import { runInNewContext } from 'node:vm';
-import { runAccountScript } from '../../../tests/support/shared/legacyAccountScriptsTestSupport';
+import { accountRegistrationDriverLabel } from './accountFilterLabels';
 import { actionFromTarget, createAccountPresentation, type AccountCellModel } from './presentation';
 import { accountRow } from '../../../tests/support/accounts/uiTestSupport';
 import AccountRowMenu from './AccountRowMenu.vue';
@@ -22,27 +20,11 @@ function html(value: string | AccountCellModel) {
 
 describe('账号列表展示与行操作', () => {
   it('注册驱动名称跟随生成的筛选标签，兼容历史大小写和未知值', () => {
-    const source = accountHostSource();
-    const body = source.slice(
-      source.indexOf('function accountRegistrationDriverLabel('),
-      source.indexOf('function _accountEmailInvalidBadge('),
-    );
-    const sandbox = {
-      window: {} as {
-        AccountFilterMetadata: { fields: { registration_driver: { labels: Record<string, string> } } };
-      },
-      URLSearchParams,
-    };
-    runAccountScript('account-query.js', sandbox);
-    sandbox.window.AccountFilterMetadata.fields.registration_driver.labels.future_driver = '新增历史驱动';
-    const label = runInNewContext(`${body}\naccountRegistrationDriverLabel`, sandbox) as (
-      value: unknown,
-    ) => string;
-    expect(label(' FUTURE_DRIVER ')).toBe('新增历史驱动');
-    expect(label(' ClOaKbRoWsEr ')).toBe('CloakBrowser（历史）');
-    expect(label(' unrecognized_driver ')).toBe('未记录');
-    expect(label('constructor')).toBe('未记录');
-    expect(label(null)).toBe('未记录');
+    expect(accountRegistrationDriverLabel(' PROTOCOL ')).toBe('proto-local');
+    expect(accountRegistrationDriverLabel(' ClOaKbRoWsEr ')).toBe('CloakBrowser（历史）');
+    expect(accountRegistrationDriverLabel(' unrecognized_driver ')).toBe('未记录');
+    expect(accountRegistrationDriverLabel('constructor')).toBe('未记录');
+    expect(accountRegistrationDriverLabel(null)).toBe('未记录');
   });
   it('实际菜单直接标记行操作和功能开关，拒绝内联处理器', () => {
     const attack = '"><button onclick="unexpected()">危险</button>';
