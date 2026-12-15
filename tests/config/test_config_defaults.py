@@ -279,7 +279,7 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
         self.assertFalse(account_config.ACCOUNT_AUTH_V2_ENABLED)
         self.assertFalse(account_config.ACCOUNT_PASSWORD_RESET_ENABLED)
         self.assertFalse(account_config.ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK)
-        self.assertEqual("current", account_config.ACCOUNT_AUTH_PROFILE_MODE)
+        self.assertEqual("device_profile", account_config.ACCOUNT_AUTH_PROFILE_MODE)
         self.assertFalse(account_config.ACCOUNT_AUTH_RAW_CONTEXT_ENABLED)
         self.assertEqual(30, account_config.ACCOUNT_AUTH_RAW_CONTEXT_RETENTION_DAYS)
         self.assertEqual("auto", account_config.ACCOUNT_2FA_DRIVER)

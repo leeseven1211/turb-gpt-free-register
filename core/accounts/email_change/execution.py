@@ -14,7 +14,29 @@ from core.proxy.account_routes import acquire_account_proxy
 from core.storage import accounts as db
 
 
+class _DeviceIdentityAdapter:
+    def __init__(self, payload: dict):
+        self._payload = payload
+        self.device_id = payload.get("device_id")
+
+    def session_payload(self) -> dict:
+        return self._payload
+
+
 def _account_stable_identity(account_id: int):
+    try:
+        account = db.get_account(int(account_id)) or {}
+        email = str(account.get("email") or "").strip().lower()
+        if email:
+            from core.accounts.device_profile_service import resolve_account_device_identity
+
+            resolved = resolve_account_device_identity(
+                int(account_id), email, target_kernel="protocol", allow_backfill=True, touch=True,
+            )
+            if resolved is not None:
+                return _DeviceIdentityAdapter(resolved)
+    except Exception:
+        pass
     from core.storage.accounts.auth import ensure_account_protocol_identity
 
     return ensure_account_protocol_identity(int(account_id))

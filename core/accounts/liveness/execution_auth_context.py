@@ -99,7 +99,7 @@ def resolve_protocol_identity(
     refresh_driver: str | None,
     config_snapshot: dict | None = None,
 ):
-    """仅为显式 v2/v3 刷新加载可选的账号稳定画像。"""
+    """仅为显式 v2/v3 刷新加载可选的账号长期或稳定画像。"""
     if refresh_driver not in {"protocol_v2", "protocol_v3"}:
         return None
     if config_snapshot is None:
@@ -112,6 +112,34 @@ def resolve_protocol_identity(
     mode = value.strip().lower() if isinstance(value, str) else ""
     if mode == "current":
         return None
+    if mode == "device_profile":
+        try:
+            account = (entry.db.get_account(int(account_id)) or {}) if account_id else {}
+            email = str(account.get("email") or "").strip().lower()
+            if not email:
+                return None
+            from core.accounts.device_profile_service import resolve_account_device_identity
+
+            identity = resolve_account_device_identity(
+                int(account_id), email, target_kernel="protocol", allow_backfill=True, touch=True,
+            )
+            if identity is not None:
+                entry.logger.info(
+                    "[查活][%s] 使用账号长期设备档案 profile_tier=%s",
+                    refresh_driver,
+                    identity.get("profile_tier") or "unknown",
+                )
+            return identity
+        except Exception as exc:
+            from core.accounts.liveness.protocol.v2 import _reraise_control
+
+            _reraise_control(exc)
+            entry.logger.warning(
+                "[查活][%s] 读取长期设备档案失败，回退默认画像（type=%s）",
+                refresh_driver,
+                type(exc).__name__,
+            )
+            return None
     if mode != "account_stable":
         raise ValueError("认证画像模式无效")
     from core.storage.accounts.auth import ensure_account_protocol_identity

@@ -288,6 +288,8 @@ def refresh_access_token(email: str, *, proxy=None, proxy_supplier=None, identit
                 raise _error("cached_session_network_failed", category="network", retryable=True) from None
             try:
                 identity_payload = {"device_id": cached["device_id"], "browser_profile": cached["browser_profile"]}
+                if cached.get("impersonate"):
+                    identity_payload["impersonate"] = cached["impersonate"]
                 session = BrowserSession(proxy=selected_proxy, detect_exit_geo=False, identity=identity_payload)
                 _restore_cookies(session, cached)
             except (OperationCancelled, OperationLeaseLost):

@@ -113,7 +113,7 @@ def completion_settings() -> dict[str, object]:
         "token_refresh_driver": str(ACCOUNT_TOKEN_REFRESH_DRIVER or "legacy").strip().lower() or "legacy",
         "auth_v2_enabled": bool(ACCOUNT_AUTH_V2_ENABLED),
         "auth_password_email_fallback": bool(ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK),
-        "auth_profile_mode": str(ACCOUNT_AUTH_PROFILE_MODE or "current").strip().lower() or "current",
+        "auth_profile_mode": str(ACCOUNT_AUTH_PROFILE_MODE or "device_profile").strip().lower() or "device_profile",
         "auth_raw_context_enabled": bool(ACCOUNT_AUTH_RAW_CONTEXT_ENABLED),
         "auth_raw_context_retention_days": int(ACCOUNT_AUTH_RAW_CONTEXT_RETENTION_DAYS or 0),
         "twofa_driver": normalize_twofa_mode(ACCOUNT_2FA_DRIVER),

@@ -445,6 +445,8 @@ def run_refresh_at(
             "emulation": replay_snapshot.get("emulation"),
             "binding": deepcopy(replay_snapshot["binding"]),
         }
+    rust_slot = None
+    rust_fallback_profile = cached or remembered
     if replay:
         device_id = replay["device_id"]
         # Cookie sessions are identity-bearing too; an unrelated cache cannot
@@ -452,20 +454,18 @@ def run_refresh_at(
         cookies = tuple(
             item for item in (cached.get("cookies") or []) if isinstance(item, dict)
         ) if reuse_session and str(cached.get("device_id") or "") == device_id else ()
-    elif reuse_session:
-        device_id = str(
-            cached.get("device_id") or remembered.get("device_id")
-            or identity_payload.get("device_id") or ""
-        ).strip()
-        cookies = tuple(
-            item for item in (cached.get("cookies") or []) if isinstance(item, dict)
-        )
     else:
-        # 改密验证必须提交候选密码；沿用设备画像即可，旧 Cookie 不能参与认证。
-        device_id = str(
-            identity_payload.get("device_id") or remembered.get("device_id") or ""
-        ).strip()
-        cookies = ()
+        from core.kernels.rust.sentinel_rs.profile_routing import resolve_rust_refresh_route
+
+        rust_slot, rust_fallback_profile, device_id, cookies = resolve_rust_refresh_route(
+            actual_id=actual_id,
+            email=email,
+            reuse_session=reuse_session,
+            cached=cached,
+            remembered=remembered,
+            identity_payload=identity_payload,
+            persist_session=persist_session,
+        )
     selected_proxy = None
     if proxy_supplier is not None:
         try:
@@ -543,7 +543,7 @@ def run_refresh_at(
             "device_id": str(payload.get("device_id") or device_id),
             "browser_profile": (
                 deepcopy(replay["fingerprint"]) if replay
-                else _rust_profile(payload, cached or remembered)
+                else _rust_profile(payload, rust_fallback_profile or {})
             ),
             "user_id": str((session.get("user") or {}).get("id") or ""),
             "chatgpt_account_id": str((session.get("account") or {}).get("id") or ""),
@@ -558,10 +558,22 @@ def run_refresh_at(
         try:
             saved = protocol_sessions.save_session(actual_id, email, private_session)
             result["session_cache_status"] = "saved" if saved is not False else "unavailable"
-            device_profiles.remember_session(actual_id, email, {
-                "device_id": str(payload.get("device_id") or device_id),
-                "browser_profile": private_session["browser_profile"],
-            }, origin="refresh_at_rust")
+            if replay:
+                device_profiles.remember_session(actual_id, email, {
+                    "device_id": str(payload.get("device_id") or device_id),
+                    "browser_profile": private_session["browser_profile"],
+                }, origin="refresh_at_rust")
+            else:
+                from core.kernels.rust.sentinel_rs.profile_routing import record_rust_refresh_profile
+
+                record_rust_refresh_profile(
+                    slot=rust_slot,
+                    actual_id=actual_id,
+                    email=email,
+                    persist_session=persist_session,
+                    device_id=str(payload.get("device_id") or device_id),
+                    browser_profile=private_session["browser_profile"],
+                )
         except Exception:
             result["session_cache_status"] = "unavailable"
             logger.warning("Rust 刷新：AT 已取得，私有会话缓存未保存")
