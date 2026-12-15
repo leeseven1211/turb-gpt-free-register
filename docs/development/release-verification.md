@@ -26,6 +26,18 @@ python tools/test_isolated.py --profile all -- tests/storage/test_record_store.p
 
 回执的 `scan_ms`、`probe_ms` 和 `pytest_process_ms` 分别记录环境键扫描、探库和 pytest 子进程耗时。未执行的阶段为 `null`，未启用排队时 `queue_ms` 为 0。`total_ms` 已包含各阶段，不能重复相加。用 `status` 和 `exit_code` 区分仅校验、拒绝连接、执行失败与完成。回执不保存环境值、连接或原始命令。
 
+### 重复测试报告
+
+加上 `--timing` 后，回执还会记录起止毫秒、Git 提交、脏状态，以及按顺序生成的测试节点与筛选条件摘要。下面的命令只读取回执。默认读取本工作树，也可以在命令后传入多个工作树的回执目录。
+
+```sh
+python -m tools.local_validation.overlap
+```
+
+- `starts` 按运行标识去重，只统计进入 pytest 阶段的请求。`timed` 是有可靠时间区间的条数。`concurrent_ms` 是至少两个入口同时运行的时间并集，含准备和排队时间。`blocking_ms` 保持未知，回执无法证明主线等待或可节省时长。
+- 只在起止均干净且 Git 提交相同、profile 与过滤条件相同时比较。明确文件和节点按前缀判交集，顺序不同只报范围重叠。旧回执、脏工作树、未知参数、空收集和中断等计入 `unknown`，损坏的回执单列 `invalid`。
+- 每次发起至多关联一条前次运行。优先比较最近的同序同范围请求，区分重复成功 `repeat`、先绿后红 `green_then_red`、失败复测 `retry` 和并发启动 `concurrent`，其余有交集的记为 `scope_overlap`。报告没有核对依赖、实际收集结果或运行中的文件变化，不能据此复用成功、自动合并或跳测。停止分析时直接停用报告命令。
+
 ### 本地环境键扫描
 
 在 `--` 前加 `--env-index compare`，对照原始扫描与索引的完整键集合，实际隔离仍采用原结果。比对结果写入标准错误。确认一致后，可在同一工作树使用 `--env-index use`。省略选项或指定 `--env-index off` 会直接全扫。示例命令如下。

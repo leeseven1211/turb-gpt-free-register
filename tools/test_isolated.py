@@ -211,7 +211,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = Path(__file__).resolve().parents[1]
-    timing = RunTiming(root, args.profile, args.timing)
+    timing = RunTiming(root, args.profile, args.timing, args.pytest_args)
     try:
         with ExitStack() as stack:
             code, status = _execute(args, root, timing, stack)
