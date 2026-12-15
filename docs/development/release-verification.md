@@ -22,6 +22,10 @@ Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环�
 python tools/test_isolated.py --profile all -- tests/storage/test_record_store.py::QueryTests::test_lookup_by_email_is_case_insensitive -q
 ```
 
+需要定位启动耗时时，在 `--` 前加 `--timing`。例如 `python tools/test_isolated.py --timing --profile all -- tests/tools/test_test_profiles.py -q`。每次会在本工作树的 `logs/run/diagnostics/validation/<run_id>.json` 写入一份私有回执，默认不写。标准输出和退出码沿用原命令。写入失败只在标准错误提示。
+
+回执的 `scan_ms`、`probe_ms` 和 `pytest_process_ms` 分别记录环境键扫描、探库和 pytest 子进程耗时。未执行的阶段为 `null`，未启用排队时 `queue_ms` 为 0。`total_ms` 已包含各阶段，不能重复相加。用 `status` 和 `exit_code` 区分仅校验、拒绝连接、执行失败与完成。回执不保存环境值、连接或原始命令。
+
 数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。真实建数、锁、SQL 观测及独立数据库断言归 `tests/storage_support/`，普通测试通过有限场景接口编排；详见[测试数据归属](../architecture/storage-architecture.md#工具ci-与测试数据归属)。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
 
 正式前端产物在工作副本自身安装的 `frontend/node_modules` 下构建，依赖使用 `npm --prefix frontend ci` 准备。当前 library 构建会在源码注释中记录模块路径；跨工作副本复用的依赖软链接会使注释包含外部路径，并连带改变 chunk 哈希，导致 CI 重建校验失败。

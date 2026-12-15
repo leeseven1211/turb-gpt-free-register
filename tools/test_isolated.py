@@ -24,6 +24,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.isolated_env_keys import TestEnvironmentError, _SAFE_IDENTIFIER, collect_application_env_keys
+from tools.local_validation.timing import RunTiming
 from tools.test_profiles import PROFILES, apply_profile
 
 
@@ -121,12 +122,28 @@ def build_isolated_environment(
     project_root: Path | str,
 ) -> dict[str, str]:
     """Build a sanitized subprocess environment without reading ``.env``."""
+    environment, _ = _prepare_environment(
+        source_environment, database_url, schema, Path(project_root).resolve(),
+    )
+    return environment
+
+
+def _prepare_environment(
+    source_environment: dict[str, str] | None,
+    database_url: str | None,
+    schema: str | None,
+    root: Path,
+    timing: RunTiming | None = None,
+) -> tuple[dict[str, str], int]:
     source = dict(os.environ if source_environment is None else source_environment)
     configured_database = str(database_url if database_url is not None else source.get("DATABASE_URL") or "").strip()
     database_label = validate_test_database_url(configured_database)
     configured_schema = _validate_schema(schema or source.get("TURB_DB_SCHEMA") or f"test_runner_{os.getpid()}")
-    root = Path(project_root).resolve()
-    application_env_keys = collect_application_env_keys(root)
+    if timing is None:
+        application_env_keys = collect_application_env_keys(root)
+    else:
+        with timing.phase("scan_ms"):
+            application_env_keys = collect_application_env_keys(root)
 
     env = {
         key: value
@@ -149,7 +166,7 @@ def build_isolated_environment(
     # Keep this local value in the function for easier inspection in callers
     # without ever returning the original DSN or printing it.
     env["TURB_TEST_DATABASE_LABEL"] = database_label
-    return env
+    return env, len(application_env_keys)
 
 
 def _probe_database(environment: dict[str, str]) -> None:
@@ -176,6 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="在独立 PostgreSQL 与无 dotenv 环境中运行 pytest")
     parser.add_argument("--database-url", help="独立测试数据库 DSN；默认读取已存在的进程环境")
     parser.add_argument("--schema", help="测试 schema，必须以 test_ 开头")
+    parser.add_argument("--timing", action="store_true", help="将阶段耗时写入本地诊断目录")
     parser.add_argument("--dry-run", action="store_true", help="只校验环境，不启动 pytest")
     parser.add_argument("--profile", choices=PROFILES, default="default", help="pytest 测试 profile")
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="传给 pytest 的参数")
@@ -185,54 +203,56 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = Path(__file__).resolve().parents[1]
-    started_at = time.monotonic()
+    timing = RunTiming(root, args.profile, args.timing)
     try:
-        environment = build_isolated_environment(
-            database_url=args.database_url,
-            schema=args.schema,
-            project_root=root,
+        code, status = _execute(args, root, timing)
+    except KeyboardInterrupt:
+        timing.finish(130, "interrupted")
+        raise
+    except Exception:
+        timing.finish(1, "error")
+        raise
+    timing.finish(code, status)
+    return code
+
+
+def _execute(args: argparse.Namespace, root: Path, timing: RunTiming) -> tuple[int, str]:
+    failure = "environment_error"
+    try:
+        environment, key_count = _prepare_environment(
+            None, args.database_url, args.schema, root, timing,
         )
         if args.dry_run:
-            print(
-                json.dumps(
-                    {
-                        "ok": True,
-                        "dotenv_disabled": environment["PYTHON_DOTENV_DISABLED"] == "1",
-                        "schema": environment["TURB_DB_SCHEMA"],
-                        "database": environment["TURB_TEST_DATABASE_LABEL"],
-                        "application_env_keys_removed": len(
-                            collect_application_env_keys(root)
-                        ),
-                    },
-                    ensure_ascii=False,
-                    sort_keys=True,
-                )
-            )
-            return 0
-        _probe_database(environment)
+            print(json.dumps({
+                "ok": True,
+                "dotenv_disabled": environment["PYTHON_DOTENV_DISABLED"] == "1",
+                "schema": environment["TURB_DB_SCHEMA"],
+                "database": environment["TURB_TEST_DATABASE_LABEL"],
+                "application_env_keys_removed": key_count,
+            }, ensure_ascii=False, sort_keys=True))
+            return 0, "dry_run"
+        failure = "probe_error"
+        with timing.phase("probe_ms"):
+            _probe_database(environment)
     except TestEnvironmentError as exc:
         print(f"isolated test environment failed: {exc}", file=sys.stderr)
-        return 2
+        return 2, failure
 
     try:
         profile_args = apply_profile(args.pytest_args, args.profile)
     except ValueError as exc:
         print(f"isolated test profile failed: {exc}", file=sys.stderr)
-        return 2
+        return 2, "profile_error"
     command = _pytest_command(profile_args)
-    completed = subprocess.run(command, cwd=root, env=environment, check=False)
-    print(
-        json.dumps(
-            {
-                "elapsed_seconds": round(time.monotonic() - started_at, 3),
-                "profile": args.profile,
-                "returncode": completed.returncode,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-        )
-    )
-    return int(completed.returncode)
+    with timing.phase("pytest_process_ms"):
+        completed = subprocess.run(command, cwd=root, env=environment, check=False)
+    code = int(completed.returncode)
+    print(json.dumps({
+        "elapsed_seconds": round(time.monotonic() - timing.started, 3),
+        "profile": args.profile,
+        "returncode": code,
+    }, sort_keys=True))
+    return code, "completed" if code == 0 else "pytest_error"
 
 
 if __name__ == "__main__":
