@@ -164,7 +164,8 @@ def scan_device_profile_tasks() -> dict[str, Any]:
                     continue
                 if not locations:
                     continue
-                status = str(detail.get("status") or item.get("status") or "").strip().lower()
+                raw_status = detail.get("status")
+                status = raw_status.strip().lower() if isinstance(raw_status, str) else ""
                 run_statuses = [str(run.get("status") or "").strip().lower() for run in detail["runs"]]
                 all_statuses = [status, *run_statuses]
                 entry = {

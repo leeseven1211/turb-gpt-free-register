@@ -218,3 +218,53 @@ class NestedSnapshotAndFailClosedScanTests(OperationStoreFixture):
                     assert scan["frozen_tasks"] == []
                     assert [item["task_id"] for item in scan["unknown_status_tasks"]] == [99]
                     assert res["ready_for_rollback"] is False
+
+    def test_scan_uses_detail_status_without_falling_back_to_list_status(self):
+        snapshot = {"config_snapshot": {"auth_profile_mode": "device_profile"}}
+        listed = {"ok": True, "items": [{"id": 99, "status": "success"}], "total": 1}
+
+        def _make_detail(task_status_mode: object, run_status: str = "success") -> dict:
+            detail = {
+                "id": 99,
+                "task_type": "live_check",
+                "data": snapshot,
+                "runs": [{"id": 901, "status": run_status, "data": {}}],
+            }
+            if task_status_mode != "__MISSING__":
+                detail["status"] = task_status_mode
+            return detail
+
+        with (
+            patch.object(configuration_identity, "configured", return_value=True),
+            patch.object(runtime, "load_values", return_value=None),
+            patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "1", "ACCOUNT_AUTH_PROFILE_MODE": "current"}),
+            patch.object(operation_store, "list_tasks", return_value=listed),
+        ):
+            for case in ("__MISSING__", None, "", "   "):
+                with self.subTest(detail_status=case), patch.object(
+                    operation_store, "get_task", return_value=_make_detail(case),
+                ):
+                    res = legacy_strict_precheck(check_tasks=True)
+                    scan = res["task_scan"]
+                    assert scan["status"] == "checked"
+                    assert scan["frozen_tasks"] == []
+                    assert scan["active_tasks"] == []
+                    assert [item["task_id"] for item in scan["unknown_status_tasks"]] == [99]
+                    assert res["ready_for_rollback"] is False
+
+            for case_name, task_status, run_status, bucket, expected_ready in (
+                ("valid_terminal", "success", "success", "frozen_tasks", True),
+                ("active_task", "running", "success", "active_tasks", False),
+                ("active_run", "success", "running", "active_tasks", False),
+                ("unknown_run", "success", "unknown_run", "unknown_status_tasks", False),
+            ):
+                with self.subTest(case=case_name), patch.object(
+                    operation_store, "get_task", return_value=_make_detail(task_status, run_status),
+                ):
+                    res = legacy_strict_precheck(check_tasks=True)
+                    scan = res["task_scan"]
+                    assert scan["status"] == "checked"
+                    for name in ("frozen_tasks", "active_tasks", "unknown_status_tasks"):
+                        expected_ids = [99] if name == bucket else []
+                        assert [item["task_id"] for item in scan[name]] == expected_ids
+                    assert res["ready_for_rollback"] is expected_ready
