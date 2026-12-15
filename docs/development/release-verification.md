@@ -1,6 +1,6 @@
 # 发布与验证
 
-先按[项目选测规则](../../AGENTS.md#按影响选测)选择受影响的用例。以下命令从仓库根目录执行。
+先执行[存储边界检查](#存储边界检查)，通过后按[项目选测规则](../../AGENTS.md#按影响选测)选择受影响的用例。以下命令从仓库根目录执行。
 
 ## 本地命令
 
@@ -15,6 +15,12 @@
 | 检查待提交内容 | `git status --short`、`git diff --check`、`git diff --cached --check` |
 
 Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环地址、库名与 `test_` schema，禁用项目 dotenv。未指定 schema 时自动生成。`default` 只选普通用例，`extended` 只选扩展用例，`all` 包含指定范围内的两类用例。路径、用例节点和 `-k` 继续生效。[隔离入口](../../tools/test_isolated.py) · [profile 定义](../../tools/test_profiles.py)
+
+先用路径或节点限定范围，再用 profile 选其中的用例。两类都需要时只执行一次 `--profile all`。例如查询类的 `test_lookup_by_email_is_case_insensitive` 属于扩展用例，单独指定节点但沿用 `default` 仍会被过滤。可用下面的命令验证这个节点。
+
+```sh
+python tools/test_isolated.py --profile all -- tests/storage/test_record_store.py::QueryTests::test_lookup_by_email_is_case_insensitive -q
+```
 
 数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。真实建数、锁、SQL 观测及独立数据库断言归 `tests/storage_support/`，普通测试通过有限场景接口编排；详见[测试数据归属](../architecture/storage-architecture.md#工具ci-与测试数据归属)。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
 
