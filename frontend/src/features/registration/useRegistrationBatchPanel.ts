@@ -1,12 +1,12 @@
 import {computed, onBeforeUnmount, ref, watch} from 'vue';
 import {isAbort} from '../../api/client';
-import type {JobProgressResponse, RegistrationBatch, RegistrationId, RegistrationJob} from '../../api/registration';
+import type {JobProgressResponse, RegistrationBatch, RegistrationBatchSummary, RegistrationId, RegistrationJob} from '../../api/registration';
 import {object} from '../tasks/detail/model';
 import {category, duration, filters, rowResult, rowTime, status, type Filter} from './registrationBatchPresentation';
 
 interface BatchPanelProps {
   batch: RegistrationBatch | null;
-  batches: RegistrationBatch[];
+  batches: RegistrationBatchSummary[];
   batchId: string;
   refreshGeneration: number;
   active: boolean;

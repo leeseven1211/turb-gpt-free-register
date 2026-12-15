@@ -5,17 +5,17 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import MagicMock, Mock, call, patch
-import uuid
+from unittest.mock import Mock, call, patch
 
 from flask import Flask
 import pytest
 
-from core import db, operation_task_store
+from core import operation_task_store
 from core.accounts import operation_results, operation_settings, setup_execution
 from core.codex import retry_service
 from core.operations import operation_run_dispatcher, run_log, runtime, task_gateway
-from core.storage.operations import legacy_task_store, projection
+from core.storage.operations import legacy_task_store
+from tests.storage_support import ancillary_task_facts, operations_account_facts
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from webui import runtime as web_runtime
@@ -67,7 +67,6 @@ def pending_account(monkeypatch):
     monkeypatch.setattr(retry_service, "check_stop_requested", Mock())
     for name in ("create_task", "start_task", "append_event", "finish_task"):
         monkeypatch.setattr(retry_service.account_task_store, name, Mock())
-    monkeypatch.setattr(retry_service.account_task_store, "get_task", Mock(return_value={}))
     monkeypatch.setattr("config.reload_all", Mock())
     monkeypatch.setattr("core.proxy.account_routes.acquire_account_proxy", Mock(return_value=route))
     return account
@@ -190,74 +189,16 @@ def test_account_adapter_keeps_diagnostic_outside_business_summary():
     assert result["diagnostic"] == diagnostic
 
 
-def test_legacy_finish_forwards_only_diagnostic_to_canonical_projection(monkeypatch):
-    cursor = MagicMock()
-    cursor.__enter__.return_value = cursor
-    cursor.fetchone.side_effect = [
-        {"batch_id": None, "started_at": None, "log_file": None}, {"id": 56},
-    ]
-    connection = MagicMock()
-    connection.__enter__.return_value = connection
-    connection.cursor.return_value = cursor
-    monkeypatch.setattr(legacy_task_store, "_connect", lambda: connection)
-    monkeypatch.setattr(legacy_task_store, "init", Mock())
-    monkeypatch.setattr(legacy_task_store.postgres_store, "schema_name", lambda: legacy_task_store._SCHEMA)
-    append_log = Mock()
-    monkeypatch.setattr(legacy_task_store.task_run_log, "append", append_log)
-    sync = Mock()
-    monkeypatch.setattr(projection, "sync_account_task", sync)
-    summary = {"cause_code": "account_action_request_unknown"}
-    diagnostic = {"actions": [{"operation": "mfa_activate", "submission": "not_submitted"}]}
-
-    legacy_task_store.finish_task(
-        42, status="failed", message="账号配置重试失败", error="原激活待确认",
-        result_summary=summary, diagnostic=diagnostic,
-    )
-
-    assert all("mfa_activate" not in repr(entry) for entry in cursor.execute.call_args_list)
-    assert append_log.call_args.kwargs["fields"] == summary
-    sync.assert_called_once_with(42, diagnostic=diagnostic)
-
-
-@pytest.mark.parametrize("return_event_ref", [None, True])
-def test_legacy_stage_only_returns_persisted_event_uuid_on_request(monkeypatch, return_event_ref):
-    cursor = MagicMock()
-    cursor.__enter__.return_value = cursor
-    cursor.fetchone.side_effect = [{"log_file": None}, {"id": 56}]
-    connection = MagicMock()
-    connection.__enter__.return_value = connection
-    connection.cursor.return_value = cursor
-    monkeypatch.setattr(legacy_task_store, "_connect", lambda: connection)
-    monkeypatch.setattr(legacy_task_store, "init", Mock())
-    sync = Mock()
-    append_log = Mock()
-    monkeypatch.setattr(legacy_task_store, "_sync_operation_task", sync)
-    monkeypatch.setattr(legacy_task_store.task_run_log, "append", append_log)
-    kwargs = {"return_event_ref": True} if return_event_ref else {}
-
-    event = task_gateway.append_event(42, stage="network", state="success", message="已分配线路", **kwargs)
-
-    expected_uuid = uuid.uuid5(uuid.NAMESPACE_URL, "turb-console:event:account_action_events:56").hex
-    assert append_log.call_args.kwargs["event_uuid"] == expected_uuid
-    assert cursor.execute.call_count == 2
-    sync.assert_called_once_with(42)
-    assert event == ({"event_uuid": expected_uuid} if return_event_ref else None)
-
-
 class TwofaDiagnosticRoundTripTests(PostgresTestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(run_log, "_LOG_ROOT", root))
         self.enterContext(patch.object(run_log, "_TASK_LOG_ROOT", root / "tasks"))
-        self.enterContext(patch.object(legacy_task_store, "_SCHEMA", self.schema))
-        self.enterContext(patch.object(legacy_task_store, "_READY_KEY", ""))
+        self.enterContext(ancillary_task_facts.isolated_legacy_schema(self.schema))
         self.addCleanup(run_log.clear_current_context)
-        legacy_task_store.init()
-        operation_task_store.reset_ready()
-        operation_task_store.init()
+        ancillary_task_facts.initialize_operations(reset=True)
         self.email = "pending-twofa@example.test"
-        self.account_id = db.insert_account(email=self.email, access_token="fixture-at")
-        self.assertTrue(db.stage_account_totp_secret(self.email, "fixture-candidate"))
+        self.account_id = operations_account_facts.seed_pending_twofa(self.email)
         app = Flask(__name__)
         app.register_blueprint(operations.create_operations_blueprint(web_runtime.WebUIContext(app, logging.getLogger(__name__))))
         self.client = app.test_client()

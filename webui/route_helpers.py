@@ -6,14 +6,6 @@ from flask import jsonify, request
 
 from webui.presentation.account_list import _compact_account_for_list, _compact_fingerprint_summary
 from webui.presentation.account_values import _account_password, _account_registration_password, _account_secret_value
-from webui.presentation.job_batches import (
-    _current_progress_jobs,
-    _current_slot_attempt,
-    _job_attempts_summary,
-    _job_status_counts,
-    _latest_progress_batch,
-    _progress_batch_slots,
-)
 from webui.presentation.job_diagnostics import _job_error_info, _refined_job_error_info, _refine_stored_diagnostic
 from webui.presentation.job_rows import _compact_job_for_list
 

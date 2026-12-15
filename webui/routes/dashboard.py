@@ -1,39 +1,18 @@
 from __future__ import annotations
 
-import io
-import json
-import logging
-import os
-import threading
-import time
-import uuid
-import zipfile
 from datetime import datetime
-from pathlib import Path
-from urllib.parse import urlparse
 
-import pyotp
 from flask import Response, jsonify, redirect, render_template, request, url_for
 
+from core import db
 from core.storage import admin_repository
 from core.storage.registration import analytics as registration_analytics
 from core.storage.task_queries import task_query
-from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
-from core import db
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.accounts.liveness import service as live_check_service
-from core import operation_task_store
-from core.accounts.plans import service as plan_check_service
-from core.registration import service as svc
-from core.operations.errors import classify_task_error
-from config import codex as codex_config
-from webui import config_editor
 from webui.assets import page_asset_version
 from webui.blueprint import LegacyEndpointBlueprint
-from webui.runtime import WebUIContext
 from webui.display_statistics import display_statistics_cache
+from webui.runtime import WebUIContext
 
-logger = logging.getLogger(__name__)
 
 def create_dashboard_blueprint(context: WebUIContext):
     bp = LegacyEndpointBlueprint("dashboard", __name__)
@@ -101,8 +80,6 @@ def create_dashboard_blueprint(context: WebUIContext):
     @bp.get("/api/dashboard")
     def api_dashboard():
         """平台总览：仅返回聚合、配置状态与脱敏的运行中租约。"""
-        from config import email as email_cfg
-        from core.email.provider import EMAIL_SOURCE_LABELS, parse_email_sources
         from core.proxy.pool import pool_source
         from core.proxy.provider import active_proxy_leases
         aggregates = admin_repository.dashboard_aggregates(public_status=True, include_email_status=False)

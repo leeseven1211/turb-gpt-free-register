@@ -49,7 +49,7 @@ def test_strict_query_keeps_dynamic_facets_and_promotion_aliases():
     with pytest.raises(AccountQueryError) as error:
         normalize_query({"filters": {"registration_driver": ["future_driver"]}})
     assert error.value.field == "registration_driver"
-    legacy = from_legacy(filters={"registration_driver": "future_driver", "trial": "discount"})
+    legacy = from_legacy(filters={"registration_driver": "future_driver", "promotion": "discount"})
     assert legacy["filters"]["registration_driver"] == ["future_driver"]
     assert legacy["filters"]["promotion"] == ["half_price", "other_discount"]
 
@@ -70,8 +70,8 @@ def test_both_http_readers_forward_registered_fields_without_another_allowlist(m
     monkeypatch.setattr(admin_repository, "list_account_statuses", read)
     client = create_app(auth_code="metadata-route-test").test_client()
     for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
-        response = client.get(endpoint, query_string={"paged": 1, "future_field": "MiXeD", "trial": "eligible"},
+        response = client.get(endpoint, query_string={"future_field": "MiXeD", "promotion": "free_trial"},
                               headers={"X-Auth-Code": "metadata-route-test"})
         assert response.status_code == 200
         assert captured[-1].get("future_field") == "mixed"
-        assert captured[-1]["trial"] == "eligible"
+        assert captured[-1]["promotion"] == "free_trial"

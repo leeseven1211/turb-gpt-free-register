@@ -189,7 +189,7 @@ class PasswordSetupServiceTestsCases2:
                 "session": matching_session(email)}, object())
         self.assertTrue(self.run_service(lambda *a, **k: self.fail("不得添加已有密码"), login=login)["ok"])
         client = create_app(auth_code="fixture-auth").test_client()
-        response = client.get("/api/accounts?paged=1", headers={"X-Auth-Code": "fixture-auth"})
+        response = client.get("/api/accounts", headers={"X-Auth-Code": "fixture-auth"})
         self.assertEqual(200, response.status_code)
         account = next(r for r in response.get_json()["items"] if r["id"] == self.account_id)
         self.assertEqual("verified", account["last_password_auth_status"])

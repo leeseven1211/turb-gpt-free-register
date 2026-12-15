@@ -14,7 +14,7 @@ _EMPTY_ROUTE_FILTERS = {
     key: ""
     for key in (
         "id", "email", "source", "registration_driver", "token", "password",
-        "promotion", "trial", "totp", "risk", "codex", "account_status",
+        "promotion", "totp", "risk", "codex", "account_status",
         "email_status",
     )
 }
@@ -47,7 +47,7 @@ class AccountGroupedFacetRoutingTestsCases1:
 
     def test_every_nonempty_query_dimension_keeps_self_excluded_lateral_facets(self):
         # Ten enum filter keys plus the independent plan argument cover all
-        # eleven facets; id/email, trial alias, search, dates and future keys
+        # eleven facets; id/email, search, dates and future keys
         # must also keep the original route even when a key is ignored today.
         filtered_requests = (
             ("source", {"source": "outlook,icloud_hide"}, {}),
@@ -66,7 +66,6 @@ class AccountGroupedFacetRoutingTestsCases1:
             ("email", {"email": "fixture@example.test"}, {}),
             ("date_from", {}, {"date_from": "2026-11-01"}),
             ("date_to", {}, {"date_to": "2026-11-18"}),
-            ("trial_alias", {"trial": "discount"}, {}),
             ("unknown_filter", {"future_dimension": "recorded-value"}, {}),
             ("unknown_filter_space", {"future_dimension": " "}, {}),
             ("plan_space", {}, {"plan": " "}),

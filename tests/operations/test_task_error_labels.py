@@ -4,13 +4,14 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+import re
 import unittest
 
 from core.operations.error_labels import (
     CAUSE_CODE_LABELS, CODE_LABELS, FALLBACK_LABEL, label_catalog, label_for_code, short_error_label,
 )
 from core.operations.errors import TaskErrorCode
-from tools.maintenance.generate_task_error_labels import rendered_catalog
+from tools.maintenance.generate_task_error_labels import DIAGNOSTIC_TARGET, TARGET, rendered_catalogs
 
 ROOT = Path(__file__).resolve().parents[2]
 TABLES = {
@@ -136,10 +137,37 @@ class TaskErrorLabelTests(unittest.TestCase):
         self.assertEqual('邮箱验证异常', short_error_label({'cause_code': 'future_mail_reason', 'category': 'email'}))
         self.assertEqual('账号异常', short_error_label({'source': 'account'}))
 
-    def test_json_is_generated_from_the_same_directory(self):
-        output = ROOT / 'frontend/src/generated/task-error-labels.json'
-        self.assertEqual(rendered_catalog(), output.read_text())
-        self.assertEqual(label_catalog(), json.loads(output.read_text()))
+    def test_generated_files_match_backend_catalogs(self):
+        for path, content in rendered_catalogs().items():
+            self.assertEqual(content, path.read_text(encoding='utf-8'), path.name)
+
+    def test_compact_labels_preserve_all_exact_lookups_and_ordered_rules(self):
+        errors = json.loads(TARGET.read_text(encoding='utf-8'))
+        diagnostic = json.loads(DIAGNOSTIC_TARGET.read_text(encoding='utf-8'))
+        source = label_catalog()
+        self.assertEqual(source['lookupFields'], errors['lookupFields'])
+        self.assertEqual(source['categoryLabels'], errors['categoryLabels'])
+        self.assertEqual(source['fallback'], errors['fallback'])
+        shared = dict(diagnostic['reasonLabels'])
+        shared.update({alias: shared[key] for alias, key in diagnostic['aliases'].items()})
+        for name, labels in (
+            ('codeOverrides', {**source['codeLabels'], **source['causeCodeLabels']}),
+            ('displayOverrides', source['displayCodeLabels']),
+        ):
+            self.assertEqual({**shared, **labels}, {**shared, **errors[name]})
+            self.assertFalse(shared.items() & errors[name].items())
+
+        # 保留规则必须保持相对顺序。被省略的规则只能匹配诊断目录已覆盖的单个键。
+        remaining = iter(errors['rules'])
+        current = next(remaining, None)
+        for rule in source['rules']:
+            if rule == current:
+                current = next(remaining, None)
+                continue
+            literal = rule['pattern'][1:-1]
+            self.assertEqual('^' + re.escape(literal).replace(r'\-', '-') + '$', rule['pattern'])
+            self.assertEqual(shared[literal], rule['label'])
+        self.assertIsNone(current)
 
 
 if __name__ == '__main__':

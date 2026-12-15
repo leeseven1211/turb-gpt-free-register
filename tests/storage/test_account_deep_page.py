@@ -131,7 +131,7 @@ def test_search_plan_and_dates_do_not_use_unfiltered_deep_page(entry, field, val
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
-@pytest.mark.parametrize("field", (*FILTER_FIELDS, "trial", "future_filter"))
+@pytest.mark.parametrize("field", (*FILTER_FIELDS, "future_filter"))
 def test_any_business_filter_disables_unfiltered_deep_page(entry, field):
     request = repo.PageRequest(page=10001, page_size=1, filters={field: "has"})
     _, queries = _read(entry, request)

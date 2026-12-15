@@ -1,4 +1,4 @@
-import type {RegistrationBatch, RegistrationJob} from '../../api/registration';
+import type {RegistrationBatchSummary, RegistrationJob} from '../../api/registration';
 import type {OperationTask} from '../../api/tasks';
 import {shortErrorLabel} from '../../shared/errorLabels';
 import {dateTimeLines} from '../../shared/time';
@@ -79,7 +79,7 @@ export function formatDiagnostic(value: unknown): string {
   return raw;
 }
 
-export function optionLabel(batch: RegistrationBatch) {
+export function optionLabel(batch: RegistrationBatchSummary) {
   const counts = batch.status_counts || {};
   const running = Number(counts.running || 0) + Number(counts.stopping || 0);
   const pending = Number(counts.pending || 0);

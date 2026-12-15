@@ -9,8 +9,7 @@ from flask import Flask
 
 from core import account_task_store, operation_task_store
 from core.operations import query_service
-from core.storage import records, registration
-from core.storage.operations import schema as operation_schema
+from core.storage import registration
 from tests.support_pg import PostgresTestCase, drop_schema, temporary_schema_name
 from webui.routes.accounts import create_accounts_blueprint
 from webui.routes.jobs import create_jobs_blueprint
@@ -74,19 +73,26 @@ class TaskCenterReadonlyTests(PostgresTestCase):
         operation_task_store.init()
         email = "linked-reader@example.test"
         account = record_fixtures.create_account({"email": email})
-        job = record_fixtures.create_registration_job({"status": "failed", "job_type": "registration",
-                                                "email": email, "account_id": account})
+        job = record_fixtures.create_registration_job({
+            "status": "failed", "job_type": "registration", "batch_id": "linked", "batch_index": 1,
+            "email": email, "account_id": account,
+        })
         attempt = registration.create_attempt(email, root_job_id=job)
         record_fixtures.update_registration_job(job, {"attempt_id": attempt["id"]})
         operation_task_store.sync_registration_job(job)
         task = operation_task_store.find_task_by_source("registration_chains", f"{job}:registration")
         return account, job, task["id"]
 
+    @staticmethod
+    def _card_identity(payload):
+        card, = payload["progress_batch"]["items"]
+        return card["id"], card["operation_task_id"]
+
     def test_cold_gets_with_linked_attempt_work_under_jobs_read_lock(self):
         account, job, task = self._linked_job()
         routes = (
-            ("/api/accounts?paged=1", lambda p: (p["items"][0]["id"], p["items"][0]["registration_retry"]["source_job_id"]), (account, job)),
-            ("/api/jobs?paged=1", lambda p: (p["items"][0]["id"], p["items"][0]["operation_task_id"]), (job, task)),
+            ("/api/accounts", lambda p: (p["items"][0]["id"], p["items"][0]["registration_retry"]["source_job_id"]), (account, job)),
+            ("/api/jobs?view=batch", self._card_identity, (job, task)),
             (f"/api/jobs/{job}/progress", lambda p: (p["job"]["id"], p["job"]["operation_task_id"]), (job, task)),
             ("/api/operations?type=registration", lambda p: p["items"][0]["id"], task),
             (f"/api/operations/{task}", lambda p: p["task"]["id"], task),
@@ -102,14 +108,16 @@ class TaskCenterReadonlyTests(PostgresTestCase):
                             self.assertEqual(expected, project(response.get_json()))
 
     def test_optional_registration_facts_and_progress_can_be_unavailable(self):
-        _, job, _ = self._linked_job()
+        _, job, task = self._linked_job()
         email = "legacy@example.test"
         account = record_fixtures.create_account({"email": email, "codex_status": "failed"})
-        other = record_fixtures.create_registration_job({"status": "failed", "job_type": "registration",
-                                                  "email": email, "account_id": account})
+        other = record_fixtures.create_registration_job({
+            "status": "failed", "job_type": "registration", "batch_id": "linked", "batch_index": 2,
+            "email": email, "account_id": account,
+        })
         fixture.hide_optional_registration_facts()
         try:
-            for path in ("/api/jobs?paged=1", f"/api/jobs/{job}/progress", "/api/accounts?paged=1"):
+            for path in ("/api/jobs?view=batch", f"/api/jobs/{job}/progress", "/api/accounts"):
                 with self.subTest(path=path), self._read_sql_only():
                     response = self.client.get(path)
                     self.assertEqual(200, response.status_code)
@@ -119,24 +127,27 @@ class TaskCenterReadonlyTests(PostgresTestCase):
                     else:
                         if "job" in payload:
                             item = payload["job"]
+                            self.assertNotIn("operation_task_id", item)
                         else:
-                            by_id = {row["id"]: row for row in payload["items"]}
+                            by_id = {row["id"]: row for row in payload["progress_batch"]["items"]}
                             self.assertTrue(by_id[other]["retryable"])
                             item = by_id[job]
+                            # 终态卡片只需日志绑定，缺少事件表仍能定位已映射的任务。
+                            self.assertEqual(task, item["operation_task_id"])
                         self.assertIs(item.get("retryable", False), False)
-                        self.assertNotIn("operation_task_id", item)
         finally:
             fixture.restore_optional_registration_facts()
 
-    def test_table_view_omits_log_binding_when_projection_tasks_are_missing(self):
+    def test_batch_card_omits_log_binding_when_projection_tasks_are_missing(self):
         _, job, _ = self._linked_job()
         fixture.hide_projected_tasks()
         try:
             with self._read_sql_only():
-                response = self.client.get("/api/jobs?view=table")
+                response = self.client.get("/api/jobs?view=batch&progress_detail=0")
             self.assertEqual(200, response.status_code)
-            self.assertEqual(job, response.get_json()["items"][0]["id"])
-            self.assertNotIn("operation_task_id", response.get_json()["items"][0])
+            card, = response.get_json()["progress_batch"]["items"]
+            self.assertEqual(job, card["id"])
+            self.assertNotIn("operation_task_id", card)
         finally:
             fixture.restore_projected_tasks()
 
@@ -177,7 +188,7 @@ class TaskCenterReadonlyTests(PostgresTestCase):
         with patch.dict(os.environ, TURB_DB_SCHEMA=empty), patch.object(account_task_store, "_SCHEMA", empty):
             for readonly in (True, False):
                 with fixture.reader_scope(readonly=readonly):
-                    for path in ("/api/operations", "/api/accounts", "/api/jobs", "/api/jobs/1/progress"):
+                    for path in ("/api/operations", "/api/accounts", "/api/jobs?view=batch", "/api/jobs/1/progress"):
                         with self.subTest(path=path), self._read_sql_only():
                             response = self.client.get(path)
                             self.assertEqual(503, response.status_code)

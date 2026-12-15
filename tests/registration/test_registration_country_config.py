@@ -1,6 +1,5 @@
 """注册国家配置与历史国家迁移共用中央解析契约。"""
 import os
-import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -8,6 +7,7 @@ from unittest.mock import patch
 
 import config
 from config import env_loader, register, runtime, schema
+from tests.storage_support.runtime_config_editor import offline_editor
 from webui import config_editor
 
 
@@ -115,26 +115,12 @@ class RegistrationCountryConfigTests(unittest.TestCase):
 class RegistrationCountrySaveMigrationTests(unittest.TestCase):
     @contextmanager
     def temporary_editor_environment(self, text):
-        from tests.config.test_runtime_config_loading import _Repository
-        fd, raw_path = tempfile.mkstemp(prefix="turb-registration-country-")
-        os.close(fd)
-        path = Path(raw_path)
-        path.write_text(text, encoding="utf-8")
-        with patch.object(env_loader, "_ENV_PATH", path):
-            repository = _Repository(env_loader.read_env_file())
-        try:
-            with patch.object(env_loader, "_ENV_PATH", path), patch.object(
-                schema, "_PUBLISHED_SNAPSHOT", None
-            ), patch.object(config, "reload_all", return_value=[]) as reload_all, patch.dict(
-                os.environ, {"PYTHON_DOTENV_DISABLED": "0", "UNRELATED_THREAD_ENV": "keep"}, clear=True
-            ), patch.object(runtime, "_repository", return_value=repository), patch.object(
-                runtime, "_automatic_database_allowed", return_value=True
-            ):
-                runtime.reset_cache()
-                yield path, reload_all
-        finally:
-            runtime.reset_cache()
-            path.unlink(missing_ok=True)
+        with (
+            offline_editor(text) as (path, _),
+            patch.object(config, "reload_all", return_value=[]) as reload_all,
+            patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "0", "UNRELATED_THREAD_ENV": "keep"}, clear=True),
+        ):
+            yield path, reload_all
 
     def test_first_pool_country_change_freezes_previous_registration_country_in_same_save(self):
         with self.temporary_editor_environment("PROXY_POOL_DEFAULT_COUNTRY=US\n"):

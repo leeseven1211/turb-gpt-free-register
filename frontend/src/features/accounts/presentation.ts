@@ -91,11 +91,6 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
         const summary=String(row.codex_error||(['queued','running','cancelling'].includes(String(row.codex_execution_status))?'授权处理中':''));
         return line(legacy.codex(row),summary?`<span title="${legacy.escape(summary)}">${legacy.escape(shortError(summary))}</span>`:'');
       }
-      if(key==='risk'){
-        const holder=document.createElement('template');holder.innerHTML=legacy.cells.risk(row);
-        holder.content.querySelectorAll<HTMLElement>('[data-deactivation-mail-check]').forEach(button=>{button.dataset.accountDeactivationMail=button.dataset.deactivationMailCheck;});
-        return holder.innerHTML;
-      }
       return legacy.cells[key](row);
     },passwordAuthDisplay:legacy.passwordAuthDisplay,menu,emailInvalidBadge:legacy.emailInvalidBadge,registrationDriverLabel:legacy.registrationDriverLabel,facetLabel:legacy.facetLabel,
     mobileSummary(row){return [row.email_source,legacy.htmlText(legacy.plan(row)),row.totp_enabled?'2FA 已验证':'2FA 未验证',(()=>{const value=legacy.htmlText(legacy.codex(row));return value&&value!=='-'?`Codex ${value}`:'';})()].filter(value=>value&&value!=='-').join(' · ');},
@@ -104,9 +99,9 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
 }
 const actionAttributes=[
   'account-registration-retry','account-registration-task','account-email-change','account-join-team','account-totp-copy',
-  'account-copy-secret','account-setup','account-action','plan-check','deactivation-mail-check',
+  'account-copy-secret','account-action','plan-check','deactivation-mail-check',
   'account-live-check','account-refresh-token','account-task-history','account-delete','account-archive',
-  'account-restore','account-email-invalid','codex-stop','codex-reset-retrying','codex-retry','copy-id',
+  'account-restore','account-email-invalid','codex-stop','codex-retry','copy-id',
 ] as const;
 export function actionFromTarget(target:EventTarget|null):{action:AccountActionDescriptor;trigger:HTMLElement}|undefined {
   if(!(target instanceof Element))return;

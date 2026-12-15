@@ -17,7 +17,6 @@ class DashboardApiFixture:
         "js/pages/registration/page.js",
         "js/pages/accounts/page.js",
         "js/pages/operations/page.js",
-        "js/pages/accounts/email-change.js",
         "js/pages/email/page.js",
         "js/pages/codex/page.js",
         "js/pages/config/page.js",

@@ -61,7 +61,7 @@ class AccountEmailInvalidProjectionTests(PostgresTestCase):
                 ({"email_status": "invalid", "archived": "only"}, {self.archived}),
             ):
                 with self.subTest(endpoint=endpoint, filters=filters):
-                    response = self.client.get(endpoint, query_string={"paged": "1", **filters}, headers=self.headers)
+                    response = self.client.get(endpoint, query_string=filters, headers=self.headers)
                     self.assertEqual(200, response.status_code)
                     self.assertEqual(ids, {row["id"] for row in response.get_json()["items"]})
 

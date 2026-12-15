@@ -1,10 +1,11 @@
-"""验证销售账号来源的本地查询路径。"""
+"""验证账号来源使用的分页契约和本地查询路径。"""
 from __future__ import annotations
 
 import unittest
 from unittest.mock import patch
 
 from core.accounts.search import parse_account_search
+from core.sales.source_pages import remote_pages
 from core.sales.sources import AccountSource
 from core.sales.errors import SalesError
 from core.storage import admin_repository
@@ -134,3 +135,26 @@ class LocalAccountSourceTests(unittest.TestCase):
                     ["target@example.test"],
                 )
         self.assertEqual("source_response_incomplete", raised.exception.code)
+
+
+class RemotePageTests(unittest.TestCase):
+    def test_pages_use_current_account_query_and_exact_total(self):
+        calls = []
+
+        def request(path, query, *, method):
+            calls.append((method, path, query))
+            return {"items": [{"id": query["page"]}], "total": 2}
+
+        self.assertEqual(remote_pages(request, q="示例"), [{"id": 1}, {"id": 2}])
+        self.assertEqual(calls, [
+            ("GET", "/api/accounts", {
+                "archived": "all", "page": page, "page_size": 500, "include_facets": 0, "q": "示例",
+            })
+            for page in (1, 2)
+        ])
+
+    def test_invalid_totals_never_return_a_partial_page(self):
+        for response in ({"items": []}, {"items": [], "total": -1}, {"items": [], "total": None}):
+            with self.subTest(response=response), self.assertRaises(SalesError) as raised:
+                remote_pages(lambda *args, **kwargs: response, q="")
+            self.assertEqual("source_response_invalid", raised.exception.code)

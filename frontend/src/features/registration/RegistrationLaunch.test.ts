@@ -5,7 +5,7 @@ import {createRegistrationApi} from '../../api/registration';
 import type {RegistrationHandle,RegistrationDeps} from './contracts';
 import {launchBatch,registrationPageApi} from './registrationTestSupport';
 const wrappers:ReturnType<typeof mount>[]=[];
-function setup(options:Pick<RegistrationDeps,'view'|'notify'>={}){
+function setup(options:Pick<RegistrationDeps,'notify'>={}){
  const api=registrationPageApi();
  const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api,visible:false,...options}}});
  wrappers.push(wrapper);
@@ -14,8 +14,8 @@ function setup(options:Pick<RegistrationDeps,'view'|'notify'>={}){
 }
 beforeEach(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};vi.spyOn(window,'scrollTo').mockImplementation(()=>{});});
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());document.body.replaceChildren();vi.unstubAllGlobals();});
-describe('注册启动与列表退役',()=>{
- it('批次轻量读取保留原查询与回退信号，隐藏后丢弃迟到补读',async()=>{
+describe('注册启动与批次读取',()=>{
+ it('批次仅发送进度参数，回退沿用刷新代次与取消信号，隐藏后丢弃迟到补读',async()=>{
   const json=(value:unknown)=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
   let finishFallback!: (response:Response)=>void;
   const fallback=new Promise<Response>(resolve=>{finishFallback=resolve;});
@@ -26,7 +26,7 @@ describe('注册启动与列表退役',()=>{
    if(url.pathname!=='/api/jobs')throw new Error('测试未声明请求 '+path);
    const batchId=url.searchParams.get('progress_batch_id');
    if(batchId==='')return json({progress_batch:null,progress_batches:[]});
-   if(batchId==='missing-batch')return json({progress_batch:null,progress_batches:[{batch_id:'next-batch',items:[]}]});
+   if(batchId==='missing-batch')return json({progress_batch:null,progress_batches:[{batch_id:'next-batch'}]});
    if(batchId==='next-batch')return fallback;
    throw new Error('测试未声明批次 '+batchId);
   });
@@ -37,15 +37,13 @@ describe('注册启动与列表退役',()=>{
   const page=wrapper.vm as unknown as Pick<RegistrationHandle,'load'|'setVisible'>;
   const requests=()=>fetch.mock.calls.filter(([url])=>String(url).startsWith('/api/jobs?'));
   await page.load();
-  const reading=page.load({page:2,page_size:999,status:'running',email:'历史 +&',progress_batch_id:' missing-batch '});
+  const reading=page.load({progress_batch_id:' missing-batch '});
   await flushPromises();
 
-  const prefix='/api/jobs?paged=1';
-  const filters='&page=2&page_size=500&status=running&id=&email=%E5%8E%86%E5%8F%B2+%2B%26&email_source=&proxy=&error=&date_from=&date_to=';
   expect(requests().map(([url])=>url)).toEqual([
-   prefix+'&page=1&page_size=20&status=&id=&email=&email_source=&proxy=&error=&date_from=&date_to=&view=batch&progress_batch_id=&refresh_generation=1&progress_detail=0',
-   prefix+filters+'&view=batch&progress_batch_id=missing-batch&refresh_generation=2&progress_detail=0',
-   prefix+filters+'&view=batch&progress_batch_id=next-batch&refresh_generation=2&progress_detail=0',
+   '/api/jobs?view=batch&progress_batch_id=&refresh_generation=1&progress_detail=0',
+   '/api/jobs?view=batch&progress_batch_id=missing-batch&refresh_generation=2&progress_detail=0',
+   '/api/jobs?view=batch&progress_batch_id=next-batch&refresh_generation=2&progress_detail=0',
   ]);
   const signal=requests()[1]?.[1]?.signal;
   expect(signal).toBeInstanceOf(AbortSignal);
@@ -58,19 +56,6 @@ describe('注册启动与列表退役',()=>{
   await flushPromises();
   expect(wrapper.text()).not.toContain('late@example.test');
   expect(requests()).toHaveLength(3);
- });
- it('旧任务视图输入打开启动页且不再渲染独立任务表',async()=>{
-  const {wrapper,api}=setup({view:'tasks'});await flushPromises();
-  const page=wrapper.vm as unknown as Pick<RegistrationHandle,'setView'>;
-  page.setView('tasks');
-  page.setView('launch');
-  await flushPromises();
-  expect(api.jobs).toHaveBeenCalledTimes(1);
-  expect(wrapper.get('.registration-launch-panel').isVisible()).toBe(true);
-  expect(wrapper.find('.registration-tasks').exists()).toBe(false);
-  expect(wrapper.find('[placeholder="邮箱验证码"]').exists()).toBe(false);
-  expect(wrapper.find('nav[aria-label="注册任务分页"]').exists()).toBe(false);
-  expect(vi.mocked(api.jobs).mock.calls.at(-1)?.[0]).toMatchObject({view:'batch',progress_detail:0});
  });
  it('selects manual email mode and shows the server worker count after creation',async()=>{
   const {wrapper,api}=setup();await flushPromises();vi.mocked(api.metadata).mockResolvedValue({manual_mode:true,sources:[],registration_drivers:[],capabilities:{features:{register:{enabled:true}}}});vi.mocked(api.create).mockResolvedValue({submitted:1,workers:2});

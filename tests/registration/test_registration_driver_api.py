@@ -28,7 +28,7 @@ def test_driver_choices_and_old_default_are_normalized(client):
 def test_current_driver_reaches_service(client, driver):
     with patch("config.email.USE_EMAIL_SERVICE", False), patch(
         "config.register.REGISTER_EMAIL", "fixture@example.test",
-    ), patch("webui.routes.jobs.svc.submit_registration", return_value=[{"id": 9}]) as submit:
+    ), patch("webui.routes.job_routes.submission.svc.submit_registration", return_value=[{"id": 9}]) as submit:
         response = client.post("/api/jobs", json={"count": 1, "workers": 1, "registration_driver": driver, "debug_enabled": True})
     assert response.status_code == 200
     assert response.get_json()["registration_driver"] == driver
@@ -39,7 +39,7 @@ def test_current_driver_reaches_service(client, driver):
     "protocol", "protocol_oss", "roxy_oss", "browser_use", "skyvern", "cloak", "cloakbrowser", "unknown",
 ])
 def test_explicit_retired_or_unknown_driver_is_rejected(client, driver):
-    with patch("webui.routes.jobs.svc.submit_registration") as submit:
+    with patch("webui.routes.job_routes.submission.svc.submit_registration") as submit:
         response = client.post("/api/jobs", json={"registration_driver": driver})
     assert response.status_code == 400
     assert "registration_driver" in response.get_json()["error"]

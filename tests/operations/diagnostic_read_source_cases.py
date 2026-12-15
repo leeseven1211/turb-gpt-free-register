@@ -50,8 +50,7 @@ class DiagnosticSourceCases:
             self.assertIn(stored['operation_task_id'], [row['id'] for row in store.list_tasks(result='internal.storage')['items']])
             run, = store.get_task(stored['operation_task_id'], include_events=False)['runs']
             self.assertEqual('ready', run['diagnostic_state'])
-            for row in (client.get(f'/api/jobs?view=table&id={job_id}').get_json()['items'][0],
-                        client.get(f'/api/jobs/{job_id}/log').get_json()['job'],
+            for row in (client.get(f'/api/jobs/{job_id}/log').get_json()['job'],
                         client.get(f'/api/jobs?view=batch&progress_batch_id=batch-{field}').get_json()['progress_batch']['items'][0],
                         client.get(f'/api/jobs?view=batch&progress_detail=0&progress_batch_id=batch-{field}').get_json()['progress_batch']['items'][0]):
                 self.assertEqual('ready', row['diagnostic_state'])

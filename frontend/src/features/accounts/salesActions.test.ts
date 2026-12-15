@@ -2,13 +2,13 @@ import {accountHelperSource} from '../../shared/legacyHostScriptsTestSupport';
 import {runInNewContext} from 'node:vm';
 import {describe,expect,it,vi} from 'vitest';
 
-const script=accountHelperSource('action-context.js')+accountHelperSource('action-dispatch.js');
+const script=accountHelperSource('action-dispatch.js');
 
 function setup(result:unknown){
   const selected=new Set(['7','11','13','17','23','50']);
   const context={accountIds:['7','11','13','17','23'],expectedEmails:{},querySnapshot:{archived:'0'},archived:'0',rowHints:[]};
   const api=vi.fn(async(_path:string,_options?:RequestInit)=>result),setModuleView=vi.fn(),refresh=vi.fn(async()=>{}),showToast=vi.fn();
-  const runtime={window:{AccountsPage:{isReady:()=>true,isActionSupported:()=>false,
+  const runtime={window:{AccountsPage:{
     removeAcknowledgedSelection:(ids:string[])=>ids.forEach(id=>selected.delete(id))},SalesPage:{refresh}},
     api,setModuleView,showToast};
   runInNewContext(script,runtime);

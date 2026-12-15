@@ -1,10 +1,9 @@
 """无账号记录的失败任务自动续跑，原密码与未知提交始终留在同一 Attempt。"""
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from core import account_task_store
 from core.storage import admin_repository
 from core import db, operation_task_store
-from core.storage import records as record_store
 from core.registration import service as service
 from core.auth.browser.browser_submission import unresolved_submission_ids
 from core.storage import registration
@@ -54,13 +53,11 @@ class PrivatePasswordResumeFlowTests(PostgresTestCase):
             info = service.get_retry_info(db.get_job(source_id))
             self.assertTrue(info["retryable"], info)
             self.assertEqual(info["retry_action"], "registration_resume")
-            listing = admin_repository.list_jobs(
-                admin_repository.PageRequest(filters={"id": str(source_id)}),
-                progress_batch_id="automatic-resume-batch",
-            )
-            self.assertTrue(listing["items"][0].get("retryable"), listing["items"][0].get("retry_reason"))
-            progress_row = next(row for row in listing["progress_rows"] if row["id"] == source_id)
-            self.assertTrue(progress_row.get("retryable"))
+            listing = admin_repository.list_jobs(progress_batch_id="automatic-resume-batch")
+            current, = listing["batch"].current
+            self.assertEqual(source_id, current["id"])
+            self.assertTrue(current["retryable"], current.get("retry_reason"))
+            self.assertEqual("registration_resume", current["retry_action"])
             with patch.object(service, "_enqueue_job"), \
                  patch.object(service, "is_job_worker_active", return_value=False):
                 result = service.retry_job(source_id)

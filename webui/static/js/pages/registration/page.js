@@ -2,7 +2,7 @@
 window.RegistrationPage = (() => {
   let visible = false, metadataDirty = false;
   const bridge = window.createPageBridge({
-    rootId:'registrationRoot', tabId:'tab-register', mount:'mountRegistration', initialView:'launch',
+    rootId:'registrationRoot', tabId:'tab-register', mount:'mountRegistration',
     notify: message => showToast(`注册页面加载失败：${message}`),
     dependencies: () => ({notify:(message,options)=>showToast(message,options), confirm:message=>window.confirm(message),
       openTask:(taskId,runId,stepId)=>window.TaskCenter?.openDetail(taskId,runId,stepId)}),
@@ -13,10 +13,7 @@ window.RegistrationPage = (() => {
       await bridge.setVisible(visible);
       if (visible && metadataDirty) {metadataDirty = false; await bridge.read('ensureMeta',true);}
     },
-    setView(value) {
-      if (value === 'tasks') return window.TaskCenter?.open({filters:{type:'registration,registration_resume'}});
-      bridge.setView('launch');
-    }, destroy:bridge.destroy,
+    destroy:bridge.destroy,
     load:options=>bridge.read('load',options), loadSummary:()=>bridge.read('loadSummary'),
     metadata() {
       if (!visible) {metadataDirty = true; return Promise.resolve();}
@@ -33,7 +30,6 @@ window.RegistrationPage = (() => {
   };
 })();
 window.loadRegistrationEmailSources = () => window.RegistrationPage.metadata();
-window.refreshJobs = options => window.RegistrationPage.load(options);
 window.openLog = (id,stepId) => window.RegistrationPage.openLog(id,stepId);
 window.closeLogModal = () => window.RegistrationPage.closeDetail();
 window.closeAccountTaskLogModal = () => window.TaskCenter?.closeDetail();

@@ -67,7 +67,7 @@ class AccountQuotaFilterTests(PostgresTestCase):
             seen = set()
             for page in (1, 2):
                 result = self.client.get(endpoint, query_string={
-                    "paged": 1, "page": page, "page_size": 2,
+                    "page": page, "page_size": 2,
                     "quota": "daily,five_hour+daily", "source": "outlook",
                 }, headers=self.headers)
                 self.assertEqual(result.status_code, 200)

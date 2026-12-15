@@ -1,19 +1,10 @@
-"""接口装配与既有名称的兼容入口。"""
+"""注册批次、单任务与操作接口装配。"""
 from __future__ import annotations
 
 from flask import jsonify
 
-from core.storage import admin_repository
-from core import db
-from core import operation_task_store
-from core.registration import service as svc
 from webui.blueprint import LegacyEndpointBlueprint
 from webui.runtime import WebUIContext
-from webui.routes.job_routes.common import (
-    _diagnostic_event_contract,
-    _attach_projection_status,
-    logger,
-)
 from webui.routes.job_routes.queries import register_queries_routes
 from webui.routes.job_routes.submission import register_submission_routes
 from webui.routes.job_routes.mutations import register_mutations_routes

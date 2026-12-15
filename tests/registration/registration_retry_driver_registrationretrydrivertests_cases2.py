@@ -18,7 +18,7 @@ class RegistrationRetryDriverTestsCases2:
     def test_retry_debug_flag_is_strict_and_passes_to_service(self):
         client = create_app(auth_code="test-auth").test_client()
         for enabled in (True, False, "true", None):
-            with self.subTest(enabled=enabled), patch("webui.app.svc.retry_job", return_value={"ok": True}) as retry:
+            with self.subTest(enabled=enabled), patch("webui.routes.job_routes.mutations.svc.retry_job", return_value={"ok": True}) as retry:
                 response = client.post(
                     "/api/jobs/21/retry",
                     json={"workers": 1, "debug_enabled": enabled},
@@ -39,7 +39,7 @@ class RegistrationRetryDriverTestsCases2:
             ("/api/jobs/retry-bulk", []),
             ("/api/jobs/retry-bulk", False),
         ):
-            with self.subTest(path=path, payload=payload), patch("webui.app.svc.retry_job") as retry:
+            with self.subTest(path=path, payload=payload), patch("webui.routes.job_routes.mutations.svc.retry_job") as retry:
                 response = client.post(
                     path,
                     json=payload,
@@ -50,7 +50,7 @@ class RegistrationRetryDriverTestsCases2:
 
     def test_bulk_retry_api_rejects_driver_choice(self):
         client = create_app(auth_code="test-auth").test_client()
-        with patch("webui.app.svc.retry_job") as retry:
+        with patch("webui.routes.job_routes.mutations.svc.retry_job") as retry:
             response = client.post(
                 "/api/jobs/retry-bulk",
                 json={"job_ids": [21], "registration_driver": "roxy"},
@@ -66,7 +66,7 @@ class RegistrationRetryDriverTestsCases2:
             with (
                 self.subTest(enabled=enabled),
                 patch(
-                    "webui.app.svc.retry_jobs",
+                    "webui.routes.job_routes.mutations.svc.retry_jobs",
                     return_value={
                         21: {"ok": True},
                         23: {"ok": True},
@@ -88,7 +88,7 @@ class RegistrationRetryDriverTestsCases2:
     def test_bulk_retry_rejects_invalid_debug_flag_before_submitting_any_job(self):
         client = create_app(auth_code="test-auth").test_client()
         for enabled in ("true", None, 1):
-            with self.subTest(enabled=enabled), patch("webui.app.svc.retry_job") as retry:
+            with self.subTest(enabled=enabled), patch("webui.routes.job_routes.mutations.svc.retry_job") as retry:
                 response = client.post(
                     "/api/jobs/retry-bulk",
                     json={
@@ -262,7 +262,7 @@ class RegistrationRetryDriverTestsCases2:
     def test_retry_api_validates_and_passes_explicit_proxy_country(self):
         client = create_app(auth_code="test-auth").test_client()
         for country in ("JP", " jp ", "", None, 1, True, [], {}, "ZZ"):
-            with self.subTest(country=country), patch("webui.app.svc.retry_job", return_value={"ok": True}) as retry:
+            with self.subTest(country=country), patch("webui.routes.job_routes.mutations.svc.retry_job", return_value={"ok": True}) as retry:
                 response = client.post(
                     "/api/jobs/21/retry",
                     json={"workers": 1, "proxy_country": country},
@@ -277,7 +277,7 @@ class RegistrationRetryDriverTestsCases2:
 
     def test_bulk_retry_rejects_proxy_country_before_submitting_any_job(self):
         client = create_app(auth_code="test-auth").test_client()
-        with patch("webui.app.svc.retry_job", return_value={"ok": True}) as retry:
+        with patch("webui.routes.job_routes.mutations.svc.retry_job", return_value={"ok": True}) as retry:
             response = client.post(
                 "/api/jobs/retry-bulk",
                 json={"job_ids": [21, 23], "proxy_country": "JP"},

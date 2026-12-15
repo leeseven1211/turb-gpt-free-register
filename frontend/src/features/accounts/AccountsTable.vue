@@ -65,7 +65,7 @@ watch(()=>props.items,items=>{if(openAction.value&&!items.some(row=>String(row.i
 onMounted(()=>{window.addEventListener('resize',closeMenu);window.addEventListener('scroll',onPageScroll,true);if(root.value)emit('rendered',root.value);});
 onUpdated(()=>{if(root.value)emit('rendered',root.value);});
 onBeforeUnmount(()=>{window.removeEventListener('resize',closeMenu);window.removeEventListener('scroll',onPageScroll,true);});
-defineExpose({resetColumns,closeMenu});
+defineExpose({resetColumns});
 </script>
 <template>
   <MobileListTools label="全选当前页账号" :checked="pageSelected" :indeterminate="pageIndeterminate"

@@ -141,10 +141,6 @@ def init() -> None:
     return _legacy().init()
 
 
-def create_batch(**kwargs: Any) -> str:
-    return _legacy().create_batch(**kwargs)
-
-
 def create_task(**kwargs: Any) -> int:
     return _legacy().create_task(**kwargs)
 
@@ -174,8 +170,8 @@ def recover_interrupted(**kwargs: Any) -> int:
     return _legacy().recover_interrupted(**kwargs)
 
 
-def list_tasks(**kwargs: Any) -> dict:
-    return _legacy().list_tasks(**kwargs)
+def get_task_log_file(task_id: int) -> str | None:
+    return _legacy().get_task_log_file(task_id)
 
 
 def get_task(task_id: int) -> dict | None:
@@ -211,8 +207,8 @@ OperationContext = OperationHandlerContext
 
 
 __all__ = [
-    "init", "create_batch", "create_task", "start_task", "append_event", "finish_task",
-    "recover_interrupted", "list_tasks", "get_task", "register_task_dependency",
+    "init", "create_task", "start_task", "append_event", "finish_task",
+    "recover_interrupted", "get_task", "get_task_log_file", "register_task_dependency",
     "set_dependency_ready_handler", "notify_dependency_ready", "drain_ready_dependencies",
     "start_dependency_dispatcher", "stop_dependency_dispatcher", "dependency_dispatcher_status",
     "register_dispatch_handler", "unregister_dispatch_handler", "registered_dispatch_types",

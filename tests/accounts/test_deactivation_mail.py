@@ -2,7 +2,6 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from core import account_task_store as legacy_account_task_store
 from core import db
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
 from core.accounts.deactivation import hme_scan
@@ -83,11 +82,6 @@ class DeactivationMailTests(PostgresTestCase):
         with (
             patch("core.runtime.capabilities.require_feature", return_value=(True, "")),
             patch.object(
-                legacy_account_task_store,
-                "create_batch",
-                return_value="batch-1",
-            ) as create_batch,
-            patch.object(
                 deactivation_mail_service,
                 "enqueue_bulk",
                 return_value={
@@ -114,7 +108,6 @@ class DeactivationMailTests(PostgresTestCase):
             [1, 2],
             trigger="manual_bulk",
         )
-        create_batch.assert_not_called()
 
     def test_icloud_hide_is_supported_by_mail_scanner(self):
         self.assertIn("icloud_hide", deactivation_mail_service._SUPPORTED_SOURCES)

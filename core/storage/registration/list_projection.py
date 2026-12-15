@@ -1,13 +1,8 @@
-"""注册作业列表的状态、筛选条件和窄列投影。"""
+"""仪表盘注册状态与批次、单任务进度所需的窄列投影。"""
 from __future__ import annotations
 
-from typing import Any
-
-from core.storage.operations.result_projection import public_result_status_sql
-from core.operations.presentation import public_result_status
-from core.storage import postgres as postgres_store, records as record_store
 from core.storage.accounts.query import _ACCOUNT_PASSWORD_PRESENT, _ACCOUNT_TOTP_PRESENT
-from core.storage.query_support import _text
+from core.storage import postgres as postgres_store, records as record_store
 
 
 _JOB_PASSWORD_PRESENT = _ACCOUNT_PASSWORD_PRESENT
@@ -33,8 +28,6 @@ _JOB_DISPLAY_STATUS = f"""CASE
 END"""
 
 
-# 批次进度行与表格行只需要表格/按钮用到的字段。progress_steps 单条可达 1 MB，
-# 不能把整段 data 原样搬进 Python 再丢掉。
 _PROGRESS_JOB_COLUMNS = ", ".join(
     f"j.{postgres_store.quote_identifier(column)}"
     for column in ("id", *record_store.JOBS.promoted)
@@ -49,17 +42,6 @@ _PROGRESS_SUMMARY_DATA_SQL = f"""
         'codex', jsonb_build_object('state', j.data#>>'{{progress_steps,codex,state}}'),
         'twofa', jsonb_build_object('state', j.data#>>'{{progress_steps,twofa,state}}')
     ))
-"""
-_JOB_TABLE_DATA_SQL = f"""
-    CASE WHEN jsonb_typeof(j.data->'progress_steps') = 'object' THEN
-        (j.data - {_PROGRESS_BIG_DATA_KEYS} - ARRAY['progress_steps','route_attempts','occurrences']::text[])
-        || jsonb_build_object('progress_steps', jsonb_build_object(
-            'codex', jsonb_build_object('state', j.data#>>'{{progress_steps,codex,state}}'),
-            'twofa', jsonb_build_object('state', NULLIF(j.job_twofa_state, ''))
-        ))
-    ELSE
-        (j.data - {_PROGRESS_BIG_DATA_KEYS} - ARRAY['progress_steps','route_attempts','occurrences']::text[])
-    END
 """
 _PROGRESS_SUMMARY_STAGE_COLUMNS = """
     , CASE WHEN j.status <> 'success' THEN (
@@ -95,58 +77,3 @@ def _progress_data_sql(has_operation_runs: bool) -> str:
     ELSE
         (j.data - {_PROGRESS_BIG_DATA_KEYS})
     END"""
-
-
-def _job_where(filters: dict[str, str], *, public_status: bool = False) -> tuple[list[str], list[Any]]:
-    where: list[str] = []
-    params: list[Any] = []
-    value = _text(filters.get("q"))
-    if value:
-        needle = f"%{value}%"
-        where.append(
-            "(CAST(j.id AS TEXT) ILIKE %s OR COALESCE(j.email, '') ILIKE %s "
-            "OR COALESCE(j.batch_id, '') ILIKE %s OR COALESCE(j.job_email_source, '') ILIKE %s "
-            "OR COALESCE(j.status, '') ILIKE %s "
-            "OR COALESCE(j.data->>'error_message', '') ILIKE %s "
-            "OR COALESCE(j.data->>'proxy_provider', '') ILIKE %s "
-            "OR COALESCE(j.data->>'proxy_endpoint', '') ILIKE %s "
-            "OR COALESCE(j.data->>'proxy_exit_ip', '') ILIKE %s)"
-        )
-        params.extend((needle,) * 9)
-    value = _text(filters.get("id")).lstrip("#")
-    if value:
-        where.append("CAST(j.id AS TEXT) ILIKE %s")
-        params.append(f"%{value}%")
-    value = _text(filters.get("email"))
-    if value:
-        where.append("COALESCE(j.email, '') ILIKE %s")
-        params.append(f"%{value}%")
-    value = _text(filters.get("email_source")).lower()
-    if value:
-        where.append("LOWER(COALESCE(j.job_email_source, '')) = %s")
-        params.append(value)
-    value = _text(filters.get("proxy"))
-    if value:
-        where.append("CONCAT_WS(' ', j.data->>'proxy_provider', j.data->>'proxy_endpoint', j.data->>'proxy_region', j.data->>'proxy_status') ILIKE %s")
-        params.append(f"%{value}%")
-    value = _text(filters.get("error"))
-    if value:
-        where.append("COALESCE(j.data->>'error_message', '') ILIKE %s")
-        params.append(f"%{value}%")
-    value = _text(filters.get("date_from"))
-    if value:
-        where.append("LEFT(COALESCE(j.data->>'started_at', j.created_at), 10) >= %s")
-        params.append(value[:10])
-    value = _text(filters.get("date_to"))
-    if value:
-        where.append("LEFT(COALESCE(j.data->>'completed_at', j.created_at), 10) <= %s")
-        params.append(value[:10])
-    value = _text(filters.get("status")).lower()
-    if value:
-        status_sql = (
-            public_result_status_sql(_JOB_DISPLAY_STATUS, requested_status_expression="j.job_requested_status")
-            if public_status else _JOB_DISPLAY_STATUS
-        )
-        where.append(f"({status_sql}) = %s")
-        params.append(public_result_status(value) if public_status else value)
-    return where, params

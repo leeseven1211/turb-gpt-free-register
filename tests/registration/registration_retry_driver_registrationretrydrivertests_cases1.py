@@ -190,7 +190,7 @@ class RegistrationRetryDriverTestsCases1:
 
     def test_single_job_retry_api_passes_roxy_choice(self):
         client = create_app(auth_code="test-auth").test_client()
-        with patch("webui.app.svc.retry_job", return_value={"ok": True, "created": True}) as retry:
+        with patch("webui.routes.job_routes.mutations.svc.retry_job", return_value={"ok": True, "created": True}) as retry:
             response = client.post(
                 "/api/jobs/21/retry",
                 json={"registration_driver": "roxy", "workers": 2},
@@ -202,7 +202,7 @@ class RegistrationRetryDriverTestsCases1:
 
     def test_single_job_retry_api_rejects_unknown_driver(self):
         client = create_app(auth_code="test-auth").test_client()
-        with patch("webui.app.svc.retry_job") as retry:
+        with patch("webui.routes.job_routes.mutations.svc.retry_job") as retry:
             response = client.post(
                 "/api/jobs/21/retry",
                 json={"registration_driver": "unknown"},

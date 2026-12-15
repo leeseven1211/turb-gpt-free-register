@@ -217,14 +217,16 @@ class TaskObservationStoreTests(TaskObservationFixture):
         self.assertEqual("success", db.get_job(job["id"])["progress_steps"]["plan_check"]["state"])
 
     def test_batch_distribution_uses_current_run_of_every_slot(self):
-        from webui.route_helpers import _latest_progress_batch
+        from core.registration.batch_progress import group_progress_batch
+        from webui.presentation.job_batches import _latest_progress_batch
+
         rows = [
             {"id": 1, "batch_id": "all-slots", "batch_index": 1, "status": "failed", "progress": {"failure": {"step_id": "authenticate", "label": "身份验证"}}},
             {"id": 2, "batch_id": "all-slots", "batch_index": 2, "status": "running", "progress": {"current": {"step_id": "network", "label": "分配网络"}}},
             {"id": 3, "batch_id": "all-slots", "batch_index": 3, "status": "failed", "progress": {"failure": {"step_id": "browser", "label": "启动浏览器"}}},
             {"id": 4, "root_job_id": 1, "retry_attempt": 1, "batch_id": "all-slots", "batch_index": 1, "status": "success", "progress": {"outcome": {"status": "success"}}},
         ]
-        batch = _latest_progress_batch(rows)
+        batch = _latest_progress_batch(group_progress_batch(rows))
         self.assertEqual(3, batch["total"])
         self.assertEqual([{"step_id": "network", "label": "分配网络", "count": 1}], batch["current_stage_counts"])
         self.assertEqual([{"step_id": "browser", "label": "启动浏览器", "count": 1}], batch["failure_stage_counts"])

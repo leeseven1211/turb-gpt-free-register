@@ -74,14 +74,14 @@ class PaidMailWebUiTests(PostgresTestCase):
 
     def test_missing_secret_disables_source_and_rejects_before_job_submission(self):
         for source, key in (("mailcode", "MAILCODE_API_KEY"), ("xigua", "XIGUA_API_KEY")):
-            with self.subTest(source=source), patch.object(cfg, key, ""), patch("webui.app.svc.submit_registration") as submit:
+            with self.subTest(source=source), patch.object(cfg, key, ""), patch("webui.routes.job_routes.submission.svc.submit_registration") as submit:
                 response = self.client.post("/api/jobs", json={"count": 1, "workers": 1, "email_source": source})
             self.assertEqual(response.status_code, 400)
             submit.assert_not_called()
 
     def test_paid_sources_reject_before_submission_even_with_credentials(self):
         for source in ("mailcode", "xigua"):
-            with self.subTest(source=source), patch("webui.app.svc.submit_registration") as submit:
+            with self.subTest(source=source), patch("webui.routes.job_routes.submission.svc.submit_registration") as submit:
                 response = self.client.post("/api/jobs", json={"count": 2, "workers": 2, "email_source": source})
             self.assertEqual(response.status_code, 400)
             self.assertIn("新注册只使用本地邮箱列表", response.get_json()["error"])

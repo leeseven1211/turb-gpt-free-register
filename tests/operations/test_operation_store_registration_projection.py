@@ -1,10 +1,10 @@
 """注册与历史任务的兼容投影。"""
 import json
 from core import account_task_store, db, operation_task_store
-from core.storage.operations import store as operation
 from core.storage import registration
 from tests.operations.support_operation_store import OperationStoreFixture
 from tests.storage_support import record_fixtures
+from tests.storage_support.operations_account_facts import seed_legacy_batch
 from tests.storage_support import operations_registration_facts as fixture
 from tests.storage_support import operations_retention_facts as retention_fixture
 from tests.storage_support import projection_queue_mapped_probe
@@ -184,9 +184,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
 
     def test_reconcile_is_idempotent_and_preserves_pending_registration_target(self):
         account_id, job_id = self._seed_pending_registration()
-        batch_id = account_task_store.create_batch(
-            action_type="account_setup_retry", trigger="manual", total_count=1,
-        )
+        batch_id = seed_legacy_batch(action_type="account_setup_retry", trigger="manual")
         legacy_task_id = account_task_store.create_task(
             task_type="account_setup_retry", account_id=account_id,
             email="pending@example.com", trigger="manual", batch_id=batch_id,

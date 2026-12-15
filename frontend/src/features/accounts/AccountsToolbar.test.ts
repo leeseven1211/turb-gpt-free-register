@@ -1,8 +1,10 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {accountHelperSource} from '../../shared/legacyHostScriptsTestSupport';
 import {flushPromises,mount} from '@vue/test-utils';
 import {afterEach,expect,it,vi} from 'vitest';
 import AccountsToolbar from './AccountsToolbar.vue';
-import {ACCOUNT_GLOBAL_TOOL_SECTIONS,ACCOUNT_TOOLBAR_BUTTONS,ACCOUNT_TOOLBAR_SECTIONS} from './accountToolbar';
-import {ACCOUNT_QUICK_ACTION_DEFAULTS} from './useAccountQuickActions';
+import {accountActionButton,ACCOUNT_GLOBAL_TOOL_SECTIONS,ACCOUNT_TOOLBAR_BUTTONS,ACCOUNT_TOOLBAR_SECTIONS} from './accountToolbar';
 import {realAdapter,deferred} from './uiTestSupport';
 import type {AccountActionContext} from './useAccounts';
 
@@ -23,6 +25,7 @@ function fixture(selectedCount=2){
   }});
   return{invoke,notify,getContext,context,flush:()=>flushPromises()};
 }
+const quickIds=['btnCopySelectedTokensV2','btnRefreshSelectedTokenV2','btnCopySelectedLinesV2','btnRetrySelectedCodexV2','btnArchiveSelectedAccountsV2'];
 const quick=()=>Array.from(document.querySelectorAll<HTMLButtonElement>('#accountsQuickActionsV2 button')).map(button=>button.dataset.accountShortcut);
 const shortcut=(id:string)=>document.querySelector<HTMLButtonElement>(`[data-account-shortcut="${id}"]`)!;
 const button=(id:string)=>document.getElementById(id) as HTMLButtonElement;
@@ -41,7 +44,7 @@ const expectedActions=[
 it('菜单保留33个操作、批量六组与全局工具两组及组内顺序',async()=>{
   const f=fixture();await f.flush();
   expect(document.querySelectorAll('#accountsToolbarV2 button')).toHaveLength(38);
-  expect(quick()).toEqual(ACCOUNT_QUICK_ACTION_DEFAULTS);
+  expect(quick()).toEqual(quickIds);
   expect(Array.from(document.querySelectorAll('#accountsMoreActionsV2 .toolbar-overflow-section-title')).map(node=>node.textContent)).toEqual(ACCOUNT_TOOLBAR_SECTIONS);
   expect(Array.from(document.querySelectorAll('#accountsGlobalToolsV2 .toolbar-overflow-section-title')).map(node=>node.textContent)).toEqual(ACCOUNT_GLOBAL_TOOL_SECTIONS);
   expect(menuIds()).toEqual(ACCOUNT_TOOLBAR_SECTIONS.map(section=>ACCOUNT_TOOLBAR_BUTTONS.filter(item=>item.scope==='batch'&&item.section===section).map(item=>item.id)));
@@ -58,6 +61,7 @@ it('菜单保留33个操作、批量六组与全局工具两组及组内顺序',
   ]);
   for(const item of ACCOUNT_TOOLBAR_BUTTONS){
     expect(document.querySelectorAll(`#${item.id}`)).toHaveLength(1);
+    expect(accountActionButton(item.action)).toBe(button(item.id));
     expect(button(item.id).textContent).toBe(item.label);
     expect(button(item.id).title).toBe(item.title);
     expect(item.className==='jobs-tb-btn'||item.className==='jobs-tb-btn jobs-tb-btn--danger').toBe(true);
@@ -70,11 +74,13 @@ it('快捷入口固定五项且点击不读取、写入或监听历史 localStor
   const setItem=vi.spyOn(Storage.prototype,'setItem');
   const addEventListener=vi.spyOn(window,'addEventListener');
   const target=shortcut('btnCopySelectedTokensV2');target.click();await flushPromises();
+  expect(accountActionButton('copySelectedAccountTokens',target)).toBe(target);
+  expect(accountActionButton('unknown')).toBeNull();
   expect(f.invoke).toHaveBeenCalledWith('copySelectedAccountTokens',f.context,target);
   expect(getItem).not.toHaveBeenCalledWith('turb_account_action_usage_v1');
   expect(setItem).not.toHaveBeenCalledWith('turb_account_action_usage_v1',expect.any(String));
   expect(addEventListener).not.toHaveBeenCalledWith('storage',expect.any(Function));
-  expect(quick()).toEqual(ACCOUNT_QUICK_ACTION_DEFAULTS);
+  expect(quick()).toEqual(quickIds);
   getItem.mockRestore();setItem.mockRestore();addEventListener.mockRestore();
 });
 
@@ -97,6 +103,7 @@ it('含已归档和未归档账号的列表提供两个独立按钮，传递点�
   expect(button('btnRestoreSelectedAccountsV2')).toBeNull();
   await wrapper!.setProps({state:{selectedCount:2,archived:false,mixedArchive:true}});
   const restore=button('btnRestoreSelectedAccountsV2');
+  expect(accountActionButton('restoreSelectedAccounts')).toBe(restore);
   expect(restore.textContent).toBe('解除选中归档');
   expect(button('btnArchiveSelectedAccountsV2').textContent).toBe('归档选中');
   restore.click();await f.flush();
@@ -159,4 +166,35 @@ it('菜单点击动作立即收起，点击标题区域以外的空白不触发�
     expect(menu.open).toBe(false);
   }
   expect(f.invoke).toHaveBeenCalledTimes(2);
+});
+
+it('宿主与工具栏按同一动作查找按钮，能力限制与忙碌提示沿用实际触发器',async()=>{
+  const f=fixture();await f.flush();
+  const source=readFileSync('../webui/static/js/pages/accounts/mount-dependencies.js','utf8');
+  const createDependencies=runInNewContext(
+    accountHelperSource('action-dispatch.js')+source+'\ncreateAccountMountDependencies',
+    {window,CAPABILITIES:{},createAccountVuePresentation:vi.fn(),_accountDetailMarkup:vi.fn(),applyFeatureGates:vi.fn()},
+  );
+  const instance={setToolbarBusyLabel:vi.fn(),syncToolbarPending:vi.fn()};
+  const {actionDependencies:actions,c2aDependencies:c2a,emailChangeDependencies:email}=createDependencies({
+    instance,actionButton:accountActionButton,
+  });
+  expect(email.fallbackFocus()).toBe(button('btnEmailChangeSelectedV2'));
+  const live=button('btnCheckSelectedLiveV2');
+  live.setAttribute('aria-disabled','true');
+  expect(actions.canInvoke('checkSelectedLive',null)).toBe(false);
+  const trigger=document.createElement('button');
+  trigger.textContent='检查';
+  expect(actions.canInvoke('checkSelectedLive',trigger)).toBe(true);
+  const restore=actions.beginBusy('checkSelectedLive',trigger,'检查中');
+  expect(trigger.disabled).toBe(true);
+  expect(trigger.textContent).toBe('检查中');
+  restore();
+  expect(trigger.disabled).toBe(false);
+  expect(trigger.textContent).toBe('检查');
+  const stop=c2a.beginBusy(null,'提交中');
+  expect(instance.setToolbarBusyLabel).toHaveBeenCalledWith('reimportSelectedC2a','提交中');
+  stop();
+  expect(instance.setToolbarBusyLabel).toHaveBeenLastCalledWith('reimportSelectedC2a');
+  expect(instance.syncToolbarPending).toHaveBeenCalledTimes(2);
 });

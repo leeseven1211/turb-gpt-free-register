@@ -4,7 +4,6 @@ function navigationModuleForTab(tab) {
 
 function normalizeNavigationState(raw) {
   const tab = NAV_ALLOWED_TABS.includes(raw?.tab) ? raw.tab : 'overview';
-  if (tab === 'register' && raw?.view === 'tasks') return {tab: 'tasks'};
   if (tab === 'bulk') {
     const nav = {tab, view: ['list','create','detail'].includes(raw?.view) ? raw.view : 'list'};
     for (const key of ['batch_id','round_id','result_state','reason_code','cursor','q','operation','state','created_from','created_to']) {
@@ -67,7 +66,7 @@ function parseNavigationHash(hash) {
     try { view = decodeURIComponent(parts[1]); } catch (_) { return null; }
   }
   const nav = normalizeNavigationState({tab: parts[0], view});
-  return parts[1] && !nav.view && nav.tab === parts[0] ? null : nav;
+  return parts[1] && !nav.view ? null : nav;
 }
 
 function historyNavigationState() {

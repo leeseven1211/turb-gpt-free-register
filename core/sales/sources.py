@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 from .adapters import _env_value, _invoke_transport, _validate_base_url
 from .errors import SalesError
+from .source_pages import local_candidates, normalize_email, remote_pages
 
 
 Transport = Callable[..., dict]
@@ -45,10 +46,6 @@ def _delivery_line(row: dict) -> str:
         _account_password(row),
         str(row.get("totp_secret") or ""),
     ))
-
-
-def _normalize_email(email: str) -> str:
-    return str(email or "").strip().casefold()
 
 
 class _RemoteTransport:
@@ -146,42 +143,6 @@ class AccountSource:
             raise SalesError("source_response_invalid", "账号来源响应状态无效")
         return response
 
-    def _remote_pages(self, *, q: str = "") -> list[dict]:
-        page = 1
-        page_size = 500
-        total = None
-        rows: list[dict] = []
-        while True:
-            response = self._remote_request(
-                "/api/accounts",
-                {
-                    "archived": "all",
-                    "paged": 1,
-                    "page": page,
-                    "page_size": page_size,
-                    "include_facets": 0,
-                    "q": q,
-                },
-                method="GET",
-            )
-            items = response.get("items")
-            if not isinstance(items, list):
-                raise SalesError("source_response_invalid", "账号来源响应缺少 items")
-            try:
-                current_total = int(response.get("total", len(items)))
-            except (TypeError, ValueError):
-                raise SalesError("source_response_invalid", "账号来源 total 格式无效")
-            if total is None:
-                total = current_total
-            elif total != current_total:
-                raise SalesError("source_response_invalid", "账号来源分页 total 发生变化")
-            rows.extend(item for item in items if isinstance(item, dict))
-            if len(rows) >= total:
-                return rows[:total]
-            if not items:
-                raise SalesError("source_response_incomplete", "账号来源分页在 total 前结束")
-            page += 1
-
     @staticmethod
     def _public_account(row: dict, delivery_line: str) -> dict:
         return {
@@ -233,7 +194,7 @@ class AccountSource:
 
         result = []
         for account_id in wanted:
-            rows = self._remote_pages(q=f"ID:{account_id}")
+            rows = remote_pages(self._remote_request, q=f"ID:{account_id}")
             for row in rows:
                 if str(row.get("id")) == str(account_id):
                     result.append(self._public_account(row, ""))
@@ -254,49 +215,12 @@ class AccountSource:
 
     def find_accounts(self, emails: list[str]) -> list[dict]:
         normalized = list(dict.fromkeys(
-            value for value in (_normalize_email(email) for email in emails) if value
+            value for value in (normalize_email(email) for email in emails) if value
         ))
         if self.kind == "local":
             from core import db
-            from core.storage import admin_repository
 
-            candidates = []
-            for email in normalized:
-                page_size = 500
-                page_number = 1
-                total = None
-                while True:
-                    page = admin_repository.list_accounts(
-                        admin_repository.PageRequest(
-                            page=page_number,
-                            page_size=page_size,
-                        ),
-                        archived="all",
-                        q=f"邮箱:{json.dumps(email, ensure_ascii=False)}",
-                        include_facets=False,
-                    )
-                    if not isinstance(page, dict) or not isinstance(page.get("items"), list):
-                        raise SalesError("source_response_invalid", "本地账号分页响应无效")
-                    rows = page["items"]
-                    try:
-                        current_total = int(page.get("total", len(rows)))
-                    except (TypeError, ValueError):
-                        raise SalesError("source_response_invalid", "本地账号分页 total 无效")
-                    if total is None:
-                        total = current_total
-                    elif total != current_total:
-                        raise SalesError("source_response_invalid", "本地账号分页 total 发生变化")
-                    candidates.extend(
-                        row for row in rows
-                        if isinstance(row, dict)
-                        and _normalize_email(row.get("email")) == email
-                    )
-                    page_offset = (page_number - 1) * page_size
-                    if page_offset + len(rows) >= total:
-                        break
-                    if not rows:
-                        raise SalesError("source_response_incomplete", "本地账号分页在 total 前结束")
-                    page_number += 1
+            candidates = local_candidates(normalized)
             result = []
             for row in candidates:
                 try:
@@ -310,12 +234,12 @@ class AccountSource:
 
         candidates = []
         for email in normalized:
-            candidates.extend(self._remote_pages(q=f"邮箱:{email}"))
+            candidates.extend(remote_pages(self._remote_request, q=f"邮箱:{email}"))
         unique = {}
         for row in candidates:
             if not isinstance(row, dict) or row.get("id") in (None, ""):
                 continue
-            if _normalize_email(row.get("email")) in normalized:
+            if normalize_email(row.get("email")) in normalized:
                 unique[int(row["id"])] = row
         if not unique:
             return []
@@ -339,7 +263,7 @@ class AccountSource:
         except (TypeError, ValueError):
             raise SalesError("source_account_not_found", "账号 ID 无效", 404)
         current_rows = [
-            row for row in self._remote_pages(q=f"ID:{account_id}")
+            row for row in remote_pages(self._remote_request, q=f"ID:{account_id}")
             if str(row.get("id")) == str(account_id)
         ] if self.kind == "remote" else []
         current = self.accounts([account_id]) if self.kind == "local" else current_rows
@@ -360,7 +284,7 @@ class AccountSource:
                 method="POST",
             )
             readback = [
-                row for row in self._remote_pages(q=f"ID:{account_id}")
+                row for row in remote_pages(self._remote_request, q=f"ID:{account_id}")
                 if str(row.get("id")) == str(account_id)
             ]
         if not readback or not bool(readback[0].get("archived")):

@@ -12,7 +12,7 @@ class GPTMailWebUiTests(PostgresTestCase):
         self.client = create_app(auth_code="test-auth").test_client()
         self.client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
 
-    @patch("webui.app.svc.submit_registration")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration")
     def test_jobs_rejects_gptmail_without_api_key_before_creating_tasks(self, submit_registration):
         submit_registration.return_value = []
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
@@ -24,8 +24,8 @@ class GPTMailWebUiTests(PostgresTestCase):
         self.assertIn("新注册只使用本地邮箱列表", response.get_json()["error"])
         submit_registration.assert_not_called()
 
-    @patch("webui.app.db.outlook_pool_summary")
-    @patch("webui.app.svc.submit_registration", return_value=[{"id": 1}])
+    @patch("core.storage.db_legacy.outlook_pool_summary")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration", return_value=[{"id": 1}])
     def test_jobs_with_gptmail_key_does_not_check_outlook_pool(self, submit_registration, outlook_pool_summary):
         outlook_pool_summary.return_value = {"total": 0, "available": 0, "used": 0, "failed": 0}
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
@@ -38,9 +38,9 @@ class GPTMailWebUiTests(PostgresTestCase):
         outlook_pool_summary.assert_not_called()
         submit_registration.assert_not_called()
 
-    @patch("webui.app.db.domain_email_pool_summary", return_value={"total": 0, "available": 0, "used": 0, "failed": 0})
-    @patch("webui.app.db.outlook_pool_summary")
-    @patch("webui.app.db.count_accounts", return_value=0)
+    @patch("core.storage.db_legacy.domain_email_pool_summary", return_value={"total": 0, "available": 0, "used": 0, "failed": 0})
+    @patch("core.storage.db_legacy.outlook_pool_summary")
+    @patch("webui.routes.dashboard.db.count_accounts", return_value=0)
     def test_summary_does_not_count_gptmail_as_outlook_pool(self, count_accounts, outlook_pool_summary, domain_pool_summary):
         outlook_pool_summary.return_value = {"total": 0, "available": 0, "used": 0, "failed": 0}
         with patch.object(email_config, "EMAIL_SOURCE", "gptmail"):
@@ -50,7 +50,7 @@ class GPTMailWebUiTests(PostgresTestCase):
         self.assertEqual(response.get_json()["outlook_total"], 0)
         outlook_pool_summary.assert_not_called()
 
-    @patch("webui.app.svc.submit_registration")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration")
     def test_jobs_rejects_mailnest_without_api_key_before_creating_tasks(self, submit_registration):
         submit_registration.return_value = []
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
@@ -62,8 +62,8 @@ class GPTMailWebUiTests(PostgresTestCase):
         self.assertIn("新注册只使用本地邮箱列表", response.get_json()["error"])
         submit_registration.assert_not_called()
 
-    @patch("webui.app.db.outlook_pool_summary")
-    @patch("webui.app.svc.submit_registration", return_value=[{"id": 1}])
+    @patch("core.storage.db_legacy.outlook_pool_summary")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration", return_value=[{"id": 1}])
     def test_jobs_with_mailnest_key_does_not_check_outlook_pool(self, submit_registration, outlook_pool_summary):
         outlook_pool_summary.return_value = {"total": 0, "available": 0, "used": 0, "failed": 0}
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
@@ -76,7 +76,7 @@ class GPTMailWebUiTests(PostgresTestCase):
         outlook_pool_summary.assert_not_called()
         submit_registration.assert_not_called()
 
-    @patch("webui.app.svc.submit_registration")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration")
     def test_jobs_rejects_cloudmail_even_with_existing_read_token(self, submit_registration):
         submit_registration.return_value = []
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
@@ -90,8 +90,8 @@ class GPTMailWebUiTests(PostgresTestCase):
         self.assertIn("新注册只使用本地邮箱列表", response.get_json()["error"])
         submit_registration.assert_not_called()
 
-    @patch("webui.app.db.outlook_pool_summary")
-    @patch("webui.app.svc.submit_registration", return_value=[{"id": 1}])
+    @patch("core.storage.db_legacy.outlook_pool_summary")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration", return_value=[{"id": 1}])
     def test_jobs_with_cloudmail_config_does_not_check_outlook_pool(self, submit_registration, outlook_pool_summary):
         outlook_pool_summary.return_value = {"total": 0, "available": 0, "used": 0, "failed": 0}
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(

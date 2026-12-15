@@ -25,13 +25,29 @@ export interface RegistrationJob {
   diagnostic?:TaskDiagnostic|null;diagnostic_state?:'ready'|'legacy'|'stale';diagnostic_revision?:number;
   [key:string]:unknown;
 }
-export interface RegistrationBatch {batch_id:RegistrationId;items:RegistrationJob[];total?:number;workers?:number;status_counts?:Record<string,number>;[key:string]:unknown}
-export interface JobsResponse {items?:RegistrationJob[];total?:number;revision?:string;status_counts?:Record<string,number>;facets?:Record<string,unknown>;progress_batch?:RegistrationBatch|null;progress_batches?:RegistrationBatch[];[key:string]:unknown}
+export interface RegistrationBatchSummary {
+  batch_id:RegistrationId;
+  total?:number;
+  status_counts?:Record<string,number>;
+  created_at?:string;
+  [key:string]:unknown;
+}
+export interface RegistrationBatch extends RegistrationBatchSummary {
+  items:RegistrationJob[];
+  workers?:number;
+}
+export interface JobsResponse {
+  ok?:boolean;
+  total?:number;
+  status_counts?:Record<string,number>;
+  progress_batch:RegistrationBatch|null;
+  progress_batches?:RegistrationBatchSummary[];
+}
 export interface JobProgressResponse {ok:boolean;job?:RegistrationJob}
 export interface RegistrationApi {
   metadata(signal?:AbortSignal):Promise<RegistrationMeta>;
   summary(signal?:AbortSignal):Promise<RegistrationSummary>;
-  jobs(params:Record<string,string|number>,signal?:AbortSignal):Promise<JobsResponse>;
+  jobs(params:{batchId:string;refreshGeneration:number},signal?:AbortSignal):Promise<JobsResponse>;
   progress(id:RegistrationId,signal?:AbortSignal):Promise<JobProgressResponse>;
   create(payload:{count:number;workers:number;email_source:string;debug_enabled:boolean},signal?:AbortSignal):Promise<Record<string,any>>;
   action(path:string,payload?:unknown,signal?:AbortSignal):Promise<Record<string,any>>;
@@ -45,7 +61,16 @@ export function createRegistrationApi():RegistrationApi {
   return {
     metadata:signal=>request<RegistrationMeta>('/api/email-sources',{signal}),
     summary:signal=>request<RegistrationSummary>('/api/summary',{signal}),
-    jobs:(params,signal)=>request<JobsResponse>(`/api/jobs?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`,{signal}),
+    jobs:({batchId,refreshGeneration},signal)=>{
+      // 批次只取摘要，展开任务时再读取单条进度。
+      const params=new URLSearchParams({
+        view:'batch',
+        progress_batch_id:batchId,
+        refresh_generation:String(refreshGeneration),
+        progress_detail:'0',
+      });
+      return request<JobsResponse>(`/api/jobs?${params}`,{signal});
+    },
     progress:(id,signal)=>request<JobProgressResponse>(`/api/jobs/${encodeURIComponent(String(id))}/progress`,{signal}),
     create:(payload,signal)=>request<Record<string,any>>('/api/jobs', {...json(payload),signal}),
     action:(path,payload={},signal)=>request<Record<string,any>>(path,{...json(payload),signal}),

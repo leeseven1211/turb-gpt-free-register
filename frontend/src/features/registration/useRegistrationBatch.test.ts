@@ -14,12 +14,12 @@ function deferBatch(api:RegistrationApi) {
 describe('注册页批次读取',()=>{
   it('首次显示到批次读取完成前保持加载状态，同轮重复请求合并',async()=>{
     const api=apiFixture(),pending=deferBatch(api);
-    const owner=makeOwner({api,visible:false,view:'tasks'});
+    const owner=makeOwner({api,visible:false});
     owner.setVisible(true);
     const first=owner.load({coalesce:true});
     expect(owner.state.loading).toBe(true);
     expect(api.jobs).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({view:'batch',progress_detail:0}),expect.any(AbortSignal),
+      {batchId:'',refreshGeneration:1},expect.any(AbortSignal),
     );
     pending.resolve({progress_batch:null,progress_batches:[]});
     await first;

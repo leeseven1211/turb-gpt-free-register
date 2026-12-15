@@ -12,7 +12,7 @@ class CloudflareWebUiTests(PostgresTestCase):
         self.client = create_app(auth_code="test-auth").test_client()
         self.client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
 
-    @patch("webui.app.svc.submit_registration")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration")
     def test_jobs_rejects_cloudflare_without_api_base(self, submit_registration):
         submit_registration.return_value = []
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
@@ -24,7 +24,7 @@ class CloudflareWebUiTests(PostgresTestCase):
         self.assertIn("新注册只使用本地邮箱列表", response.get_json()["error"])
         submit_registration.assert_not_called()
 
-    @patch("webui.app.svc.submit_registration")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration")
     def test_jobs_rejects_admin_mode_without_key(self, submit_registration):
         submit_registration.return_value = []
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
@@ -38,8 +38,8 @@ class CloudflareWebUiTests(PostgresTestCase):
         self.assertIn("新注册只使用本地邮箱列表", response.get_json()["error"])
         submit_registration.assert_not_called()
 
-    @patch("webui.app.db.outlook_pool_summary")
-    @patch("webui.app.svc.submit_registration", return_value=[{"id": 1}])
+    @patch("core.storage.db_legacy.outlook_pool_summary")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration", return_value=[{"id": 1}])
     def test_jobs_with_cloudflare_skips_outlook_pool(self, submit_registration, outlook_pool_summary):
         outlook_pool_summary.return_value = {"total": 0, "available": 0, "used": 0, "failed": 0}
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(

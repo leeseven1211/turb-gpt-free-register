@@ -3,7 +3,7 @@ import {computed, onMounted, ref, watch} from 'vue';
 import RegistrationBatchPanel from './RegistrationBatchPanel.vue';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import DiagnosticPanel from '../tasks/detail/DiagnosticPanel.vue';
-import type {RegistrationDeps,RegistrationView} from './contracts';
+import type {RegistrationDeps} from './contracts';
 import {useRegistration} from './useRegistration';
 import './registration.css';
 
@@ -50,9 +50,6 @@ function statusTone(job:any):'success'|'danger'|'warning'|'active'|'neutral'{
 }
 const ask=async(message:string)=>props.deps.confirm?await props.deps.confirm(message):window.confirm(message);
 function setVisible(value:boolean){owner.setVisible(value);}
-function setView(_value:RegistrationView){
-  // 兼容宿主的视图切换调用。旧任务入口由宿主跳转，组件只展示注册启动页。
-}
 function logBackdrop(event:MouseEvent){const dialog=logDialog.value;if(!dialog||event.target!==dialog)return;const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)owner.closeDetail();}
 async function start(){
   if (state.creating || confirmingStart.value) return;
@@ -76,7 +73,7 @@ async function action(kind:'cancelAll'|'stopBatch'|'cancelBatch'|'retryBatch'|'s
 }
 function chooseBatch(value:string){void owner.setBatch(value);}
 async function compareDebug(){if(state.detail.id==null)return;try{await owner.compare(state.detail.id);}catch{}}
-defineExpose({create:owner.create,runAction:owner.executeAction,setBatch:owner.setBatch,loadSources:()=>owner.ensureMeta(true),load:owner.load,ensureMeta:owner.ensureMeta,setVisible,setView,loadSummary:owner.loadSummary,renderEmailSupply:owner.renderEmailSupply,applySummary:owner.applySummary,action:owner.action,openLog:owner.openLog,closeDetail:owner.closeDetail});
+defineExpose({create:owner.create,runAction:owner.executeAction,setBatch:owner.setBatch,loadSources:()=>owner.ensureMeta(true),load:owner.load,ensureMeta:owner.ensureMeta,setVisible,loadSummary:owner.loadSummary,renderEmailSupply:owner.renderEmailSupply,applySummary:owner.applySummary,action:owner.action,openLog:owner.openLog,closeDetail:owner.closeDetail});
 watch([manualMode,sourceOptions],()=>{if(manualMode.value)source.value='manual';else if(!sourceOptions.value.some(item=>item.value===source.value))source.value='';},{immediate:true});
 onMounted(()=>{void owner.ensureMeta();});
 </script>

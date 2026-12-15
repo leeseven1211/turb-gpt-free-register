@@ -24,7 +24,7 @@ class AccountSearchApiTests(PostgresTestCase):
         })
         query = '协议/jp 备注:"a/b 待整理"'
         for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
-            response = self.client.get(endpoint, query_string={"paged": "1", "q": query}, headers=self.headers)
+            response = self.client.get(endpoint, query_string={"q": query}, headers=self.headers)
             self.assertEqual(response.status_code, 200)
             payload = response.get_json()
             self.assertEqual(payload["total"], 1)
@@ -58,7 +58,7 @@ class AccountSearchApiTests(PostgresTestCase):
             with self.subTest(query=query):
                 response = self.client.get(
                     "/api/accounts",
-                    query_string={"paged": "1", "q": query},
+                    query_string={"q": query},
                     headers=self.headers,
                 )
                 self.assertEqual(response.status_code, 200)
@@ -70,7 +70,7 @@ class AccountSearchApiTests(PostgresTestCase):
         for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
             for query in ("地区:JJ", "错误字段:内容", '备注:"未闭合'):
                 with self.subTest(endpoint=endpoint, query=query):
-                    response = self.client.get(endpoint, query_string={"paged": "1", "q": query}, headers=self.headers)
+                    response = self.client.get(endpoint, query_string={"q": query}, headers=self.headers)
                     self.assertEqual(response.status_code, 400)
                     payload = response.get_json()
                     self.assertEqual(payload["code"], "account_search_invalid")
@@ -95,7 +95,7 @@ class AccountSearchApiTests(PostgresTestCase):
                                   ("开源Roxy", "roxy_oss"), ("方式:roxy_oss", "roxy_oss")):
                 with self.subTest(endpoint=endpoint, query=query):
                     response = self.client.get(
-                        endpoint, query_string={"paged": "1", "q": query}, headers=self.headers,
+                        endpoint, query_string={"q": query}, headers=self.headers,
                     )
                     self.assertEqual(response.status_code, 200)
                     payload = response.get_json()
@@ -104,17 +104,46 @@ class AccountSearchApiTests(PostgresTestCase):
             for query in ("browser", "浏览器"):
                 with self.subTest(endpoint=endpoint, query=query):
                     response = self.client.get(
-                        endpoint, query_string={"paged": "1", "q": query}, headers=self.headers,
+                        endpoint, query_string={"q": query}, headers=self.headers,
                     )
                     self.assertEqual(response.status_code, 200)
                     payload = response.get_json()
                     self.assertEqual(payload["total"], 2)
                     self.assertEqual({row["id"] for row in payload["items"]}, set(account_ids.values()))
 
-    def test_legacy_unpaged_list_still_returns_an_array(self):
-        response = self.client.get("/api/accounts", query_string={"q": "协议/jp"}, headers=self.headers)
-        self.assertEqual(response.status_code, 200)
-        self.assertIsInstance(response.get_json(), list)
+    def test_list_and_status_share_default_page_and_pagination_bounds(self):
+        first, second = record_fixtures.seed_accounts([
+            {"email": "first-page@example.test"},
+            {"email": "second-page@example.test"},
+        ])
+        for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
+            for params, page, size, expected in (
+                ({}, 1, 500, [second, first]),
+                ({"page": 2, "page_size": 1, "include_facets": "0"}, 2, 1, [first]),
+                ({"page": -2, "page_size": 501}, 1, 500, [second, first]),
+                ({"page_size": -1}, 1, 1, [second]),
+            ):
+                with self.subTest(endpoint=endpoint, params=params):
+                    response = self.client.get(endpoint, query_string=params, headers=self.headers)
+                    self.assertEqual(response.status_code, 200)
+                    data = response.get_json()
+                    self.assertEqual((data["page"], data["page_size"]), (page, size))
+                    self.assertEqual((data["offset"], data["limit"]), ((page - 1) * size, size))
+                    self.assertEqual(data["total"], 2)
+                    self.assertEqual([item["id"] for item in data["items"]], expected)
+                    if endpoint == "/api/accounts":
+                        self.assertEqual(bool(data["facets"]), params.get("include_facets") != "0")
+
+    def test_both_endpoints_check_team_scope_before_plus_scope(self):
+        for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.get(endpoint, headers=self.headers, query_string={
+                    "team_scope": "unknown", "plus_scope": "unknown",
+                })
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(response.get_json(), {
+                    "ok": False, "field": "team_scope", "error": "Team 账号范围无效",
+                })
 
     def test_registration_task_date_search_uses_task_created_at_cohort(self):
         account_id = record_fixtures.create_account({"email": "registration-date@example.test"})
@@ -127,7 +156,7 @@ class AccountSearchApiTests(PostgresTestCase):
         })
         response = self.client.get(
             "/api/accounts",
-            query_string={"paged": "1", "q": "注册任务日期:2026-11-26..2026-11-26"},
+            query_string={"q": "注册任务日期:2026-11-26..2026-11-26"},
             headers=self.headers,
         )
         self.assertEqual(response.status_code, 200)

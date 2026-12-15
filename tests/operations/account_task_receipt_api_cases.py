@@ -3,11 +3,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from unittest.mock import patch
-from core import operation_task_store
 from core.accounts.liveness import service as live_check_service
-from webui import app as webui_app
 from webui.app import create_app
-from tests.storage_support import record_fixtures
+from tests.storage_support import ancillary_task_facts, record_fixtures
+from tests.storage_support import operations_account_facts as fixture
 
 
 class AccountReceiptApiCases:
@@ -20,7 +19,7 @@ class AccountReceiptApiCases:
                 "icloud_hide", "icloud_hide", "cloudflare",
             ])
         ])
-        operation_task_store.init()
+        ancillary_task_facts.initialize_operations()
         client = create_app(auth_code="test-auth").test_client()
         client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
         actions = [
@@ -73,8 +72,7 @@ class AccountReceiptApiCases:
             sent = client.post("/api/accounts/check-plan", json={"account_id": account_id}, headers=headers)
             self.assertEqual(202, sent.status_code)
             original = sent.get_json()
-            operation_task_store.finish_run(original["run_id"], status="failed", error="测试重跑")
-            retried = operation_task_store.retry_runtime_task(original["task_id"])
+            retried = fixture.retry_receipt_run(original["task_id"], original["run_id"])
             receipt = client.get("/api/accounts/operation-receipt", headers=headers)
         self.assertNotEqual(original["run_id"], retried["id"])
         self.assertEqual(
@@ -137,14 +135,14 @@ class AccountReceiptApiCases:
                     )
 
                     def finish(run_id):
-                        operation_task_store.finish_run(run_id, status="failed", error="测试完成")
+                        fixture.finish_receipt_run(run_id)
                         record_fixtures.update_account(account_id, {status_field: "failed"})
 
                     original = send(headers)
                     finish(original["run_id"])
                     replay = send(headers, {"account_ids": ids[2:][::-1]} if path.endswith("mail-bulk") else payload)
                     self.assertEqual((original["task_id"], original["run_id"]), (replay["task_id"], replay["run_id"]))
-                    self.assertEqual("failed", webui_app.db.get_account(account_id)[status_field])
+                    self.assertEqual("failed", record_fixtures.snapshot_account(account_id)[status_field])
                     renewed = send({"X-Account-Request-Key": str(uuid.uuid4())})
                     self.assertNotEqual(original["run_id"], renewed["run_id"])
                     finish(renewed["run_id"])
@@ -162,9 +160,9 @@ class AccountReceiptApiCases:
             patch("core.operations.task_gateway.notify_dispatch"),
         ):
             sent = client.post("/api/accounts/check-plan", json={"account_id": account_id}, headers=headers).get_json()
-            operation_task_store.finish_run(sent["run_id"], status="failed", error="测试完成")
+            fixture.finish_receipt_run(sent["run_id"])
             record_fixtures.update_account(account_id, {"plan_check_status": "failed"})
-            self.assertEqual(1, operation_task_store.delete_tasks([sent["task_id"]])["deleted_count"])
+            self.assertEqual(1, fixture.delete_receipt_task(sent["task_id"])["deleted_count"])
             receipt = client.get("/api/accounts/operation-receipt", headers=headers)
             fresh = client.post("/api/accounts/check-plan", json={"account_id": account_id},
                                 headers={"X-Account-Request-Key": str(uuid.uuid4())})

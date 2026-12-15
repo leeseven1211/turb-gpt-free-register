@@ -1,19 +1,9 @@
-// The Vue page is the sole drawer owner; legacy callers only pass identity.
-function openAccountDetail(id, context = null) {
-  if (!window.AccountsPage?.isReady?.()) {
-    context?.lease?.release?.();
-    showToast('账号列表正在加载，请稍后重试');
-    return;
-  }
-  context?.lease?.release?.();
-  window.AccountsPage.openDetail(String(id), context?.trigger || document.activeElement);
-}
+// 导航离开账号页时关闭 Vue 持有的弹窗。
 function closeAccountDetail(restoreFocus = true) {
   window.AccountsPage?.closeDetail(restoreFocus !== false);
 }
-// Shared modal code keeps this compatibility entry; Vue owns menu state.
-function closeAccountsV2MoreMenus() {
-  return window.AccountsPage?.closeMoreMenus?.();
+function closeEmailChangeModal(options = {}) {
+  return window.AccountsPage?.closeEmailChange(options);
 }
 function accountRegistrationDriverLabel(value) {
   const key = String(value || '').trim().toLowerCase();
@@ -45,7 +35,3 @@ function createAccountVuePresentation() {
     facetLabel, escape: esc, short, htmlText: _htmlText,
   };
 }
-
-// Toolbar selection, pending and quick-action order are owned by the Vue shell.
-function refreshAccountQuickActions() { return window.AccountsPage?.refreshQuickActions(); }
-function updateAccountSelectionUi() { return window.AccountsPage?.syncToolbarPending?.(); }

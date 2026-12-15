@@ -51,7 +51,7 @@ class AccountRegistrationDriverFilterTests(PostgresTestCase):
             })
 
     def _get(self, endpoint, **filters):
-        response = self.client.get(endpoint, query_string={"paged": "1", "page_size": 50, **filters}, headers=self.headers)
+        response = self.client.get(endpoint, query_string={"page_size": 50, **filters}, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         return response.get_json()
 

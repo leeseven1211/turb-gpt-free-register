@@ -86,12 +86,11 @@ class CheckoutCountryStorageTests(PostgresTestCase):
         self.save({"JP": failed})
         app = create_app(auth_code="checkout-country-test")
         client = app.test_client()
-        for url in ("/api/accounts", "/api/accounts?paged=1&page=1&page_size=20", "/api/accounts/plan-check-status"):
+        for url in ("/api/accounts", "/api/accounts/plan-check-status"):
             with self.subTest(url=url):
                 response = client.get(url, headers={"X-Auth-Code": "checkout-country-test"})
                 self.assertEqual(200, response.status_code)
-                payload = response.get_json()
-                account = payload["items"][0] if isinstance(payload, dict) else payload[0]
+                account = response.get_json()["items"][0]
                 self.assertEqual("success", account["plan_check_status"])
                 self.assertEqual("discount", account["plus_promo_kind"])
                 row = account["plan_check_country_results"][0]

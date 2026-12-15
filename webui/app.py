@@ -1,40 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Flask application assembly for the local WebUI.
-
-Domain route handlers live in `webui/routes/`; this module keeps the public
-application factory and a few compatibility imports used by existing tests and
-integrations.
-"""
+"""装配 WebUI，业务处理由各领域路由负责。"""
 from __future__ import annotations
 
 import logging
 import re
-import threading
 import time
-import uuid
-from datetime import datetime
-from urllib.parse import urlparse
 
-import pyotp
 from flask import Flask, request
 from flask.json.provider import DefaultJSONProvider
 
 from core.runtime.request_timing import current_request_timing
-from core.storage import admin_repository
-from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
-from core import db
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.accounts.liveness import service as live_check_service
-from core import operation_task_store
-from core.accounts.plans import service as plan_check_service
-from core.sms import provider as sms_provider
-from core.registration import service as svc
-from core.operations.errors import classify_task_error
 from core.operations.bulk_mutation_registry import register_commands
-from config import codex as codex_config
-from webui import config_editor
 from webui.auth import init_auth, register_auth_routes
-from webui.route_helpers import _compact_job_for_list, _latest_progress_batch
 from webui.runtime import WebUIContext
 from webui.routes.accounts import create_accounts_blueprint
 from webui.routes.codex import create_codex_blueprint

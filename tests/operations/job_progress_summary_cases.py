@@ -3,13 +3,12 @@
 from unittest.mock import patch
 from core.storage import admin_repository
 from core import db
+from tests.storage_support.storage_query_capture import QueryCounter
 from webui.app import create_app
 
 
 class JobProgressSummaryCases:
     def test_jobs_batch_summary_preserves_cards_without_building_snapshots(self):
-        from tests.storage.test_admin_repository import _QueryCounter
-
         app = create_app(auth_code="test-auth")
         client = app.test_client()
         headers = {"X-Auth-Code": "test-auth"}
@@ -22,8 +21,8 @@ class JobProgressSummaryCases:
         self._project_job_progress(failed["id"])
         default_url = "/api/jobs?view=batch&progress_batch_id=summary"
         full = client.get(default_url, headers=headers).get_json()
-        with _QueryCounter() as counter, patch(
-            "webui.routes.jobs.operation_task_store.get_registration_progress", side_effect=AssertionError("不应读取事件"),
+        with QueryCounter() as counter, patch(
+            "webui.routes.job_routes.queries.operation_task_store.get_registration_progress", side_effect=AssertionError("不应读取事件"),
         ) as get_progress, patch(
             "core.operations.progress.build_progress_snapshot", side_effect=AssertionError("不应构建步骤"),
         ) as build_snapshot:
@@ -40,6 +39,8 @@ class JobProgressSummaryCases:
         self.assertEqual(full_batch["status_counts"], batch["status_counts"])
         self.assertEqual(full_batch["failure_stage_counts"], batch["failure_stage_counts"])
         self.assertEqual([failed["id"], active["id"]], [item["id"] for item in batch["items"]])
+        self.assertGreater(batch["items"][0]["operation_task_id"], 0)
+        self.assertGreater(batch["items"][0]["operation_run_id"], 0)
         for detailed, summary in zip(full_batch["items"], batch["items"]):
             for key in ("id", "status", "display_status", "retryable", "retry_action", "error_info", "operation_run_id"):
                 self.assertEqual(detailed.get(key), summary.get(key))
@@ -51,9 +52,6 @@ class JobProgressSummaryCases:
         self.assertEqual(full_batch["items"][1]["progress"]["current"]["label"], current["label"])
 
     def test_jobs_batch_summary_with_retries_matches_detail_and_caches_batches(self):
-        from core.storage import admin_repository
-        from tests.storage.test_admin_repository import _QueryCounter
-
         admin_repository.clear_progress_batches_cache()
         app = create_app(auth_code="test-auth")
         client = app.test_client()
@@ -82,22 +80,16 @@ class JobProgressSummaryCases:
         self._project_job_progress(retry_two["id"])
         self._project_job_progress(slot_two["id"])
 
-        repo_summary = admin_repository.list_jobs(
-            admin_repository.PageRequest(page=1, page_size=20),
-            progress_batch_id="retry-summary",
-            view="batch",
-            public_status=True,
-            progress_detail=False,
-        )
-        self.assertEqual(2, len(repo_summary["progress_rows"]))
+        repo_summary = admin_repository.list_jobs(progress_batch_id="retry-summary", progress_detail=False)
+        self.assertEqual([retry_two["id"], slot_two["id"]], [row["id"] for row in repo_summary["batch"].rows])
         admin_repository.clear_progress_batches_cache()
 
         url = "/api/jobs?view=batch&progress_batch_id=retry-summary"
         full = client.get(url, headers=headers).get_json()
         admin_repository.clear_progress_batches_cache()
-        with _QueryCounter() as first_counter:
+        with QueryCounter() as first_counter:
             summary_first = client.get(f"{url}&progress_detail=0", headers=headers).get_json()
-        with _QueryCounter() as second_counter:
+        with QueryCounter() as second_counter:
             summary_second = client.get(f"{url}&progress_detail=0", headers=headers).get_json()
 
         self.assertEqual(2, len(summary_first["progress_batch"]["items"]))
@@ -120,7 +112,7 @@ class JobProgressSummaryCases:
 
         # 水位变化后缓存应自动失效并刷新批次统计。
         db.update_job(retry_two["id"], status="running")
-        with _QueryCounter() as third_counter:
+        with QueryCounter() as third_counter:
             refreshed = client.get(f"{url}&progress_detail=0", headers=headers).get_json()
         self.assertTrue(any("LIMIT 30" in query for query in third_counter.queries))
         self.assertEqual(1, refreshed["progress_batches"][0]["status_counts"]["running"])
@@ -143,7 +135,7 @@ class JobProgressSummaryCases:
         db.update_job(retry["id"], status="request_unknown")
         self._project_job_progress(retry["id"])
         default = client.get("/api/jobs?view=batch&progress_batch_id=detail", headers=headers).get_json()
-        with patch("webui.routes.jobs.operation_task_store.get_registration_progress",
+        with patch("webui.routes.job_routes.queries.operation_task_store.get_registration_progress",
                    wraps=operation.get_registration_progress) as get_progress:
             legacy = client.get(f"/api/jobs/{root['id']}/progress", headers=headers)
         get_progress.assert_called_once_with([root["id"]])

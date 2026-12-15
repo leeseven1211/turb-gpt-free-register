@@ -57,7 +57,6 @@ function detail(id:string,trigger:HTMLElement|null){
   catch(cause){lease?.release();report(cause);}
 }
 function setVisible(value:boolean){if(!value){openFilter.value=null;props.callbacks.closeConsumers?.(false);}list.setVisible(value);}
-function setArchived(value:boolean){openFilter.value=null;list.setArchived(value);}
 function setViewScope(view:AccountListView){openFilter.value=null;list.setViewScope(view);}
 function clearSearch(){list.clearSearch();search.value?.focus();}
 function resetColumns(){table.value?.resetColumns();}
@@ -69,9 +68,8 @@ watch([list.selected,list.selectedEmails,total,page,size,query,loading,visible],
 const visibilityChanged=()=>{documentVisible.value=!document.hidden;if(document.hidden){openFilter.value=null;props.callbacks.closeConsumers?.();}};
 if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibilityChanged);
 onBeforeUnmount(()=>{if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibilityChanged);props.callbacks.closeConsumers?.();});
-defineExpose({refresh:list.refresh,refreshForImport,pollStatuses:list.pollStatuses,setVisible,setArchived,setViewScope,openDetail:detail,setPage:list.setPage,setSize:list.setSize,
-  closeMoreMenus:()=>table.value?.closeMenu(),
-  updateQuery:list.updateQuery,updateFilters:list.updateFilters,resetFilters:list.resetFilters,resetColumns,
+defineExpose({refresh:list.refresh,refreshForImport,pollStatuses:list.pollStatuses,setVisible,setViewScope,openDetail:detail,setPage:list.setPage,
+  updateQuery:list.updateQuery,updateFilters:list.updateFilters,
   getAccountSelectionSnapshot:list.getAccountSelectionSnapshot,getActionContext:list.getActionContext,getRowSnapshot:list.getRowSnapshot,
   openPlanDetailsConsumer:list.openPlanDetailsConsumer,removeAcknowledgedSelection:list.removeAcknowledgedSelection,clearSelection:list.clearSelection});
 </script>

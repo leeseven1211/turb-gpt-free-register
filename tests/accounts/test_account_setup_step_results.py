@@ -9,7 +9,6 @@ from unittest.mock import Mock, patch
 
 from core.auth.challenge import PasswordSetupUnsupportedError
 from core.codex import retry_service as service
-from core.storage.operations import store as operation_store
 from webui import runtime
 
 
@@ -26,7 +25,8 @@ class AccountSetupStepResultTests(unittest.TestCase):
             stack.enter_context(patch.object(service.db, "get_account_by_email", return_value=account))
             stack.enter_context(patch.object(service.db, "update_account_login_password", return_value=True))
             stack.enter_context(patch.object(service.db, "update_account_password_capability"))
-            stack.enter_context(patch.object(service.account_task_store, "get_task", return_value={}))
+            get_task = stack.enter_context(patch.object(service.account_task_store, "get_task"))
+            read_path = stack.enter_context(patch.object(service.account_task_store, "get_task_log_file"))
             stack.enter_context(patch.object(service.account_task_store, "append_event"))
             stack.enter_context(patch.object(service.account_task_store, "start_task"))
             stack.enter_context(patch.object(service.account_task_store, "finish_task", side_effect=lambda *a, **k: finishes.append(k) if finishes is not None else None))
@@ -52,6 +52,8 @@ class AccountSetupStepResultTests(unittest.TestCase):
                 clear_log=False, manage_task=finishes is not None, steps={"password", "twofa"},
                 password_driver_override="roxy", twofa_driver_override="browser",
             )
+            get_task.assert_not_called()
+            read_path.assert_not_called()
         return result, password, browser
 
     def test_unsupported_password_and_successful_twofa_remain_partial(self):

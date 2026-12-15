@@ -3,7 +3,7 @@ import {isAbort} from '../../api/client';
 import {notifyToast, type ToastOptions} from '../../shared/toast';
 import {createRegistrationApi,type RegistrationSummary} from '../../api/registration';
 import type {RegistrationDeps} from './contracts';
-import {emptyQuery,emptyDetail,message,type RegistrationOwnerState,type RegistrationMutationState} from './registrationState';
+import {emptyDetail,message,type RegistrationOwnerState,type RegistrationMutationState} from './registrationState';
 import {useRegistrationBatch} from './useRegistrationBatch';
 import {useRegistrationDetail} from './useRegistrationDetail';
 import {createRegistrationActions} from './registrationActions';
@@ -16,7 +16,7 @@ export function useRegistration(deps:RegistrationDeps){
   const active=computed(()=>visible.value&&docVisible.value&&!disposed);
   const state=reactive<RegistrationOwnerState>({
     batch:null,batches:[],meta:null,summary:null,loading:false,error:'',
-    query:emptyQuery(),batchId:'',batchRefreshGeneration:0,statusCounts:{},
+    batchId:'',batchRefreshGeneration:0,statusCounts:{},
     creating:false,pendingActions:{},detail:emptyDetail(),metaError:'',
   });
   const registrationUnavailable=computed(()=>{

@@ -131,7 +131,7 @@ function _deactivationMailCell(r) {
     title = err || checked || '扫描失败';
   }
   const disabledAttr = disabled ? ' disabled' : '';
-  const button = `<button type="button" data-deactivation-mail-check="${esc(r.id)}"${disabledAttr} title="${esc(buttonTitle)}">复查</button>`;
+  const button = `<button type="button" data-deactivation-mail-check="${esc(r.id)}" data-account-deactivation-mail="${esc(r.id)}"${disabledAttr} title="${esc(buttonTitle)}">复查</button>`;
   return `<div class="account-cell-lines status-action-cell" title="${esc(title)}"><div class="account-cell-line">${button}</div></div>`;
 }
 function _accountsV2MoreMenu(r) {

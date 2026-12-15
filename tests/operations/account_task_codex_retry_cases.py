@@ -1,11 +1,29 @@
 """Codex 失败原因和任务实例回归。"""
 import tempfile
 from pathlib import Path
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 from core.codex import retry_service as codex_retry_service
 
 
 class CodexRetryCases:
+    def test_missing_log_uses_fallback_without_loading_task_events(self):
+        from core.codex.retry_log import prepare_retry_log
+
+        with (
+            tempfile.TemporaryDirectory() as tempdir,
+            patch.object(codex_retry_service.account_task_store, "get_task_log_file", return_value=None) as read_path,
+            patch.object(codex_retry_service.account_task_store, "get_task") as detail,
+        ):
+            fallback = Path(tempdir) / "nested" / "default.log"
+            for task_id in (None, 101):
+                with self.subTest(task_id=task_id):
+                    path = prepare_retry_log(None, task_id, fallback=lambda: fallback, clear_log=True)
+                    self.assertEqual(fallback, path)
+                    self.assertEqual("", path.read_text(encoding="utf-8"))
+                    path.write_text("原有记录", encoding="utf-8")
+            read_path.assert_called_once_with(101)
+            detail.assert_not_called()
+
     def test_inline_workspace_conflict_finishes_task_with_specific_cause(self):
         from core.codex.workspace_policy import CodexWorkspaceError
 
@@ -51,7 +69,8 @@ class CodexRetryCases:
             patch.object(codex_retry_service.db, "update_account_codex_status"),
             patch.object(codex_retry_service.account_task_store, "create_task", return_value=101),
             patch.object(codex_retry_service.account_task_store, "start_task"),
-            patch.object(codex_retry_service.account_task_store, "get_task", return_value={}),
+            patch.object(codex_retry_service.account_task_store, "get_task") as get_task,
+            patch.object(codex_retry_service.account_task_store, "get_task_log_file") as read_path,
             patch.object(codex_retry_service.account_task_store, "append_event"),
             patch.object(codex_retry_service.account_task_store, "finish_task") as finish,
             patch("config.reload_all"),
@@ -65,6 +84,9 @@ class CodexRetryCases:
             result = codex_retry_service._run_worker_legacy(
                 "a@example.com", target_log_path=Path(tempdir) / "codex.log", workspace_target=target,
             )
+            get_task.assert_not_called()
+            read_path.assert_not_called()
+            self.assertTrue((Path(tempdir) / "codex.log").is_file())
         self.assertFalse(result["ok"])
         summary = finish.call_args.kwargs["result_summary"]
         self.assertEqual(summary["cause_code"], "codex_workspace_mismatch")
@@ -85,7 +107,9 @@ class CodexRetryCases:
             patch.object(codex_retry_service.db, "update_account_codex_status"),
             patch.object(codex_retry_service.account_task_store, "create_task", return_value=101) as create_task,
             patch.object(codex_retry_service.account_task_store, "start_task") as start_task,
-            patch.object(codex_retry_service.account_task_store, "get_task", return_value={}),
+            patch.object(codex_retry_service.account_task_store, "get_task_log_file",
+                         return_value=str(Path(tempdir) / "stored.log")) as read_path,
+            patch.object(codex_retry_service.account_task_store, "get_task") as get_task,
             patch.object(codex_retry_service.account_task_store, "append_event") as append_event,
             patch.object(codex_retry_service.account_task_store, "finish_task") as finish_task,
             patch("config.reload_all"),
@@ -106,11 +130,10 @@ class CodexRetryCases:
                 return_value={"ok": True, "status": "success", "file_path": "/tmp/credential.json", "callback_url": "sensitive"},
             ),
         ):
-            result = codex_retry_service._run_worker_legacy(
-                "a@example.com",
-                target_log_path=Path(tempdir) / "codex.log",
-                task_trigger="manual",
-            )
+            result = codex_retry_service._run_worker_legacy("a@example.com", task_trigger="manual")
+            read_path.assert_called_once_with(101)
+            get_task.assert_not_called()
+            self.assertTrue((Path(tempdir) / "stored.log").is_file())
 
         self.assertTrue(result["ok"])
         create_task.assert_called_once_with(

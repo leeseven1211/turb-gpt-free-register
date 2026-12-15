@@ -115,11 +115,8 @@ def normalize_query(raw: Mapping[str, Any] | None, *, strict: bool = True) -> di
 
 
 def from_legacy(*, archived="0", team_scope="all", plus_scope="all", plan="", q="", date_from="", date_to="", filters=None) -> dict:
-    values = dict(filters or {})
-    if not values.get("promotion") and values.get("trial"):
-        values["promotion"] = values["trial"]
     return normalize_query({"archived": archived, "team_scope": team_scope, "plus_scope": plus_scope, "plan": plan, "q": q,
-                            "date_from": date_from, "date_to": date_to, "filters": values}, strict=False)
+                            "date_from": date_from, "date_to": date_to, "filters": filters or {}}, strict=False)
 
 
 def query_hash(spec: Mapping[str, Any]) -> str:

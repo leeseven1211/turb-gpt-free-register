@@ -1,6 +1,6 @@
-import {computed,onScopeDispose,ref,shallowRef} from 'vue';
+import {onScopeDispose,ref,shallowRef} from 'vue';
 import type {AccountActionContext} from './useAccounts';
-import {accountTaskReference, openAccountOperationTasks, type AccountTaskOpen} from './taskNavigation';
+import {openAccountOperationTasks, type AccountTaskOpen} from './taskNavigation';
 import type {TaskId} from '../../api/taskIds';
 export interface C2aReimportDependencies {
   request(path:string,options?:RequestInit):Promise<unknown>;
@@ -11,7 +11,6 @@ export interface C2aReimportDependencies {
   openTask?(id:TaskId,runId:TaskId|null):void|Promise<unknown>;
   beginBusy?(trigger:HTMLElement|null,label:string):(()=>void)|void;
 }
-export interface C2aReceiptEntry {item:Readonly<Record<string,unknown>>;state:'已入队'|'未入队'|'入队失败'}
 function record(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('服务端响应格式无效');const result=value as Record<string,unknown>;if(result.ok===false)throw new Error(typeof result.error==='string'?result.error:'请求失败');return result;}
 function freeze<T>(value:T):T{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;}
 function copy<T>(value:T):T{return freeze(JSON.parse(JSON.stringify(value)) as T);}
@@ -23,12 +22,9 @@ export function accountBulkUnqueuedReasons(value:Record<string,unknown>):string 
   const reasons=[...counts].slice(0,3).map(([reason,count])=>`${reason}${count>1?`（${count} 个）`:''}`);
   return `；未入队原因：${reasons.join('；')}${counts.size>3?`；另有 ${counts.size-3} 类原因`:''}`;
 }
-function entries(result:Record<string,unknown>):C2aReceiptEntry[]{return (['queued','skipped','failed'] as const).flatMap((field,index)=>(Array.isArray(result[field])?result[field] as unknown[]:[]).map(item=>({item:record(item),state:(['已入队','未入队','入队失败'] as const)[index]})));}
 export function useC2aReimport(deps:C2aReimportDependencies,lifecycle:{closed?(trigger:HTMLElement|null,returnValue:string):void}={}){
-  const isOpen=ref(false),submitting=ref(false),accountIds=shallowRef<readonly number[]>([]),result=shallowRef<Readonly<Record<string,unknown>>|null>(null);
+  const isOpen=ref(false),submitting=ref(false),accountIds=shallowRef<readonly number[]>([]);
   let context:AccountActionContext|null=null,trigger:HTMLElement|null=null,disposed=false;
-  const receiptEntries=computed(()=>result.value?entries(result.value):[]),taskEntries=computed(()=>receiptEntries.value.filter(entry=>Number(entry.item.task_id)>0));
-  const summary=computed(()=>{const value=result.value;if(!value)return'';const queued=Number(value.queued_count??(Array.isArray(value.queued)?value.queued.length:0)),skipped=Number(value.skipped_count??(Array.isArray(value.skipped)?value.skipped.length:0)),failed=Number(value.failed_count??(Array.isArray(value.failed)?value.failed.length:0));return`C2A 重新导入：已入队 ${queued} 个，未入队 ${skipped+failed} 个`;});
   function open(supplied:AccountActionContext,button:HTMLElement|null=null){
     if(disposed)return false;
     if(isOpen.value){deps.notify('C2A 同步确认窗口不可用，请刷新页面后重试');return false;}
@@ -42,13 +38,6 @@ export function useC2aReimport(deps:C2aReimportDependencies,lifecycle:{closed?(t
     lifecycle.closed?.(button,returnValue);return true;
   }
   async function followup(callback:()=>void|Promise<unknown>,prefix:string){try{await callback();}catch(error){deps.notify(prefix+message(error));}}
-  function showResult(value:unknown){result.value=copy(record(value));}
-  function openTasks(items:readonly Readonly<Record<string,unknown>>[]=taskEntries.value.map(entry=>entry.item)){
-    const single=items.length===1?items[0]:null;
-    const reference=single?accountTaskReference(single):null;
-    return followup(()=>deps.openTasks({filters:{type:'c2a_session_reimport',target:''},
-      taskId:reference?.taskId,runId:reference?.runId??null}),'C2A 请求已处理，打开任务失败: ');
-  }
   async function submit(){
     if(disposed||!isOpen.value||!context||!accountIds.value.length||submitting.value)return;
     const ids=[...accountIds.value],captured=context,button=trigger;
@@ -82,5 +71,5 @@ export function useC2aReimport(deps:C2aReimportDependencies,lifecycle:{closed?(t
     );
   }
   onScopeDispose(()=>{disposed=true;close('cancel',true);});
-  return{isOpen,submitting,accountIds,result,receiptEntries,taskEntries,summary,open,close,submit,showResult,openTasks};
+  return{isOpen,submitting,accountIds,open,close,submit};
 }

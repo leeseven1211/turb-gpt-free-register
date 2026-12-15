@@ -2,37 +2,34 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Turb 账号列表和操作回执 API",
-    "version": "1.0.0",
-    "description": "Slice 1 保留旧查询语义与公开字段。类型生成不等于对旧可选 JSON 的运行时裁剪。"
+    "version": "2.0.0",
+    "description": "账号列表和状态轮询共用查询参数，列表统一返回分页对象。"
   },
   "paths": {
     "/api/accounts": {
       "get": {
         "operationId": "listAccounts",
-        "description": "显式 paged/page/page_size 返回分页对象，否则保留旧数组。服务端最多 500 条，id DESC。",
+        "description": "按 id 降序返回分页对象，默认第一页，每页最多 500 条。",
         "parameters": [
           {
             "in": "query",
-            "name": "paged",
-            "description": "既有查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "page",
-            "description": "既有查询参数。",
+            "description": "页码，从 1 开始。",
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "default": 1,
+              "minimum": 1
             }
           },
           {
             "in": "query",
             "name": "page_size",
-            "description": "既有查询参数。",
+            "description": "每页条数，上限为 500。",
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "default": 500,
+              "minimum": 1,
+              "maximum": 500
             }
           },
           {
@@ -46,14 +43,6 @@
                 1
               ],
               "default": 1
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "description": "既有查询参数。",
-            "schema": {
-              "type": "integer"
             }
           },
           {
@@ -229,14 +218,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "trial",
-            "description": "旧 promotion 别名，promotion 非空优先。",
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -245,14 +226,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/AccountsListResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacyAccountsResponse"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/AccountsListResponse"
                 }
               }
             }
@@ -307,34 +281,23 @@
         "parameters": [
           {
             "in": "query",
-            "name": "paged",
-            "description": "既有查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "page",
-            "description": "既有查询参数。",
+            "description": "页码，从 1 开始。",
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "default": 1,
+              "minimum": 1
             }
           },
           {
             "in": "query",
             "name": "page_size",
-            "description": "既有查询参数。",
+            "description": "每页条数，上限为 500。",
             "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "description": "既有查询参数。",
-            "schema": {
-              "type": "integer"
+              "type": "integer",
+              "default": 500,
+              "minimum": 1,
+              "maximum": 500
             }
           },
           {
@@ -507,14 +470,6 @@
             "in": "query",
             "name": "email_status",
             "description": "逗号多值，保留未知值，由服务端规范化。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "trial",
-            "description": "旧 promotion 别名，promotion 非空优先。",
             "schema": {
               "type": "string"
             }
@@ -2931,12 +2886,6 @@
           "facets",
           "search_terms"
         ]
-      },
-      "LegacyAccountsResponse": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/AccountRow"
-        }
       },
       "PlanSummaryPromotion": {
         "type": "object",

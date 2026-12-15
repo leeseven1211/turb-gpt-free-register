@@ -5,7 +5,7 @@ from unittest.mock import patch
 from core.storage import admin_repository as repo
 from core.storage.accounts import listing, listing_facets, status_listing
 from tests.support_pg import PostgresTestCase
-from tests.storage_support import record_fixtures
+from tests.storage_support import credential_lifecycle_facts, record_fixtures
 from tests.storage_support import account_record_access, account_read_probe
 
 
@@ -62,10 +62,11 @@ class AccountReadPerformanceTests(PostgresTestCase):
         with account_read_probe.read_only_snapshot() as earlier_transaction:
             earlier_time = earlier_transaction.now()
             # 两次列表读取之间不写账号；旧事务固定在到期前，新事务自然处于到期后。
-            record_fixtures.update_account(self.ids[0], {
-                "access_token": "fixture-expiring-token",
-                "token_expires_at": (earlier_time + timedelta(microseconds=1)).isoformat(),
-            })
+            saved = credential_lifecycle_facts.seed_account_session(self.ids[0], "fixture-expiring-token")
+            credential_lifecycle_facts.seed_projection_evidence(
+                self.ids[0], saved["token_revision"], (earlier_time + timedelta(microseconds=1)).isoformat(),
+                "verified", 200,
+            )
 
             with earlier_transaction.use_for_listing():
                 first = repo.list_accounts(request)

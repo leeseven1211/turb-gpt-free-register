@@ -49,15 +49,13 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
             ("go_other", {"go-other"}), ("go_100,plus_100", {"go-half", "plus-half"}),
         ):
             with self.subTest(value=value):
-                response = self.client.get(f"/api/accounts?paged=1&promotion={value}", headers=self.headers)
+                response = self.client.get(f"/api/accounts?promotion={value}", headers=self.headers)
                 payload = response.get_json()
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual({row["email"].split("@")[0] for row in payload["items"]}, expected)
                 self.assertEqual(account_query_count({"filters": {"promotion": value}}), len(expected))
         expected_sources = {"icloud_hide": 1, "outlook": 1}
         self.assertEqual({item["value"]: item["count"] for item in payload["facets"]["source"]}, expected_sources)
-        legacy = self.client.get("/api/accounts?paged=1&trial=go_100,plus_100", headers=self.headers).get_json()
-        self.assertEqual(legacy["facets"], payload["facets"])
         batch_facets = account_query_facets({"filters": {"promotion": ["go_100", "plus_100"]}})
         self.assertEqual({item["value"]: item["count"] for item in batch_facets["source"]}, expected_sources)
 
@@ -71,7 +69,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
             target["id"], outcome="verified", http_status=200,
         )
         response = self.client.get(
-            "/api/accounts?paged=1&page=1&page_size=20&email=target&source=outlook&token=has&password=has&promotion=free_trial&totp=enabled&codex=success",
+            "/api/accounts?page=1&page_size=20&email=target&source=outlook&token=has&password=has&promotion=free_trial&totp=enabled&codex=success",
             headers=self.headers,
         )
         payload = response.get_json()
@@ -79,7 +77,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(payload["items"][0]["email"], "target@example.com")
         # 每列 facets 只忽略自身条件，邮箱与其他列仍限制候选范围。
         self.assertEqual(payload["facets"]["source"], [{"value": "outlook", "count": 1}])
-        alternatives = self.client.get("/api/accounts?paged=1&source=outlook", headers=self.headers).get_json()
+        alternatives = self.client.get("/api/accounts?source=outlook", headers=self.headers).get_json()
         self.assertEqual(alternatives["total"], 1)
         self.assertEqual({item["value"]: item["count"] for item in alternatives["facets"]["source"]},
                          {"outlook": 1, "icloud_hide": 1})
@@ -90,7 +88,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
             {item["value"]: item["count"] for item in payload["facets"]["promotion"]},
             {"free_trial": 1, free_offer: 1},
         )
-        unfiltered = self.client.get("/api/accounts?paged=1", headers=self.headers).get_json()
+        unfiltered = self.client.get("/api/accounts", headers=self.headers).get_json()
         self.assertEqual(unfiltered["total"], 2)
         self.assertEqual({item["value"] for item in unfiltered["facets"]["codex"]}, {"success", "failed"})
         self.assertEqual({item["value"] for item in unfiltered["facets"]["password"]}, {"has", "none"})
@@ -120,7 +118,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
             {"email": "plus@example.com", "plan_type": "plus", "current_plan_type": "plus"},
         ])
         response = self.client.get(
-            "/api/accounts?paged=1&page=1&page_size=20&promotion=half_price",
+            "/api/accounts?page=1&page_size=20&promotion=half_price",
             headers=self.headers,
         )
         self.assertEqual(response.status_code, 200)
@@ -140,14 +138,14 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
         )
 
         other_discount = self.client.get(
-            "/api/accounts?paged=1&page=1&page_size=20&promotion=other_discount",
+            "/api/accounts?page=1&page_size=20&promotion=other_discount",
             headers=self.headers,
         ).get_json()
         self.assertEqual(other_discount["total"], 1)
         self.assertEqual(other_discount["items"][0]["email"], "discount@example.com")
 
         all_discounts = self.client.get(
-            "/api/accounts?paged=1&page=1&page_size=20&promotion=discount",
+            "/api/accounts?page=1&page_size=20&promotion=discount",
             headers=self.headers,
         ).get_json()
         self.assertEqual(all_discounts["total"], 2)
@@ -184,7 +182,7 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
         for token_filter, emails in expected.items():
             with self.subTest(token_filter=token_filter):
                 response = self.client.get(
-                    f"/api/accounts?paged=1&page=1&page_size=20&token={token_filter}", headers=self.headers)
+                    f"/api/accounts?page=1&page_size=20&token={token_filter}", headers=self.headers)
                 self.assertEqual(response.status_code, 200)
                 payload = response.get_json()
                 self.assertEqual(payload["total"], len(emails))

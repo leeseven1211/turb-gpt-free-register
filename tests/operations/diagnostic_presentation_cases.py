@@ -7,7 +7,7 @@ from core.operations.query_service import public_operation_record
 
 def test_detailed_terminal_card_uses_bound_operation_identity_and_keeps_unmapped_fallback():
     from core.operations.diagnostics import normalize_diagnostic
-    from webui.route_helpers import _compact_job_for_list
+    from webui.presentation.job_rows import _compact_job_for_list
 
     legacy = {'id': 19, 'job_type': 'registration', 'status': 'failed', 'error_message': '归档失败',
               'progress_steps': {'email_otp': {'state':'failed', 'started_at':'2026-10-19T08:00:01',
@@ -86,8 +86,10 @@ def test_saved_progress_diagnostic_skips_legacy_failure_inference(monkeypatch):
 
 
 def test_registration_slot_displays_latest_attempt_over_older_active():
-    from webui.route_helpers import _current_slot_attempt
+    from core.registration.batch_progress import group_progress_batch
 
-    attempts = [{'id': 1, 'retry_attempt': 0, 'status': 'running'},
-                {'id': 2, 'retry_attempt': 1, 'status': 'failed'}]
-    assert _current_slot_attempt(attempts)['id'] == 2
+    attempts = [
+        {'id': 1, 'batch_id': 'latest', 'retry_attempt': 0, 'status': 'running'},
+        {'id': 2, 'batch_id': 'latest', 'root_job_id': 1, 'retry_attempt': 1, 'status': 'failed'},
+    ]
+    assert group_progress_batch(attempts).current[0]['id'] == 2

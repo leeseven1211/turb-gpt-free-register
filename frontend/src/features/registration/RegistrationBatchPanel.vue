@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type {JobProgressResponse, RegistrationBatch, RegistrationId, RegistrationJob} from '../../api/registration';
+import type {JobProgressResponse, RegistrationBatch, RegistrationBatchSummary, RegistrationId, RegistrationJob} from '../../api/registration';
 import {records, text} from '../tasks/detail/model';
 import RegistrationProgress from './RegistrationProgress.vue';
 import RegistrationBatchHeader from './RegistrationBatchHeader.vue';
@@ -9,7 +9,7 @@ import {useRegistrationBatchPanel} from './useRegistrationBatchPanel';
 
 const props = defineProps<{
   batch: RegistrationBatch | null;
-  batches: RegistrationBatch[];
+  batches: RegistrationBatchSummary[];
   batchId: string;
   refreshGeneration: number;
   active: boolean;

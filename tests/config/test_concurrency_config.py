@@ -1,10 +1,5 @@
 """并发配置、显式迁移与只读状态接口契约。"""
-from contextlib import contextmanager
-import copy
 import logging
-import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -12,8 +7,9 @@ from unittest.mock import patch
 from flask import Flask
 
 import config
-from config import env_loader, runtime, schema
+from config import runtime, schema
 from config.concurrency import POLICY_KEYS, WORKER_KEYS, migration_preview, policy_values
+from tests.storage_support.runtime_config_editor import offline_editor
 from webui import config_editor
 from webui.routes.config import create_config_blueprint
 
@@ -74,60 +70,12 @@ class ConcurrencyConfigTests(unittest.TestCase):
         self.assertNotIn("SUB2API_UPLOAD_CONCURRENCY", WORKER_KEYS)
 
 
-class _Repository:
-    def __init__(self):
-        self.values = {"ACCOUNT_BATCH_WORKERS": "8", "PROXY_POOL": "[]"}
-        self.commit_error = False
-        self.revision = 1
-
-    def read_values(self):
-        return copy.deepcopy(self.values)
-
-    def write_values(self, updates, **_kwargs):
-        changed = {key: value for key, value in updates.items()
-                   if self.values.get(key) != value}
-        self.values.update(updates)
-        if changed:
-            self.revision += 1
-        return list(updates)
-
-    def current_revision(self, *, conn=None):
-        return self.revision
-
-    @contextmanager
-    def transaction(self):
-        before = dict(self.values)
-        before_revision = self.revision
-        try:
-            yield object()
-            if self.commit_error:
-                raise RuntimeError("测试事务提交失败")
-        except BaseException:
-            self.values = before
-            self.revision = before_revision
-            raise
-
-
 class ConcurrencyMigrationSaveTests(unittest.TestCase):
     def setUp(self):
-        self.directory = TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.path = Path(self.directory.name) / ".env"
-        self.path.write_text("WEBUI_AUTH_CODE=fixture\n", encoding="utf-8")
-        self.repository = _Repository()
-        saved_configuration = config.capture_reload_state()
-        self.addCleanup(config.restore_reload_state, saved_configuration)
-        for context in (
-            patch.object(env_loader, "_ENV_PATH", self.path),
-            patch.object(runtime, "_repository", return_value=self.repository),
-            patch.object(runtime, "_automatic_database_allowed", return_value=True),
-            patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "1", "DATABASE_URL": "fixture"}),
-            patch.object(schema, "_PUBLISHED_SNAPSHOT", None),
-            patch("core.operations.task_gateway.notify_dispatch"),
-        ):
-            context.start()
-            self.addCleanup(context.stop)
-        runtime.reset_cache()
+        self.path, self.repository = self.enterContext(offline_editor(
+            "WEBUI_AUTH_CODE=fixture\n", {"ACCOUNT_BATCH_WORKERS": "8", "PROXY_POOL": "[]"},
+        ))
+        self.enterContext(patch("core.operations.task_gateway.notify_dispatch"))
 
     def test_partial_first_save_is_rejected_without_publishing_or_writing(self):
         config.reload_all()

@@ -25,16 +25,16 @@ class AccountPasswordStatusApiTests(PostgresTestCase):
         expected = {ids[name] for name in ("protocol", "roxy", "reset", "explicit")}
         for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
             with self.subTest(endpoint=endpoint):
-                response = self.client.get(endpoint, query_string={"paged": 1, "password": "change_required"}, headers=self.headers)
+                response = self.client.get(endpoint, query_string={"password": "change_required"}, headers=self.headers)
                 self.assertEqual(200, response.status_code)
                 result = response.get_json()
                 self.assertEqual(expected, {row["id"] for row in result["items"]})
                 self.assertTrue(all(row["last_password_auth_status"] == "change_required" for row in result["items"]))
                 self.assertNotIn("private-password", response.get_data(as_text=True))
-        result = self.client.get("/api/accounts?paged=1", headers=self.headers).get_json()
+        result = self.client.get("/api/accounts", headers=self.headers).get_json()
         self.assertEqual(4, next(row["count"] for row in result["facets"]["password"] if row["value"] == "change_required"))
         self.assertEqual(6, next(row["count"] for row in result["facets"]["password"] if row["value"] == "has"))
-        saved = self.client.get("/api/accounts?paged=1&password=has", headers=self.headers).get_json()
+        saved = self.client.get("/api/accounts?password=has", headers=self.headers).get_json()
         self.assertEqual(set(ids.values()), {row["id"] for row in saved["items"]})
 
     def test_refresh_records_requirement_until_password_is_verified(self):
@@ -57,7 +57,7 @@ class AccountPasswordStatusApiTests(PostgresTestCase):
             "last_password_auth_status": "verified", "live_check_status": "failed",
             "live_check_error": "email_otp_failed", "last_auth_method": "password_email_otp",
         })
-        response = self.client.get("/api/accounts?paged=1", headers=self.headers)
+        response = self.client.get("/api/accounts", headers=self.headers)
         self.assertEqual(200, response.status_code)
         account = next(row for row in response.get_json()["items"] if row["id"] == account_id)
         self.assertTrue(account["has_account_password"])
@@ -73,7 +73,7 @@ class AccountPasswordStatusApiTests(PostgresTestCase):
             "extra_json": {"account_password": "private-password"},
             "access_token": "private-token", "last_auth_method": "password",
         })
-        response = self.client.get("/api/accounts?paged=1", headers=self.headers)
+        response = self.client.get("/api/accounts", headers=self.headers)
         self.assertEqual(200, response.status_code)
         account = next(row for row in response.get_json()["items"] if row["id"] == account_id)
         self.assertTrue(account["has_account_password"])

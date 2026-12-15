@@ -1,4 +1,4 @@
-"""原接口的解析、公开投影与共享辅助函数。"""
+"""注册批次投影与诊断事件契约。"""
 from __future__ import annotations
 
 import logging
@@ -20,10 +20,7 @@ def _diagnostic_event_contract() -> dict:
 
 
 def _attach_projection_status(result: dict) -> dict:
-    """把统一批次的异步投影状态附到旧 jobs 进度响应。
-
-    统一投影表不可用时保留旧响应形状，避免迁移期间阻断注册任务列表。
-    """
+    """附加统一批次的异步投影状态，投影暂不可用时仍展示注册进度。"""
     try:
         batches = operation_task_store.list_batches(limit=50)
     except Exception:

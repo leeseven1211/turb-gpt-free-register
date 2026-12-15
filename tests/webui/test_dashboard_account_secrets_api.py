@@ -10,7 +10,7 @@ from tests.webui.dashboard_api_fixture import DashboardApiFixture
 from tests.storage_support import ancillary_record_facts
 
 class DashboardAccountSecretsApiTests(DashboardApiFixture, PostgresTestCase):
-    @patch("webui.app.db.get_account", return_value={
+    @patch("core.storage.db_legacy.get_account", return_value={
         "id": 1,
         "email": "target@example.com",
         "extra_json": '{"account_password":"Account123!abcd"}',
@@ -68,7 +68,7 @@ class DashboardAccountSecretsApiTests(DashboardApiFixture, PostgresTestCase):
             "----access-token----Account123!abcd----JBSWY3DPEHPK3PXP",
         )
 
-    @patch("webui.app.db.get_account", return_value={
+    @patch("core.storage.db_legacy.get_account", return_value={
         "id": 1,
         "email": "target@example.com",
         "extra_json": (
@@ -84,7 +84,7 @@ class DashboardAccountSecretsApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["value"], "Login456!")
 
-    @patch("webui.app.db.get_account", return_value={
+    @patch("core.storage.db_legacy.get_account", return_value={
         "id": 1,
         "email": "target@example.com",
         "totp_secret": "JBSWY3DPEHPK3PXP",
@@ -98,7 +98,7 @@ class DashboardAccountSecretsApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(response.get_json()["value"], "JBSWY3DPEHPK3PXP")
 
     @patch("webui.app.time.time", return_value=1710000010)
-    @patch("webui.app.db.get_account", return_value={
+    @patch("core.storage.db_legacy.get_account", return_value={
         "id": 1,
         "email": "target@example.com",
         "totp_secret": "JBSWY3DPEHPK3PXP",

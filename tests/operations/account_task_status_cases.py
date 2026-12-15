@@ -1,11 +1,8 @@
 """账号废号、凭据与查活持久化回归。"""
-import tempfile
-from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import patch
 from core.accounts import token_refresh as token_refresh_service
-from webui import app as webui_app
+from core.storage import accounts as account_store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import operations_account_facts as fixture
@@ -19,18 +16,9 @@ class AccountStatusTests(PostgresTestCase):
             "email": "dead-codex@example.com",
             "codex_status": "success",
         }])[0]
-        webui_app.db.save_codex_credential_record(
-            "codex-dead-codex@example.com-free.json",
-            {
-                "email": "dead-codex@example.com",
-                "type": "codex",
-                "access_token": "access-token",
-                "refresh_token": "refresh-token",
-                "expired": "2099-01-01T00:00:00Z",
-            },
-        )
+        fixture.seed_valid_codex_credential("dead-codex@example.com")
 
-        self.assertTrue(webui_app.db.mark_account_deactivated(
+        self.assertTrue(account_store.mark_account_deactivated(
             account_id,
             reason="account_deactivated",
             source="account_setup",
@@ -48,13 +36,13 @@ class AccountStatusTests(PostgresTestCase):
             "codex_credential_state": "valid",
         }])[0]
 
-        self.assertTrue(webui_app.db.mark_account_deactivated(
+        self.assertTrue(account_store.mark_account_deactivated(
             account_id,
             reason="account_deactivated",
             source="account_setup",
         ))
 
-        row = webui_app.db.get_account(account_id)
+        row = record_fixtures.snapshot_account(account_id)
         self.assertEqual("deactivated", row["account_status"])
         self.assertEqual("deactivated", row["codex_status"])
         self.assertEqual("deactivated", row["codex_credential_state"])
@@ -66,18 +54,9 @@ class AccountStatusTests(PostgresTestCase):
             "email": "dead-live-codex@example.com",
             "codex_status": "success",
         }])[0]
-        webui_app.db.save_codex_credential_record(
-            "codex-dead-live-codex@example.com-free.json",
-            {
-                "email": "dead-live-codex@example.com",
-                "type": "codex",
-                "access_token": "access-token",
-                "refresh_token": "refresh-token",
-                "expired": "2099-01-01T00:00:00Z",
-            },
-        )
+        fixture.seed_valid_codex_credential("dead-live-codex@example.com")
 
-        self.assertTrue(webui_app.db.update_account_liveness(account_id, {
+        self.assertTrue(account_store.update_account_liveness(account_id, {
             "ok": False,
             "status": "deactivated",
             "error": "account_deactivated",
@@ -88,27 +67,21 @@ class AccountStatusTests(PostgresTestCase):
         self.assertEqual("deactivated", credential["oauth_account_status"])
 
     def test_liveness_persists_only_safe_auth_fingerprint_summary(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            root = Path(tempdir)
-            patches = []
-            with ExitStack() as stack:
-                for item in patches:
-                    stack.enter_context(item)
-                webui_app.db._save_accounts([{"id": 7, "email": "safe@example.com", "access_token": "old"}])
-                self.assertTrue(webui_app.db.update_account_liveness(7, {
-                    "ok": True,
-                    "status": "live",
-                    "auth_method": "password_totp",
-                    "fingerprint": {
-                        "source": "protocol",
-                        "profile_ref": "abc123",
-                        "screen_width": 1440,
-                        "device_id": "private-device-id",
-                        "oai_session_id": "private-session-id",
-                        "proxy_url": "http://user:password@example.test:8080",
-                    },
-                }))
-                row = webui_app.db.get_account(7)
+        record_fixtures.seed_accounts([{"id": 7, "email": "safe@example.com", "access_token": "old"}])
+        self.assertTrue(account_store.update_account_liveness(7, {
+            "ok": True,
+            "status": "live",
+            "auth_method": "password_totp",
+            "fingerprint": {
+                "source": "protocol",
+                "profile_ref": "abc123",
+                "screen_width": 1440,
+                "device_id": "private-device-id",
+                "oai_session_id": "private-session-id",
+                "proxy_url": "http://user:password@example.test:8080",
+            },
+        }))
+        row = record_fixtures.snapshot_account(7)
 
         self.assertEqual("protocol", row["last_auth_fingerprint"]["source"])
         self.assertEqual(1440, row["last_auth_fingerprint"]["screen_width"])
@@ -118,41 +91,30 @@ class AccountStatusTests(PostgresTestCase):
         self.assertNotIn("private-device-id", row["last_auth_fingerprint_text"])
 
     def test_deactivated_liveness_result_persists_independent_account_status(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            root = Path(tempdir)
-            patches = []
-            with ExitStack() as stack:
-                for item in patches:
-                    stack.enter_context(item)
-                webui_app.db._save_accounts([{"id": 7, "email": "dead@example.com", "access_token": "old"}])
-                self.assertTrue(webui_app.db.update_account_liveness(7, {
-                    "ok": False,
-                    "status": "deactivated",
-                    "checked_at": "2026-08-14T12:00:00",
-                    "error": "account_deactivated",
-                }))
-                row = webui_app.db.get_account(7)
+        record_fixtures.seed_accounts([{"id": 7, "email": "dead@example.com", "access_token": "old"}])
+        self.assertTrue(account_store.update_account_liveness(7, {
+            "ok": False,
+            "status": "deactivated",
+            "checked_at": "2026-08-14T12:00:00",
+            "error": "account_deactivated",
+        }))
+        row = record_fixtures.snapshot_account(7)
         self.assertEqual("deactivated", row["account_status"])
         self.assertEqual("account_deactivated", row["account_status_reason"])
-        self.assertTrue(webui_app.db.account_is_deactivated(row))
+        self.assertTrue(account_store.account_is_deactivated(row))
 
     def test_non_deactivated_failure_does_not_mark_account(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            root = Path(tempdir)
-            patches = []
-            with ExitStack() as stack:
-                for item in patches:
-                    stack.enter_context(item)
-                webui_app.db._save_accounts([{"id": 7, "email": "maybe@example.com", "access_token": "old"}])
-                webui_app.db.update_account_liveness(7, {
-                    "ok": False,
-                    "status": "failed",
-                    "http_status": 403,
-                    "error": "AT rejected",
-                })
-                row = webui_app.db.get_account(7)
+        record_fixtures.seed_accounts([{"id": 7, "email": "maybe@example.com", "access_token": "old"}])
+        account_store.update_account_liveness(7, {
+            "ok": False,
+            "status": "failed",
+            "http_status": 403,
+            "error": "AT rejected",
+        })
+        row = record_fixtures.snapshot_account(7)
         self.assertNotEqual("deactivated", row.get("account_status"))
         self.assertEqual(403, row.get("live_check_http_status"))
+
     def test_only_due_token_is_force_refreshed(self):
         now = datetime.now(timezone.utc)
         accounts = [

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core import db
+from core.registration.batch_progress import ProgressBatch
 from core.operations.presentation import public_result_status
 from core.operations.progress import registration_progress_summary
 from webui.presentation.job_rows import _compact_job_for_list
@@ -16,43 +17,6 @@ def _job_status_counts(rows: list[dict], *, public_status: bool = False) -> dict
         counts[status] = counts.get(status, 0) + 1
     counts["active"] = sum(int(counts.get(s, 0) or 0) for s in ("pending", "running", "stopping"))
     return counts
-
-
-def _progress_batch_slots(rows: list[dict]) -> tuple[str, dict[int, dict], dict[int, list[dict]]]:
-    """按根任务归并重试，并确定实际展示的尝试；查询快照和渲染共用同一规则。"""
-    roots = {
-        int(row.get("id") or 0): row
-        for row in rows
-        if not row.get("root_job_id")
-    }
-
-    def effective_batch_id(row: dict) -> str:
-        if row.get("effective_batch_id"):
-            return str(row.get("effective_batch_id") or "")
-        root = roots.get(int(row.get("root_job_id") or row.get("id") or 0), row)
-        return str(root.get("batch_id") or row.get("batch_id") or "")
-
-    latest = next((row for row in rows if effective_batch_id(row)), None)
-    if latest is None:
-        return "", roots, {}
-    batch_id = effective_batch_id(latest)
-    batch_rows = [row for row in rows if effective_batch_id(row) == batch_id]
-
-    slot_rows: dict[int, list[dict]] = {}
-    for row in batch_rows:
-        root_id = int(row.get("root_job_id") or row.get("id") or 0)
-        slot_rows.setdefault(root_id, []).append(row)
-    for attempts in slot_rows.values():
-        attempts.sort(key=lambda row: (int(row.get("retry_attempt") or 0), int(row.get("id") or 0)))
-    return batch_id, roots, slot_rows
-
-
-def _current_slot_attempt(attempts: list[dict]) -> dict:
-    return max(attempts, key=lambda row: (int(row.get('retry_attempt') or 0), int(row.get('id') or 0)))
-
-
-def _current_progress_jobs(rows: list[dict]) -> list[dict]:
-    return [_current_slot_attempt(attempts) for attempts in _progress_batch_slots(rows)[2].values()]
 
 
 def _job_attempts_summary(attempts: list[dict], current: dict, compact: dict, *, public_status: bool) -> list[dict]:
@@ -74,20 +38,19 @@ def _job_attempts_summary(attempts: list[dict], current: dict, compact: dict, *,
     return items
 
 
-def _latest_progress_batch(rows: list[dict], *, summarize_routes: bool = False, public_status: bool = False,
+def _latest_progress_batch(batch: ProgressBatch, *, summarize_routes: bool = False, public_status: bool = False,
                            progress_detail: bool = True) -> dict | None:
     """构造批次 TaskSlot 进度；人工重试不重复增加批次任务数。"""
-    batch_id, roots, slot_rows = _progress_batch_slots(rows)
+    batch_id, roots, slot_rows = batch.batch_id, batch.roots, batch.slots
     if not batch_id:
         return None
-    batch_rows = [row for attempts in slot_rows.values() for row in attempts]
-    latest = batch_rows[0]
-    selected_rows: list[dict] = []
+    batch_rows = batch.rows
+    latest = next(iter(slot_rows.values()))[0]
+    selected_rows = batch.current
     items: list[dict] = []
     for root_id, attempts in slot_rows.items():
-        current = _current_slot_attempt(attempts)
+        current = attempts[-1]
         root = roots.get(root_id) or attempts[0]
-        selected_rows.append(current)
         compact = _compact_job_for_list(
             current, include_progress=progress_detail, summarize_routes=summarize_routes, public_status=public_status,
         )
@@ -119,18 +82,12 @@ def _latest_progress_batch(rows: list[dict], *, summarize_routes: bool = False, 
             "batch_size": int(root.get("batch_size") or len(slot_rows)),
             "retry_count": max(
                 int(current.get("slot_retry_count") or 0),
-                max(int(row.get("retry_attempt") or 0) for row in attempts),
+                int(current.get("retry_attempt") or 0),
             ),
         })
         items.append(compact)
 
     items.sort(key=lambda row: (int(row.get("batch_index") or 0), int(row.get("root_job_id") or 0)))
-    selected_rows.sort(key=lambda row: int(
-        (roots.get(int(row.get("root_job_id") or row.get("id") or 0)) or {}).get("batch_index")
-        or row.get("slot_batch_index")
-        or row.get("batch_index")
-        or 0
-    ))
     counts = _job_status_counts(selected_rows, public_status=public_status)
     stage_counts: dict[str, dict] = {}
     failure_counts: dict[str, dict] = {}

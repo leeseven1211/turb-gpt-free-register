@@ -13,6 +13,8 @@ import type {AccountToolbarCapabilities} from './features/accounts/accountToolba
 import {createAccountQueryAdapter, type AccountQueryAdapter} from './features/accounts/queryAdapter';
 import {createAccountPresentation, type AccountsCallbacks, type LegacyAccountPresenters} from './features/accounts/presentation';
 
+export {accountActionButton} from './features/accounts/accountToolbar';
+
 export function mountAccounts(element: HTMLElement, options: {
   query: AccountQueryAdapter;
   presentation: LegacyAccountPresenters;

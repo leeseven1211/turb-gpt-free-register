@@ -42,51 +42,34 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('旧注册记录 URL 和历史记录归到任务中心，注册启动入口保持可用', () => {
-  const navigation = navigationHarness({gptConsoleNav: true, gptConsoleNavTab: 'register', gptConsoleNavView: 'tasks'});
-  expect(navigation.normalizeNavigationState({tab: 'register', view: 'tasks'})).toEqual({tab: 'tasks'});
-  expect(navigation.navigationHash({tab: 'register', view: 'tasks'})).toBe('#tasks');
-  expect(navigation.parseNavigationHash('#register/tasks')).toEqual({tab: 'tasks'});
+it('注册启动页和任务中心使用各自的导航入口', () => {
+  const navigation = navigationHarness({gptConsoleNav: true, gptConsoleNavTab: 'tasks'});
+  expect(navigation.navigationHash({tab: 'tasks'})).toBe('#tasks');
+  expect(navigation.parseNavigationHash('#tasks')).toEqual({tab: 'tasks'});
   expect(navigation.historyNavigationState()).toEqual({tab: 'tasks'});
   expect(navigation.parseNavigationHash('#register/launch')).toEqual({tab: 'register', module: 'register', view: 'launch'});
   expect(navigation.parseNavigationHash('#register/unknown')).toBeNull();
   expect(navigation.parseNavigationHash('#accounts/plus')).toEqual({tab: 'accounts', module: 'accounts', view: 'plus'});
 });
 
-it('保存的旧注册记录视图迁回启动页，菜单移除注册记录', () => {
-  localStorage.setItem('gpt_console_module_view_register', 'tasks');
+it('注册菜单与默认视图都指向启动页', () => {
   const navigation = navigationHarness();
   navigation.restoreModuleViewState();
-  expect(localStorage.getItem('gpt_console_module_view_register')).toBe('launch');
   expect(document.getElementById('tab-register')?.dataset.moduleView).toBe('launch');
   const menu = template.match(/data-module-subnav="register"[\s\S]*?<\/div>/)?.[0];
   expect(menu).toContain('data-view="launch"');
-  expect(menu).not.toContain('data-view="tasks"');
+  expect(menu?.match(/data-view=/g)).toHaveLength(1);
 });
 
 it('配置页注册任务入口带类型筛选进入任务中心', () => {
-  const open = vi.fn(), setView = vi.fn(), load = vi.fn(), activateTab = vi.fn();
+  const open = vi.fn(), activateTab = vi.fn();
   const callback = declaration(config, 'onNavigateTasks(target) {', '\n          }');
   const navigate = runInNewContext(`({${callback}}).onNavigateTasks`, {
-    document, activateTab, window: {TaskCenter: {open}, RegistrationPage: {setView, load}},
+    document, activateTab, window: {TaskCenter: {open}},
   }) as (target: {registration?: boolean; types?: string[]}) => void;
   navigate({registration: true});
   expect(open).toHaveBeenLastCalledWith({filters: {type: 'registration,registration_resume'}});
-  expect(setView).not.toHaveBeenCalled();
-  expect(load).not.toHaveBeenCalled();
   expect(activateTab).not.toHaveBeenCalled();
   navigate({types: ['token_refresh', 'live_check']});
   expect(open).toHaveBeenLastCalledWith({filters: {type: 'token_refresh,live_check'}});
-});
-
-it('旧注册页面桥的任务视图调用进入任务中心，启动视图继续交给注册页', () => {
-  const open = vi.fn(), setView = vi.fn();
-  const window = {TaskCenter: {open}, createPageBridge: () => ({setView})} as Record<string, any>;
-  const bridge = readFileSync(resolve('../webui/static/js/pages/registration/page.js'), 'utf8');
-  runInNewContext(bridge, {window});
-  window.RegistrationPage.setView('tasks');
-  expect(open).toHaveBeenCalledExactlyOnceWith({filters: {type: 'registration,registration_resume'}});
-  expect(setView).not.toHaveBeenCalled();
-  window.RegistrationPage.setView('launch');
-  expect(setView).toHaveBeenCalledExactlyOnceWith('launch');
 });

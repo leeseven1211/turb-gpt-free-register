@@ -1,41 +1,16 @@
 from __future__ import annotations
 
-import io
-import json
-import logging
-import os
-import threading
-import time
-import uuid
-import zipfile
-from datetime import datetime
-from pathlib import Path
-from urllib.parse import urlparse
+from flask import jsonify, request
 
-import pyotp
-from flask import Response, jsonify, make_response, redirect, render_template, request, url_for
-
-from core.storage import admin_repository
-from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
-from core import db
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.accounts.liveness import service as live_check_service
-from core import operation_task_store
-from core.accounts.plans import service as plan_check_service
-from core.registration import service as svc
-from core.operations.errors import classify_task_error
-from config import codex as codex_config
 from config.schema import ConfigValidationError
 from webui import config_editor
 from webui.blueprint import LegacyEndpointBlueprint
 from webui.runtime import WebUIContext
 
-logger = logging.getLogger(__name__)
 
 def create_config_blueprint(context: WebUIContext):
     bp = LegacyEndpointBlueprint("config", __name__)
     logger = context.logger
-
 
     @bp.get("/api/config")
     def api_config_get():

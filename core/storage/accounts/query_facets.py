@@ -49,9 +49,8 @@ def _account_facet_predicates(
             else:
                 predicate = f"string_to_array(({expression}), ',') && %s::text[]" if key == "password" else f"({expression}) = ANY(%s)"
                 predicates.append((key, predicate, [values]))
-    promotions = _filter_values(filters.get("promotion") or filters.get("trial"))
-    if promotions:
-        values = _promotion_filter_values(filters)
+    values = _promotion_filter_values(filters)
+    if values:
         offers = _offer_filter_values(filters)
         categories = [value for value in values if value not in offers and value != "all_none"]
         parts = []

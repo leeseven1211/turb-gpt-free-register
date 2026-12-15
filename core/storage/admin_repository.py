@@ -50,25 +50,7 @@ from core.storage.registration.batch_listing import (  # noqa: F401
     _PROGRESS_BATCHES_CACHE_TTL,
     clear_progress_batches_cache,
 )
-from core.storage.registration.list_projection import (  # noqa: F401
-    _ACCOUNT_TOTP_SETUP_PENDING,
-    _JOB_CODEX_REQUIRED,
-    _JOB_DISPLAY_STATUS,
-    _JOB_PASSWORD_PRESENT,
-    _JOB_PASSWORD_REQUIRED,
-    _JOB_PLAN_CHECK_REQUIRED,
-    _JOB_SETUP_COMPLETE,
-    _JOB_TABLE_DATA_SQL,
-    _JOB_TOTP_PRESENT,
-    _JOB_TWOFA_REQUIRED,
-    _PROGRESS_BIG_DATA_KEYS,
-    _PROGRESS_JOB_COLUMNS,
-    _PROGRESS_SUMMARY_DATA_SQL,
-    _PROGRESS_SUMMARY_STAGE_COLUMNS,
-    _job_where,
-    _progress_data_sql,
-)
-from core.storage.registration.listing import _job_revision_fingerprint, list_jobs  # noqa: F401
+from core.storage.registration.listing import list_jobs as list_jobs
 from core.storage.registration.progress_reads import registration_log_bindings, registration_progress_history  # noqa: F401
 from core.storage.accounts.query import (  # noqa: F401
     _ACCOUNT_ACCESS_TOKEN_PRESENT,

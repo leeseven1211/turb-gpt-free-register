@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type {RegistrationBatch} from '../../api/registration';
+import type {RegistrationBatch, RegistrationBatchSummary} from '../../api/registration';
 import {formatCount, optionLabel, type BatchAction} from './registrationBatchPresentation';
 
 defineProps<{
   batch: RegistrationBatch | null;
   batchId: string;
-  batchOptions: RegistrationBatch[];
+  batchOptions: RegistrationBatchSummary[];
   batchStatus: {label: string; tone: string};
   batchDuration: string;
   counts: {all: number};

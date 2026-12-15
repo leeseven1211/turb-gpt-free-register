@@ -21,7 +21,7 @@ class OperationEntityORMTests(PostgresTestCase):
         schema.init_operation_schema()
         legacy.init()
         # 方言冷启动探测不计入热路径，初始化只借当前隔离连接。
-        legacy.list_tasks()
+        legacy.get_task(0)
 
     def test_legacy_crud_uses_mappers_and_keeps_statement_counts(self):
         with mapped_operations() as mapped, query_count() as queries:
@@ -34,6 +34,18 @@ class OperationEntityORMTests(PostgresTestCase):
         self.assertEqual(queries.count, 2)
         self.assertEqual(mapped["select"], ["account_action_tasks", "account_action_events"])
         self.assertEqual(detail["events"][0]["detail"], {})
+        with (
+            patch.object(legacy, "_READY_KEY", ""),
+            patch.object(legacy, "init", side_effect=AssertionError("只读日志不应初始化仓储")),
+            mapped_operations() as mapped,
+            query_count() as queries,
+        ):
+            log_file = legacy.get_task_log_file(task_id)
+        self.assertEqual(queries.count, 1)
+        self.assertEqual(mapped["select"], ["account_action_tasks"])
+        self.assertTrue(log_file)
+        self.assertEqual(log_file, detail["log_file"])
+        self.assertIsNone(legacy.get_task_log_file(0))
         legacy.start_task(task_id)
         legacy.finish_task(task_id, status="success", message="完成", result_summary={"ok": True})
         detail = legacy.get_task(task_id)

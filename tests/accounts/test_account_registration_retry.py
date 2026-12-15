@@ -45,7 +45,7 @@ class AccountRegistrationRetryTests(AccountRegistrationRetryTestsCases1, Account
         })
 
     def _projection(self, account_id):
-        response = self.client.get("/api/accounts", query_string={"paged": 1}, headers=self.headers)
+        response = self.client.get("/api/accounts", headers=self.headers)
         self.assertEqual(200, response.status_code)
         row = next(row for row in response.get_json()["items"] if row["id"] == account_id)
         return row.get("registration_retry")

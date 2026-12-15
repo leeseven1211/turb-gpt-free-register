@@ -3,8 +3,8 @@ import diagnosticCatalog from '../generated/task-diagnostic-labels.json';
 
 /** 只消费既有结构化分类结果；目录由后端维护，不重新匹配日志文本。 */
 export type ClassifiedError = Readonly<Record<string, unknown>>;
-const codes: Record<string, string> = {...catalog.codeLabels, ...catalog.causeCodeLabels};
-const displays: Record<string, string> = catalog.displayCodeLabels;
+const codes: Record<string, string> = catalog.codeOverrides;
+const displays: Record<string, string> = catalog.displayOverrides;
 const categories: Record<string, string> = catalog.categoryLabels;
 const rules = catalog.rules.map(rule => ({...rule, match: new RegExp(rule.pattern)}));
 const reasons: Record<string, string> = diagnosticCatalog.reasonLabels;

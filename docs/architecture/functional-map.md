@@ -13,7 +13,7 @@
 | Codex 凭证刷新 | `codex_token_refresh` | [凭证路由](../../webui/routes/codex.py) · [凭证刷新服务](../../core/codex/token_refresh_service.py) |
 | 封号邮件扫描 | `deactivation_scan` | [账号路由](../../webui/routes/accounts.py) → [扫描服务](../../core/accounts/deactivation/mail_scan.py) |
 | 邮箱资源与 OTP | `email_resources` | [邮箱来源](../../core/email/provider.py) · [邮箱库存接口](../../webui/routes/email_pool.py) · [总览与供应状态](../../webui/routes/dashboard.py) |
-| 账号页与邮箱变更 | `account_page_operations` | [Vue 列表](../../frontend/src/features/accounts/AccountsList.vue) · [换绑兼容入口](../../webui/static/js/pages/accounts/email-change.js) · [换绑服务](../../core/accounts/email_change/service.py) |
+| 账号页与邮箱变更 | `account_page_operations` | [Vue 列表](../../frontend/src/features/accounts/AccountsList.vue) · [换绑面板](../../frontend/src/features/accounts/EmailChange.vue) · [换绑服务](../../core/accounts/email_change/service.py) |
 | 任务中心 | `account_task_center` | [任务页面](../../frontend/src/features/tasks/TaskCenter.vue) → [操作路由](../../webui/routes/operations.py) → [任务查询](../../core/operations/query_service.py) |
 
 认证执行另按 `core/kernels/<内核>/<实现>/<操作>` 定位。静态身份见[内核目录](../../contracts/kernel_catalog.py)，配置选项和别名见[驱动定义](../../contracts/operation_drivers.py)。

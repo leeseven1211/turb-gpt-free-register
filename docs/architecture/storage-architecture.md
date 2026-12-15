@@ -58,7 +58,7 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 ## 查询与投影
 
-后台原有的 `admin_repository` 和 `PageRequest` 继续服务现有调用方。账号、注册、Codex 和邮箱列表由对应仓储读库，仪表盘共享各领域的统计条件。统一任务入口把列表、当前 Run 投影、详情、进度和历史记录交给各自的查询模块。[后台查询入口](../../core/storage/admin_repository.py) · [统一任务入口](../../core/storage/operations/store.py)
+后台原有的 `admin_repository` 和 `PageRequest` 继续服务现有调用方。账号、Codex 和邮箱列表由对应仓储分页读库，注册只读取批次进度与目录，仪表盘共享各领域的统计条件。统一任务入口把列表、当前 Run 投影、详情、进度和历史记录交给各自的查询模块。[后台查询入口](../../core/storage/admin_repository.py) · [统一任务入口](../../core/storage/operations/store.py)
 
 销售业务通过 [SalesWork](../../core/storage/sales/work_unit.py) 组合条目、店铺、来源与持久任务，业务层只持有命名能力。逐项操作仍使用保存点；异常只回滚当前项，外层失败回滚整批。执行写入仍先检查原 Run 围栏。Sub2API 的[上传与巡检工作单元](../../core/storage/sub2api_work.py)、[账号导入](../../core/storage/sub2api_import.py)和 [C2A 定向受理](../../core/storage/c2a_work.py)保留各自锁序、同事务回读与提交后派发。旧补传元数据回调参数仅作兼容，新业务调用传递上传或失败意图，由存储层执行元数据写入。
 
@@ -158,13 +158,13 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 | `operations.cancellation.cancel_runs_many`；Run/Task/lease/event | previous MATERIALIZED 与多 DML CTE 同句保留原状态和跨块 winner；原取消事务 | [集合取消](../../tests/operations/test_task_center_cancel_collection.py)、[分块](../../tests/operations/test_cancellation_chunk_bounds.py) |
 | `operations.plan_preflight`；候选来源、队列、Run | 同句候选资格、远端未知与窗口统计；原冻结/准入事务 | [准入策略](../../tests/bulk/test_plan_check_preflight_policy.py)、[并发](../../tests/bulk/test_plan_check_preflight_concurrency.py) |
 | `operations.diagnostic_*`、`diagnostics`、`observations`、`completion_diagnostics`、`terminal_errors` | 可选旧 schema、JSON 证据指纹、修订 CAS、清单展开与有限证据投影；各诊断/运行原事务，普通审计 CRUD 已映射 | [诊断修订](../../tests/storage/test_diagnostic_revisions.py)、[任务实体](../../tests/storage/test_orm_operation_entities.py) |
-| `registration.listing` 分面、`bulk_retry._deleted_addresses` 与 `bulk_retry_legacy.prepare` 的缺失 Attempt 物化 | 主体列表/总数和重跑历史聚合已映射；保留 GROUPING SETS 多维分面、跨邮箱池墓碑 UNION，以及双 root 历史身份防重与唯一约束竞争同句插入；原读取/集合受理事务 | [注册映射](../../tests/storage/test_orm_registration.py)、[重跑](../../tests/registration/test_registration_retry_bulk.py) |
+| `bulk_retry._deleted_addresses` 与 `bulk_retry_legacy.prepare` 的缺失 Attempt 物化 | 重跑历史聚合已映射，保留跨邮箱池墓碑 UNION，以及双 root 历史身份防重与唯一约束竞争同句插入；原读取/集合受理事务 | [注册映射](../../tests/storage/test_orm_registration.py)、[重跑](../../tests/registration/test_registration_retry_bulk.py) |
 | `operations.task_details` 的 Attempt 详情 | `SELECT *` 保留基础/完整注册 schema 不同字段形状，不强选旧库缺列或丢弃新字段；原详情读取事务 | [任务实体](../../tests/storage/test_orm_operation_entities.py)、[注册投影](../../tests/storage/test_orm_registration_projection.py) |
 | `operations.runtime_dispatch` 派发与领取候选 | 单 CTE 双层排名依持久公平游标排序；有序 SKIP LOCKED 候选后状态写入已映射；原领取事务 | [运行映射](../../tests/storage/test_orm_operation_runtime.py) |
 | `operations.settlement_write_fences` 原目标锁、`settlement_reconciliation.account_tail_isolated` | 跨域 owned_root/child/continuation 锁；票据/permit/scope/资源/清理同一快照资格证明；捕获结算域原事务及保存点 | [期限](../../tests/storage/test_settlement_deadline.py)与条件结算回归 |
 | `operations.bulk_*` 冻结/目标物化、投影、重跑和结果读模型 | 原多 DML CTE、记录集块写、历史 LATERAL/JSONB 结果筛选、锁与一次快照；所属冻结/块/重跑工作单元，不拆逐项事务 | [批量映射](../../tests/storage/test_orm_bulk.py)、[共享提交](../../tests/operations/test_bulk_submission_shared.py)及 bulk 领域回归 |
 | `registration.bulk_submission/bulk_retry*`、`retry_followup_*`、`batch_stop*`、`job_deletion` | Job/Attempt/Task/Run 的有序集合锁、建单、停止/删除、历史身份补齐及阶段 CAS；所属受理/停止/删除原事务 | [事实映射](../../tests/storage/test_orm_registration.py)、[注册投影](../../tests/storage/test_orm_registration_projection.py)及注册批量回归 |
-| `registration.account_retry_sources/job_retry_accounts/progress_reads/batch_listing/analytics/completed_account_tasks` | 索引分支 UNION、历史 JSON 对象/字符串、窄证据 LATERAL、DISTINCT ON、按有数据日统计；各原读取事务 | [注册来源](../../tests/storage/test_pending_registration_provenance.py)、[日统计](../../tests/storage/test_registration_daily_analytics.py) |
+| `registration.account_retry_sources/job_retry_accounts/progress_reads/listing/batch_listing/analytics/completed_account_tasks` | 索引分支 UNION、历史 JSON 对象/字符串、窄证据 LATERAL、候选批次 CTE 及 DISTINCT ON 选取当前尝试、按有数据日统计。沿用各自的读取事务 | [注册批次](../../tests/storage/test_admin_job_queries.py)、[注册进度](../../tests/operations/test_job_progress.py)、[注册来源](../../tests/storage/test_pending_registration_provenance.py)、[日统计](../../tests/storage/test_registration_daily_analytics.py) |
 | `registration.fact_backfill` | 历史 checkpoint 集合修复、缺列探测与显式回填核验；原迁移事务。Run 恢复的时间/许可围栏、诊断 JSON 写回已用映射表达式 | [事实映射](../../tests/storage/test_orm_registration.py)、[更正](../../tests/storage/test_registration_diagnostic_correction.py) |
 | `operations.projection_*`、`registration_completion/followup` | queue→batch 锁序与脏标记、历史逻辑根聚合、不可逆 Attempt upsert、事件归属、当前代 CAS 与跨域收口；原投影分段或结算事务 | [投影映射](../../tests/storage/test_orm_registration_projection.py)及原投影/补全回归 |
 | `teams.preview/reads/account_relationships`、`outbox_queue`、`joins` 的已登记操作 | 容量 MATERIALIZED/LATERAL 身份去重、单句队列领取与递归父链锁；Team 原工作单元。普通候选、执行投影、同步快照与缺项释放均已映射 | [Team 映射](../../tests/storage/test_orm_team.py)、[只读](../../tests/teams/test_storage_reads.py)、[仓储](../../tests/teams/test_storage_repository.py) |

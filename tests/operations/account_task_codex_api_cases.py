@@ -2,29 +2,22 @@
 from pathlib import Path
 from unittest.mock import patch
 from core.codex import bulk_submission as codex_bulk_submission
-from core.storage.operations import legacy_task_store, store as operation_store
+from core.codex import operation_service as codex_operation_service
 from core.operations import task_gateway
-from webui import app as webui_app
 from webui.app import create_app
 from tests.webui.host_source_support import rendered_script_assets
-from tests.storage_support import record_fixtures
+from tests.storage_support import ancillary_operations, ancillary_task_facts, record_fixtures
+from tests.storage_support import operations_account_facts as fixture
 
 
 class AccountCodexApiCases:
-    def test_retired_account_routes_are_not_aliases_for_operation_ids(self):
+    def test_operations_list_uses_unified_task_ids(self):
         app = create_app(auth_code="test-auth")
         client = app.test_client()
         client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
-        for method, path in (
-            ("GET", "/api/account-tasks"), ("GET", "/api/account-tasks/3"),
-            ("POST", "/api/account-tasks/3/retry"),
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(404, client.open(path, method=method).status_code)
         # 旧任务表在模块加载时绑定 schema，需与本用例的统一任务表一致。
-        with patch.object(legacy_task_store, "_SCHEMA", self.schema):
-            operation_store.init()
-            task = operation_store.create_runtime_task(task_type="live_check", account_id=None, email="", trigger="test")
+        with ancillary_task_facts.isolated_legacy_schema(self.schema):
+            task = fixture.seed_unified_live_check()
             response = client.get("/api/operations?page_size=20")
         self.assertEqual(200, response.status_code)
         self.assertEqual([task["id"]], [item["id"] for item in response.get_json()["items"]])
@@ -81,7 +74,7 @@ class AccountCodexApiCases:
         client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
         with (
             patch("core.runtime.capabilities.require_feature", return_value=(True, "")),
-            patch.object(webui_app.codex_operation_service, "submit", return_value={
+            patch.object(codex_operation_service, "submit", return_value={
                 "accepted": True, "task_id": 88, "run_id": 99,
                 "account_id": 7, "email": "a@example.com", "status": "queued",
             }) as submit,
@@ -108,9 +101,9 @@ class AccountCodexApiCases:
         })
         with (
             patch("core.runtime.capabilities.require_feature", return_value=(True, "")),
-            patch.object(webui_app.codex_operation_service, "_config_snapshot", return_value={"oauth_driver": "protocol"}),
-            patch.object(webui_app.codex_operation_service, "_deployment_unavailable", return_value=None),
-            patch.object(webui_app.codex_operation_service, "_feature_ready", return_value=(True, "")),
+            patch.object(codex_operation_service, "_config_snapshot", return_value={"oauth_driver": "protocol"}),
+            patch.object(codex_operation_service, "_deployment_unavailable", return_value=None),
+            patch.object(codex_operation_service, "_feature_ready", return_value=(True, "")),
             patch.object(task_gateway, "notify_dispatch"),
         ):
             response = client.post("/api/codex/retry-bulk", json={
@@ -125,7 +118,7 @@ class AccountCodexApiCases:
         self.assertEqual(str(account_id), started["account_id"])
         self.assertRegex(started["task_id"], r"^[1-9][0-9]*$")
         self.assertRegex(started["run_id"], r"^[1-9][0-9]*$")
-        run = operation_store.get_run(int(started["run_id"]))
+        run = ancillary_operations.operation_run(int(started["run_id"]))
         self.assertEqual("codex_retry", run["task_type"])
         self.assertEqual(account_id, run["account_id"])
         self.assertEqual(str(run["batch_id"]), payload["batch_id"])
@@ -136,10 +129,10 @@ class AccountCodexApiCases:
         second_id = first_id + 1
         for account_id, email in ((first_id, "codex@example.com"), (second_id, "plan@example.com")):
             record_fixtures.create_account({"id": account_id, "email": email})
-        codex = operation_store.create_runtime_task(
+        codex = ancillary_task_facts.create_runtime_task(
             task_type="codex_retry", account_id=first_id, email="codex@example.com",
         )
-        plan = operation_store.create_runtime_task(
+        plan = ancillary_task_facts.create_runtime_task(
             task_type="plan_check", account_id=second_id, email="plan@example.com",
         )
 
@@ -155,8 +148,8 @@ class AccountCodexApiCases:
         self.assertEqual(str(codex["run"]["id"]), result["stopped"][0]["run_id"])
         self.assertEqual(str(second_id), result["skipped"][0]["id"])
         self.assertEqual("run_not_active", result["skipped"][0]["reason_code"])
-        self.assertEqual("cancelled", operation_store.get_run(codex["run"]["id"])["status"])
-        self.assertEqual("queued", operation_store.get_run(plan["run"]["id"])["status"])
+        self.assertEqual("cancelled", ancillary_operations.operation_run(codex["run"]["id"])["status"])
+        self.assertEqual("queued", ancillary_operations.operation_run(plan["run"]["id"])["status"])
 
 
     def test_codex_execution_bulk_errors_are_json(self):

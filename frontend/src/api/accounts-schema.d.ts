@@ -7,7 +7,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 显式 paged/page/page_size 返回分页对象，否则保留旧数组。服务端最多 500 条，id DESC。 */
+        /** @description 按 id 降序返回分页对象，默认第一页，每页最多 500 条。 */
         get: operations["listAccounts"];
         put?: never;
         post?: never;
@@ -606,7 +606,6 @@ export interface components {
             facets: components["schemas"]["AccountFacets"];
             search_terms: components["schemas"]["AccountSearchTerm"][];
         };
-        LegacyAccountsResponse: components["schemas"]["AccountRow"][];
         PlanSummaryPromotion: {
             plan?: string;
             kind?: components["schemas"]["PublicScalar"];
@@ -840,16 +839,12 @@ export interface operations {
     listAccounts: {
         parameters: {
             query?: {
-                /** @description 既有查询参数。 */
-                paged?: string;
-                /** @description 既有查询参数。 */
+                /** @description 页码，从 1 开始。 */
                 page?: number;
-                /** @description 既有查询参数。 */
+                /** @description 每页条数，上限为 500。 */
                 page_size?: number;
                 /** @description 分页统计开关。默认为 1，传 0 跳过筛选统计，facets 返回空对象。 */
                 include_facets?: 0 | 1;
-                /** @description 既有查询参数。 */
-                limit?: number;
                 /** @description 既有查询参数。 */
                 archived?: string;
                 team_scope?: "all" | "team" | "non_team";
@@ -888,8 +883,6 @@ export interface operations {
                 account_status?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 email_status?: string;
-                /** @description 旧 promotion 别名，promotion 非空优先。 */
-                trial?: string;
             };
             header?: never;
             path?: never;
@@ -903,7 +896,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AccountsListResponse"] | components["schemas"]["LegacyAccountsResponse"];
+                    "application/json": components["schemas"]["AccountsListResponse"];
                 };
             };
             /** @description 查询错误 */
@@ -945,14 +938,10 @@ export interface operations {
     accountStatuses: {
         parameters: {
             query?: {
-                /** @description 既有查询参数。 */
-                paged?: string;
-                /** @description 既有查询参数。 */
+                /** @description 页码，从 1 开始。 */
                 page?: number;
-                /** @description 既有查询参数。 */
+                /** @description 每页条数，上限为 500。 */
                 page_size?: number;
-                /** @description 既有查询参数。 */
-                limit?: number;
                 /** @description 既有查询参数。 */
                 archived?: string;
                 team_scope?: "all" | "team" | "non_team";
@@ -991,8 +980,6 @@ export interface operations {
                 account_status?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 email_status?: string;
-                /** @description 旧 promotion 别名，promotion 非空优先。 */
-                trial?: string;
                 compact?: string;
             };
             header?: never;

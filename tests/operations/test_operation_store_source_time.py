@@ -3,9 +3,9 @@ import json
 from unittest.mock import patch
 from core import account_task_store, operation_task_store
 from core.storage.operations import store as operation
-from core.storage import registration
 from tests.operations.support_operation_store import OperationStoreFixture, use_shanghai_source_time
 from tests.storage_support import record_fixtures
+from tests.storage_support.operations_account_facts import seed_legacy_batch
 from tests.storage_support import operations_source_times as fixture
 
 
@@ -142,9 +142,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         self.assertEqual("2026-10-08T08:48:32+00:00", run["started_at"])
 
     def test_legacy_account_task_read_model_normalizes_started_at_from_source(self):
-        batch_id = account_task_store.create_batch(
-            action_type="account_setup_retry", trigger="test", total_count=1,
-        )
+        batch_id = seed_legacy_batch(action_type="account_setup_retry", trigger="test")
         legacy_task_id = account_task_store.create_task(
             task_type="account_setup_retry", account_id=7001,
             email="legacy-account-time@example.test", trigger="test", batch_id=batch_id,

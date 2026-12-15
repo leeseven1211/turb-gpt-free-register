@@ -18,25 +18,12 @@ from core.storage.accounts import listing, listing_facets
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
-from tests.storage_support import account_record_fixtures
-from tests.storage_support import account_record_access
+from tests.storage_support import account_record_fixtures, ancillary_task_facts
+from tests.storage_support import account_record_access, credential_lifecycle_facts
+from tests.storage_support.orm_credential_facts import synthetic_token
 from tests.accounts.account_grouped_facets_accountgroupedfacetroutingtests_cases1 import AccountGroupedFacetRoutingTestsCases1
 from tests.accounts.account_grouped_facets_accountgroupedfacetpayloadtests_cases1 import AccountGroupedFacetPayloadTestsCases1
 from tests.storage_support.account_grouped_capture import _SqlCaptureConnection, compiled_account_reads
-
-
-_EMPTY_ROUTE_FILTERS = {
-    key: ""
-    for key in (
-        "id", "email", "source", "registration_driver", "token", "password",
-        "promotion", "trial", "totp", "risk", "codex", "account_status",
-        "email_status",
-    )
-}
-
-
-
-
 
 
 class AccountGroupedFacetRoutingTests(AccountGroupedFacetRoutingTestsCases1, unittest.TestCase):
@@ -75,17 +62,13 @@ class AccountGroupedFacetRoutingTests(AccountGroupedFacetRoutingTestsCases1, uni
         return statements, facet_queries[0] if facet_queries else "", grouped.call_count
 
 
-
-
-
-
-
 class AccountGroupedFacetPayloadTests(AccountGroupedFacetPayloadTestsCases1, PostgresTestCase):
     """One focused native test compares entire repository and real API objects."""
 
     def setUp(self):
         account_record_access.reset_record_schema_cache()
         account_record_access.initialize_record_schema()
+        ancillary_task_facts.initialize_registration()
         fixed = {
             "created_at": "2026-11-17T08:00:00+00:00",
             "updated_at": "2026-11-17T08:00:00+00:00",
@@ -95,8 +78,7 @@ class AccountGroupedFacetPayloadTests(AccountGroupedFacetPayloadTestsCases1, Pos
             "live": {
                 "email_source": "outlook", "registration_driver": " ROXY ",
                 "current_plan_type": "free", "plus_promo_kind": "free_trial",
-                "plus_trial_eligible": True, "access_token": "fixture-live-token",
-                "token_expires_at": "2999-01-01T00:00:00+00:00",
+                "plus_trial_eligible": True,
                 "password": "fixture-password", "totp_enabled": True,
                 "deactivation_mail_detected": True, "codex_status": "success",
                 "account_status": "active",
@@ -104,8 +86,6 @@ class AccountGroupedFacetPayloadTests(AccountGroupedFacetPayloadTestsCases1, Pos
             "historical": {
                 "email_source": "icloud_hide", "current_plan_type": "plus",
                 "extra_json": {"registration_driver": "protocol_oss"},
-                "access_token": "fixture-expired-token",
-                "token_expires_at": "2000-01-01T00:00:00+00:00",
                 "deactivation_mail_scan_status": "success", "codex_status": "failed",
                 "account_status": "deactivated", "email_invalid": True,
             },
@@ -121,9 +101,7 @@ class AccountGroupedFacetPayloadTests(AccountGroupedFacetPayloadTestsCases1, Pos
             "archived": {
                 "archived": True, "email_source": "outlook",
                 "registration_driver": "cloakbrowser", "current_plan_type": "pro",
-                "codex_status": "success", "access_token": "fixture-invalid-token",
-                "token_expires_at": "2999-01-01T00:00:00+00:00",
-                "live_check_status": "failed", "live_check_http_status": " 403 ",
+                "codex_status": "success",
             },
         }
         self.ids = {
@@ -132,8 +110,17 @@ class AccountGroupedFacetPayloadTests(AccountGroupedFacetPayloadTestsCases1, Pos
             })
             for name, values in samples.items()
         }
-        # Fixed distant expiry dates keep sequential baseline/candidate calls
-        # away from CURRENT_TIMESTAMP boundaries. No state is patched between.
+        # 核验事实绑定当前凭据版本，过期时间远离两次查询的时间边界。
+        for name, expiry, outcome, status in (
+            ("live", 4070908800, "verified", 200),
+            ("historical", 1, "verified", 200),
+            ("archived", 4070908800, "rejected", 403),
+        ):
+            account_id = self.ids[name]
+            credential_lifecycle_facts.seed_account_session(account_id, synthetic_token(expiry, name))
+            credential_lifecycle_facts.seed_token_verification(
+                account_id, outcome=outcome, http_status=status,
+            )
         self.app = create_app(auth_code="grouped-facets-test")
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()

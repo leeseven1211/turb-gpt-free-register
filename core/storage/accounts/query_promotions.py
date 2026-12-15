@@ -19,7 +19,7 @@ def _promotion_table() -> str:
 
 
 def _promotion_filter_values(filters: dict[str, str]) -> list[str]:
-    raw = _filter_values(filters.get("promotion") or filters.get("trial"))
+    raw = _filter_values(filters.get("promotion"))
     return list(dict.fromkeys(item for value in raw for item in PROMOTION_ALIASES.get(value, (value,))))
 
 

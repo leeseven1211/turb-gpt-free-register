@@ -14,7 +14,6 @@ export function accountQuerySignature(
 ): string {
   if (!pagination) return serializer.toLegacy(query).toString();
   return serializer.toLegacy(query, {
-    paged: '1',
     page: pagination.page,
     page_size: pagination.pageSize,
   }).toString();

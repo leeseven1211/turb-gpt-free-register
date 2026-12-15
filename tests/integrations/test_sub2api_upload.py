@@ -8,7 +8,7 @@ import requests
 from config import sub2api as sub2api_config
 from core.integrations.sub2api import client as sub2api_client
 from core.integrations.sub2api.client import upload_codex_oauth_credential
-from webui.app import create_app
+from tests.integrations.sub2api_upload_fixture import Sub2ApiUploadFixture
 
 
 class Sub2ApiUploadTests(unittest.TestCase):
@@ -71,42 +71,7 @@ class Sub2ApiUploadTests(unittest.TestCase):
         self.assertNotIn("refresh token invalid", str(raised.exception))
 
 
-class Sub2ApiUploadAndEnableTests(unittest.TestCase):
-    def setUp(self):
-        self.auth = {"email": "codex@example.test", "refresh_token": "private-refresh-token"}
-        self.config_patch = patch.multiple(
-            sub2api_config,
-            SUB2API_API_BASE="https://sub2.example",
-            SUB2API_API_URL="",
-            SUB2API_API_KEY="private-admin-key",
-            SUB2API_API_TIMEOUT=12,
-        )
-        self.config_patch.start()
-        self.addCleanup(self.config_patch.stop)
-        list_patch = patch.object(sub2api_client.requests, "get", side_effect=self.read_account)
-        list_patch.start()
-        self.addCleanup(list_patch.stop)
-
-    @staticmethod
-    def response(data, status=200):
-        response = Mock(status_code=status, text="private-response-body")
-        response.json.return_value = {"code": 0, "data": data}
-        return response
-
-    def read_account(self, url, **kwargs):
-        if url.endswith("/accounts"):
-            return self.response({"items": [], "pages": 1})
-        return self.response({
-            "id": int(url.rsplit("/", 1)[1]), "platform": "openai", "type": "oauth",
-            "credentials": {"email": self.auth["email"]},
-        })
-
-    def imported(self, account_id=41):
-        return self.response({
-            "total": 1, "created": 1, "updated": 0, "failed": 0, "skipped": 0,
-            "items": [{"index": 1, "name": "codex@example.test", "action": "created", "account_id": account_id}],
-        })
-
+class Sub2ApiUploadAndEnableTests(Sub2ApiUploadFixture, unittest.TestCase):
     @patch("core.integrations.sub2api.client.requests.post")
     def test_imported_account_is_reset_before_enabling_scheduling(self, post):
         post.side_effect = [self.imported(), self.response({"id": 41, "status": "active"}), self.response({"id": 41, "schedulable": True})]
@@ -315,71 +280,6 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
             post.side_effect = [self.imported(), self.response({"id": 41}), self.response({"id": 41})]
             sub2api_client.upload_and_enable_configured_codex_oauth_credential(self.auth)
         self.assertEqual(post.call_args_list[1].args[0], "https://sub2.example/prefix/api/v1/admin/accounts/41/clear-error")
-
-
-class Sub2ApiWebUploadTests(unittest.TestCase):
-    def setUp(self):
-        self.client = create_app(auth_code="test-auth").test_client()
-        self.client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
-        feature = patch("core.runtime.capabilities.require_feature", return_value=(True, ""))
-        feature.start()
-        self.addCleanup(feature.stop)
-
-    def test_single_account_returns_202_reference_without_remote_or_local_success_write(self):
-        queued = {"accepted": True, "task_id": 17, "run_id": 29, "status": "queued"}
-        with patch("webui.app.db.get_account", return_value={"id": 23, "email": "fixture@example.test"}), patch(
-            "core.integrations.sub2api.manual_upload.queue_account", return_value=queued
-        ) as queue, patch("core.integrations.sub2api.client.upload_codex_oauth_credential") as upload, patch(
-            "webui.app.db.mark_codex_sub2_uploaded"
-        ) as mark:
-            response = self.client.post("/api/accounts/23/codex/upload-sub2")
-        self.assertEqual(202, response.status_code)
-        self.assertEqual(17, response.json["task_id"])
-        self.assertEqual("queued", response.json["status"])
-        queue.assert_called_once()
-        upload.assert_not_called()
-        mark.assert_not_called()
-
-    def test_account_bulk_deduplicates_and_returns_only_queue_receipts(self):
-        result = {"accepted": True, "queued": [{"id": 23, "task_id": 17, "run_id": 29}],
-                  "queued_count": 1, "uploaded": [], "uploaded_count": 0}
-        with patch("webui.app.db.get_account", side_effect=AssertionError("single read")), patch(
-            "core.integrations.sub2api.manual_upload.queue_accounts", return_value=result
-        ) as queue, patch("core.integrations.sub2api.client.upload_codex_oauth_credential") as upload:
-            response = self.client.post("/api/accounts/codex/upload-sub2-bulk", json={"account_ids": [23,23]})
-        self.assertEqual(202, response.status_code)
-        self.assertEqual(1, response.json["queued_count"])
-        self.assertEqual(0, response.json["uploaded_count"])
-        queue.assert_called_once_with([23, 23])
-        upload.assert_not_called()
-
-    def test_filename_bulk_deduplicates_and_keeps_classified_enqueue_failures(self):
-        result = {"accepted": True, "queued": [{"filename": "fixture.json", "task_id": 17, "run_id": 29}],
-                  "queued_count": 1, "uploaded": [], "uploaded_count": 0,
-                  "failed": [{"filename": "stopped.json", "error_code": "sub2api_account_deactivated"}],
-                  "failed_count": 1, "skipped": [{"filename": "", "reason": "文件名非法"}], "skipped_count": 1}
-        with patch("core.integrations.sub2api.manual_upload.queue_filenames", return_value=result) as queued:
-            response = self.client.post("/api/codex/upload-sub2-bulk", json={"filenames": ["fixture.json", "fixture.json", "stopped.json", ""]})
-        self.assertEqual(202, response.status_code)
-        queued.assert_called_once_with(["fixture.json", "fixture.json", "stopped.json", ""])
-        self.assertEqual(1, response.json["queued_count"])
-        self.assertEqual(0, response.json["uploaded_count"])
-        self.assertEqual(1, response.json["failed_count"])
-        self.assertEqual("sub2api_account_deactivated", response.json["failed"][0]["error_code"])
-        self.assertEqual(1, response.json["skipped_count"])
-
-    def test_deactivated_account_is_rejected_before_queue_or_remote(self):
-        account={"id":23,"email":"fixture@example.test","codex_status":"success","account_status":"deactivated"}
-        with patch("webui.app.db.get_account",return_value=account), patch("core.integrations.sub2api.client.upload_codex_oauth_credential") as upload:
-            response=self.client.post("/api/accounts/23/codex/upload-sub2")
-        self.assertEqual(400,response.status_code)
-        self.assertEqual("sub2api_account_deactivated",response.json["error_code"])
-        upload.assert_not_called()
-
-    def test_removed_agent_routes_are_not_registered(self):
-        self.assertEqual(self.client.post("/api/accounts/codex-agent", json={"account_id": 23}).status_code, 404)
-        self.assertEqual(self.client.post("/api/accounts/codex-agent-bulk", json={"account_ids": [23]}).status_code, 404)
-        self.assertEqual(self.client.get("/api/accounts/23/codex-agent/download").status_code, 404)
 
 
 if __name__ == "__main__":

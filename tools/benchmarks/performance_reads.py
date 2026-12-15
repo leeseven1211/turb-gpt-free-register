@@ -22,7 +22,7 @@ def _measure_account_list(*, rows: int, samples: int) -> dict[str, Any]:
     from core.storage.benchmarks.instrumentation import query_counter
     from webui.app import create_app
 
-    path = "/api/accounts?paged=1&page_size=50"
+    path = "/api/accounts?page_size=50"
     headers = {"X-Auth-Code": "performance-check"}
     app = create_app(auth_code="performance-check")
     client = app.test_client()

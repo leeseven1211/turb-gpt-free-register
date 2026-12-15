@@ -114,9 +114,6 @@ window.TaskCenter = (() => {
   };
 })();
 
-function loadAccountTasks({forceMetadata = false} = {}) {
-  return window.TaskCenter.refresh({metadata: forceMetadata});
-}
 function openAccountTaskLog(taskId, runId = null, stepId = null) {
   return window.TaskCenter.openDetail(taskId, runId, stepId);
 }

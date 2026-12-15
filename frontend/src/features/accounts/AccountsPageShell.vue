@@ -35,7 +35,6 @@ const props=defineProps<{
 const list=ref<InstanceType<typeof AccountsList>>(),drawer=ref<InstanceType<typeof AccountDetail>>();
 const emailChange=ref<InstanceType<typeof EmailChange>>();
 const c2a=ref<InstanceType<typeof C2aReimport>>();
-const toolbar=ref<InstanceType<typeof AccountsToolbar>>();
 const registrationReceipt=ref<InstanceType<typeof RegistrationRetryReceipt>>();
 const toolbarSnapshot=shallowRef<AccountsLegacyState>(),capabilities=shallowRef(props.initialCapabilities),pendingVersion=ref(0);
 const busyLabels=shallowRef<Readonly<Record<string,string>>>({});
@@ -151,38 +150,24 @@ const callbacks:AccountsCallbacks={...props.callbacks,
 const detailCallbacks={notify:(message:string)=>props.callbacks.notify?.(message),syncModalScrollLock:()=>props.syncModalScrollLock()};
 onBeforeUnmount(()=>{accountsVisible=false;invalidateTeamSelection();manualImport.dispose();props.actions.dispose();});
 defineExpose({
-  setVisible:(value:boolean)=>{accountsVisible=value;if(!value)invalidateTeamSelection();manualImport.setActive(value);props.actions.setVisible(value);owner().setVisible(value);},setArchived:(value:boolean)=>owner().setArchived(value),
+  setVisible:(value:boolean)=>{accountsVisible=value;if(!value)invalidateTeamSelection();manualImport.setActive(value);props.actions.setVisible(value);owner().setVisible(value);},
   setAccountView:(view:AccountListView)=>owner().setViewScope(view),
   enterTeamCandidateMode:(team:{team_id:string;effective_name:string})=>{invalidateTeamSelection();targetTeam.value={team_id:String(team.team_id),effective_name:String(team.effective_name||'')};},
   clearTeamCandidateMode,
-  openTeamJoin,
   refresh:()=>owner().refresh(),pollStatuses:()=>owner().pollStatuses(),
   getAccountSelectionSnapshot:(...args:Parameters<InstanceType<typeof AccountsList>['getAccountSelectionSnapshot']>)=>owner().getAccountSelectionSnapshot(...args),
   getActionContext:(...args:Parameters<InstanceType<typeof AccountsList>['getActionContext']>)=>owner().getActionContext(...args),
   getRowSnapshot:(id:string)=>owner().getRowSnapshot(id),openPlanDetailsConsumer:(id:string)=>owner().openPlanDetailsConsumer(id),
   removeAcknowledgedSelection:(ids:string[])=>owner().removeAcknowledgedSelection(ids),clearSelection:()=>owner().clearSelection(),
-  setPage:(value:number)=>owner().setPage(value),setSize:(value:number)=>owner().setSize(value),
+  setPage:(value:number)=>owner().setPage(value),
   updateQuery:(...args:Parameters<InstanceType<typeof AccountsList>['updateQuery']>)=>owner().updateQuery(...args),
-  updateFilters:(...args:Parameters<InstanceType<typeof AccountsList>['updateFilters']>)=>owner().updateFilters(...args),
-  resetFilters:()=>owner().resetFilters(),resetColumns:()=>owner().resetColumns(),
   openDetail:(id:string,trigger:HTMLElement|null=null)=>owner().openDetail(id,trigger),
   closeDetail:(restoreFocus=true)=>drawer.value?.close(restoreFocus),
-  isActionSupported:(action:string)=>props.actions.isSupported(action),
-  isActionPending:(action:string)=>props.actions.isPending(action,owner().getActionContext()),
-  invokeAction:invoke,
   syncToolbarPending:()=>{++pendingVersion.value;},
   setToolbarBusyLabel:(action:string,label?:string)=>{const next={...busyLabels.value};if(label)next[action]=label;else delete next[action];busyLabels.value=next;},
-  closeMoreMenus:()=>owner().closeMoreMenus(),
   setCapabilities:(value:AccountToolbarCapabilities)=>{capabilities.value=value;},
-  refreshQuickActions:()=>toolbar.value?.refreshQuickActions(),
   showRegistrationResult:(result:Partial<RegistrationReceipt>,context:AccountActionContext|null,open:(items:readonly RegistrationRetryEntry[])=>void|Promise<void>)=>registrationReceipt.value?.showResult(result,context,open),
-  openEmailChange:(id:string,context:AccountActionContext,trigger:HTMLElement|null=null)=>emailChange.value?.openSingle(id,context,trigger),
-  openBulkEmailChange:(context:AccountActionContext,trigger:HTMLElement|null=null)=>emailChange.value?.openBulk(context,trigger),
   closeEmailChange:(options:{restoreFocus?:boolean}={})=>emailChange.value?.close(options),
-  openC2a:(context:AccountActionContext,trigger:HTMLElement|null=null)=>c2a.value?.open(context,trigger),
-  closeC2a:(returnValue='cancel',options:{force?:boolean}={})=>c2a.value?.close(returnValue,options),
-  submitC2a:()=>c2a.value?.submit(),showC2aResult:(result:unknown)=>c2a.value?.showResult(result),
-  openC2aTasks:(items:readonly Readonly<Record<string,unknown>>[])=>c2a.value?.openTasks(items),
 });
 </script>
 <template>
@@ -207,7 +192,7 @@ defineExpose({
     </template>
     <template #actions>
       <div class="ac-actions-row">
-        <AccountsToolbar ref="toolbar" :state="toolbarState" :capabilities="capabilities" :get-context="()=>owner().getActionContext()" :invoke="invoke" :notify="callbacks.notify" :on-clear-selection="()=>owner().clearSelection()"/>
+        <AccountsToolbar :state="toolbarState" :capabilities="capabilities" :get-context="()=>owner().getActionContext()" :invoke="invoke" :notify="callbacks.notify" :on-clear-selection="()=>owner().clearSelection()"/>
         <AccountManualImport :owner="manualImport" :active="accountsVisible"/>
       </div>
     </template>

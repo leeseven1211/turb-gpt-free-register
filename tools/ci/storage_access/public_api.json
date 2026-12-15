@@ -891,13 +891,10 @@
       "create_task",
       "finish_task",
       "get_task",
+      "get_task_log_file",
       "init",
-      "list_tasks",
       "recover_interrupted",
       "start_task"
-    ],
-    "core.storage.operations.legacy_task_writes": [
-      "create_batch"
     ],
     "core.storage.operations.observations": [
       "record_legacy_observation",

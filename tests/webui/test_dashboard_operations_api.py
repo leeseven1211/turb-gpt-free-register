@@ -5,68 +5,7 @@ from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
 
-from tests.storage_support import ancillary_record_facts
-
 class DashboardOperationsApiTests(DashboardApiFixture, PostgresTestCase):
-    def test_jobs_status_filter_keeps_global_counts(self):
-        ancillary_record_facts.seed_jobs([
-            {"job_uuid": "j3", "status": "success"},
-            {"job_uuid": "j2", "status": "failed"},
-            {"job_uuid": "j1", "status": "failed"},
-        ])
-        response = self.client.get(
-            "/api/jobs?paged=1&page=1&page_size=20&status=failed",
-            headers=self.headers,
-        )
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertEqual(payload["total"], 2)
-        self.assertTrue(all(item["status"] == "failed" for item in payload["items"]))
-        self.assertEqual(payload["status_counts"], {"success": 1, "failed": 2, "active": 0})
-        self.assertEqual({item["value"] for item in payload["facets"]["status"]}, {"success", "failed"})
-
-    def test_jobs_query_and_email_source_filters(self):
-        ancillary_record_facts.seed_jobs([
-            {"job_uuid": "j3", "status": "failed", "email": "target@example.com", "email_source": "email_butler"},
-            {"job_uuid": "j2", "status": "success", "email": "other@example.com", "email_source": "email_butler"},
-            {"job_uuid": "j1", "status": "failed", "email": "target@elsewhere.com", "email_source": "outlook"},
-        ])
-        response = self.client.get(
-            "/api/jobs?paged=1&page=1&page_size=20&q=target&email_source=email_butler",
-            headers=self.headers,
-        )
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertEqual(payload["total"], 1)
-        self.assertEqual(payload["items"][0]["email"], "target@example.com")
-        self.assertEqual(payload["status_counts"], {"failed": 1, "active": 0})
-
-    def test_jobs_date_range_filter(self):
-        ancillary_record_facts.seed_jobs([
-            {"job_uuid": "j3", "status": "success", "created_at": "2026-08-11T10:00:00"},
-            {"job_uuid": "j2", "status": "failed", "created_at": "2026-08-10T10:00:00"},
-        ])
-        response = self.client.get(
-            "/api/jobs?paged=1&page=1&page_size=20&date_from=2026-08-11&date_to=2026-08-11",
-            headers=self.headers,
-        )
-        payload = response.get_json()
-        self.assertEqual(payload["total"], 1)
-        self.assertEqual(payload["items"][0]["status"], "success")
-
-    def test_jobs_column_filters_can_be_combined(self):
-        ancillary_record_facts.seed_jobs([
-            {"id": 31, "job_uuid": "j31", "status": "failed", "email": "target@example.com", "proxy_provider": "1024proxy", "proxy_region": "JP", "error_message": "OTP timeout"},
-            {"id": 32, "job_uuid": "j32", "status": "failed", "email": "other@example.com", "proxy_provider": "1024proxy", "proxy_region": "US", "error_message": "browser timeout"},
-        ])
-        response = self.client.get(
-            "/api/jobs?paged=1&page=1&page_size=20&id=31&email=target&proxy=jp&error=otp",
-            headers=self.headers,
-        )
-        payload = response.get_json()
-        self.assertEqual(payload["total"], 1)
-        self.assertEqual(payload["items"][0]["id"], 31)
-
     @patch("webui.runtime.account_task_store.start_dispatcher")
     @patch("webui.runtime.account_task_store.submit_durable_operation", return_value={
         "accepted": True,
@@ -78,7 +17,7 @@ class DashboardOperationsApiTests(DashboardApiFixture, PostgresTestCase):
         "source_system": "webui_runtime",
         "source_id": "account-setup:1:test",
     })
-    @patch("webui.app.db.get_account", return_value={
+    @patch("core.storage.db_legacy.get_account", return_value={
         "id": 1,
         "email": "setup@example.com",
         "account_status": "active",

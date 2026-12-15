@@ -40,13 +40,6 @@ def seed_accounts(payloads):
     return [records.insert_row(records.ACCOUNTS, dict(payload)) for payload in payloads]
 
 
-def seed_jobs(payloads):
-    require_isolated()
-    records.reset_ready()
-    records.init()
-    return [records.insert_row(records.JOBS, dict(payload)) for payload in payloads]
-
-
 def seed_outlook_pool(payloads):
     require_isolated()
     records.reset_ready()

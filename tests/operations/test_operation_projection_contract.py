@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from core.storage.operations import store as operation
 from core.storage.operations import projection_batches
-from webui.routes import jobs
+from webui.routes.job_routes import common
 
 
 class OperationProjectionContractTests(TestCase):
@@ -176,7 +176,7 @@ class OperationProjectionContractTests(TestCase):
 
     def test_jobs_response_exposes_projection_delay_without_changing_legacy_rows(self):
         result = {"progress_batch": {"batch_id": "batch-1", "total": 1}, "progress_batches": []}
-        with patch.object(jobs.operation_task_store, "list_batches", return_value=[{
+        with patch.object(common.operation_task_store, "list_batches", return_value=[{
             "source_system": "registration_batches",
             "source_id": "batch-1",
             "projection_status": "failed",
@@ -185,7 +185,7 @@ class OperationProjectionContractTests(TestCase):
             "projection_queue_error": "temporary failure",
             "projection_queue_next_retry_at": "2026-08-27T01:00:05+00:00",
         }]):
-            jobs._attach_projection_status(result)
+            common._attach_projection_status(result)
 
         self.assertEqual("failed", result["progress_batch"]["projection_status"])
         self.assertTrue(result["progress_batch"]["projection_delayed"])

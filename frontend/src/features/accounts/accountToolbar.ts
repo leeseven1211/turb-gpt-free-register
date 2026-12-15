@@ -67,3 +67,14 @@ const mixedArchiveButtons=ACCOUNT_TOOLBAR_BUTTONS.flatMap(button=>
 export function accountToolbarButtons(mixedArchive=false){
   return mixedArchive?mixedArchiveButtons:ACCOUNT_TOOLBAR_BUTTONS;
 }
+
+const buttonsByAction=new Map(mixedArchiveButtons.map(button=>[button.action,button]));
+export const ACCOUNT_QUICK_ACTIONS=Object.freeze([
+  'copySelectedAccountTokens','refreshSelectedToken','copySelectedAccountLines','retrySelectedCodex','archiveSelectedAccounts',
+].map(action=>buttonsByAction.get(action)!));
+
+export function accountActionButton(action:string,trigger:HTMLElement|null=null){
+  if(trigger)return trigger;
+  const item=buttonsByAction.get(action);
+  return item?document.getElementById(item.id):null;
+}

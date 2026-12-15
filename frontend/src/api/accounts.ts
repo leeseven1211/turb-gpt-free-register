@@ -76,7 +76,7 @@ export async function findAccountOperationReceipt(
 export function createAccountsApi<Query extends AccountQuerySerializer>(query: Query): AccountsReadApi {
   return {
     async list(spec, page, size, signal, options) {
-      const params = query.toLegacy(spec, {paged: '1', page, page_size: size});
+      const params = query.toLegacy(spec, {page, page_size: size});
       if (options?.includeFacets === false) params.set('include_facets', '0');
       const payload = await request<unknown>(`/api/accounts?${params}`, {signal});
       if (!pageEnvelope(payload) || payload.compact !== true || !record(payload.facets)
@@ -84,7 +84,7 @@ export function createAccountsApi<Query extends AccountQuerySerializer>(query: Q
       return payload as AccountsListResponse;
     },
     async statuses(spec, page, size, signal) {
-      const params = query.toLegacy(spec, {paged: '1', page, page_size: size});
+      const params = query.toLegacy(spec, {page, page_size: size});
       params.set('compact', '1');
       const payload = await request<unknown>(`/api/accounts/plan-check-status?${params}`, {signal});
       if (!pageEnvelope(payload) || !record(payload.queue) || !Array.isArray(payload.status_fields)

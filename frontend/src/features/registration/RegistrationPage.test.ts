@@ -33,7 +33,6 @@ describe('registration batch display',()=>{
   await (wrapper.vm as unknown as {load():Promise<void>}).load();await flushPromises();
   expect(wrapper.find('.registration-progress').exists()).toBe(false);
   expect(api.progress).not.toHaveBeenCalled();
-  expect(vi.mocked(api.jobs).mock.lastCall?.[0]).toMatchObject({view:'batch',progress_detail:0});
   await wrapper.get('button[aria-label="查看阶段 · steps@example.test"]').trigger('click');
   await flushPromises();
   expect(api.progress).toHaveBeenCalledWith(8,expect.any(AbortSignal));

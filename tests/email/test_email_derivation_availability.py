@@ -226,7 +226,7 @@ class EmailDerivationAvailabilityTests(PostgresTestCase):
             "core.email.icloud_hide.client.sync_aliases", side_effect=AssertionError("桥接任务不应同步sidecar")
         ), patch.object(service, "capacity_summary", side_effect=AssertionError("桥接不读取本地子库存")), patch(
             "core.db.icloud_hide_email_pool_summary", side_effect=AssertionError("桥接不读取本地母库存")
-        ), patch("webui.app.svc.submit_registration", return_value=[{"id": 1}]) as submit:
+        ), patch("webui.routes.job_routes.submission.svc.submit_registration", return_value=[{"id": 1}]) as submit:
             for count in (3, 4):
                 with self.subTest(count=count):
                     response = client.post("/api/jobs", headers={"X-Auth-Code": "test-auth"},

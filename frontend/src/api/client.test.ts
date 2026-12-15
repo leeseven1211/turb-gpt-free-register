@@ -45,7 +45,7 @@ describe('账号查询顶层错误code兼容', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       ok: false, code: 'account_search_invalid', error: '双引号未闭合，请在完整文字末尾补上 "。',
     }), {status: 400, headers: {'Content-Type': 'application/json'}})));
-    await expect(request('/api/accounts?paged=1&q=bad')).rejects.toMatchObject({
+    await expect(request('/api/accounts?q=bad')).rejects.toMatchObject({
       status: 400, code: 'account_search_invalid', message: '双引号未闭合，请在完整文字末尾补上 "。',
     });
   });

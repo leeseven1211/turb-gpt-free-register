@@ -78,7 +78,7 @@ class EmailSourceSelectionTests(PostgresTestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.get_json()["error_code"], "local_inventory_query_failed")
 
-    @patch("webui.app.svc.submit_registration")
+    @patch("webui.routes.job_routes.submission.svc.submit_registration")
     def test_jobs_require_explicit_source_in_automatic_mode(self, submit_registration):
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
             email_config, "EMAIL_SOURCE", "email_butler,icloud_hide"
@@ -90,7 +90,7 @@ class EmailSourceSelectionTests(PostgresTestCase):
         submit_registration.assert_not_called()
 
     @patch("core.email.icloud_hide.client.sync_aliases")
-    @patch("webui.app.svc.submit_registration", return_value=[{"id": 123}])
+    @patch("webui.routes.job_routes.submission.svc.submit_registration", return_value=[{"id": 123}])
     def test_jobs_submit_only_the_selected_enabled_source(self, submit_registration, sync_aliases):
         with patch.object(email_config, "USE_EMAIL_SERVICE", True), patch.object(
             email_config, "EMAIL_SOURCE", "email_butler,icloud_hide"

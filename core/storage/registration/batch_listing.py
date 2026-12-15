@@ -16,7 +16,7 @@ from core.storage.registration.list_projection import (
 )
 
 
-_PROGRESS_BATCHES_CACHE: dict[tuple, tuple[float, tuple[int, str, int], list[dict]]] = {}
+_PROGRESS_BATCHES_CACHE: dict[str, tuple[float, tuple[int, str, int], list[dict]]] = {}
 _PROGRESS_BATCHES_CACHE_LOCK = threading.RLock()
 _PROGRESS_BATCHES_CACHE_MAX = 16
 _PROGRESS_BATCHES_CACHE_TTL = 60.0
@@ -47,7 +47,7 @@ def _batch_candidates_sql(jobs: str) -> str:
 
 def _read_progress_rows(
     cur, jobs: str, batch_candidates: str, *,
-    progress_batch_id: str, view: str, progress_detail: bool, has_operation_runs: bool,
+    progress_batch_id: str, progress_detail: bool, has_operation_runs: bool,
 ) -> list[dict]:
     progress_data = _progress_data_sql(has_operation_runs) if progress_detail else _PROGRESS_SUMMARY_DATA_SQL
     progress_stage_columns = "" if progress_detail else _PROGRESS_SUMMARY_STAGE_COLUMNS
@@ -64,7 +64,7 @@ def _read_progress_rows(
              ORDER BY latest.id DESC LIMIT 1
         """
         selected_batch_params = ()
-    if view == "batch" and not progress_detail:
+    if not progress_detail:
         cur.execute(
             f"""
             WITH selected_batch(batch_id) AS ({selected_batch_sql}),
@@ -139,12 +139,9 @@ def _read_progress_rows(
 
 
 def _read_progress_batches(
-    cur, jobs: str, batch_candidates: str, aggregate: dict, *, view: str, public_status: bool,
+    cur, jobs: str, batch_candidates: str, aggregate: dict,
 ) -> list[dict]:
-    batch_status_sql = (
-        public_result_status_sql("j.status", requested_status_expression="j.job_requested_status")
-        if public_status else "j.status"
-    )
+    batch_status_sql = public_result_status_sql("j.status", requested_status_expression="j.job_requested_status")
     batches_sql = f"""
         WITH selected_batch AS MATERIALIZED (
             SELECT COALESCE(root.batch_id, j.batch_id) AS batch_id, MAX(j.id) AS latest_job_id
@@ -176,8 +173,6 @@ def _read_progress_batches(
                COUNT(*) FILTER (WHERE status = 'success') AS success,
                COUNT(*) FILTER (WHERE status = 'failed') AS failed,
                COUNT(*) FILTER (WHERE status = 'partial_success') AS partial_success,
-               COUNT(*) FILTER (WHERE status = 'request_unknown') AS request_unknown,
-               COUNT(*) FILTER (WHERE status = 'manual_reconcile') AS manual_reconcile,
                COUNT(*) FILTER (WHERE status = 'stopped') AS stopped,
                COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled,
                COUNT(*) FILTER (WHERE status = 'running') AS running,
@@ -189,50 +184,39 @@ def _read_progress_batches(
          GROUP BY effective_batch_id, selected.latest_job_id
          ORDER BY selected.latest_job_id DESC
         """
-    cached_batches = None
-    batches_cache_key = None
-    batches_watermark = None
-    if view == "batch":
-        batches_cache_key = (postgres_store.schema_name(), bool(public_status))
-        batches_watermark = (
-            int(aggregate["total"] or 0),
-            str(aggregate["latest"] or ""),
-            int(aggregate.get("active") or 0),
+    batches_cache_key = postgres_store.schema_name()
+    batches_watermark = (
+        int(aggregate["total"] or 0),
+        str(aggregate["latest"] or ""),
+        int(aggregate.get("active") or 0),
+    )
+    now_mono = time.monotonic()
+    with _PROGRESS_BATCHES_CACHE_LOCK:
+        entry = _PROGRESS_BATCHES_CACHE.get(batches_cache_key)
+        if entry and entry[1] == batches_watermark and (now_mono - entry[0]) < _PROGRESS_BATCHES_CACHE_TTL:
+            return deepcopy(entry[2])
+
+    cur.execute(batches_sql)
+    progress_batches = []
+    for batch in cur.fetchall():
+        counts = {
+            key: int(batch.get(key) or 0)
+            for key in ("success", "failed", "partial_success", "stopped", "cancelled", "running", "stopping", "pending")
+        }
+        counts["active"] = sum(counts[key] for key in ("running", "stopping", "pending"))
+        progress_batches.append({
+            "batch_id": str(batch.get("batch_id") or ""),
+            "latest_job_id": int(batch.get("latest_job_id") or 0),
+            "created_at": str(batch.get("created_at") or ""),
+            "total": int(batch.get("total") or 0),
+            "kind": "registration",
+            "has_retries": bool(batch.get("is_retry")),
+            "status_counts": counts,
+        })
+    with _PROGRESS_BATCHES_CACHE_LOCK:
+        if len(_PROGRESS_BATCHES_CACHE) >= _PROGRESS_BATCHES_CACHE_MAX:
+            _PROGRESS_BATCHES_CACHE.pop(next(iter(_PROGRESS_BATCHES_CACHE)))
+        _PROGRESS_BATCHES_CACHE[batches_cache_key] = (
+            time.monotonic(), batches_watermark, deepcopy(progress_batches),
         )
-        now_mono = time.monotonic()
-        with _PROGRESS_BATCHES_CACHE_LOCK:
-            entry = _PROGRESS_BATCHES_CACHE.get(batches_cache_key)
-            if entry and entry[1] == batches_watermark and (now_mono - entry[0]) < _PROGRESS_BATCHES_CACHE_TTL:
-                cached_batches = deepcopy(entry[2])
-    if cached_batches is not None:
-        progress_batches = cached_batches
-    else:
-        cur.execute(batches_sql)
-        progress_batches = []
-        for batch in cur.fetchall():
-            counts = {
-                key: int(batch.get(key) or 0)
-                for key in ("success", "failed", "partial_success", "request_unknown", "manual_reconcile", "stopped", "cancelled", "running", "stopping", "pending")
-            }
-            if public_status:
-                counts.pop("request_unknown", None)
-                counts.pop("manual_reconcile", None)
-            counts["active"] = sum(counts[key] for key in ("running", "stopping", "pending"))
-            progress_batches.append({
-                "batch_id": str(batch.get("batch_id") or ""),
-                "latest_job_id": int(batch.get("latest_job_id") or 0),
-                "created_at": str(batch.get("created_at") or ""),
-                "total": int(batch.get("total") or 0),
-                "kind": "registration",
-                "has_retries": bool(batch.get("is_retry")),
-                "status_counts": counts,
-            })
-        if view == "batch" and batches_cache_key is not None and batches_watermark is not None:
-            now_mono = time.monotonic()
-            with _PROGRESS_BATCHES_CACHE_LOCK:
-                if len(_PROGRESS_BATCHES_CACHE) >= _PROGRESS_BATCHES_CACHE_MAX:
-                    _PROGRESS_BATCHES_CACHE.pop(next(iter(_PROGRESS_BATCHES_CACHE)))
-                _PROGRESS_BATCHES_CACHE[batches_cache_key] = (
-                    now_mono, batches_watermark, deepcopy(progress_batches),
-                )
     return progress_batches

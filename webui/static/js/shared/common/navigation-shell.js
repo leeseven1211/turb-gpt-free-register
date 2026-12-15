@@ -135,10 +135,6 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
   closeMobileSidebar();
   if (persist) localStorage.setItem('gpt_console_active_tab', tab);
   window.DashboardPage?.setVisible(tab === 'overview');
-  if (tab === 'register') {
-    window.RegistrationPage?.setView('launch');
-    if (!window.RegistrationPage) refreshJobs({coalesce: true});
-  }
   window.RegistrationPage?.setVisible(tab === 'register');
   if (tab === 'overview' && !window.DashboardPage) ensureViewLoaded('overview', loadDashboard);
   if (tab === 'bulk' && window.BulkTasks) void BulkTasks.activate();
@@ -148,13 +144,7 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
   window.TaskCenter?.setVisible(tab === 'tasks');
   if (tab === 'accounts') {
     const view = $('#tab-accounts')?.dataset.moduleView || 'active';
-    if (view !== 'sales') {
-      if (window.AccountsPage) {
-        if (typeof window.AccountsPage.setAccountView === 'function') window.AccountsPage.setAccountView(view);
-        else window.AccountsPage.setArchived(view === 'archived');
-      }
-      else ensureViewLoaded(`accounts:${view}`, loadAccounts);
-    }
+    if (view !== 'sales') window.AccountsPage?.setAccountView(view);
   }
   const salesVisible = tab === 'accounts' && $('#tab-accounts')?.dataset.moduleView === 'sales';
   $('#salesPanel')?.classList.toggle('hidden', !salesVisible);

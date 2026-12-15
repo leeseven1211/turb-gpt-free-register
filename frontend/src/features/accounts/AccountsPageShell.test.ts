@@ -3,15 +3,13 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import AccountsPageShell from './AccountsPageShell.vue';
 import {accountRow,deferred,listResponse,presentation,readApi,realAdapter} from './uiTestSupport';
 import {createAccountActions} from './actions';
-import {teamsApi} from '../../api/teams';
-import type {AccountQueuedDependencies} from './queuedActions';
 
 function c2aDependencies(){return{request:vi.fn(),notify:vi.fn(),refreshAccounts:vi.fn(),openTasks:vi.fn()};}
 function emailChangeDependencies(){return{request:vi.fn(async()=>({sources:[{value:'outlook',label:'Outlook',enabled:true}]})),notify:vi.fn(),refreshAccounts:vi.fn(),openTasks:vi.fn(),syncModalScrollLock:vi.fn()};}
 
 let wrapper:ReturnType<typeof mount>;
 beforeEach(()=>{
-  document.body.innerHTML='<div id="accountRegistrationReceiptHost"></div><div id="accountDetailHost"></div><div id="accountEmailChangeHost"></div><div id="accountC2aConfirmHost"></div><div id="accountC2aReceiptHost"></div>';
+  document.body.innerHTML='<div id="accountRegistrationReceiptHost"></div><div id="accountDetailHost"></div><div id="accountEmailChangeHost"></div><div id="accountC2aConfirmHost"></div>';
   Object.defineProperty(document,'hidden',{configurable:true,value:false});
   vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}));
@@ -42,7 +40,7 @@ it('toolbar keeps in-flight downloads disabled across list refresh and applies c
   live.click();await flushPromises();expect(legacy).not.toHaveBeenCalled();
   vm.setToolbarBusyLabel('archiveSelectedAccounts','归档中…');await flushPromises();
   expect(document.querySelector('#btnArchiveSelectedAccountsV2')?.textContent).toBe('归档中…');
-  vm.setArchived(true);await flushPromises();
+  vm.setAccountView('archived');await flushPromises();
   vm.setToolbarBusyLabel('archiveSelectedAccounts');await flushPromises();
   expect(document.querySelector('#btnArchiveSelectedAccountsV2')?.textContent).toBe('恢复选中');
   vm.setAccountView('plus');await flushPromises();
@@ -267,140 +265,4 @@ it('list and legacy facade share one Vue drawer while page changes preserve its 
   vm.setVisible(false);await flushPromises();
   expect(document.getElementById('accountDetailDrawer')?.classList.contains('hidden')).toBe(true);
   expect(notify).not.toHaveBeenCalled();expect(lock).toHaveBeenCalled();
-});
-it('只派发一次保留的账号动作',async()=>{
-  const {api}=readApi(),legacy=vi.fn(),invoke=vi.fn();
-  wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
-    callbacks:{invoke:legacy,openDetail:vi.fn()},detailApi:{roxyProfile:vi.fn()},detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),
-    initialCapabilities:{},c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),actions:{isSupported:action=>action==='copySelectedAccountEmails',isPending:()=>true,invoke,setVisible:vi.fn(),dispose:vi.fn()}}});
-  const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
-  vm.setVisible(true);await flushPromises();
-  const context=vm.getActionContext();
-  await vm.invokeAction('copySelectedAccountEmails',context);
-  expect(invoke).toHaveBeenCalledOnce();expect(legacy).not.toHaveBeenCalled();
-  expect(vm.isActionPending('copySelectedAccountEmails')).toBe(true);
-
-});
-it('账号页可查询未确认的受理回执并打开原执行记录', async () => {
-  sessionStorage.clear();
-  const {api}=readApi();
-  const request=vi.fn<(path:string,options?:RequestInit)=>Promise<unknown>>()
-    .mockRejectedValueOnce(new TypeError('网络中断'))
-    .mockResolvedValueOnce({ok:true,found:true,items:[{task_id:'71',run_id:'72'}]});
-  const openReceiptTask=vi.fn();
-  const queued:AccountQueuedDependencies={
-    refresh:vi.fn(),pollStatuses:vi.fn(),refreshSummary:vi.fn(),
-    configuredLiveCheckDriver:()=>null,operationWorkers:()=>1,readConfig:vi.fn(),fallbackConfig:()=>[],
-    openReceiptTask,openAccountTaskLog:vi.fn(),openLiveLog:vi.fn(),openTasks:vi.fn(),getRowSnapshot:()=>undefined,
-    isOwnerActive:()=>true,clearScheduled:vi.fn(),
-  };
-  const actions=createAccountActions({request,notify:vi.fn(),confirm:()=>true,clipboard:vi.fn(),
-    downloadBlob:vi.fn(),downloadUrl:vi.fn(),now:()=>new Date(),schedule:()=>1,reloadCodex:vi.fn(),queued});
-  wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
-    callbacks:{invoke:vi.fn(),openDetail:vi.fn()},detailApi:{roxyProfile:vi.fn()},
-    detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),
-    initialCapabilities:{},
-    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),actions}});
-  const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
-  vm.setVisible(true);
-  await flushPromises();
-  await wrapper.get<HTMLInputElement>('.account-row-check').setValue(true);
-  await wrapper.get('#btnCheckSelectedLiveV2').trigger('click');
-  await flushPromises();
-  const box=wrapper.get('.ac-operation-receipts');
-  expect(box.text()).toContain('受理结果未确认');
-  expect(wrapper.get<HTMLButtonElement>('#btnCheckSelectedLiveV2').element.disabled).toBe(false);
-  expect(request).toHaveBeenCalledOnce();
-  await box.get('button').trigger('click');
-  await flushPromises();
-  expect(request.mock.calls.map(([path,opts])=>[path,opts?.method])).toEqual([
-    ['/api/accounts/check-live-bulk','POST'],['/api/accounts/operation-receipt','GET'],
-  ]);
-  expect(box.text()).toContain('当前查到 1 条任务回执');
-  await box.findAll('button').find(button=>button.text().includes('任务 #71'))!.trigger('click');
-  expect(openReceiptTask).toHaveBeenCalledWith(71,72);
-  await box.findAll('button').find(button=>button.text()==='移除此提示')!.trigger('click');
-  expect(wrapper.find('.ac-operation-receipts').exists()).toBe(false);
-  sessionStorage.clear();
-});
-
-async function mountTeamCandidateShell(){
-  const {api}=readApi(),openJoinFromAccounts=vi.fn(),navigate=vi.fn(),notify=vi.fn();
-  vi.stubGlobal('TeamsPage',{openJoinFromAccounts,navigate});
-  wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
-    callbacks:{invoke:vi.fn(),openDetail:vi.fn(),notify},detailApi:{roxyProfile:vi.fn()},
-    detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),
-    initialCapabilities:{},c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),
-
-    actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()}}});
-  const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
-  vm.setVisible(true);
-  vm.enterTeamCandidateMode({team_id:'7',effective_name:'初始 Team'});
-  await flushPromises();
-  return{vm,openJoinFromAccounts,navigate,notify};
-}
-function teamSelectionButton(){
-  return wrapper.get('.ac-team-target-banner').findAll<HTMLButtonElement>('button').find(button=>button.text().includes('全量加入')||button.text().includes('正在固定名单'))!;
-}
-
-it.each(['退出选人','清空候选','隐藏页面','隐藏后恢复','更换目标','重新进入同一 Team','卸载页面'] as const)('固定名单期间%s会使旧结果失效',async(mode)=>{
-  const pending=deferred<Awaited<ReturnType<typeof teamsApi.freezeAccountSelection>>>();
-  const freeze=vi.spyOn(teamsApi,'freezeAccountSelection').mockReturnValueOnce(pending.promise);
-  const {vm,openJoinFromAccounts,navigate,notify}=await mountTeamCandidateShell();
-  await teamSelectionButton().trigger('click');
-  expect(teamSelectionButton().text()).toContain('正在固定名单');
-  if(mode==='退出选人'){
-    expect(wrapper.get<HTMLButtonElement>('.ac-team-target-banner .ac-link').element.disabled).toBe(false);
-    await wrapper.get('.ac-team-target-banner .ac-link').trigger('click');
-  }
-  else if(mode==='清空候选')vm.clearTeamCandidateMode();
-  else if(mode==='隐藏页面')vm.setVisible(false);
-  else if(mode==='隐藏后恢复'){vm.setVisible(false);vm.setVisible(true);}
-  else if(mode==='更换目标')vm.enterTeamCandidateMode({team_id:'8',effective_name:'新 Team'});
-  else if(mode==='重新进入同一 Team'){vm.clearTeamCandidateMode();vm.enterTeamCandidateMode({team_id:'7',effective_name:'重新选择 Team'});}
-  else wrapper.unmount();
-  await flushPromises();
-  pending.resolve({selection_id:'91',selection_revision:3,matched_count:30});
-  await flushPromises();
-  expect(openJoinFromAccounts).not.toHaveBeenCalled();
-  expect(freeze.mock.calls[0]?.[2]?.aborted).toBe(true);
-  expect(notify).not.toHaveBeenCalled();
-  if(mode==='退出选人')expect(navigate).toHaveBeenCalledWith({view:'detail',team_id:'7',section:'members'});
-  if(mode==='更换目标')expect(wrapper.get('.ac-team-target-banner').text()).toContain('新 Team');
-});
-
-it.each(['成功','失败'] as const)('旧冻结请求%s不会解除新 Team 的提交状态，当前结果才打开加入预检',async(oldResult)=>{
-  const old=deferred<Awaited<ReturnType<typeof teamsApi.freezeAccountSelection>>>(),current=deferred<Awaited<ReturnType<typeof teamsApi.freezeAccountSelection>>>();
-  const freeze=vi.spyOn(teamsApi,'freezeAccountSelection').mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
-  const {vm,openJoinFromAccounts,notify}=await mountTeamCandidateShell();
-  await teamSelectionButton().trigger('click');
-  vm.enterTeamCandidateMode({team_id:'8',effective_name:'新 Team'});
-  await flushPromises();
-  expect(teamSelectionButton().element.disabled).toBe(false);
-  await teamSelectionButton().trigger('click');
-  expect(freeze).toHaveBeenCalledTimes(2);
-  if(oldResult==='成功')old.resolve({selection_id:'91',selection_revision:3,matched_count:30});
-  else old.reject(new Error('旧名单冻结失败'));
-  await flushPromises();
-  expect(openJoinFromAccounts).not.toHaveBeenCalled();
-  expect(teamSelectionButton().element.disabled).toBe(true);
-  expect(wrapper.get('.ac-team-target-banner').text()).toContain('新 Team');
-  current.resolve({selection_id:'92',selection_revision:4,matched_count:12});
-  await flushPromises();
-  expect(openJoinFromAccounts).toHaveBeenCalledOnce();
-  expect(openJoinFromAccounts).toHaveBeenCalledWith({mode:'selection',selectionId:'92',selectionRevision:4,selectedCount:12,targetTeamId:'8'});
-  expect(wrapper.find('.ac-team-target-banner').exists()).toBe(false);
-  expect(notify).not.toHaveBeenCalled();
-});
-
-it('当前名单冻结失败时提示原因并恢复提交按钮',async()=>{
-  const pending=deferred<Awaited<ReturnType<typeof teamsApi.freezeAccountSelection>>>();
-  vi.spyOn(teamsApi,'freezeAccountSelection').mockReturnValueOnce(pending.promise);
-  const {openJoinFromAccounts,notify}=await mountTeamCandidateShell();
-  await teamSelectionButton().trigger('click');
-  pending.reject(new Error('筛选名单已失效'));
-  await flushPromises();
-  expect(notify).toHaveBeenCalledWith('筛选名单已失效');
-  expect(openJoinFromAccounts).not.toHaveBeenCalled();
-  expect(teamSelectionButton().element.disabled).toBe(false);
 });

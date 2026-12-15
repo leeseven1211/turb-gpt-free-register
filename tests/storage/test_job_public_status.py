@@ -1,4 +1,4 @@
-"""注册公开列表的历史失败筛选、统计和恢复事实保持一致。"""
+"""注册批次公开状态、统计与原始重跑依据。"""
 
 from copy import deepcopy
 import logging
@@ -6,19 +6,19 @@ from unittest.mock import patch
 
 from flask import Flask
 
-from core.storage import admin_repository as repository, records
+from core.registration.batch_progress import group_progress_batch
+from core.storage import admin_repository as repository
 from tests.support_pg import PostgresTestCase
-from webui.route_helpers import _latest_progress_batch
+from webui.presentation.job_batches import _latest_progress_batch
 from webui.routes.jobs import create_jobs_blueprint
 from webui.runtime import WebUIContext
-from tests.storage_support import record_fixtures
-from tests.storage_support import job_public_status_row_facts1
+from tests.storage_support import account_record_access, record_fixtures
 
 
 class JobPublicStatusTests(PostgresTestCase):
     def setUp(self):
-        records.reset_ready()
-        job_public_status_row_facts1.setUp_init_1()
+        account_record_access.initialize_record_schema()
+        repository.clear_progress_batches_cache()
         self.ids = {}
         for status in ("failed", "request_unknown", "attention_required", "manual_reconcile", "success", "pending"):
             self.ids[status] = record_fixtures.create_registration_job(
@@ -31,7 +31,12 @@ class JobPublicStatusTests(PostgresTestCase):
                 }
             )
 
-    def test_public_pagination_filter_and_facets_fold_history_without_changing_retry_inputs(self):
+    def test_retry_uses_original_current_status_before_public_projection(self):
+        previous = self.ids["request_unknown"]
+        current = record_fixtures.create_registration_job({
+            "job_uuid": "public-job-retry", "status": "request_unknown", "batch_id": "retry",
+            "parent_job_id": previous, "root_job_id": previous, "retry_attempt": 1,
+        })
         seen = {}
 
         def retry(rows):
@@ -42,36 +47,26 @@ class JobPublicStatusTests(PostgresTestCase):
             }
 
         with patch("core.registration.service.get_retry_info_bulk", side_effect=retry):
-            public = repository.list_jobs(
-                repository.PageRequest(page_size=2, filters={"status": "failed"}), view="table", public_status=True
-            )
-        self.assertEqual(4, public["total"])
-        self.assertEqual(2, len(public["items"]))
-        self.assertEqual({"failed"}, {row["status"] for row in public["items"]})
-        self.assertEqual({"failed"}, {row["display_status"] for row in public["items"]})
-        self.assertTrue(
-            all(row["retryable"] and row["retry_action"] == "registration_resume" for row in public["items"])
-        )
-        self.assertEqual({"attention_required", "manual_reconcile"}, set(seen.values()))
-        self.assertEqual({"failed": 4, "success": 1, "pending": 1, "active": 1}, public["status_counts"])
-        self.assertEqual({"failed", "success", "pending"}, {row["value"] for row in public["facets"]["status"]})
-        internal = repository.list_jobs(repository.PageRequest(filters={"status": "request_unknown"}), view="table")
-        self.assertEqual([self.ids["request_unknown"]], [row["id"] for row in internal["items"]])
-        self.assertEqual("request_unknown", internal["items"][0]["status"])
-        self.assertEqual(
-            "request_unknown", record_fixtures.snapshot_registration_job(self.ids["request_unknown"])["status"]
-        )
+            batch = repository.list_jobs(progress_batch_id="public-jobs")["batch"]
+        expected = {job_id: status for status, job_id in self.ids.items()}
+        expected[current] = expected.pop(previous)
+        self.assertEqual(expected, seen)
+        self.assertEqual([previous, current], [row["id"] for row in batch.slots[previous]])
+        self.assertTrue(all(row["status"] == "failed" for row in batch.slots[previous]))
+        self.assertTrue(all(row["display_status"] == "failed" for row in batch.slots[previous]))
+        self.assertNotIn("retry_action", batch.slots[previous][0])
+        self.assertTrue(batch.slots[previous][-1]["retryable"])
+        self.assertEqual("registration_resume", batch.slots[previous][-1]["retry_action"])
+        self.assertEqual("request_unknown", record_fixtures.snapshot_registration_job(current)["status"])
 
     def test_public_batch_and_dashboard_counts_match_the_job_rows(self):
-        public = repository.list_jobs(
-            repository.PageRequest(), progress_batch_id="public-jobs", view="batch", public_status=True
-        )
+        public = repository.list_jobs(progress_batch_id="public-jobs")
         batch = public["progress_batches"][0]
         self.assertEqual(4, batch["status_counts"]["failed"])
         self.assertEqual(1, batch["status_counts"]["pending"])
         self.assertNotIn("request_unknown", batch["status_counts"])
         self.assertNotIn("manual_reconcile", batch["status_counts"])
-        self.assertEqual({"failed", "success", "pending"}, {row["status"] for row in public["progress_rows"]})
+        self.assertEqual({"failed", "success", "pending"}, {row["status"] for row in public["batch"].rows})
         dashboard = repository.dashboard_aggregates(public_status=True)
         self.assertEqual({"failed": 4, "success": 1, "pending": 1}, dashboard["jobs"]["counts"])
         self.assertIn("request_unknown", repository.dashboard_aggregates()["jobs"]["counts"])
@@ -85,15 +80,10 @@ class JobPublicStatusTests(PostgresTestCase):
                 "batch_id": "partial-batch",
             }
         )
-        listing = repository.list_jobs(
-            repository.PageRequest(filters={"status": "partial_success"}), view="table", public_status=True
-        )
-        self.assertEqual([partial_id], [row["id"] for row in listing["items"]])
-        self.assertEqual("partial_success", listing["items"][0]["status"])
-        batches = repository.list_jobs(
-            repository.PageRequest(), progress_batch_id="partial-batch", view="batch", public_status=True
-        )
-        self.assertEqual("partial_success", batches["progress_rows"][0]["status"])
+        batches = repository.list_jobs(progress_batch_id="partial-batch")
+        item, = batches["batch"].rows
+        self.assertEqual(partial_id, item["id"])
+        self.assertEqual("partial_success", item["status"])
         batch = next(item for item in batches["progress_batches"] if item["batch_id"] == "partial-batch")
         self.assertEqual(1, batch["status_counts"]["partial_success"])
         self.assertEqual(1, repository.dashboard_aggregates(public_status=True)["jobs"]["counts"]["partial_success"])
@@ -131,23 +121,26 @@ class JobPublicStatusTests(PostgresTestCase):
                 },
             }
         )
-        listing = repository.list_jobs(
-            repository.PageRequest(filters={"id": str(job_id)}),
-            view="table",
-        )
-        self.assertEqual("success", listing["items"][0]["display_status"])
+        listing = repository.list_jobs(progress_batch_id="historical-twofa-failure-batch", progress_detail=False)
+        item, = listing["batch"].current
+        self.assertEqual(job_id, item["id"])
+        self.assertEqual("success", item["display_status"])
         self.assertEqual("partial_success", record_fixtures.snapshot_registration_job(job_id)["status"])
 
     def test_jobs_api_enables_public_queries_and_classifies_empty_error_messages(self):
         app = Flask("public-jobs")
         context = WebUIContext(app, logging.getLogger("public-jobs"))
         app.register_blueprint(create_jobs_blueprint(context))
-        result = app.test_client().get("/api/jobs?view=table&status=failed")
+        result = app.test_client().get("/api/jobs?view=batch&progress_batch_id=public-jobs&progress_detail=0")
         self.assertEqual(200, result.status_code)
         payload = result.get_json()
-        self.assertEqual(4, payload["total"])
-        self.assertEqual({"failed"}, {row["status"] for row in payload["items"]})
-        for row in payload["items"]:
+        self.assertEqual({"ok", "total", "status_counts", "progress_batch", "progress_batches"}, set(payload))
+        self.assertEqual(len(self.ids), payload["total"])
+        failed = [row for row in payload["progress_batch"]["items"] if row["status"] == "failed"]
+        self.assertEqual({self.ids[key] for key in (
+            "failed", "request_unknown", "attention_required", "manual_reconcile",
+        )}, {row["id"] for row in failed})
+        for row in failed:
             self.assertEqual("MAIL-OTP-002", row["error_info"]["display_code"])
             self.assertEqual("未收到新的验证码邮件", row["error_info"]["summary"])
 
@@ -167,7 +160,8 @@ class JobPublicStatusTests(PostgresTestCase):
             }
         ]
         before = deepcopy(rows)
-        public = _latest_progress_batch(rows, public_status=True)
+        batch = group_progress_batch(rows)
+        public = _latest_progress_batch(batch, public_status=True)
         self.assertEqual({"failed": 1, "active": 0}, public["status_counts"])
         item = public["items"][0]
         self.assertEqual("failed", item["status"])
@@ -176,13 +170,13 @@ class JobPublicStatusTests(PostgresTestCase):
         self.assertEqual("failed", item["progress"]["routes"][0]["run_status"])
         self.assertEqual("unknown", item["progress"]["remote_intent"]["state"])
         self.assertEqual(before, rows)
-        self.assertEqual("request_unknown", _latest_progress_batch(rows)["items"][0]["status"])
+        self.assertEqual("request_unknown", _latest_progress_batch(batch)["items"][0]["status"])
 
     def test_job_log_detail_exposes_failed_without_mutating_stored_result(self):
         app = Flask("public-job-log")
         app.register_blueprint(create_jobs_blueprint(WebUIContext(app, logging.getLogger("public-job-log"))))
         job_id = self.ids["request_unknown"]
-        with patch("webui.routes.jobs.svc.read_job_log", return_value="历史日志"):
+        with patch("core.registration.service.read_job_log", return_value="历史日志"):
             response = app.test_client().get(f"/api/jobs/{job_id}/log")
         self.assertEqual(200, response.status_code)
         job = response.get_json()["job"]

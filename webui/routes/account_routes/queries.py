@@ -1,7 +1,8 @@
 """账号列表、资料、证据和操作回执接口。"""
 from __future__ import annotations
 
-from flask import jsonify, request
+from flask import abort, jsonify, make_response, request
+
 from core.accounts import registration_retry as account_registration_retry
 from core.accounts.query import PLUS_SCOPES
 from contracts.account_filters import ACCOUNT_FILTER_FIELDS
@@ -16,6 +17,32 @@ from core.operations import query_service as operation_query_service
 from webui.runtime import WebUIContext
 from webui.route_helpers import _compact_account_for_list
 from webui.routes.account_routes.common import _with_account_request_key
+
+
+def _account_page_request() -> tuple[admin_repository.PageRequest, dict[str, str]]:
+    args = request.args
+    team_scope = args.get("team_scope", "all")
+    plus_scope = args.get("plus_scope", "all")
+    if team_scope not in {"all", "team", "non_team"}:
+        abort(make_response({"ok": False, "error": "Team 账号范围无效", "field": "team_scope"}, 422))
+    if plus_scope not in PLUS_SCOPES:
+        abort(make_response({"ok": False, "error": "Plus 账号范围无效", "field": "plus_scope"}, 422))
+
+    page_size = args.get("page_size", type=int) or 500
+    page = admin_repository.PageRequest(
+        page=max(1, args.get("page", default=1, type=int)),
+        page_size=max(1, min(500, page_size)),
+        filters={key: args.get(key, "").strip().lower() for key in ACCOUNT_FILTER_FIELDS},
+    )
+    return page, {
+        "archived": (args.get("archived") or "0").lower(),
+        "team_scope": team_scope,
+        "plus_scope": plus_scope,
+        "plan": args.get("plan", "").lower(),
+        "q": args.get("q", "").strip(),
+        "date_from": args.get("date_from", "").strip(),
+        "date_to": args.get("date_to", "").strip(),
+    }
 
 
 def register_queries_routes(bp, context: WebUIContext):
@@ -38,51 +65,14 @@ def register_queries_routes(bp, context: WebUIContext):
     @bp.get("/api/accounts")
     @task_query()
     def api_accounts():
-        limit = request.args.get("limit", default=500, type=int)
-        archived = str(request.args.get("archived", default="0") or "0").lower()
-        team_scope = request.args.get("team_scope", "all")
-        if team_scope not in {"all", "team", "non_team"}:
-            return jsonify({"ok": False, "error": "Team 账号范围无效", "field": "team_scope"}), 422
-        plus_scope = request.args.get("plus_scope", "all")
-        if plus_scope not in PLUS_SCOPES:
-            return jsonify({"ok": False, "error": "Plus 账号范围无效", "field": "plus_scope"}), 422
-        plan_filter = str(request.args.get("plan", default="") or "").lower()
-        q = str(request.args.get("q", default="") or "").strip()
-        search_terms = parse_account_search(q)
-        column_filters = {
-            key: str(request.args.get(key, default="") or "").strip().lower()
-            for key in (*ACCOUNT_FILTER_FIELDS, "trial")
-        }
-        date_from = str(request.args.get("date_from", default="") or "").strip() or None
-        date_to = str(request.args.get("date_to", default="") or "").strip() or None
-        # 新分页接口：传 page/page_size 或 paged=1 时返回 {items,total,page,page_size,...}
-        paged = str(request.args.get("paged", default="") or "").lower() in {"1", "true", "yes"}
-        page_arg = request.args.get("page", default=None, type=int)
-        page_size_arg = request.args.get("page_size", default=None, type=int)
-        page = max(1, int(page_arg or 1))
-        page_size = max(1, min(500, int(page_size_arg or limit or 50)))
-        is_paged = paged or page_arg is not None or page_size_arg is not None
-        include_facets = is_paged and str(request.args.get("include_facets") or "1").lower() not in {"0", "false", "no"}
-        result = admin_repository.list_accounts(
-            admin_repository.PageRequest(page=page, page_size=page_size, filters=column_filters),
-            archived=archived,
-            team_scope=team_scope,
-            plus_scope=plus_scope,
-            plan=plan_filter,
-            q=q,
-            date_from=date_from or "",
-            date_to=date_to or "",
-            include_facets=include_facets,
-        )
+        page, scope = _account_page_request()
+        search_terms = parse_account_search(scope["q"])
+        include_facets = request.args.get("include_facets", "1").lower() not in {"0", "false", "no"}
+        result = admin_repository.list_accounts(page, **scope, include_facets=include_facets)
         account_registration_retry.attach_projection(result.get("items") or [])
         result["items"] = [_compact_account_for_list(r) for r in (result.get("items") or [])]
-        result.update({
-            "ok": True, "page": page, "page_size": page_size, "compact": True,
-            "search_terms": account_search_filters(search_terms),
-        })
-        # 旧调用方不传分页参数时仍返回数组，但底层也只执行 SQL 分页，不再加载全表。
-        if not is_paged:
-            return jsonify(result["items"])
+        result["compact"] = True
+        result["search_terms"] = account_search_filters(search_terms)
         return jsonify(result)
 
     @bp.get("/api/accounts/<int:acc_id>/roxy-profile")
@@ -139,38 +129,10 @@ def register_queries_routes(bp, context: WebUIContext):
     @bp.get("/api/accounts/plan-check-status")
     def api_account_plan_check_status():
         """套餐查询轻量状态，不返回 Token、邮箱密码等敏感字段。"""
-        limit = request.args.get("limit", default=5000, type=int)
-        archived = str(request.args.get("archived", default="0") or "0").lower()
-        team_scope = request.args.get("team_scope", "all")
-        if team_scope not in {"all", "team", "non_team"}:
-            return jsonify({"ok": False, "error": "Team 账号范围无效", "field": "team_scope"}), 422
-        plus_scope = request.args.get("plus_scope", "all")
-        if plus_scope not in PLUS_SCOPES:
-            return jsonify({"ok": False, "error": "Plus 账号范围无效", "field": "plus_scope"}), 422
-        plan_filter = str(request.args.get("plan", default="") or "").lower()
-        q = str(request.args.get("q", default="") or "").strip()
-        column_filters = {
-            key: str(request.args.get(key, default="") or "").strip().lower()
-            for key in (*ACCOUNT_FILTER_FIELDS, "trial")
-        }
-        date_from = str(request.args.get("date_from", default="") or "").strip()
-        date_to = str(request.args.get("date_to", default="") or "").strip()
-        page_arg = request.args.get("page", default=None, type=int)
-        page_size_arg = request.args.get("page_size", default=None, type=int)
-        page = max(1, int(page_arg or 1))
-        page_size = max(1, min(500, int(page_size_arg or limit or 50)))
-        snapshot = admin_repository.list_account_statuses(
-            admin_repository.PageRequest(page=page, page_size=page_size, filters=column_filters),
-            compact=str(request.args.get("compact") or "").lower() in {"1", "true"},
-            archived=archived,
-            team_scope=team_scope,
-            plus_scope=plus_scope,
-            plan=plan_filter,
-            q=q,
-            date_from=date_from,
-            date_to=date_to,
-        )
-        snapshot.update({"offset": (page - 1) * page_size, "limit": page_size})
+        page, scope = _account_page_request()
+        compact = request.args.get("compact", "").lower() in {"1", "true"}
+        snapshot = admin_repository.list_account_statuses(page, **scope, compact=compact)
+        snapshot.update({"offset": page.offset, "limit": page.limit})
         snapshot["queue"] = plan_check_service.queue_settings()
         return jsonify(snapshot)
 

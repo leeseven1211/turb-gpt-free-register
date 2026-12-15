@@ -94,7 +94,6 @@ const FEATURE_SELECTORS = {
   token_refresh: '#btnRefreshSelectedTokenV2,#btnRefreshSelectedTokenTopV2,#btnRefreshSelectedTokenTop,#btnRefreshSelectedToken,[data-account-token-refresh]',
   password_setup: '#btnAddPasswordSelectedAccountsV2,#btnChangePasswordSelectedAccountsV2,[data-account-action="password"],[data-account-action="password_change"]',
   twofa_change: '#btnChangeTwofaSelectedAccountsV2,[data-account-action="twofa_change"]',
-  account_setup: '#btnSetupSelectedAccountsV2,[data-account-setup]',
   plan_check: '#btnCheckSelectedPlansV2,#btnCheckSelectedPlans,[data-plan-check]',
   sub2_upload: '#btnUploadSelectedCodexSub2V2,#btnUploadSelectedCodexSub2,#btnCodexUploadSub2V2,[data-codex-upload-sub2]',
   c2a_sync: '#btnReimportSelectedC2aV2,[data-c2a-reimport]',

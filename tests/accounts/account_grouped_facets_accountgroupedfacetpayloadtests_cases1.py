@@ -1,8 +1,9 @@
 from __future__ import annotations
 from tests.storage_support import account_read_probe, account_statement_capture
 from unittest.mock import patch
+from contracts.account_filters import ACCOUNT_FILTER_FIELDS
 from core.storage import admin_repository as admin
-from core.storage.accounts import listing, listing_facets, promotion_offers
+from core.storage.accounts import listing_facets, promotion_offers
 from tests.storage_support import account_record_fixtures
 
 """Regressions for the narrowly routed account-facet aggregation.
@@ -15,16 +16,7 @@ Breaks caught:
 * Reporting equivalence while both responses are empty or the helper is unused.
 """
 
-_EMPTY_ROUTE_FILTERS = {
-    key: ""
-    for key in (
-        "id", "email", "source", "registration_driver", "token", "password",
-        "promotion", "trial", "totp", "risk", "codex", "account_status",
-        "email_status",
-    )
-}
-
-
+_EMPTY_ROUTE_FILTERS = dict.fromkeys(ACCOUNT_FILTER_FIELDS, "")
 
 
 class AccountGroupedFacetPayloadTestsCases1:
@@ -123,7 +115,7 @@ class AccountGroupedFacetPayloadTestsCases1:
                     },
                     expected_counts,
                 )
-                query = {"paged": "1", "page_size": 50, **http_kwargs}
+                query = {"page_size": 50, **http_kwargs}
                 with (
                     patch.object(listing_facets, "_account_list_grouped_facets_eligible", return_value=False),
                     patch.object(

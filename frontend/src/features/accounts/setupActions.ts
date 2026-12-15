@@ -37,7 +37,7 @@ const bulkActions: Readonly<Record<string, AccountAction>> = {
   resetPasswordSelectedAccounts: 'password_reset',
   changeTwofaSelectedAccounts: 'twofa_change', completeSelectedAccounts: 'complete',
 };
-const supported = new Set(['account-setup', 'setupSelectedAccounts', 'codex-stop', 'codex-reset-retrying', 'codex-retry',
+const supported = new Set(['codex-stop', 'codex-retry',
   'stopSelectedCodex', 'retrySelectedCodex', 'uploadSelectedCodexSub2', 'account-registration-retry', 'retryAccountRegistration']);
 const own = (source: object, key: string) => Object.prototype.hasOwnProperty.call(source, key);
 function parsed(descriptor: string) {
@@ -160,8 +160,8 @@ export function createAccountSetupActions(base: AccountActionDependencies, deps:
     const action = name === 'account-action' ? value as AccountAction : own(bulkActions, name) ? bulkActions[name] : undefined;
     const details = action ? accountActions[action] : undefined;
     let key: string | undefined, restore: (() => void) | undefined, retryIds: readonly string[] = [], submissionConfirmed = false;
-    let errorPrefix = details ? `${details.label}失败: ` : name.includes('setup') || name === 'setupSelectedAccounts' ? '补齐账号配置失败: '
-      : name === 'codex-stop' ? '停止失败: ' : name === 'codex-reset-retrying' ? '重置失败: ' : name === 'codex-retry' ? '触发补跑失败: '
+    let errorPrefix = details ? `${details.label}失败: `
+      : name === 'codex-stop' ? '停止失败: ' : name === 'codex-retry' ? '触发补跑失败: '
       : name === 'stopSelectedCodex' ? '停止选中补跑失败: ' : name === 'retrySelectedCodex' ? '批量补跑失败: '
       : name === 'uploadSelectedCodexSub2' ? '批量上传 sub2 失败: ' : '注册重跑提交失败: ';
     try {
@@ -179,11 +179,8 @@ export function createAccountSetupActions(base: AccountActionDependencies, deps:
       // Capture the account-level retry guard before an asynchronous confirmation opens a duplicate path.
       if (isRetry(name)) {retryIds = context.accountIds; retryIds.forEach(value => retryPending.add(value));}
       let confirmation: string;
-      if (name === 'account-setup') confirmation = `补齐账号配置？\n\n${labelEmail}\n\n只执行账号密码、套餐查询和 Authenticator 2FA，不执行 Codex 授权。`;
-      else if (name === 'setupSelectedAccounts') confirmation = `确定补齐选中的 ${ids.length} 个账号配置吗？\n\n只执行：账号密码、套餐查询、Authenticator 2FA。\n不会执行 Codex 授权。`;
-      else if (details) confirmation = isSingle(name) ? `${details.label}？\n\n${labelEmail}` : `确定${details.label}选中的 ${ids.length} 个账号吗？`;
+      if (details) confirmation = isSingle(name) ? `${details.label}？\n\n${labelEmail}` : `确定${details.label}选中的 ${ids.length} 个账号吗？`;
       else if (name === 'codex-stop') confirmation = `确定停止该账号的 Codex 补跑吗？\n\n${email}\n\n会发送停止信号并将状态标记为“已停止”。`;
-      else if (name === 'codex-reset-retrying') confirmation = `确定重置该账号的 Codex「补跑中」状态吗？\n\n${email}\n\n重置后状态会变为“失败”，可再次点击“补跑 Codex”。`;
       else if (name === 'codex-retry') confirmation = `重新跑 Codex 授权？\n\n${email}\n\n按实际验证要求使用邮箱 OTP（自动收）。手机接码仅在开关开启且遇到手机验证时使用；关闭后遇到手机验证会报错退出。\n\n补跑会在后台进行，完成后状态自动更新。`;
       else if (name === 'stopSelectedCodex') confirmation = `确定停止选中的 ${ids.length} 个账号的 Codex 补跑吗？\n\n会向正在补跑的任务发送停止信号，并将状态标记为“已停止”；未在补跑的账号会自动跳过。`;
       else if (name === 'retrySelectedCodex') confirmation = `批量补跑选中的 ${ids.length} 个账号 Codex 授权？\n\n并发线程数：${deps.operationWorkers()}\n\n按实际验证要求使用邮箱 OTP。手机接码仅在开关开启且遇到手机验证时使用；关闭后遇到手机验证会报错退出。\n\n补跑中和已废号账号会自动跳过。`;
@@ -195,13 +192,7 @@ export function createAccountSetupActions(base: AccountActionDependencies, deps:
         const result = record(await base.request(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}), true);
         submissionConfirmed = true; return result;
       };
-      if (name === 'account-setup' || name === 'setupSelectedAccounts') {
-        const single = name === 'account-setup', result = await post(single ? `/api/accounts/${id}/setup` : '/api/accounts/setup-bulk', single ? {} : {account_ids: ids});
-        const skipped = entries(result.skipped).length;
-        base.notify(single ? String(result.message || '已开始补齐账号配置')
-          : (skipped ? `已开始补齐 ${count(result.started_count)} 个，跳过 ${skipped} 个` : `已开始补齐 ${count(result.started_count)} 个账号配置`) + unqueuedReasons(result));
-        refreshAndOpen(context, {single, target: single ? labelEmail : '', type: 'account_setup_retry', result});
-      } else if (action && details) {
+      if (action && details) {
         const single = name === 'account-action', result = await post(single ? `/api/accounts/${id}/action` : '/api/accounts/action-bulk', single ? {action} : {account_ids: ids, action});
         const skipped = entries(result.skipped).length;
         base.notify(single ? String(result.message || `${details.label}已入队`)
@@ -209,9 +200,9 @@ export function createAccountSetupActions(base: AccountActionDependencies, deps:
         const type = actionTaskTypes(result, details.type, !single);
         refreshAndOpen(context, type ? {single, target: single ? labelEmail : '', type, result} : undefined);
       } else if (name.startsWith('codex-')) {
-        const endpoint = name === 'codex-stop' ? 'stop' : name === 'codex-reset-retrying' ? 'reset-retrying' : 'retry';
-        const result = await post(`/api/codex/${endpoint}`, name === 'codex-reset-retrying' ? {email, status: 'failed'} : {email});
-        base.notify(String(result.message || (name === 'codex-stop' ? '已发送停止信号' : name === 'codex-reset-retrying' ? '已重置补跑状态' : '已开始补跑')));
+        const endpoint = name === 'codex-stop' ? 'stop' : 'retry';
+        const result = await post(`/api/codex/${endpoint}`, {email});
+        base.notify(String(result.message || (name === 'codex-stop' ? '已发送停止信号' : '已开始补跑')));
         refreshAndOpen(context, name === 'codex-retry' ? {single: true, target: email, type: 'codex_retry', result} : undefined);
       } else if (name === 'stopSelectedCodex' || name === 'retrySelectedCodex') {
         const stop = name === 'stopSelectedCodex', result = await post(`/api/codex/${stop ? 'stop' : 'retry'}-bulk`, {account_ids: ids});

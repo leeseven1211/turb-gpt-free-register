@@ -36,7 +36,7 @@ class RemailWebUiTests(PostgresTestCase):
                            ("REMAIL_PROJECT_ID", 0), ("REMAIL_EMAIL_SUFFIX", ""),
                            ("REMAIL_SERVICE_MODE", "unknown"), ("REMAIL_SUPPLY_POLICY", "unknown")):
             with self.subTest(key=key), patch.object(email_config, key, value), patch(
-                "webui.app.svc.submit_registration"
+                "webui.routes.job_routes.submission.svc.submit_registration"
             ) as submit:
                 sources_response = self.client.get("/api/email-sources")
                 self.assertEqual(sources_response.status_code, 200)
@@ -59,7 +59,7 @@ class RemailWebUiTests(PostgresTestCase):
         self.assertNotIn("fixture-remail-key", response.get_data(as_text=True))
 
     def test_valid_remail_configuration_still_rejects_new_jobs_without_inventory_reads(self):
-        with patch("webui.app.svc.submit_registration") as submit, patch(
+        with patch("webui.routes.job_routes.submission.svc.submit_registration") as submit, patch(
             "core.email.inventory.summary", side_effect=AssertionError("拒绝来源后不能查询库存")
         ) as inventory:
             response = self.client.post("/api/jobs", json={"count": 2, "workers": 2, "email_source": "remail"})
@@ -70,7 +70,7 @@ class RemailWebUiTests(PostgresTestCase):
 
     def test_unconfigured_remail_source_is_rejected_even_with_valid_credentials(self):
         with patch.object(email_config, "EMAIL_SOURCE", "outlook"), patch(
-            "webui.app.svc.submit_registration"
+            "webui.routes.job_routes.submission.svc.submit_registration"
         ) as submit:
             response = self.client.post(
                 "/api/jobs", json={"count": 1, "workers": 1, "email_source": "remail"}
@@ -81,7 +81,7 @@ class RemailWebUiTests(PostgresTestCase):
         submit.assert_not_called()
 
     def test_summary_does_not_count_remail_as_outlook_pool(self):
-        with patch("webui.app.db.outlook_pool_summary") as outlook_pool:
+        with patch("core.storage.db_legacy.outlook_pool_summary") as outlook_pool:
             response = self.client.get("/api/summary")
 
         self.assertEqual(response.status_code, 200)

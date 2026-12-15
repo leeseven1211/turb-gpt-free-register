@@ -34,16 +34,8 @@ async function loadRuntimeUiSettings() {
     ACCOUNT_BATCH_WORKERS = Math.max(1, Number(settings.account_batch_workers) || 3);
   } catch(e) {}
 }
-function accountListQueryParams() {
-  const owner = accountActionOwner();
-  if (!owner) throw new Error('账号列表正在加载，请稍后重试');
-  return window.AccountQuery.toLegacy(owner.getAccountSelectionSnapshot().query);
-}
 async function loadAccounts() {
   return window.AccountsPage?.refresh();
-}
-async function pollAccountPlanStatuses() {
-  return window.AccountsPage?.pollStatuses();
 }
 function compactAccountStatus(text, fallback) {
   return Array.from(text).length > 10 ? fallback : text;
@@ -147,10 +139,4 @@ function _discountLabel(r) {
   if (type === 'percentage' && !Number.isNaN(n)) { const v = Number.isInteger(n) ? String(n) : String(n); return `${v}%折扣`; }
   if (!Number.isNaN(n)) return `${n}折扣`;
   return `${amount}折扣`;
-}
-
-// 旧导航尚未接入分组视图时仍可切换归档范围。
-async function applyAccountsArchivedFilter(on) {
-  SHOW_ARCHIVED_ACCOUNTS = !!on;
-  window.AccountsPage?.setArchived(SHOW_ARCHIVED_ACCOUNTS);
 }

@@ -58,19 +58,13 @@ class AccountPromotionApiTests(PostgresTestCase):
         self.assertNotIn("access_token", item)
         self.assertNotIn("password", item)
 
-    def test_default_and_paged_accounts_api_keep_promotions_in_compact_rows(self):
-        for url in ("/api/accounts", "/api/accounts?paged=1&page=1&page_size=20"):
-            with self.subTest(url=url):
-                response = self.client.get(url, headers=self.headers)
-                self.assertEqual(response.status_code, 200)
-                payload = response.get_json()
-                if isinstance(payload, dict):
-                    self.assertTrue(payload["compact"])
-                    items = payload["items"]
-                else:
-                    items = payload
-                self.assertEqual(len(items), 1)
-                self._assert_promotions(items[0])
+    def test_accounts_api_keeps_promotions_in_compact_rows(self):
+        response = self.client.get("/api/accounts", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["compact"])
+        self.assertEqual(len(payload["items"]), 1)
+        self._assert_promotions(payload["items"][0])
 
     def test_plan_status_api_keeps_same_promotions_and_snapshot(self):
         response = self.client.get("/api/accounts/plan-check-status", headers=self.headers)

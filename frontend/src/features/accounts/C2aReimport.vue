@@ -30,7 +30,7 @@ function close(returnValue='cancel',options:{force?:boolean}={}){return owner.cl
 function nativeClose(){if(handledCloseEvents){--handledCloseEvents;return;}if(dialog.value?.open)return;owner.close(dialog.value?.returnValue||'cancel',true);}
 function cancel(event:Event){if(submitting.value)event.preventDefault();}
 onBeforeUnmount(()=>{disposed=true;++generation;if(focusFrame!==undefined)cancelAnimationFrame(focusFrame);owner.close('cancel',true);});
-defineExpose({open,close,submit:owner.submit,showResult:owner.showResult,openTasks:owner.openTasks,isSubmitting:submitting});
+defineExpose({open,close,isSubmitting:submitting});
 </script>
 <template>
   <Teleport to="#accountC2aConfirmHost">

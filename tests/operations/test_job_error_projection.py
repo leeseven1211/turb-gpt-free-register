@@ -1,110 +1,13 @@
 """任务错误展示只细化同一 Roxy 调试任务已保存的认证挑战。"""
 from copy import deepcopy
-import json
-from unittest.mock import patch
 
 import pytest
 
-from webui.app import create_app
-from webui.route_helpers import _compact_job_for_list
+from tests.operations.job_error_projection_support import RAW_ERROR, challenged_job, client, projection
+from webui.presentation.job_rows import _compact_job_for_list
 
 
-RAW_ERROR = "_EmailSubmissionUnknown: request_unknown: 邮箱提交后阶段预算耗尽，远端结果未确认"
-
-
-def challenged_job():
-    return {
-        "id": 992, "status": "failed", "job_type": "registration_resume", "debug_enabled": True,
-        "config_snapshot": {"registration_driver": "roxy"}, "progress_stage": "auth_redirect",
-        "error_message": RAW_ERROR, "error_code": "request_unknown", "request_unknown": True,
-        "retryable": True, "retry_action": "registration_resume",
-        "debug_capture_summary": {
-            "job_id": 992, "capture_mode": "full", "failure_stage": "auth_redirect",
-            "error_info": {"code": "auth_cloudflare_challenge", "cause_code": "auth_cloudflare_challenge",
-                           "summary": "不直接信任此文案", "private_extra": "不应进入投影"},
-        },
-    }
-
-
-@pytest.fixture
-def client():
-    return create_app(auth_code="test-auth").test_client()
-
-
-def projection(row, surface, client):
-    if surface == "list":
-        return _compact_job_for_list(row, include_progress=False)
-    with patch("webui.routes.jobs.db.get_job", return_value=deepcopy(row)), patch(
-        "webui.routes.jobs.svc.read_job_log", return_value="测试日志",
-    ):
-        response = client.get("/api/jobs/992/log", headers={"X-Auth-Code": "test-auth"})
-    assert response.status_code == 200
-    return response.get_json()["job"]
-
-
-@pytest.mark.parametrize("surface", ["table", "log"])
-def test_historical_protocol_otp_stage_reaches_job_api_without_mutation(surface, client):
-    diagnostics = {"operation": "other", "failure_kind": "unknown", "failure_stage": "email_otp",
-                   "exception_type": "Exception", "exception_chain": ["Exception"],
-                   "profile_confirmed": False, "last_confirmed_stage": "auth_redirect"}
-    row = challenged_job()
-    row.update({
-        "job_type": "registration", "debug_enabled": False, "progress_stage": "complete",
-        "config_snapshot": {"registration_driver": "protocol_oss_2"},
-        "error_message": ("request_unknown: protocol_failure_evidence_missing: "
-                          "协议失败未保留足够请求证据，无法确认具体原因：Exception 诊断="
-                          + json.dumps(diagnostics, ensure_ascii=False, separators=(",", ":"))),
-    })
-    row.pop("debug_capture_summary")
-    original = deepcopy(row)
-    if surface == "table":
-        with patch("webui.routes.jobs.admin_repository.list_jobs", return_value={"items": [row]}):
-            response = client.get("/api/jobs?view=table", headers={"X-Auth-Code": "test-auth"})
-        result = response.get_json()["items"][0]
-    else:
-        with patch("webui.routes.jobs.db.get_job", return_value=row), patch(
-            "webui.routes.jobs.svc.read_job_log", return_value="测试日志",
-        ):
-            response = client.get("/api/jobs/992/log", headers={"X-Auth-Code": "test-auth"})
-        result = response.get_json()["job"]
-    assert response.status_code == 200
-    assert result["error_info"]["code"] == "email_otp_evidence_missing"
-    assert result["error_info"]["summary"] == "邮箱验证码阶段失败，未保留具体原因"
-    assert result["error_info"]["reconcile_required"] is True
-    for key in ("status", "retryable", "retry_action"):
-        assert result[key] == original[key]
-    assert original["error_message"].startswith(result["error_message"].rstrip("…"))
-    # 路由可将展示结果附加到临时行；不得改变已有业务字段。
-    for key in ("status", "error_message", "retryable", "retry_action"):
-        assert row[key] == original[key]
-
-
-@pytest.mark.parametrize("change", ["other_stage", "received", "other_operation", "bad_json", "prefix", "extra_text", "specific_cause", "specific_code"])
-def test_historical_protocol_otp_projection_rejects_unrelated_evidence(change):
-    from core.operations.errors import classify_task_error
-
-    diagnostics = {"operation": "other", "failure_kind": "unknown", "failure_stage": "email_otp"}
-    if change == "other_stage":
-        diagnostics["failure_stage"] = "password"
-    elif change == "received":
-        diagnostics["otp_received"] = True
-    elif change == "other_operation":
-        diagnostics["operation"] = "otp_send"
-    raw = ("request_unknown: protocol_failure_evidence_missing: 协议失败未保留足够请求证据，"
-           "无法确认具体原因：Exception 诊断=" + json.dumps(diagnostics, ensure_ascii=False))
-    if change == "bad_json":
-        raw = raw[:-1] + ",}"
-    elif change == "prefix":
-        raw = "其他错误 " + raw
-    elif change == "extra_text":
-        raw += " 额外内容"
-    summary = {"cause_code": "email_otp_mailbox_failed"} if change == "specific_cause" else None
-    error_code = "email_resource_expired" if change == "specific_code" else ""
-    info = classify_task_error(raw, task_type="registration", result_summary=summary, error_code=error_code)
-    assert info["code"] != "email_otp_evidence_missing"
-
-
-@pytest.mark.parametrize("surface", ["list", "log"])
+@pytest.mark.parametrize("surface", ["card", "log"])
 @pytest.mark.parametrize("raw,code,display_code,unknown", [
     (
         "registration_failed: RuntimeError: 浏览器导航失败：path=-",
@@ -134,7 +37,7 @@ def test_generated_navigation_and_cloudflare_causes_preserve_job_fields(surface,
     assert row == original
 
 
-@pytest.mark.parametrize("surface", ["list", "log"])
+@pytest.mark.parametrize("surface", ["card", "log"])
 @pytest.mark.parametrize("job_type", ["registration", "registration_resume"])
 def test_password_prepare_failure_is_classified_without_changing_retry(surface, job_type, client):
     row = challenged_job()
@@ -158,10 +61,10 @@ def test_password_prepare_failure_is_classified_without_changing_retry(surface, 
     assert row == original
 
 
-@pytest.mark.parametrize("surface", ["list", "log"])
+@pytest.mark.parametrize("surface", ["card", "log"])
 @pytest.mark.parametrize("job_type", ["registration", "registration_resume"])
 @pytest.mark.parametrize("terminal_stage", ["auth_redirect", "complete"])
-def test_saved_current_roxy_challenge_reaches_list_and_log_without_changing_unknown(surface, job_type, terminal_stage, client):
+def test_saved_current_roxy_challenge_reaches_card_and_log_without_changing_unknown(surface, job_type, terminal_stage, client):
     row = challenged_job()
     row["job_type"] = job_type
     row["progress_stage"] = terminal_stage
@@ -184,7 +87,7 @@ def test_saved_current_roxy_challenge_reaches_list_and_log_without_changing_unkn
     assert row == original
 
 
-@pytest.mark.parametrize("surface", ["list", "log"])
+@pytest.mark.parametrize("surface", ["card", "log"])
 @pytest.mark.parametrize("change", [
     "no_summary", "other_job", "missing_job_id", "invalid_job_id", "other_driver", "missing_driver", "other_type",
     "not_debug", "failure_only", "other_stage", "other_summary_stage", "ordinary_403", "rum",
@@ -229,7 +132,7 @@ def test_untrusted_or_obsolete_summary_cannot_replace_original_job_error(surface
     assert projection(row, surface, client)["error_info"]["code"] == expected
 
 
-@pytest.mark.parametrize("surface", ["list", "log"])
+@pytest.mark.parametrize("surface", ["card", "log"])
 @pytest.mark.parametrize("capture_mode,summary_key", [
     ("full", "debug_capture_summary"), ("failure_only", "failure_diagnostics_summary"),
 ])
@@ -278,88 +181,6 @@ def test_obsolete_password_reset_diagnosis_cannot_replace_job_error(change):
         row["error_message"] = "password_rejected"
         expected = "password_rejected"
     assert _compact_job_for_list(row, include_progress=False)["error_info"]["code"] == expected
-
-
-def accepted_resend_job():
-    row = challenged_job()
-    row.update({
-        "progress_stage": "complete", "run_id": 17, "execution_id": "unit-execution",
-        "error_message": ("otp_request_unconfirmed: 验证码请求缺少页面或网络确认；"
-                          "不能断言服务端已经发信"),
-        "debug_capture_summary": {
-            "job_id": 992, "run_id": 17, "execution_id": "unit-execution", "capture_mode": "full",
-            "failure_stage": "email_otp", "error_info": {
-                "code": "email_otp_no_mail", "cause_code": "email_otp_no_mail",
-                "otp_request_accepted": True, "summary": "不可直接信任的正文", "private_extra": "private-value",
-            },
-        },
-    })
-    return row
-
-
-@pytest.mark.parametrize("surface", ["list", "log"])
-def test_current_accepted_resend_refines_no_mail_display_without_changing_retry(surface, client):
-    row = accepted_resend_job()
-    original = deepcopy(row)
-    baseline = deepcopy(row)
-    baseline.pop("debug_capture_summary")
-    original_projection = projection(baseline, surface, client)
-    result = projection(row, surface, client)
-    info = result["error_info"]
-    assert info["code"] == "email_otp_no_mail"
-    assert info["cause_code"] == "email_otp_no_mail"
-    assert info["display_code"] == "MAIL-OTP-005"
-    assert info["summary"] == "等待窗口内未取得符合条件的验证码"
-    assert info["otp_request_accepted"] is True
-    assert "private_extra" not in info
-    for key in ("status", "error_message", "request_unknown", "retryable", "retry_action"):
-        assert (key in result) == (key in original_projection)
-        assert result.get(key) == original_projection.get(key)
-    assert row == original
-
-
-def test_actual_capture_summary_reaches_job_list_after_delayed_resend_acceptance():
-    from tests.registration.test_registration_otp_delivery_diagnostics import Capture
-
-    capture = Capture(id=992)
-    capture.request()
-    capture.response()
-    assert capture.classify()["code"] == "email_otp_no_mail"
-    row = accepted_resend_job()
-    row["debug_capture_summary"] = capture.session.summary()
-    assert _compact_job_for_list(row, include_progress=False)["error_info"]["code"] == "email_otp_no_mail"
-
-
-@pytest.mark.parametrize("change", [
-    "other_job", "other_run", "other_execution", "other_stage", "other_driver", "no_debug",
-    "failure_only", "missing_acceptance", "missing_cause", "success", "other_failure",
-])
-def test_obsolete_or_unaccepted_resend_cannot_replace_job_failure(change):
-    row = accepted_resend_job()
-    summary = row["debug_capture_summary"]
-    if change == "other_job":
-        summary["job_id"] = 993
-    elif change == "other_run":
-        summary["run_id"] = 18
-    elif change == "other_execution":
-        summary["execution_id"] = "other-execution"
-    elif change == "other_stage":
-        summary["failure_stage"] = "login_password"
-    elif change == "other_driver":
-        row["config_snapshot"]["registration_driver"] = "protocol_oss_2"
-    elif change == "no_debug":
-        row["debug_enabled"] = False
-    elif change == "failure_only":
-        summary["capture_mode"] = "failure_only"
-    elif change == "missing_acceptance":
-        summary["error_info"].pop("otp_request_accepted")
-    elif change == "missing_cause":
-        summary["error_info"].pop("cause_code")
-    elif change == "success":
-        row["status"] = "success"
-    else:
-        row["error_message"] = "otp_request_unconfirmed: 原验证码提交仍未确认"
-    assert _compact_job_for_list(row, include_progress=False)["error_info"]["code"] != "email_otp_no_mail"
 
 
 def test_ready_generic_sentinel_diagnostic_is_display_refined_from_saved_error():

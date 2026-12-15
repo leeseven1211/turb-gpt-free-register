@@ -206,7 +206,6 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   function updateFilters(patch: Partial<AccountQuerySpec['filters']>, delay = 0) {
     updateQuery({filters: {...copy(query.value.filters), ...copy(patch)}}, delay);
   }
-  function setArchived(value: boolean) { setViewScope(value ? 'archived' : 'active'); }
   function setViewScope(view: AccountListView) {
     const scope = adapter.viewScope(view);
     const switchingPlus = (scope.plus_scope === 'plus') !== (query.value.plus_scope === 'plus');
@@ -255,7 +254,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     selected: readonly(selected), selectedEmails: readonly(selectedEmails), loading: readonly(loading), polling: readonly(polling),
     visible: readonly(visible), error: readonly(error), invalidSearch: readonly(invalidSearch), draftSearch: readonly(draftSearch),
     renderedSignature: readonly(renderedSignature), signature, stale, pageSelected, pageIndeterminate,
-    refresh, pollStatuses, setVisible, setPage, setSize, setArchived, setViewScope, commitQuery, updateQuery, updateFilters, resetFilters,
+    refresh, pollStatuses, setVisible, setPage, setSize, setViewScope, commitQuery, updateQuery, updateFilters, resetFilters,
     setSearchDraft, compositionStart, compositionEnd, submitSearch, clearSearch, removeSearchTerm,
     toggle, togglePage, clearSelection, removeAcknowledgedSelection, getAccountSelectionSnapshot, getActionContext,
     getRowSnapshot, openPlanDetailsConsumer, loadPlanDetails};

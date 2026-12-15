@@ -5,7 +5,7 @@ from tests.storage_support import credential_lifecycle_facts
 
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
-from tests.storage_support import account_record_fixtures
+from tests.storage_support import account_record_fixtures, ancillary_task_facts
 from tests.storage_support import account_record_access
 from tests.accounts.account_multi_filters_accountmultifiltertests_cases1 import AccountMultiFilterTestsCases1
 from tests.accounts.account_multi_filters_accountregistrationdriverfiltertests_cases1 import AccountRegistrationDriverFilterTestsCases1
@@ -15,6 +15,7 @@ class AccountMultiFilterTests(AccountMultiFilterTestsCases1, PostgresTestCase):
     def setUp(self):
         account_record_access.reset_record_schema_cache()
         account_record_access.initialize_record_schema()
+        ancillary_task_facts.initialize_registration()
         self.app = create_app(auth_code="filter-test")
         self.client = self.app.test_client()
         self.headers = {"X-Auth-Code": "filter-test"}
@@ -35,28 +36,16 @@ class AccountMultiFilterTests(AccountMultiFilterTestsCases1, PostgresTestCase):
 
     def get_pages(self, **filters):
         for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
-            response = self.client.get(endpoint, query_string={"paged": "1", "page_size": 50, **filters}, headers=self.headers)
+            response = self.client.get(endpoint, query_string={"page_size": 50, **filters}, headers=self.headers)
             self.assertEqual(response.status_code, 200)
             yield endpoint, response.get_json()
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 class AccountRegistrationDriverFilterTests(AccountRegistrationDriverFilterTestsCases1, PostgresTestCase):
     def setUp(self):
         account_record_access.reset_record_schema_cache()
         account_record_access.initialize_record_schema()
+        ancillary_task_facts.initialize_registration()
         self.app = create_app(auth_code="driver-filter-test")
         self.client = self.app.test_client()
         self.headers = {"X-Auth-Code": "driver-filter-test"}
@@ -92,6 +81,6 @@ class AccountRegistrationDriverFilterTests(AccountRegistrationDriverFilterTestsC
             })
 
     def _get(self, endpoint, **filters):
-        response = self.client.get(endpoint, query_string={"paged": "1", "page_size": 50, **filters}, headers=self.headers)
+        response = self.client.get(endpoint, query_string={"page_size": 50, **filters}, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         return response.get_json()

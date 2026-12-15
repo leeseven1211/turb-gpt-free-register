@@ -3,7 +3,9 @@
 from unittest.mock import patch
 from core.storage import admin_repository
 from core import db
-from webui.app import _compact_job_for_list, _latest_progress_batch
+from core.registration.batch_progress import group_progress_batch
+from webui.presentation.job_batches import _latest_progress_batch
+from webui.presentation.job_rows import _compact_job_for_list
 
 
 class JobProgressProjectionCases:
@@ -19,10 +21,11 @@ class JobProgressProjectionCases:
         )
         db.update_job(retry["id"], status="success", completed_at="2026-08-28T11:02:00")
 
-        payload = admin_repository.list_jobs(
-            admin_repository.PageRequest(page=1, page_size=20), progress_batch_id="root-batch",
-        )
-        batch = _latest_progress_batch(payload["progress_rows"])
+        payload = admin_repository.list_jobs(progress_batch_id="root-batch")
+        grouped = payload["batch"]
+        self.assertEqual([root["id"], retry["id"]], [row["id"] for row in grouped.rows])
+        self.assertEqual([retry["id"]], [row["id"] for row in grouped.current])
+        batch = _latest_progress_batch(grouped)
 
         self.assertEqual(batch["batch_id"], "root-batch")
         self.assertEqual(batch["total"], 1)
@@ -96,7 +99,7 @@ class JobProgressProjectionCases:
             },
         ]
 
-        batch = _latest_progress_batch(rows)
+        batch = _latest_progress_batch(group_progress_batch(rows))
 
         self.assertEqual(batch["batch_id"], "original-batch")
         self.assertEqual(batch["total"], 2)
@@ -115,7 +118,7 @@ class JobProgressProjectionCases:
              "status": "request_unknown", "error_message": "当前请求失败"},
         ]
         with patch.object(job_diagnostics, "_job_error_info", wraps=job_diagnostics._job_error_info) as error_info:
-            current = _latest_progress_batch(rows, summarize_routes=True, public_status=True)["items"][0]
+            current = _latest_progress_batch(group_progress_batch(rows), summarize_routes=True, public_status=True)["items"][0]
 
         attempts = current["attempts"]
         self.assertEqual([1, 2], [attempt["id"] for attempt in attempts])

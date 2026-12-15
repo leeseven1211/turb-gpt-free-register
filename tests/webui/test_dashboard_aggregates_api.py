@@ -78,7 +78,7 @@ class DashboardAggregatesApiTests(DashboardApiFixture, PostgresTestCase):
 
     @patch("core.proxy.pool.pool_source", return_value="1024proxy")
     @patch("core.proxy.provider.active_proxy_leases", return_value=[{"provider": "1024proxy", "endpoint": "1.2.*.*:80"}])
-    @patch("webui.app.admin_repository.dashboard_aggregates", return_value={
+    @patch("webui.routes.dashboard.admin_repository.dashboard_aggregates", return_value={
         "accounts": {"total": 3, "active": 2, "archived": 1, "codex_ready": 1,
                      "plans": {"free": 1, "free_trial_eligible": 1}},
         "jobs": {"total": 2, "counts": {"success": 1, "partial_success": 1},

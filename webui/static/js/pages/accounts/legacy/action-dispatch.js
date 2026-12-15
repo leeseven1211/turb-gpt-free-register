@@ -1,7 +1,13 @@
+// 只从选区移除本次提交且收到成功回执的账号。
+function accountActionRemoveAcknowledged(ids, context) {
+  const requested = new Set(context.accountIds);
+  const acknowledged = [...new Set(ids.map(String))].filter(id => requested.has(id));
+  window.AccountsPage?.removeAcknowledgedSelection(acknowledged);
+}
+
 // 仅处理跨页面动作和宿主复制缓存，不回调账号页再次派发。
-function invokeAccountAction(action, suppliedContext) {
-  const context = captureAccountActionContext(suppliedContext);
-  if (!context) throw new Error('账号动作上下文不可用，请刷新后重试');
+function invokeAccountAction(action, context) {
+  if (!Array.isArray(context?.accountIds)) throw new Error('账号动作上下文不可用，请刷新后重试');
   if (action === 'addSelectedAccountsToSales') {
     const ids = context.accountIds.map(Number);
     if (!ids.length) { showToast('请先选择账号'); return; }

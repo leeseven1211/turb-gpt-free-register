@@ -8,19 +8,6 @@ from sqlalchemy import func, select
 from core.storage.orm import legacy_task_entities as orm
 
 
-def create_batch(*, action_type: str, trigger: str, total_count: int) -> str:
-    from core.storage.operations import legacy_task_store as legacy
-
-    legacy.init()
-    batch_id = legacy.uuid.uuid4().hex
-    with legacy._connect() as conn, conn.cursor() as cur:
-        orm.add(conn, orm.LegacyBatch, {
-            "id": batch_id, "action_type": str(action_type), "trigger": str(trigger),
-            "total_count": max(0, int(total_count)), "created_at": legacy._now(),
-        }, returning=False)
-    return batch_id
-
-
 def create_task(*, task_type: str, account_id: int | None, email: str, trigger: str, batch_id: str | None = None) -> int:
     from core.storage.operations import legacy_task_store as legacy
 

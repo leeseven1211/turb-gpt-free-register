@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config.operation_drivers import operation_driver_values, registration_codex_driver
 from core import db
+from core.codex.retry_log import prepare_retry_log
 from core.codex.workspace_policy import CodexWorkspaceError
 from core.operations import run_log as task_run_log
 from core.operations.diagnostics.adapters import account_setup as setup_diagnostics
@@ -1574,15 +1575,9 @@ def run_twofa_worker(
         if manage_task:
             account_task_store.start_task(task_id, message=f"开始处理{ '、'.join(setup_labels) }")
 
-        task_row = (account_task_store.get_task(task_id) or {}) if task_id else {}
-        raw_path = target_log_path or task_row.get("log_file") or log_path(email)
-        try:
-            path = task_run_log.resolve_path(raw_path, for_write=True)
-        except ValueError:
-            path = Path(raw_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if clear_log:
-            path.write_text("", encoding="utf-8")
+        path = prepare_retry_log(
+            target_log_path, task_id, fallback=lambda: log_path(email), clear_log=clear_log,
+        )
         thread_name = threading.current_thread().name
         log_context = task_run_log.current_context()
         native_log_context = log_context.get("identifier_namespace") == "operation"
@@ -2529,15 +2524,9 @@ def _run_worker_legacy(
 
         from core.codex.oauth import run_codex_oauth
 
-        task_row = (account_task_store.get_task(task_id) or {}) if task_id else {}
-        raw_path = target_log_path or task_row.get("log_file") or log_path(email)
-        try:
-            path = task_run_log.resolve_path(raw_path, for_write=True)
-        except ValueError:
-            path = Path(raw_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if clear_log:
-            path.write_text("", encoding="utf-8")
+        path = prepare_retry_log(
+            target_log_path, task_id, fallback=lambda: log_path(email), clear_log=clear_log,
+        )
 
         thread_name = threading.current_thread().name
         fh = task_run_log.TaskRunLogHandler(str(path), task_id=task_id, stage="codex")

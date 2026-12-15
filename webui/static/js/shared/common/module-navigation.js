@@ -47,22 +47,16 @@ function setModuleView(module, view, persist=true, historyMode='push') {
     btn.classList.toggle('is-active', btn.dataset.view === view);
   });
   if ($('#topbarDescription')) $('#topbarDescription').textContent = MODULE_VIEW_META[module][view];
-  if (module === 'accounts' && view === 'tasks') ensureViewLoaded('account-tasks', loadAccountTasks);
-  else if (module === 'accounts' && view !== 'sales') {
-    SHOW_ARCHIVED_ACCOUNTS = view === 'archived';
-    if (typeof window.AccountsPage?.setAccountView === 'function') window.AccountsPage.setAccountView(view);
-    else if (typeof applyAccountsArchivedFilter === 'function') applyAccountsArchivedFilter(view === 'archived');
-  }
   if (module === 'accounts') {
+    if (view !== 'sales') {
+      SHOW_ARCHIVED_ACCOUNTS = view === 'archived';
+      window.AccountsPage?.setAccountView(view);
+    }
     const salesVisible = ACTIVE_TAB === 'accounts' && view === 'sales';
     $('#salesPanel')?.classList.toggle('hidden', !salesVisible);
     $('#accountsPanelV2')?.classList.toggle('hidden', view === 'sales');
     window.SalesPage?.setVisible(salesVisible);
-    window.AccountsPage?.setVisible(ACTIVE_TAB === 'accounts' && view !== 'tasks' && view !== 'sales');
-  }
-  if (module === 'register') {
-    window.RegistrationPage?.setView('launch');
-    if (!window.RegistrationPage) refreshJobs({coalesce: true});
+    window.AccountsPage?.setVisible(ACTIVE_TAB === 'accounts' && view !== 'sales');
   }
   if (module === 'codex') {
     window.CodexCredentials?.setArchived(view === 'archived');
@@ -84,9 +78,6 @@ function setModuleView(module, view, persist=true, historyMode='push') {
 function restoreModuleViewState() {
   Object.entries(MODULE_VIEW_META).forEach(([module, views]) => {
     let saved = localStorage.getItem(`gpt_console_module_view_${module}`);
-    if (module === 'register' && saved === 'tasks') {
-      saved = 'launch';localStorage.setItem('gpt_console_module_view_register', saved);
-    }
     if (module === 'outlook' && saved && saved !== 'list') {
       saved = 'list';localStorage.setItem('gpt_console_module_view_outlook', saved);
     }

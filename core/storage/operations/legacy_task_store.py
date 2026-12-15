@@ -15,16 +15,13 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any as Any
-from typing import Iterable as Iterable
 
 from core.operations import run_log as task_run_log
-from core.operations.presentation import public_result_status as public_result_status
-from core.storage.operations.result_projection import public_result_status_sql as public_result_status_sql
 from core.operations.stages import normalize_step_state as normalize_step_state
 from core.storage import postgres as postgres_store
-from core.storage.operations.legacy_task_reads import (  # noqa: F401
-    get_task,
-    list_tasks,
+from core.storage.operations.legacy_task_reads import (
+    get_task as get_task,
+    get_task_log_file as get_task_log_file,
 )
 from core.storage.operations.legacy_task_recovery import (  # noqa: F401
     recover_interrupted,
@@ -33,7 +30,6 @@ from core.storage.operations.legacy_task_writes import (  # noqa: F401
     _duration_ms,
     _refresh_batch,
     append_event,
-    create_batch,
     create_task,
     finish_task,
     start_task,

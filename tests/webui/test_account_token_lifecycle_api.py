@@ -50,7 +50,7 @@ class AccountTokenLifecycleApiTests(DashboardApiFixture, PostgresTestCase):
         }
         for state, ids in cases.items():
             for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
-                response = self.client.get(endpoint, query_string={"paged": 1, "compact": 1, "token": state},
+                response = self.client.get(endpoint, query_string={"compact": 1, "token": state},
                                            headers=self.headers)
                 self.assertEqual(response.status_code, 200)
                 payload = response.get_json()
@@ -69,6 +69,6 @@ class AccountTokenLifecycleApiTests(DashboardApiFixture, PostgresTestCase):
                     self.assertIn("token_verification_cause_code", payload["status_fields"])
             self.assertEqual(admin_repository.account_query_count({"filters": {"token": [state]}}), len(found))
 
-        all_rows = self.client.get("/api/accounts?paged=1", headers=self.headers).get_json()
+        all_rows = self.client.get("/api/accounts", headers=self.headers).get_json()
         self.assertEqual({row["value"]: row["count"] for row in all_rows["facets"]["token"]},
                          {"has": 1, "expired": 1, "invalid_401": 1, "none": 1, "unverified": 3})

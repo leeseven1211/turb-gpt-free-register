@@ -49,7 +49,6 @@ function normalizeMembershipList(raw: unknown): AccountTeamMembershipBadge[] {
 
 export async function readTeamBindingAccounts(searchQuery: string, signal: AbortSignal): Promise<AccountsRead | undefined> {
   const params = new URLSearchParams({
-    paged: '1',
     page: '1',
     page_size: '20',
     include_facets: '0',

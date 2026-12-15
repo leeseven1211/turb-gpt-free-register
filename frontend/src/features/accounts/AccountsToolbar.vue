@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue';
 import type {AccountActionContext} from './useAccounts';
-import {ACCOUNT_GLOBAL_TOOL_SECTIONS,ACCOUNT_TOOLBAR_BUTTONS,ACCOUNT_TOOLBAR_SECTIONS,accountToolbarButtons,type AccountToolbarButton,type AccountToolbarCapabilities,type AccountToolbarInvoke,type AccountToolbarState} from './accountToolbar';
-import {ACCOUNT_QUICK_ACTION_DEFAULTS} from './useAccountQuickActions';
+import {ACCOUNT_QUICK_ACTIONS,ACCOUNT_GLOBAL_TOOL_SECTIONS,ACCOUNT_TOOLBAR_BUTTONS,ACCOUNT_TOOLBAR_SECTIONS,accountToolbarButtons,type AccountToolbarButton,type AccountToolbarCapabilities,type AccountToolbarInvoke,type AccountToolbarState} from './accountToolbar';
 const props=defineProps<{
   state:AccountToolbarState;capabilities:AccountToolbarCapabilities;getContext:()=>AccountActionContext;
   invoke:AccountToolbarInvoke;notify?:(message:string)=>void;onClearSelection?:()=>void;
@@ -17,9 +16,7 @@ const globalSections=computed(()=>ACCOUNT_GLOBAL_TOOL_SECTIONS.map(title=>({
   title,
   items:ACCOUNT_TOOLBAR_BUTTONS.filter(item=>item.scope==='global'&&item.section===title),
 })));
-const buttonsById=new Map(ACCOUNT_TOOLBAR_BUTTONS.map(item=>[item.id,item]));
 const pending=shallowRef<ReadonlySet<string>>(new Set());
-const quickItems=ACCOUNT_QUICK_ACTION_DEFAULTS.map(id=>buttonsById.get(id)!);
 const gate=(item:AccountToolbarButton)=>item.feature?props.capabilities[item.feature]:undefined;
 const unavailable=(item:AccountToolbarButton)=>gate(item)?.enabled===false;
 const disabled=(item:AccountToolbarButton)=>(item.selection&&props.state.selectedCount===0)||pending.value.has(item.action)||!!props.state.pending?.[item.action];
@@ -91,7 +88,6 @@ onBeforeUnmount(()=>{
   viewport?.removeEventListener('scroll',onViewportChange);
   documentOwner?.removeEventListener('click',onDocumentClick);
 });
-defineExpose({refreshQuickActions:()=>{}});
 </script>
 <template>
   <div class="accounts-command-deck" id="accountsCommandDeck">
@@ -111,7 +107,7 @@ defineExpose({refreshQuickActions:()=>{}});
       </details>
 
       <div class="acc-v2-btn-group account-quick-actions" id="accountsQuickActionsV2" role="group" aria-label="常用账号操作" title="固定显示五项常用账号操作">
-        <button v-for="item in quickItems" :key="item.id" :data-account-shortcut="item.id" type="button"
+        <button v-for="item in ACCOUNT_QUICK_ACTIONS" :key="item.id" :data-account-shortcut="item.id" type="button"
           v-bind="buttonAttributes(item)" @click="invoke(item,$event)">{{ label(item) }}</button>
       </div>
 

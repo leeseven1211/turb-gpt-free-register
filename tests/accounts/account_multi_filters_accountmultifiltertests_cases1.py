@@ -1,6 +1,5 @@
 import json
 from unittest.mock import patch
-from contracts.account_filters import PROMOTION_ALIASES
 from core.storage import admin_repository as repo
 from core.storage.accounts import listing
 from core.storage.accounts.promotion_offers import offer_key
@@ -19,7 +18,7 @@ class AccountMultiFilterTestsCases1:
         self.assertEqual(archived["facets"]["plan"], [{"value": "pro", "count": 1}])
 
     def test_page_without_facets_skips_aggregation_and_keeps_public_shape(self):
-        params = {"paged": "1", "page_size": "1", "page": "2", "plan": "free"}
+        params = {"page_size": "1", "page": "2", "plan": "free"}
         url = "/api/accounts"
         full = self.client.get(url, query_string=params, headers=self.headers).get_json()
         self.assertTrue(full["facets"]["plan"])
@@ -27,9 +26,6 @@ class AccountMultiFilterTestsCases1:
             response = self.client.get(url, query_string={**params, "include_facets": "0"}, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {**full, "facets": {}})
-        legacy = self.client.get(url, headers=self.headers).get_json()
-        self.assertIsInstance(legacy, list)
-        self.assertEqual(len(legacy), 5)
 
     def test_empty_and_fallback_plans_match_the_display_in_both_endpoints(self):
         for endpoint, result in self.get_pages(plan="unqueried"):
@@ -74,12 +70,6 @@ class AccountMultiFilterTestsCases1:
                 self.assertIn(self.ids["free"], {row["id"] for row in result["items"]})
         result = repo.list_accounts(repo.PageRequest())
         self.assertNotIn("free_trial", {item["value"] for item in result["facets"]["promotion"]})
-
-    def test_legacy_facets_use_promotion_alias_from_query_contract(self):
-        with patch.dict(PROMOTION_ALIASES, {"fixture_trial": ("free_trial",)}):
-            listed = repo.list_accounts(repo.PageRequest(filters={"trial": "fixture_trial"}))
-        self.assertEqual([row["id"] for row in listed["items"]], [self.ids["free"]])
-        self.assertEqual(listed["facets"].get("source", []), [{"value": "outlook", "count": 1}])
 
     def test_facets_follow_other_columns_but_exclude_their_own_multiselection(self):
         for page in (1, 2):
@@ -199,10 +189,9 @@ class AccountMultiFilterTestsCases1:
         plus = repo.list_accounts(repo.PageRequest(), plan="plus")
         self.assertEqual({row["value"]: row["count"] for row in plus["facets"]["source"]},
                          {"icloud_hide": 1, "generic_api": 1})
-        for key in ("promotion", "trial"):
-            for value, expected in (("eligible", {"outlook": 1}),
-                                    ("discount", {"generic_api": 1})):
-                result = repo.list_accounts(repo.PageRequest(filters={key: value}))
-                with self.subTest(key=key, value=value):
-                    self.assertEqual({row["value"]: row["count"] for row in result["facets"]["source"]}, expected)
-                    self.assertGreater(len(result["facets"]["promotion"]), 1)
+        for value, expected in (("eligible", {"outlook": 1}),
+                                ("discount", {"generic_api": 1})):
+            result = repo.list_accounts(repo.PageRequest(filters={"promotion": value}))
+            with self.subTest(value=value):
+                self.assertEqual({row["value"]: row["count"] for row in result["facets"]["source"]}, expected)
+                self.assertGreater(len(result["facets"]["promotion"]), 1)

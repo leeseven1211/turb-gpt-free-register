@@ -1,24 +1,12 @@
-// Vue owns the list state. The shell and legacy actions exchange explicit snapshots.
+// Vue 持有列表状态，宿主页只保留导航和跨模块调用。
 window.AccountsPage = (() => {
   let instance = null;
   let loading = null;
   let visible = false;
   let inlineLoadError = null;
-  let archived = false;
   let accountView = 'active';
   let pendingTargetTeam = null;
   let detailNavigationGeneration = 0;
-  const actionButtons = {downloadSelectedCpa:'btnDownloadSelectedCpaV2',downloadSelectedAccountSessions:'btnDownloadSelectedSessionsV2',
-    checkSelectedPlans:'btnCheckSelectedPlansV2',checkSelectedLive:'btnCheckSelectedLiveV2',refreshSelectedToken:'btnRefreshSelectedTokenV2',
-    checkSelectedDeactivationMail:'btnCheckSelectedDeactivationMailV2',
-    setupSelectedAccounts:'btnSetupSelectedAccountsV2',addPasswordSelectedAccounts:'btnAddPasswordSelectedAccountsV2',addTwofaSelectedAccounts:'btnAddTwofaSelectedAccountsV2',
-    changePasswordSelectedAccounts:'btnChangePasswordSelectedAccountsV2',changeTwofaSelectedAccounts:'btnChangeTwofaSelectedAccountsV2',completeSelectedAccounts:'btnCompleteSelectedAccountsV2',
-    retryAccountRegistration:'btnRetrySelectedRegistrationV2',uploadSelectedCodexSub2:'btnUploadSelectedCodexSub2V2',stopSelectedCodex:'btnStopSelectedCodexV2',retrySelectedCodex:'btnRetrySelectedCodexV2',
-    archiveSelectedAccounts:'btnArchiveSelectedAccountsV2',restoreSelectedAccounts:'btnRestoreSelectedAccountsV2',
-    deleteSelectedAccounts:'btnDeleteSelectedAccountsV2',deleteDeactivatedAccounts:'btnDeleteDeactivatedAccounts',
-    'setAccountsEmailInvalid:1':'btnMarkSelectedEmailInvalidV2','setAccountsEmailInvalid:0':'btnClearSelectedEmailInvalidV2'};
-  const actionButton = (action, trigger) => trigger || (actionButtons[action] ? document.getElementById(actionButtons[action]) : null);
-
   function report(error, title = '账号列表加载失败') {
     if (visible && error === inlineLoadError) return;
     showToast(`${title}：${error.message || error}`);
@@ -44,12 +32,11 @@ window.AccountsPage = (() => {
       instance = module.mountAccounts(root, createAccountMountDependencies({
         get instance() { return instance; },
         get visible() { return visible; },
-        owner, actionButton,
+        owner, refresh, actionButton: module.accountActionButton,
       }));
       bindAccountsHoverTooltips();
-      if (typeof instance.setAccountView === 'function') instance.setAccountView(accountView);
-      else instance.setArchived(archived);
-      if (pendingTargetTeam && typeof instance.enterTeamCandidateMode === 'function') {
+      instance.setAccountView(accountView);
+      if (pendingTargetTeam) {
         const target = pendingTargetTeam;
         pendingTargetTeam = null;
         instance.enterTeamCandidateMode(target);
@@ -73,6 +60,12 @@ window.AccountsPage = (() => {
     });
     return loading;
   }
+  async function refresh() {
+    try {
+      if (instance) await instance.refresh();
+      else if (visible) await ensure();
+    } catch (error) { report(error); }
+  }
   function detailNavigationCurrent(ticket, view) {
     return ticket === detailNavigationGeneration && visible && accountView === view && !document.hidden
       && !document.getElementById('tab-accounts')?.classList.contains('hidden');
@@ -88,7 +81,7 @@ window.AccountsPage = (() => {
     try {
       // 管理母号不一定已有 joined 关系，先只读定位，再进入与账号事实一致的菜单。
       const lookup = window.AccountQuery.normalize({team_scope: 'all', archived: 'all', q: `ID:${id}`});
-      const params = window.AccountQuery.toLegacy(lookup, {paged: '1', page: 1, page_size: 1});
+      const params = window.AccountQuery.toLegacy(lookup, {page: 1, page_size: 1});
       params.set('include_facets', '0');
       const result = await api(`/api/accounts?${params}`);
       if (ticket !== detailNavigationGeneration || document.hidden) return;
@@ -105,7 +98,7 @@ window.AccountsPage = (() => {
       else if (joined) targetView = 'team';
       else targetView = 'active';
       pendingTargetTeam = null;
-      instance?.clearTeamCandidateMode?.();
+      instance?.clearTeamCandidateMode();
       setModuleView('accounts', targetView, true, 'none');
       activateTab('accounts');
       // 主壳导航会同步设置范围与可见性，完成后再记录本次详情请求。
@@ -142,35 +135,19 @@ window.AccountsPage = (() => {
       if (instance) { instance.setVisible(visible); return; }
       if (visible) { try { await ensure(); } catch (error) { report(error); } }
     },
-    setArchived(value) {
-      const previousView = accountView;
-      archived = Boolean(value);
-      if (archived) accountView = 'archived';
-      else if (accountView === 'archived') accountView = 'active';
-      if (accountView !== previousView) ++detailNavigationGeneration;
-      if (instance) {
-        if (typeof instance.setAccountView === 'function') instance.setAccountView(accountView);
-        else instance.setArchived(archived);
-      }
-    },
     setAccountView(view) {
       const previousView = accountView;
       accountView = ['active', 'plus', 'team', 'archived'].includes(view) ? view : 'active';
       if (accountView !== previousView) ++detailNavigationGeneration;
-      archived = accountView === 'archived';
-      if (instance) {
-        if (typeof instance.setAccountView === 'function') instance.setAccountView(accountView);
-        else instance.setArchived(archived);
-      }
+      instance?.setAccountView(accountView);
     },
     enterTeamCandidateMode(team) {
       if (!team || !team.team_id) return;
       ++detailNavigationGeneration;
       const normalized = { team_id: String(team.team_id), effective_name: String(team.effective_name || '') };
       accountView = 'active';
-      archived = false;
       if (typeof setModuleView === 'function') setModuleView('accounts', 'active', true, 'none');
-      if (instance && typeof instance.enterTeamCandidateMode === 'function') {
+      if (instance) {
         pendingTargetTeam = null;
         instance.enterTeamCandidateMode(normalized);
       } else {
@@ -178,47 +155,14 @@ window.AccountsPage = (() => {
       }
       if (typeof activateTab === 'function') activateTab('accounts');
     },
-    clearTeamCandidateMode() {
-      pendingTargetTeam = null;
-      instance?.clearTeamCandidateMode?.();
-    },
-    openTeamJoin: context => owner().openTeamJoin(context),
-    async refresh() {
-      try {
-        if (instance) await instance.refresh();
-        else if (visible) await ensure();
-      } catch (error) { report(error); }
-    },
-    async pollStatuses() { return instance ? instance.pollStatuses() : false; },
+    refresh,
     getAccountSelectionSnapshot: options => owner().getAccountSelectionSnapshot(options),
-    getActionContext: options => owner().getActionContext(options),
     getRowSnapshot: id => owner().getRowSnapshot(String(id)),
     openPlanDetailsConsumer: id => owner().openPlanDetailsConsumer(String(id)),
-    openDetail: (id, trigger = null) => owner().openDetail(String(id), trigger),
     openDetailById,
     closeDetail: (restoreFocus = true) => instance?.closeDetail(restoreFocus),
-    isActionSupported: action => instance?.isActionSupported(action) === true,
-    isActionPending: action => instance?.isActionPending(action) === true,
-    invokeAction: (action, context, trigger = null) => owner().invokeAction(action, context, trigger),
     setCapabilities: value => instance?.setCapabilities(value),
-    refreshQuickActions: () => instance?.refreshQuickActions(),
-    showRegistrationResult: (result, context, open) => owner().showRegistrationResult(result, context, open),
-    syncToolbarPending: () => instance?.syncToolbarPending(),
-    closeMoreMenus: () => instance?.closeMoreMenus(),
-    openEmailChange: (id, context, trigger = null) => owner().openEmailChange(String(id), context, trigger),
-    openBulkEmailChange: (context, trigger = null) => owner().openBulkEmailChange(context, trigger),
     closeEmailChange: options => instance?.closeEmailChange(options),
-    openC2a: (context, trigger = null) => owner().openC2a(context, trigger),
-    closeC2a: (returnValue, options) => instance?.closeC2a(returnValue, options),
-    submitC2a: () => owner().submitC2a(), showC2aResult: result => owner().showC2aResult(result),
-    openC2aTasks: items => owner().openC2aTasks(items),
-    removeAcknowledgedSelection: ids => owner().removeAcknowledgedSelection(ids.map(String)),
-    clearSelection: () => owner().clearSelection(),
-    setPage: value => { ++detailNavigationGeneration; return owner().setPage(value); },
-    setSize: value => { ++detailNavigationGeneration; return owner().setSize(value); },
-    updateQuery: value => { ++detailNavigationGeneration; return owner().updateQuery(value); },
-    updateFilters: value => { ++detailNavigationGeneration; return owner().updateFilters(value); },
-    resetFilters: () => { ++detailNavigationGeneration; return owner().resetFilters(); },
-    resetColumns: () => owner().resetColumns(),
+    removeAcknowledgedSelection: ids => instance?.removeAcknowledgedSelection(ids),
   };
 })();

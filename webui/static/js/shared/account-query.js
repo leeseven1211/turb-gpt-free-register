@@ -66,6 +66,5 @@ window.AccountQuery = (() => {
     }
     return params;
   }
-  function fromAccountList() { return fromLegacy(accountListQueryParams()); }
-  return {fields, values, viewScope, normalize, fromLegacy, toLegacy, fromAccountList};
+  return {fields, values, viewScope, normalize, fromLegacy, toLegacy};
 })();

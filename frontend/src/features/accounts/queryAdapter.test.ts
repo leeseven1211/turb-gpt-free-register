@@ -3,8 +3,7 @@ import {createAccountQueryAdapter, type AccountQueryAdapter} from './queryAdapte
 import {runAccountScript} from '../../shared/legacyAccountScriptsTestSupport';
 
 function setup() {
-  const sandbox = {window: {} as {AccountQuery: AccountQueryAdapter}, URLSearchParams,
-    accountListQueryParams() { throw new Error('新适配器不得从旧DOM重读查询'); }};
+  const sandbox = {window: {} as {AccountQuery: AccountQueryAdapter}, URLSearchParams};
   runAccountScript('account-query.js',sandbox);
   const legacy = sandbox.window.AccountQuery;
   return {legacy, adapter: createAccountQueryAdapter(legacy)};
@@ -38,9 +37,9 @@ describe('AccountQuery 唯一适配', () => {
     for (const scope of ['non_team', 'team'] as const) {
       const parsed = adapter.fromLegacy(`archived=0&team_scope=${scope}`);
       expect(parsed.team_scope).toBe(scope);
-      const serialized = adapter.toLegacy(parsed, {paged: '1', page: 1, page_size: 10});
+      const serialized = adapter.toLegacy(parsed, {page: 1, page_size: 10});
       expect(serialized.get('team_scope')).toBe(scope);
-      expect(serialized.toString()).toBe(legacy.toLegacy(parsed, {paged: '1', page: 1, page_size: 10}).toString());
+      expect(serialized.toString()).toBe(legacy.toLegacy(parsed, {page: 1, page_size: 10}).toString());
     }
     const defaultSerialized = adapter.toLegacy(adapter.normalize({team_scope: 'all'}));
     expect(defaultSerialized.has('team_scope')).toBe(false);
@@ -75,15 +74,15 @@ describe('AccountQuery 唯一适配', () => {
     expect(result.plan).toEqual(['free', 'unqueried']);
     expect(result.filters.promotion).toEqual(['discount', 'none']);
     expect(result.limit).toBe(500);
-    const serialized = adapter.toLegacy(result, {paged: '1', page: 3, page_size: 20});
+    const serialized = adapter.toLegacy(result, {page: 3, page_size: 20});
     expect(Object.fromEntries(serialized)).toEqual({
-      paged: '1', page: '3', page_size: '20', archived: 'all', q: '协议/jp 备注:"a/b 待整理"',
+      page: '3', page_size: '20', archived: 'all', q: '协议/jp 备注:"a/b 待整理"',
       date_from: '2026-11-01', date_to: '2026-11-15', email: '姓名,别名+mail@example.test', plan: 'free,unqueried',
       id: '9007199254740993', source: 'icloud_hide,outlook', registration_driver: 'future_driver,protocol_oss_2',
       token: 'expired,none', password: 'none', quota: 'daily,five_hour+daily', promotion: 'discount,none', totp: 'disabled',
       risk: 'pending', codex: 'future_state', account_status: 'deactivated', email_status: 'invalid',
     });
-    expect(serialized.toString()).toBe(legacy.toLegacy(result, {paged: '1', page: 3, page_size: 20}).toString());
+    expect(serialized.toString()).toBe(legacy.toLegacy(result, {page: 3, page_size: 20}).toString());
     expect(serialized.has('limit')).toBe(false);
     expect(params.toString()).toBe(input);
   });
@@ -93,7 +92,7 @@ describe('AccountQuery 唯一适配', () => {
     const serialize = vi.spyOn(legacy, 'toLegacy');
     const adapter = createAccountQueryAdapter(legacy);
     const query = adapter.normalize({q: '备注:"a/b"'});
-    const paging = {paged: '1', page: 2, page_size: 10};
+    const paging = {page: 2, page_size: 10};
     const result = adapter.toLegacy(query, paging);
     expect(serialize).toHaveBeenCalledExactlyOnceWith(query, paging);
     expect(result).toBe(serialize.mock.results[0]!.value);
@@ -129,14 +128,5 @@ describe('AccountQuery 唯一适配', () => {
     expect(query.filters.id).toBe('#0017');
     expect(query.plan).toEqual([]);
     expect(adapter.toLegacy(query).get('q')).toBe('note:"a/b \\"quoted\\""');
-  });
-
-  it('旧trial别名保持既有JS表现，未在适配器私自改成promotion', () => {
-    const {adapter, legacy} = setup();
-    const query = adapter.fromLegacy('trial=eligible&archived=include');
-    expect(plain(query)).toEqual(plain(legacy.fromLegacy('trial=eligible&archived=include')));
-    expect(query.archived).toBe('include');
-    expect(query.filters.promotion).toEqual([]);
-    expect(adapter.toLegacy(query).has('trial')).toBe(false);
   });
 });
