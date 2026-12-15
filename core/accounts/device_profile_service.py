@@ -247,4 +247,3 @@ def resolve_email_device_identity(
     except Exception as exc:
         logger.warning("按邮箱解析设备档案失败（type=%s）", type(exc).__name__)
         return None
-

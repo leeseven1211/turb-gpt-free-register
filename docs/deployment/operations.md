@@ -25,6 +25,18 @@ python3 tools/deploy.py "$target" --check
 
 核对 Oracle 两个 PID 可在目标机执行 `systemctl show turb-oracle-web.service turb-oracle-worker.service -p Id -p MainPID -p WorkingDirectory`。启动日志按本次启动时间从对应单元的 journal 读取。本机用 `launchctl list com.leeseven.turb-console-webui` 和 `launchctl list com.leeseven.turb-console-worker` 核对 PID。
 
+### 认证画像模式回退前置（ACCOUNT_AUTH_PROFILE_MODE）
+
+新版将 `ACCOUNT_AUTH_PROFILE_MODE` 默认设为 `device_profile`（保留 `current` 与 `account_stable`）。旧版两选项严格校验与 `resolve_config(strict=True)` 会拒绝已保存的 `device_profile`。回退到旧版代码前必须先完成以下步骤，全部工具见[回退预检脚本](../../tools/maintenance/auth_profile_mode_rollback.py)：
+
+1. **留存与核对来源**：升级前与回退前执行 `python tools/maintenance/auth_profile_mode_rollback.py inspect`，记录当前 `configured_value`、`configured_source`、`persisted_db_revision`、是否有显式覆盖，以及已包含 `auth_profile_mode=device_profile` 快照的任务列表。禁止手工改写数据库配置行或任务冻结快照。
+2. **暂停与隔离不兼容任务**：暂停新任务入队并排空全部在途任务。对含 `device_profile` 快照的终态或待重跑任务保持暂停/隔离，不在旧版上重跑；旧版任务详情与快照保持原样不改写。
+3. **恢复兼容配置并做旧版严格预检**：仍在当前新版环境中按原记录选择其一执行（默认只读预览，确认后加 `--apply`）：
+   - 原有兼容覆盖：`python tools/maintenance/auth_profile_mode_rollback.py restore --to current --expected-revision <ver> --apply`（或 `--to account_stable`）；
+   - 原来无覆盖状态：`python tools/maintenance/auth_profile_mode_rollback.py restore --to default --expected-revision <ver> --apply`，保持默认解析而不写入新枚举。
+   随后执行 `python tools/maintenance/auth_profile_mode_rollback.py precheck --check-tasks`，确认旧版两选项严格加载通过且无活跃 `device_profile` 任务。
+4. **切回服务与后续重升**：预检全部通过后按上节部署回退切换服务并复核配置与接口。再次升级时先执行 `python tools/maintenance/auth_profile_mode_rollback.py reupgrade --expected-value <val> --expected-source <src> --expected-revision <ver>` 比对回退期间配置版本与覆盖来源；发现人工改动冲突时中止并人工确认，仅在其他配置项有合法变更时核对差异后加 `--allow-unrelated-revision-drift --apply` 恢复预期模式。
+
 ### Team 维护验收
 
 核对 `runtime_workers.status.components.team_maintenance` 中的 `alive`、`listening`、`checks`、`idle_checks`、`processed`、`reconciled` 和 `failures`。计数随 Worker 重启重置。监听短时不可用时仍会定时核对。若失败数持续增长，检查本次 Worker 日志、数据库连通性和待投递事件的到期时间。不要在生产库手动改写租约、任务状态或历史回执。
@@ -46,4 +58,5 @@ python3 tools/deploy.py "$target" --check
 | 旧账号并发迁移 | 运行配置迁入数据库后，在「配置 → 系统与维护 → 并发控制」查看迁移预览。已保存的 `ACCOUNT_BATCH_WORKERS` 正整数用于账号类上限建议，全局上限请按部署资源独立确认。排空旧 worker 后一次保存完整策略。 |
 | 历史 HME 固定收件路由 | 默认只读预览。迁移用 `--apply --receipt <新的私有回执>`。回滚先用 `--rollback <回执>` 预览，确认后加 `--apply`。保留旧 profile 和凭据版本。[路由迁移脚本](../../tools/migrations/migrate_hme_inbox_to_butler.py) |
 | 账号设备资料补缺 | 先用[会话来源工具](../../tools/migrations/backfill_account_device_profiles.py)，再用[旧账号来源工具](../../tools/migrations/backfill_legacy_device_profiles.py)。每端、每个工具独立传 `--source-root`、`--source-instance`、`--manifest`、`--receipt` 生成私有清单和预览回执，备份后沿用原清单并换新回执加 `--apply`。复查新增及跳过数，保留已有设备行。 |
+| 认证画像模式回退与重升 | 回退旧版前先执行 `python tools/maintenance/auth_profile_mode_rollback.py inspect` 与 `restore --to current\|account_stable\|default --apply`，通过 `precheck --check-tasks` 后切换服务；重升时用 `reupgrade` 核对版本与覆盖来源冲突。[回退预检脚本](../../tools/maintenance/auth_profile_mode_rollback.py) |
 | 大表在线预建索引 | [Codex 账号邮箱索引](database-indexes.md#codex-账号邮箱索引)给出事务外建索引、统计及无效索引恢复步骤。[邮箱库存索引](database-indexes.md#邮箱库存资格索引)给出 v1/v2 迁移标记、在线预建锁与重试方法。 |
