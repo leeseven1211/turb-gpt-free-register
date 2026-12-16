@@ -1,0 +1,234 @@
+.bulk-report-execution,
+.bulk-report-distributions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bulk-report-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface);
+}
+
+.bulk-report-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.bulk-report-section-head h4 {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.bulk-report-section-head > span,
+.bulk-report-section-head p {
+  color: var(--ui-color-text-muted);
+  font-size: 11.5px;
+}
+
+.bulk-report-durations,
+.bulk-report-at-causes,
+.bulk-report-offer-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bulk-report-at-results {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bulk-report-minor,
+.bulk-report-durations > div {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface-subtle);
+}
+
+.bulk-report-minor dt,
+.bulk-report-durations dt {
+  color: var(--ui-color-text-secondary);
+  font-size: 11px;
+}
+
+.bulk-report-minor dd,
+.bulk-report-durations dd {
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-report-minor.is-success dd {
+  color: var(--g-700, #11624a);
+}
+
+.bulk-report-minor.is-danger dd {
+  color: var(--ui-color-danger);
+}
+
+.bulk-report-note {
+  color: var(--ui-color-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.bulk-report-offer-list,
+.bulk-report-plan-list {
+  display: grid;
+  gap: 12px;
+}
+
+.bulk-report-offer-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+
+.bulk-report-rail {
+  display: block;
+  height: 6px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-color-surface-subtle);
+  overflow: hidden;
+}
+
+.bulk-report-rail > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ui-color-brand);
+}
+
+.bulk-report-rail.is-muted > span {
+  background: var(--ui-color-border-strong);
+}
+
+.bulk-report-kind-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px !important;
+}
+
+.bulk-report-kind-list > div {
+  display: flex;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.bulk-report-kind-list dt {
+  color: var(--ui-color-text-secondary);
+}
+
+.bulk-report-plan-list > div {
+  display: grid;
+  grid-template-columns: minmax(68px, 1fr) minmax(0, 2fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.bulk-report-plan-list dd {
+  display: grid;
+  grid-template-columns: minmax(42px, auto) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.bulk-report-plan-list dd > span:first-child {
+  text-align: right;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-business-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.bulk-business-group {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface-subtle);
+}
+
+.bulk-business-heading {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ui-color-border);
+  font-size: 12px;
+}
+
+.bulk-business-metrics {
+  display: grid;
+  margin: 0;
+}
+
+.bulk-business-metrics > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12px;
+}
+
+.bulk-business-metrics dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-report-empty {
+  color: var(--ui-color-text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 980px) {
+  .bulk-report-execution,
+  .bulk-report-distributions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .bulk-report-dialog {
+    inset: 8px;
+    width: calc(100% - 16px);
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .bulk-report-outcomes,
+  .bulk-report-at-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bulk-report-durations,
+  .bulk-report-at-causes,
+  .bulk-report-offer-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bulk-report-inline-body[data-bulk-plan-report],
+  .bulk-report-dialog-body[data-bulk-plan-report] {
+    padding: 12px;
+  }
+}

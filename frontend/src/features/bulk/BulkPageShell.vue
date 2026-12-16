@@ -94,6 +94,11 @@ const title = computed(() =>
       : '批量任务',
 );
 
+function openDetailFromReport(batchId: string) {
+  shell.closeListReport();
+  void shell.navigate('detail', { batch_id: batchId });
+}
+
 defineExpose({
   activate: shell.activate,
   setVisible: shell.setVisible,
@@ -109,28 +114,29 @@ defineExpose({
 </script>
 <template>
   <div class="bulk-page bulk-page-shell" data-bulk-vue :data-bulk-view="navigation.view">
-    <header class="bulk-page-heading">
-      <h2 data-bulk-title>
-        {{ title }}
-        <span v-if="navigation.view === 'detail'" class="bulk-heading-id">#{{ navigation.batch_id }}</span>
-      </h2>
-      <div v-if="navigation.view !== 'list'" class="bulk-actions">
+    <header v-if="navigation.view !== 'list'" class="bulk-context-bar">
+      <div class="bulk-context-main">
+        <button type="button" class="ui-button" data-bulk-action="back-list" @click="shell.navigate('list')">
+          ← 批次列表
+        </button>
+        <h2 class="bulk-context-title" data-bulk-title>
+          {{ title }}
+          <span v-if="navigation.view === 'detail'" class="bulk-heading-id">#{{ navigation.batch_id }}</span>
+        </h2>
+      </div>
+      <div class="bulk-actions">
         <button
           type="button"
-          class="jobs-tb-btn"
-          data-bulk-action="back-list"
-          @click="shell.navigate('list')"
+          class="ui-button ui-refresh-button"
+          data-bulk-action="refresh"
+          @click="shell.refresh(true)"
         >
-          批次列表
-        </button>
-        <button type="button" class="jobs-tb-btn" data-bulk-action="refresh" @click="shell.refresh(true)">
           刷新
         </button>
         <button
+          v-if="navigation.view === 'detail'"
           type="button"
-          class="jobs-tb-btn"
-          :class="navigation.view === 'create' ? 'is-current' : 'jobs-tb-btn--primary'"
-          :aria-current="navigation.view === 'create' ? 'page' : undefined"
+          class="ui-button ui-button--primary"
           data-bulk-action="new"
           @click="recovery.newBatch"
         >
@@ -161,68 +167,10 @@ defineExpose({
         :navigation="detailNavigation"
         :deps="detailDeps"
         :visible="visible && (navigation.view === 'detail' || !!reportNavigation)"
+        :report-overlay="!!reportNavigation"
         @report-close="shell.closeListReport"
+        @open-detail="openDetailFromReport"
       />
     </div>
   </div>
 </template>
-<style scoped>
-.bulk-page-shell {
-  min-width: 0;
-}
-.bulk-page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--ui-color-border);
-  border-radius: var(--ui-radius-lg);
-  background: var(--ui-color-surface);
-  box-shadow: var(--ui-shadow-sm);
-}
-.bulk-page-heading h2 {
-  font-size: 17px;
-  font-weight: 700;
-  margin: 0;
-}
-.bulk-page-heading .jobs-tb-btn {
-  min-height: 32px;
-  height: 32px;
-  padding: 0 12px;
-}
-.bulk-page-heading .jobs-tb-btn.is-current {
-  border-color: var(--ui-color-brand);
-  background: var(--ui-color-brand-soft);
-  color: var(--ui-color-brand);
-  box-shadow: none;
-}
-@media (max-width: 680px) {
-  .bulk-page-heading {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    padding: 10px 12px;
-  }
-  .bulk-page-heading .bulk-actions {
-    flex-wrap: wrap;
-  }
-}
-.bulk-page-shell[data-bulk-view='detail'] {
-  row-gap: 10px;
-}
-.bulk-page-shell[data-bulk-view='detail'] > .bulk-page-heading {
-  flex-wrap: wrap;
-  margin-bottom: 0;
-}
-.bulk-page-heading h2 {
-  overflow-wrap: anywhere;
-}
-.bulk-heading-id {
-  margin-inline-start: 4px;
-  color: var(--ui-color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-</style>

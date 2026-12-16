@@ -124,4 +124,37 @@ describe('目标表的身份、详情和焦点', () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(summary);
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(reason);
   });
+  it('详情弹窗结构化展示错误码并可直接跳转执行任务日志', async () => {
+    const openTask = vi.fn();
+    const wrapper = mount(BulkTargets, {
+      attachTo: document.body,
+      props: {
+        items: [
+          {
+            canonical_target_id: '11',
+            account_id: '22',
+            owned_task_id: '33',
+            owned_run_id: '44',
+            email: 'diag@example.test',
+            state: 'failed',
+            reason: { summary: '目标账号被锁定', display_code: 'ACCOUNT_LOCKED' },
+          },
+        ],
+        selected: new Set<string>(),
+        loading: false,
+        error: '',
+        openTask,
+      },
+    });
+    wrappers.push(wrapper);
+    await wrapper.get('[data-bulk-target-open]').trigger('click');
+    await flushPromises();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('.bulk-diag-callout')).not.toBeNull();
+    expect(dialog.querySelector('.bulk-error-code')?.textContent).toBe('ACCOUNT_LOCKED');
+    dialog.querySelector<HTMLButtonElement>('[data-target-open-task]')!.click();
+    await flushPromises();
+    expect(openTask).toHaveBeenCalledExactlyOnceWith('33', '44');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
 });

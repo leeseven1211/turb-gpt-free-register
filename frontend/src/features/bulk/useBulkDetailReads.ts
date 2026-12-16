@@ -18,6 +18,7 @@ import type { BulkDetailRequestTracker } from './useBulkDetailRequests';
 export function useBulkDetailReads(options: {
   deps: BulkDetailDependencies;
   navigation: Ref<BulkNavigation>;
+  targetQuery: Ref<string>;
   visible: Ref<boolean>;
   detail: ShallowRef<BulkRecord | null>;
   targets: ShallowRef<BulkPageData | null>;
@@ -109,7 +110,13 @@ export function useBulkDetailReads(options: {
         const { batch_id, round_id, cursor, result_state } = navigation.value;
         const data = await requestBulkBatchTargets<BulkPageData>(
           deps.api,
-          { batchId: batch_id, roundId: round_id, cursor, resultState: result_state },
+          {
+            batchId: batch_id,
+            roundId: round_id,
+            cursor,
+            resultState: result_state,
+            q: options.targetQuery.value || undefined,
+          },
           request.signal,
         );
         if (requests.valid('targets', request)) {

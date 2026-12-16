@@ -136,12 +136,13 @@ describe('真实批次详情组件', () => {
     (reportButton.element as HTMLElement).focus();
     await reportButton.trigger('click');
     await flushPromises();
-    const dialog = document.querySelector<HTMLDialogElement>('[data-bulk-report-dialog][open]')!;
-    expect(dialog).not.toBeNull();
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    dialog.querySelector<HTMLButtonElement>('[data-bulk-report-close]')!.click();
+    expect(document.querySelector('[data-bulk-report-dialog][open]')).toBeNull();
+    expect(h.wrapper.get('.bulk-report-inline [data-bulk-plan-report]').isVisible()).toBe(true);
+    expect(h.wrapper.find('.bulk-results-card').isVisible()).toBe(false);
+    await h.wrapper.get('[data-bulk-action="view-targets"]').trigger('click');
     await flushPromises();
-    expect(document.activeElement).toBe(h.wrapper.get('[data-bulk-action="view-report"]').element);
+    expect(h.wrapper.find('.bulk-report-inline').exists()).toBe(false);
+    expect(h.wrapper.get('.bulk-results-card').isVisible()).toBe(true);
     expect(h.wrapper.get('.bulk-summary-grid').isVisible()).toBe(true);
     const checkbox = h.wrapper.get('[data-bulk-target]');
     (checkbox.element as HTMLElement).focus();
@@ -251,5 +252,30 @@ describe('真实批次详情组件', () => {
     await flushPromises();
     expect(h.callbacks.notify).toHaveBeenLastCalledWith(expect.stringContaining('控制请求被拒绝'));
     expect(h.wrapper.find('.bulk-results-card [role="alert"]').exists()).toBe(false);
+  });
+  it('账号搜索发送 q 并重置游标与勾选，总览卡片点击可切换结果筛选', async () => {
+    const h = fixture('detail', undefined, { cursor: 'opaque.cursor' });
+    await flushPromises();
+    await h.wrapper.get('[data-bulk-target="6"]').setValue(true);
+    const search = h.wrapper.get<HTMLInputElement>('[data-bulk-target-search]');
+    await search.setValue('alice@example.test');
+    await search.trigger('keydown.enter');
+    await flushPromises();
+    const lastTargetsUrl = new URL(
+      h.request.mock.calls
+        .map((call) => call[0])
+        .filter((path) => path.includes('/targets?'))
+        .at(-1)!,
+      'http://local',
+    );
+    expect(lastTargetsUrl.searchParams.get('q')).toBe('alice@example.test');
+    expect(lastTargetsUrl.searchParams.has('cursor')).toBe(false);
+    expect(h.wrapper.get('[data-bulk-target-count-row]').text()).toContain('搜索：alice@example.test');
+    await h.wrapper.get('[data-bulk-summary-filter="failed"]').trigger('click');
+    await flushPromises();
+    expect(h.callbacks.updateNavigation).toHaveBeenLastCalledWith({ result_state: 'failed', cursor: '' });
+    await h.wrapper.get('[data-bulk-summary-filter=""]').trigger('click');
+    await flushPromises();
+    expect(h.callbacks.updateNavigation).toHaveBeenLastCalledWith({ result_state: '', cursor: '' });
   });
 });

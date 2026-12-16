@@ -1,0 +1,113 @@
+.tc-diagnostic-panel {
+  display: grid;
+  gap: 10px;
+  margin: 12px 16px;
+  padding: 14px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.tc-diagnostic-panel p {
+  margin: 2px 0;
+}
+.tc-diagnostic-panel ul {
+  padding-left: 18px;
+  margin: 4px 0 0;
+}
+.tc-diag-stale {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-warning-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-warning-soft);
+}
+.tc-diag-primary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-danger-border);
+  border-left: 3.5px solid var(--ui-color-danger);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-danger-soft);
+  color: var(--r-700, #952d35);
+}
+.tc-diag-primary-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.tc-diag-code {
+  padding: 1px 6px;
+  border: 1px solid var(--ui-color-danger-border);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-danger);
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+}
+.tc-diag-checkpoints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+}
+.tc-diag-block,
+.tc-diagnostic-action {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface-subtle);
+}
+.tc-diag-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ui-color-text-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.tc-diagnostic-action dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+}
+.tc-diagnostic-action dt {
+  color: var(--ui-color-text-secondary);
+}
+.tc-diagnostic-action dd {
+  margin: 0;
+}
+.tc-diag-refs {
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+}
+.tc-technical summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.tc-diagnostic-panel pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface-subtle);
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+}

@@ -8,6 +8,7 @@ interface BulkBatchScope {
 interface BulkTargetQuery extends BulkBatchScope {
   cursor?: string;
   resultState?: string;
+  q?: string;
 }
 
 function batchPath(batchId: BulkBatchScope['batchId']): string {
@@ -33,6 +34,7 @@ export function requestBulkBatchTargets<T = BulkRecord>(
   params.set('page_size', '50');
   if (query.cursor) params.set('cursor', query.cursor);
   if (query.resultState) params.set('state[]', query.resultState);
+  if (query.q) params.set('q', query.q);
   return api.request<T>(`${batchPath(query.batchId)}/targets?${params}`, { signal });
 }
 

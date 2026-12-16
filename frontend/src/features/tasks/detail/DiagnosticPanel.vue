@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { OperationRun, TaskDiagnostic, TaskId } from '../../../api/tasks';
 import { label } from '../presentation';
 import {
@@ -18,6 +18,7 @@ const props = defineProps<{
   raw?: string | null;
 }>();
 const emit = defineEmits<{ child: [TaskId, TaskId | null] }>();
+const copied = ref('');
 const location = computed(() =>
   diagnosticLocation(props.diagnostic?.primary?.location, (value) => label('stage', value)),
 );
@@ -55,27 +56,61 @@ const detailRef = computed(() => {
     ? (value as import('../../../api/tasks').DiagnosticDetailRef)
     : null;
 });
+
+async function copyText(key: string, value: string) {
+  try {
+    await navigator.clipboard?.writeText(value);
+    copied.value = key;
+    setTimeout(() => {
+      if (copied.value === key) copied.value = '';
+    }, 1600);
+  } catch {
+    /* Clipboard is optional in restricted environments. */
+  }
+}
+
+function diagnosticSummaryText() {
+  const primary = props.diagnostic?.primary;
+  return [
+    primary ? `主要原因：${reasonLabel(primary.reason_code)} (${primary.reason_code})` : '',
+    primary ? `分类：${diagnosticCategoryLabels[primary.category]}` : '',
+    primary ? `停止位置：${location.value || '失败位置未记录'}` : '',
+    props.raw ? `原始记录：${props.raw}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 </script>
 
 <template>
   <section class="tc-diagnostic-panel" aria-label="规范诊断">
-    <template v-if="state === 'stale'">
+    <div v-if="state === 'stale'" class="tc-diag-stale">
       <strong>诊断已过期</strong>
       <p>来源或证据已变化，失败位置与具体原因需要重新核对。</p>
-    </template>
+    </div>
     <template v-else-if="diagnostic">
-      <p v-if="diagnostic.primary">
-        <strong>{{ reasonLabel(diagnostic.primary.reason_code) }}</strong><span>
-          · {{ diagnosticCategoryLabels[diagnostic.primary.category] }}</span
-        >
-      </p>
-      <p v-if="diagnostic.primary">停止位置：{{ location || '失败位置未记录' }}</p>
-      <p v-if="diagnostic.last_success">
-        已确认完成：{{ diagnosticLocation(diagnostic.last_success, (value) => label('stage', value)) }}
-      </p>
-      <p v-if="diagnostic.last_observed_stage">
-        最后观测进度：{{ label('stage', diagnostic.last_observed_stage) }}
-      </p>
+      <div v-if="diagnostic.primary" class="tc-diag-primary">
+        <div class="tc-diag-primary-main">
+          <strong>{{ reasonLabel(diagnostic.primary.reason_code) }}</strong>
+          <span class="tc-diag-badge"> · {{ diagnosticCategoryLabels[diagnostic.primary.category] }}</span>
+          <code class="tc-diag-code">{{ diagnostic.primary.reason_code }}</code>
+        </div>
+        <button type="button" class="ui-link" @click="copyText('summary', diagnosticSummaryText())">
+          {{ copied === 'summary' ? '已复制诊断' : '复制诊断' }}
+        </button>
+      </div>
+      <div
+        v-if="diagnostic.primary || diagnostic.last_success || diagnostic.last_observed_stage"
+        class="tc-diag-checkpoints"
+      >
+        <p v-if="diagnostic.primary">停止位置：{{ location || '失败位置未记录' }}</p>
+        <p v-if="diagnostic.last_success">
+          已确认完成：{{ diagnosticLocation(diagnostic.last_success, (value) => label('stage', value)) }}
+        </p>
+        <p v-if="diagnostic.last_observed_stage">
+          最后观测进度：{{ label('stage', diagnostic.last_observed_stage) }}
+        </p>
+      </div>
       <div v-for="(action, index) in diagnostic.actions" :key="index" class="tc-diagnostic-action">
         <strong>{{ operationLabel(action.operation) || `动作 ${index + 1}` }}</strong>
         <dl>
@@ -85,30 +120,36 @@ const detailRef = computed(() => {
           >
         </dl>
       </div>
-      <ul v-if="diagnostic.issues.length" aria-label="本次其他问题">
-        <li v-for="(issue, index) in diagnostic.issues" :key="index">
-          {{ reasonLabel(issue.reason_code) }} · {{ diagnosticCategoryLabels[issue.category]
-          }}<template v-if="issue.location">
-            · {{ diagnosticLocation(issue.location, (value) => label('stage', value)) }}</template
-          >
-          <template v-if="issue.evidence.country"> · {{ issue.evidence.country }}</template>
-        </li>
-      </ul>
-      <ul v-if="diagnostic.related_causes.length" aria-label="关联原因">
-        <li v-for="(cause, index) in diagnostic.related_causes" :key="index">
-          {{ relationLabels[cause.relation] }}：{{ reasonLabel(cause.reason_code) }}
-          <button
-            v-if="cause.task_id"
-            type="button"
-            class="ui-link"
-            @click="emit('child', cause.task_id, cause.run_id)"
-          >
-            任务 #{{ cause.task_id }}<template v-if="cause.run_id"> · 运行 #{{ cause.run_id }}</template>
-          </button>
-          <span v-if="cause.diagnostic_revision != null"> · 诊断版本 {{ cause.diagnostic_revision }}</span>
-        </li>
-      </ul>
-      <div v-if="diagnostic.aggregate" aria-label="逐项结果汇总">
+      <div v-if="diagnostic.issues.length" class="tc-diag-block">
+        <span class="tc-diag-label">本次其他问题</span>
+        <ul aria-label="本次其他问题">
+          <li v-for="(issue, index) in diagnostic.issues" :key="index">
+            {{ reasonLabel(issue.reason_code) }} · {{ diagnosticCategoryLabels[issue.category]
+            }}<template v-if="issue.location">
+              · {{ diagnosticLocation(issue.location, (value) => label('stage', value)) }}</template
+            >
+            <template v-if="issue.evidence.country"> · {{ issue.evidence.country }}</template>
+          </li>
+        </ul>
+      </div>
+      <div v-if="diagnostic.related_causes.length" class="tc-diag-block">
+        <span class="tc-diag-label">关联原因</span>
+        <ul aria-label="关联原因">
+          <li v-for="(cause, index) in diagnostic.related_causes" :key="index">
+            {{ relationLabels[cause.relation] }}：{{ reasonLabel(cause.reason_code) }}
+            <button
+              v-if="cause.task_id"
+              type="button"
+              class="ui-link"
+              @click="emit('child', cause.task_id, cause.run_id)"
+            >
+              任务 #{{ cause.task_id }}<template v-if="cause.run_id"> · 运行 #{{ cause.run_id }}</template>
+            </button>
+            <span v-if="cause.diagnostic_revision != null"> · 诊断版本 {{ cause.diagnostic_revision }}</span>
+          </li>
+        </ul>
+      </div>
+      <div v-if="diagnostic.aggregate" class="tc-diag-block" aria-label="逐项结果汇总">
         <strong>{{ outcomeLabels[diagnostic.aggregate.observed_outcome || ''] || '逐项结果' }}</strong>
         <p v-if="aggregateCounts.length">
           {{ aggregateCounts.map(([key, count]) => `${countLabels[key] || key} ${count}`).join(' · ') }}
@@ -142,7 +183,7 @@ const detailRef = computed(() => {
           @child="(taskId, runId) => emit('child', taskId, runId)"
         />
       </div>
-      <p v-if="diagnostic.primary?.evidence.refs.length">
+      <p v-if="diagnostic.primary?.evidence.refs.length" class="tc-diag-refs">
         依据：<span v-for="(ref, index) in diagnostic.primary.evidence.refs" :key="index"
           >{{ index ? '、' : ''
           }}{{
@@ -151,7 +192,16 @@ const detailRef = computed(() => {
         >
       </p>
       <details class="tc-technical">
-        <summary>诊断技术详情 · 版本 {{ revision || 0 }}</summary>
+        <summary>
+          <span>诊断技术详情 · 版本 {{ revision || 0 }}</span>
+          <button
+            type="button"
+            class="ui-link"
+            @click.stop="copyText('json', JSON.stringify(diagnostic, null, 2))"
+          >
+            {{ copied === 'json' ? '已复制' : '复制 JSON' }}
+          </button>
+        </summary>
         <pre>{{ JSON.stringify(diagnostic, null, 2) }}</pre>
       </details>
     </template>
@@ -162,40 +212,4 @@ const detailRef = computed(() => {
   </section>
 </template>
 
-<style scoped>
-.tc-diagnostic-panel {
-  margin: 12px 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--ui-color-border);
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.tc-diagnostic-panel p {
-  margin: 4px 0;
-}
-.tc-diagnostic-panel ul {
-  padding-left: 20px;
-  margin: 6px 0;
-}
-.tc-diagnostic-action {
-  margin: 10px 0;
-}
-.tc-diagnostic-action dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 2px 12px;
-  margin: 4px 0;
-}
-.tc-diagnostic-action dt {
-  color: var(--ui-color-text-secondary);
-}
-.tc-diagnostic-action dd {
-  margin: 0;
-}
-.tc-diagnostic-panel pre {
-  white-space: pre-wrap;
-  font-size: 12px;
-}
-</style>
+<style scoped src="./styles/diagnostic-panel.css"></style>

@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { BulkRecord } from './contracts';
-import { badgeTone, label, number, object, operationKey, operationLabel } from './bulkDetailPresentation';
-import BulkBusinessStats from './BulkBusinessStats.vue';
+import {
+  badgeTone,
+  label,
+  number,
+  numeric,
+  object,
+  operationKey,
+  operationLabel,
+} from './bulkDetailPresentation';
 
 const props = defineProps<{
   detail: BulkRecord;
@@ -10,9 +17,9 @@ const props = defineProps<{
   roundsCursor: string | null;
   roundsLoading: boolean;
   roundId?: string;
+  resultState?: string;
   paused: boolean;
   ended: boolean;
-  hasReport: boolean;
   counts: Record<string, number>;
   unsuccessfulCount: number;
   formatDateTime: (value: unknown) => string;
@@ -22,9 +29,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   setRound: [id: string];
   moreRounds: [];
-  showReport: [];
   copyBatch: [fixed: boolean];
   control: [action: string, event: Event];
+  filterState: [state: string];
 }>();
 
 const controlActions = [
@@ -48,6 +55,25 @@ const activeCount = computed(() =>
   ),
 );
 
+const totalCount = computed(() => numeric(props.detail.target_count) ?? 0);
+
+const progressPercent = computed(() =>
+  totalCount.value > 0 ? Math.min(100, Math.round((100 * completedCount.value) / totalCount.value)) : 0,
+);
+
+const progressSegments = computed(() => {
+  if (!totalCount.value) return [];
+  return [
+    { key: 'success', value: props.counts.success || 0 },
+    { key: 'partial', value: props.counts.partial_success || 0 },
+    { key: 'failed', value: props.counts.failed || 0 },
+    { key: 'active', value: activeCount.value },
+    { key: 'other', value: (props.counts.not_executed || 0) + (props.counts.cancelled || 0) },
+  ]
+    .filter((seg) => seg.value > 0)
+    .map((seg) => ({ key: seg.key, width: `${(100 * seg.value) / totalCount.value}%` }));
+});
+
 const selectedRound = computed(() => props.rounds.find((round) => round.id === props.roundId));
 
 const canCopyQuery = computed(() =>
@@ -57,6 +83,15 @@ const canCopyQuery = computed(() =>
     object(props.detail.selection).query_spec,
   ),
 );
+
+const unsuccessfulFilter = computed(() => {
+  if ((props.counts.failed || 0) > 0 || !props.counts.partial_success) return 'failed';
+  return 'partial_success';
+});
+
+function toggleFilter(targetState: string) {
+  emit('filterState', props.resultState === targetState ? '' : targetState);
+}
 </script>
 <template>
   <section class="bulk-card bulk-overview">
@@ -65,13 +100,14 @@ const canCopyQuery = computed(() =>
         <span
           class="ui-badge bulk-badge"
           :class="`ui-badge--${badgeTone(paused ? 'paused' : object(detail.control).state || detail.control_state || detail.state)}`"
-          >{{
-            label(paused ? 'paused' : object(detail.control).state || detail.control_state || detail.state)
-          }}</span
         >
-        <span>{{ operationLabel(operationKey(detail)) }}</span>
+          {{
+            label(paused ? 'paused' : object(detail.control).state || detail.control_state || detail.state)
+          }}
+        </span>
+        <span class="bulk-pill">{{ operationLabel(operationKey(detail)) }}</span>
         <span>创建于 {{ formatDateTime(detail.created_at) }}</span>
-        <details class="bulk-settings bulk-detail-settings">
+        <details class="bulk-detail-settings">
           <summary>范围与设置</summary>
           <dl>
             <dt>名单生成</dt>
@@ -88,7 +124,7 @@ const canCopyQuery = computed(() =>
         </details>
         <span
           v-if="object(detail.projection).state && object(detail.projection).state !== 'current'"
-          class="bulk-projection-note"
+          class="bulk-pill"
           >汇总同步中</span
         >
       </div>
@@ -110,26 +146,18 @@ const canCopyQuery = computed(() =>
           </select>
         </label>
         <button
+          v-if="roundsCursor || roundsLoading"
           type="button"
-          class="jobs-tb-btn"
+          class="ui-button"
           data-bulk-action="more-rounds"
           :disabled="!roundsCursor || roundsLoading"
           @click="emit('moreRounds')"
         >
-          更多轮次
-        </button>
-        <button
-          v-if="hasReport"
-          type="button"
-          class="jobs-tb-btn"
-          data-bulk-action="view-report"
-          @click="emit('showReport')"
-        >
-          查看报告
+          {{ roundsLoading ? '加载中…' : '更多轮次' }}
         </button>
         <button
           type="button"
-          class="jobs-tb-btn"
+          class="ui-button"
           data-bulk-action="copy-targets"
           @click="emit('copyBatch', true)"
         >
@@ -137,7 +165,7 @@ const canCopyQuery = computed(() =>
         </button>
         <button
           type="button"
-          class="jobs-tb-btn"
+          class="ui-button"
           data-bulk-action="copy-query"
           :disabled="!canCopyQuery"
           @click="emit('copyBatch', false)"
@@ -146,49 +174,101 @@ const canCopyQuery = computed(() =>
         </button>
       </div>
     </div>
-    <div class="bulk-control-strip">
-      <div class="bulk-control-copy">
-        <p class="bulk-view-note">
-          <strong>已结束 {{ number(completedCount) }} / {{ number(detail.target_count) }} 个</strong>
-          <span v-if="!ended && !paused">{{ number(activeCount) }} 个进行中</span>
-          <span v-if="selectedRound?.completion_reason === 'cancelled_before_freeze'"
-            >本轮在名单生成前取消，当前结果未改变。</span
-          >
-          <span v-else-if="roundId">仅展示该轮名单及执行结果。</span>
-          <span v-else>每个账号保留最近一轮结果</span>
-        </p>
-        <p v-if="paused && !ended" class="bulk-view-note">未开始的账号等待继续，已开始的账号继续收尾。</p>
+    <div class="bulk-progress-panel">
+      <div
+        v-if="totalCount > 0"
+        class="bulk-multi-bar"
+        role="progressbar"
+        :aria-valuenow="progressPercent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-label="`批次总体进度 ${progressPercent}%`"
+      >
+        <span
+          v-for="seg in progressSegments"
+          :key="seg.key"
+          :class="`is-${seg.key}`"
+          :style="{ width: seg.width }"
+        ></span>
       </div>
-      <div v-if="!ended" class="bulk-actions" role="group" aria-label="运行控制">
-        <template v-for="[action, title, selector] in controlActions" :key="action">
-          <button
-            v-if="!(action === 'pause' && paused) && !(action === 'resume' && !paused)"
-            type="button"
-            class="jobs-tb-btn"
-            :class="{ 'jobs-tb-btn--danger': ['cancel', 'stop'].includes(selector!) }"
-            :data-bulk-action="selector"
-            :disabled="controlDisabled(action!)"
-            @click="emit('control', action!, $event)"
-          >
-            {{ title }}
-          </button>
-        </template>
+      <div class="bulk-control-strip">
+        <div class="bulk-control-copy">
+          <p class="bulk-view-note">
+            <strong
+              >已结束 {{ number(completedCount) }} / {{ number(detail.target_count) }} 个（{{
+                progressPercent
+              }}%）</strong
+            >
+            <span v-if="!ended && !paused">{{ number(activeCount) }} 个进行中</span>
+            <span v-if="selectedRound?.completion_reason === 'cancelled_before_freeze'"
+              >本轮在名单生成前取消，当前结果未改变。</span
+            >
+            <span v-else-if="roundId">仅展示该轮名单及执行结果。</span>
+            <span v-else>每个账号保留最近一轮结果</span>
+          </p>
+          <p v-if="paused && !ended" class="bulk-view-note">未开始的账号等待继续，已开始的账号继续收尾。</p>
+        </div>
+        <div v-if="!ended" class="bulk-actions" role="group" aria-label="运行控制">
+          <template v-for="[action, title, selector] in controlActions" :key="action">
+            <button
+              v-if="!(action === 'pause' && paused) && !(action === 'resume' && !paused)"
+              type="button"
+              class="ui-button"
+              :class="{ 'ui-button--danger': ['cancel', 'stop'].includes(selector!) }"
+              :data-bulk-action="selector"
+              :disabled="controlDisabled(action!)"
+              @click="emit('control', action!, $event)"
+            >
+              {{ title }}
+            </button>
+          </template>
+        </div>
       </div>
     </div>
-    <div class="bulk-summary-grid">
-      <div class="bulk-summary-item">
-        <span>账号总数</span><strong>{{ number(detail.target_count) }}</strong>
-      </div>
-      <div class="bulk-summary-item">
-        <span>进行中</span><strong>{{ activeCount }}</strong>
-      </div>
-      <div class="bulk-summary-item is-success">
-        <span>成功</span><strong>{{ counts.success || 0 }}</strong>
-      </div>
-      <div class="bulk-summary-item is-warning">
-        <span>未成功</span><strong>{{ unsuccessfulCount }}</strong>
-      </div>
+    <div class="bulk-summary-grid" role="group" aria-label="按结果筛选账号">
+      <button
+        type="button"
+        class="bulk-summary-item"
+        :class="{ 'is-selected': !resultState }"
+        data-bulk-summary-filter=""
+        @click="emit('filterState', '')"
+      >
+        <span>账号总数</span>
+        <strong>{{ number(detail.target_count) }}</strong>
+      </button>
+      <button
+        type="button"
+        class="bulk-summary-item is-active"
+        :class="{ 'is-selected': resultState === 'running' }"
+        data-bulk-summary-filter="running"
+        @click="toggleFilter('running')"
+      >
+        <span>进行中</span>
+        <strong>{{ activeCount }}</strong>
+      </button>
+      <button
+        type="button"
+        class="bulk-summary-item is-success"
+        :class="{ 'is-selected': resultState === 'success' }"
+        data-bulk-summary-filter="success"
+        @click="toggleFilter('success')"
+      >
+        <span>成功</span>
+        <strong>{{ counts.success || 0 }}</strong>
+      </button>
+      <button
+        type="button"
+        class="bulk-summary-item"
+        :class="[
+          unsuccessfulCount > 0 ? 'is-danger' : 'is-warning',
+          { 'is-selected': resultState === unsuccessfulFilter && unsuccessfulCount > 0 },
+        ]"
+        :data-bulk-summary-filter="unsuccessfulFilter"
+        @click="toggleFilter(unsuccessfulFilter)"
+      >
+        <span>未成功</span>
+        <strong>{{ unsuccessfulCount }}</strong>
+      </button>
     </div>
-    <BulkBusinessStats :metrics="detail.business_summary || detail.metrics" />
   </section>
 </template>

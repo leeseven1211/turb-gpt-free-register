@@ -68,6 +68,17 @@ export function bulkListRows(
         : total === 0
           ? 0
           : Math.min(100, Math.round((100 * done) / total));
+    const segments =
+      total && known
+        ? [
+            { key: 'success', value: counts.success || 0 },
+            { key: 'partial', value: counts.partial_success || 0 },
+            { key: 'failed', value: counts.failed || 0 },
+            { key: 'other', value: (counts.not_executed || 0) + (counts.cancelled || 0) },
+          ]
+            .filter((seg) => seg.value > 0)
+            .map((seg) => ({ key: seg.key, width: `${(100 * seg.value) / total}%` }))
+        : [];
     return {
       id,
       name: text(item.name ?? item.title, `批次 #${id}`),
@@ -75,10 +86,12 @@ export function bulkListRows(
       state,
       status: statusLabels[state] || state,
       counts,
+      partialCount: counts.partial_success || 0,
       known,
       done,
       total,
       percent,
+      segments,
       createdAt: formatDateTime(item.created_at),
     };
   });
@@ -110,6 +123,7 @@ export function bulkListKpis(summary: BulkRecord, filtered: boolean) {
       unit: '批',
       tone: 'neutral',
       detail: filtered ? '当前筛选' : '全部批次',
+      filterState: '' as const,
     },
     {
       key: 'active_batches',
@@ -118,6 +132,7 @@ export function bulkListKpis(summary: BulkRecord, filtered: boolean) {
       unit: '批',
       tone: 'active',
       detail: paused === null ? '' : `已暂停 ${paused.toLocaleString('zh-CN')}`,
+      filterState: 'active' as const,
     },
     {
       key: 'ended_batches',
@@ -126,6 +141,7 @@ export function bulkListKpis(summary: BulkRecord, filtered: boolean) {
       unit: '批',
       tone: 'neutral',
       detail: ended !== null && total ? `占 ${percentage(ended, total)}%` : '',
+      filterState: 'ended' as const,
     },
     {
       key: 'success_targets',

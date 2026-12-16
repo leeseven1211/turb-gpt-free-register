@@ -26,24 +26,40 @@ const emit = defineEmits<{
             :title="row.name"
             @click="emit('open', row.id)"
           >
-            {{ row.name }}</button><span class="bl-secondary" :title="`批次 #${row.id}`">#{{ row.id }}</span>
+            {{ row.name }}
+          </button>
+          <span class="bl-secondary" :title="`批次 #${row.id}`">#{{ row.id }}</span>
         </td>
-        <td>{{ row.operation }}</td>
+        <td>
+          <span class="bl-op-chip">{{ row.operation }}</span>
+        </td>
         <td>
           <span class="ui-badge bl-status" :class="`ui-badge--${stateTone(row.state)}`">{{
             row.status
           }}</span>
         </td>
         <td data-bulk-progress>
-          <template v-if="row.total !== null && row.done !== null"
-            ><span class="bl-progress-copy"
+          <template v-if="row.total !== null && row.done !== null">
+            <span class="bl-progress-copy"
               >{{ row.done }} / {{ row.total }} <span>{{ row.percent }}%</span></span
-            ><progress
-              :value="row.done"
-              :max="Math.max(1, row.total)"
+            >
+            <div
+              class="bulk-multi-bar bl-progress-bar"
+              role="progressbar"
+              :aria-valuenow="row.percent ?? 0"
+              aria-valuemin="0"
+              aria-valuemax="100"
               :aria-label="`已结束 ${row.done} 个，共 ${row.total} 个`"
-            ></progress></template
-          ><span v-else class="bl-secondary">{{ row.total === null ? '名单准备中' : '结果待汇总' }}</span>
+            >
+              <span
+                v-for="seg in row.segments"
+                :key="seg.key"
+                :class="`is-${seg.key}`"
+                :style="{ width: seg.width }"
+              ></span>
+            </div>
+          </template>
+          <span v-else class="bl-secondary">{{ row.total === null ? '名单准备中' : '结果待汇总' }}</span>
         </td>
         <td>
           <div class="bl-results">
@@ -54,8 +70,19 @@ const emit = defineEmits<{
               :disabled="stale || !row.counts.success"
               @click="emit('open', row.id, 'success')"
             >
-              成功 {{ row.known ? row.counts.success || 0 : '—' }}</button
-            ><button
+              成功 {{ row.known ? row.counts.success || 0 : '—' }}
+            </button>
+            <button
+              v-if="row.known && row.partialCount > 0"
+              type="button"
+              class="bl-result is-partial"
+              data-bulk-result="partial_success"
+              :disabled="stale"
+              @click="emit('open', row.id, 'partial_success')"
+            >
+              部分 {{ row.partialCount }}
+            </button>
+            <button
               type="button"
               class="bl-result is-failed"
               data-bulk-result="failed"
@@ -68,15 +95,26 @@ const emit = defineEmits<{
         </td>
         <td class="bl-date">{{ row.createdAt }}</td>
         <td>
-          <button
-            type="button"
-            class="ui-link"
-            data-bulk-report
-            :disabled="stale"
-            @click="emit('report', row.id)"
-          >
-            查看报告
-          </button>
+          <div class="bl-row-actions">
+            <button
+              type="button"
+              class="ui-link"
+              data-bulk-detail-link
+              :disabled="stale"
+              @click="emit('open', row.id)"
+            >
+              详情
+            </button>
+            <button
+              type="button"
+              class="ui-link"
+              data-bulk-report
+              :disabled="stale"
+              @click="emit('report', row.id)"
+            >
+              查看报告
+            </button>
+          </div>
         </td>
       </tr>
       <TableState
@@ -92,4 +130,3 @@ const emit = defineEmits<{
     </tbody>
   </table>
 </template>
-<style scoped src="./bulk-list-table.css"></style>

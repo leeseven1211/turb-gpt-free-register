@@ -33,6 +33,8 @@ const host = ref<HTMLElement | null>(null),
   projected = computed(() => rendered.value.map(projectTarget)),
   selectedCount = computed(() => projected.value.filter((row) => props.selected.has(row.id)).length);
 const filterOpen = ref(false);
+const copiedId = ref('');
+let copyTimer: ReturnType<typeof setTimeout> | undefined;
 const filterStates = computed(() => [
   ...new Set([...props.resultStates, ...(props.resultState ? [props.resultState] : [])]),
 ]);
@@ -60,7 +62,10 @@ watch(
   },
 );
 onMounted(() => document.addEventListener('selectionchange', applyLatest));
-onBeforeUnmount(() => document.removeEventListener('selectionchange', applyLatest));
+onBeforeUnmount(() => {
+  clearTimeout(copyTimer);
+  document.removeEventListener('selectionchange', applyLatest);
+});
 const dialogOpen = ref(false),
   dialogRow = shallowRef<ProjectedBulkTarget | null>(null),
   trigger = shallowRef<HTMLElement | null>(null);
@@ -78,6 +83,18 @@ function checked(event: Event) {
 }
 function task(id: string, run: string | null = null) {
   void props.openTask(id, run);
+}
+async function copyAccount(row: ProjectedBulkTarget) {
+  try {
+    await navigator.clipboard?.writeText(row.account);
+    copiedId.value = row.id;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      if (copiedId.value === row.id) copiedId.value = '';
+    }, 1500);
+  } catch {
+    /* Clipboard is optional in restricted contexts. */
+  }
 }
 defineExpose({ close });
 </script>
@@ -166,9 +183,25 @@ defineExpose({ close });
               </button>
             </td>
             <td class="bulk-target-account" data-label="账号">
-              <button type="button" class="bulk-cell-detail" :title="row.account" @click="show(row, $event)">
-                {{ row.account }}
-              </button>
+              <div class="bulk-target-account-line">
+                <button
+                  type="button"
+                  class="bulk-cell-detail"
+                  :title="row.account"
+                  @click="show(row, $event)"
+                >
+                  {{ row.account }}
+                </button>
+                <button
+                  type="button"
+                  class="bulk-copy-inline"
+                  :aria-label="'复制账号 ' + row.account"
+                  :title="copiedId === row.id ? '已复制' : '复制账号'"
+                  @click="copyAccount(row)"
+                >
+                  {{ copiedId === row.id ? '✓' : '⧉' }}
+                </button>
+              </div>
             </td>
             <td class="bulk-target-state" data-label="结果 / 阶段">
               <div class="bulk-target-status-line">
@@ -202,7 +235,7 @@ defineExpose({ close });
               <ListCell v-if="row.reason" :text="row.reasonShort" :title="row.reason"
                 ><button
                   type="button"
-                  class="bulk-cell-detail"
+                  class="bulk-reason-pill"
                   :title="row.reason"
                   @click="show(row, $event)"
                 >
@@ -212,6 +245,9 @@ defineExpose({ close });
             </td>
             <td class="bulk-target-actions" data-label="操作">
               <div class="bulk-target-action-line">
+                <button type="button" class="ui-link" data-bulk-target-open @click="show(row, $event)">
+                  详情
+                </button>
                 <button
                   v-if="row.taskId"
                   type="button"
@@ -219,9 +255,10 @@ defineExpose({ close });
                   data-owned-task
                   @click="task(row.taskId, row.runId)"
                 >
-                  查看执行</button
-                ><span v-else>尚未创建执行</span
-                ><button
+                  查看执行
+                </button>
+                <span v-else class="bulk-muted">未创建执行</span>
+                <button
                   v-if="row.blockerTaskId"
                   type="button"
                   class="ui-link"
@@ -250,8 +287,8 @@ defineExpose({ close });
     v-model:open="dialogOpen"
     :row="dialogRow"
     :trigger="trigger"
+    :open-task="props.openTask"
     @close="close"
     @clear-trigger="trigger = null"
   />
 </template>
-<style src="./bulk-targets.css"></style>

@@ -14,6 +14,8 @@ import type { BulkDetailRequestTracker } from './useBulkDetailRequests';
 export function useBulkDetailActions(options: {
   deps: BulkDetailDependencies;
   navigation: Ref<BulkNavigation>;
+  targetQuery: Ref<string>;
+  setTargetQueryValue: (value: string) => void;
   visible: Ref<boolean>;
   detail: ShallowRef<BulkRecord | null>;
   targets: ShallowRef<BulkPageData | null>;
@@ -90,6 +92,19 @@ export function useBulkDetailActions(options: {
 
   async function setRound(id: string) {
     change({ round_id: id === 'current' ? '' : bulkId(id), cursor: '' });
+  }
+
+  function setTargetQuery(value: string) {
+    const next = value.trim();
+    if (next === options.targetQuery.value) return;
+    previousCursors.value = [];
+    clearSelection();
+    if (navigation.value.cursor) {
+      options.setTargetQueryValue(next);
+      change({ cursor: '' });
+      return;
+    }
+    options.setTargetQueryValue(next);
   }
 
   function toggleTarget(id: string, checked: boolean) {
@@ -258,6 +273,7 @@ export function useBulkDetailActions(options: {
     first,
     setFilter,
     setRound,
+    setTargetQuery,
     toggleTarget,
     selectPage,
     clearSelection,

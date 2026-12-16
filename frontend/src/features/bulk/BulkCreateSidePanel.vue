@@ -30,11 +30,18 @@ const emit = defineEmits<{
     <div class="bulk-side-sticky">
       <div class="bulk-side-heading">
         <div>
-          <span class="bulk-side-kicker">执行摘要</span
-          ><strong data-bulk-create-summary>{{ summary }}</strong>
+          <span class="bulk-side-kicker">执行摘要</span>
+          <strong data-bulk-create-summary>{{ summary }}</strong>
         </div>
       </div>
-      <div class="bulk-side-big" data-bulk-side-count role="status" aria-live="polite" aria-atomic="true">
+      <div
+        class="bulk-side-big"
+        :class="{ 'is-ready': count != null && count > 0, 'is-zero': count === 0 }"
+        data-bulk-side-count
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {{ count == null ? (hasSource ? '创建时确认' : '匹配中') : `${count} 个` }}
       </div>
       <p class="bulk-side-hint" data-bulk-create-hint>{{ hint }}</p>
@@ -53,7 +60,7 @@ const emit = defineEmits<{
         </div>
       </dl>
       <p v-if="count != null && count >= 200" class="bulk-side-warning" data-bulk-side-warning>
-        本批将处理 {{ count }} 个账号。
+        本批将处理 {{ count }} 个账号，建议核对并发与范围设置。
       </p>
       <p v-if="error" id="bulkCreateError" class="bulk-error" data-bulk-action-error role="alert">
         {{ error }}
@@ -75,13 +82,15 @@ const emit = defineEmits<{
       <div class="bulk-side-actions">
         <button
           type="submit"
-          class="jobs-tb-btn jobs-tb-btn--primary"
+          class="ui-button ui-button--primary"
           data-bulk-submit
           :disabled="disabled || count === 0 || !operationsCount"
         >
-          {{ creating ? '正在创建批次…' : '创建并执行' }}</button><button
+          {{ creating ? '正在创建批次…' : '创建并执行' }}
+        </button>
+        <button
           type="button"
-          class="jobs-tb-btn"
+          class="ui-button"
           data-bulk-action="create-paused"
           :disabled="disabled || count === 0 || !operationsCount"
           @click="emit('createPaused')"
@@ -89,7 +98,7 @@ const emit = defineEmits<{
           {{ creating ? '正在创建批次…' : '创建并暂停' }}
         </button>
       </div>
-      <p class="bulk-side-foot">提交时固定账号范围，暂停后可继续原批次</p>
+      <p class="bulk-side-foot">提交时固定账号范围，暂停后可随时恢复执行</p>
     </div>
   </aside>
 </template>

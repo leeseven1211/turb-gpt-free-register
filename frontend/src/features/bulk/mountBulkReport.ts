@@ -7,6 +7,7 @@ export interface BulkReportState {
   report: BulkRecord | null;
   error?: string;
   loading?: boolean;
+  compactHeader?: boolean;
   formatDateTime: (value: unknown) => string;
   onRetry: () => void;
 }

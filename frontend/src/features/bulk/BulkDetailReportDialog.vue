@@ -22,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   refresh: [];
+  openDetail: [batchId: string];
 }>();
 
 const reportDialog = ref<HTMLDialogElement>();
@@ -65,21 +66,31 @@ function reportBackdropClick(event: MouseEvent) {
         </div>
         <div class="bulk-actions">
           <button
+            v-if="batchId"
             type="button"
-            class="jobs-tb-btn"
-            data-bulk-report-close
-            aria-label="关闭批次报告"
-            @click="emit('close')"
+            class="ui-button"
+            data-bulk-report-open-detail
+            @click="emit('openDetail', batchId)"
           >
-            关闭 <span aria-hidden="true">×</span></button
-          ><button
+            进入批次详情
+          </button>
+          <button
             type="button"
-            class="jobs-tb-btn"
+            class="ui-button"
             :disabled="reportLoading"
             data-bulk-action="report-refresh"
             @click="emit('refresh')"
           >
-            刷新报告
+            {{ reportLoading ? '刷新中…' : '刷新报告' }}
+          </button>
+          <button
+            type="button"
+            class="ui-button"
+            data-bulk-report-close
+            aria-label="关闭批次报告"
+            @click="emit('close')"
+          >
+            关闭 <span aria-hidden="true">×</span>
           </button>
         </div>
       </header>
@@ -98,9 +109,9 @@ function reportBackdropClick(event: MouseEvent) {
           :format-date-time="formatDateTime"
           :on-retry="() => emit('refresh')"
           :loading="reportLoading"
+          :compact-header="true"
         />
       </section>
     </dialog>
   </Teleport>
 </template>
-<style scoped src="./bulk-report-dialog.css"></style>

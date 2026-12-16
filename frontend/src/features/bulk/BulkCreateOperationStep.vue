@@ -4,12 +4,12 @@ import type { BulkOperation } from './contracts';
 defineProps<{
   operations: BulkOperation[];
   selectedKey: string;
+  availabilityWarning: string;
   disabled: boolean;
 }>();
 
 const emit = defineEmits<{
   select: [key: string];
-  backToList: [];
 }>();
 
 const descriptions: Record<string, string> = {
@@ -36,17 +36,15 @@ const paths: Record<string, string> = {
       <span class="bulk-step-no">1</span>
       <div>
         <h3>选择操作</h3>
-        <p class="bulk-section-note">本次要对账号做什么</p>
+        <p class="bulk-section-note">确定本次要对目标账号执行的任务类型</p>
       </div>
-      <button type="button" class="bulk-link" data-bulk-action="list" @click="emit('backToList')">
-        ← 返回批次列表
-      </button>
     </div>
     <div class="bulk-operation-grid" role="radiogroup" aria-label="批量操作">
       <label
         v-for="item in operations"
         :key="item.key"
         class="bulk-operation"
+        :class="{ 'is-unavailable': item.availability?.available === false }"
         :title="item.availability?.available === false ? item.availability.reason || '当前不可用' : ''"
       >
         <input
@@ -69,11 +67,21 @@ const paths: Record<string, string> = {
         >
           <path :d="paths[item.key] || paths.account_completion" />
         </svg>
-        <span
-          ><strong>{{ item.label || item.key }}</strong
-          ><small>{{ descriptions[item.key] || '批量账号操作' }}</small></span
-        ><span class="bulk-operation-check" aria-hidden="true">✓</span>
+        <span class="bulk-operation-copy">
+          <strong>{{ item.label || item.key }}</strong>
+          <small>{{ descriptions[item.key] || '批量账号操作' }}</small>
+        </span>
+        <span v-if="item.availability?.available === false" class="bulk-operation-state">不可用</span>
+        <span v-else class="bulk-operation-check" aria-hidden="true">✓</span>
       </label>
     </div>
+    <p
+      v-if="availabilityWarning"
+      class="bulk-error bulk-operation-warning"
+      data-bulk-operation-warning
+      role="status"
+    >
+      {{ availabilityWarning }}
+    </p>
   </section>
 </template>

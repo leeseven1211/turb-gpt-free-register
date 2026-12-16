@@ -35,8 +35,10 @@ export function useBulkDetail(
     reportError = ref('');
   const confirmation = shallowRef<BulkConfirmation | null>(null);
 
+  const targetQuery = ref('');
+  let skipTargetWatch = false;
   const scopeKey = () => `${navigation.value.batch_id || ''}:${navigation.value.round_id || ''}`;
-  const targetKey = () => `${scopeKey()}:${navigation.value.result_state || ''}`;
+  const targetKey = () => `${scopeKey()}:${navigation.value.result_state || ''}:${targetQuery.value}`;
   const navigationKey = () => `${targetKey()}:${navigation.value.cursor || ''}`;
 
   const counts = computed(() => countsOf(detail.value?.summary || detail.value?.counts));
@@ -84,6 +86,7 @@ export function useBulkDetail(
   const readsApi = useBulkDetailReads({
     deps,
     navigation,
+    targetQuery,
     visible,
     detail,
     targets,
@@ -106,6 +109,12 @@ export function useBulkDetail(
   const actionsApi = useBulkDetailActions({
     deps,
     navigation,
+    targetQuery,
+    setTargetQueryValue: (value: string) => {
+      skipTargetWatch = Boolean(navigation.value.cursor);
+      targetQuery.value = value;
+      skipTargetWatch = false;
+    },
     visible,
     detail,
     targets,
@@ -159,8 +168,14 @@ export function useBulkDetail(
   watch(
     () => [scopeKey(), targetKey(), navigation.value.cursor || '', navigation.value.batch_id],
     (current, old) => {
+      if (skipTargetWatch) return;
       confirmation.value = null;
       if (!old || current[0] !== old[0]) {
+        if (targetQuery.value) {
+          skipTargetWatch = true;
+          targetQuery.value = '';
+          skipTargetWatch = false;
+        }
         if (current[3] !== old?.[3]) reportOpen.value = false;
         requests.abort('detail', 'targets', 'report', 'rounds');
         readsApi.resetScopeReads();
@@ -186,6 +201,7 @@ export function useBulkDetail(
 
   return {
     navigation,
+    targetQuery,
     detail,
     targets,
     report,
@@ -222,6 +238,7 @@ export function useBulkDetail(
     first: actionsApi.first,
     setFilter: actionsApi.setFilter,
     setRound: actionsApi.setRound,
+    setTargetQuery: actionsApi.setTargetQuery,
     toggleTarget: actionsApi.toggleTarget,
     selectPage: actionsApi.selectPage,
     clearSelection: actionsApi.clearSelection,

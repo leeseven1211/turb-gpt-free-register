@@ -179,4 +179,3 @@ defineExpose({
   </th>
   <th>操作</th>
 </template>
-<style scoped src="./bulk-list-filters.css"></style>

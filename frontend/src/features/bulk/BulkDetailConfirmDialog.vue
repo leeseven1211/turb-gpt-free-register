@@ -42,11 +42,11 @@ const emit = defineEmits<{
         ><AlertDialogDescription>{{ confirmation?.description }}</AlertDialogDescription>
         <p>范围：{{ confirmation?.scopeLabel }} · 预计账号：{{ confirmation?.count }} 个</p>
         <div class="bulk-vue-dialog-actions">
-          <AlertDialogCancel class="jobs-tb-btn" data-confirm-cancel @click="emit('cancel')"
+          <AlertDialogCancel class="ui-button" data-confirm-cancel @click="emit('cancel')"
             >返回</AlertDialogCancel
           ><button
             type="button"
-            class="jobs-tb-btn jobs-tb-btn--danger"
+            class="ui-button ui-button--danger"
             data-confirm-submit
             @click="emit('confirm')"
           >

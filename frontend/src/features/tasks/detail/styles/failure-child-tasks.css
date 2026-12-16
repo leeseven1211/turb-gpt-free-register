@@ -4,42 +4,69 @@
   border: 1px solid var(--ui-color-danger-border, #fecaca);
   border-left: 3.5px solid var(--ui-color-danger);
   border-radius: 8px;
-  padding: 9px 12px;
-  background: #fff5f6;
-  color: #9f1239;
+  padding: 10px 14px;
+  background: var(--ui-color-danger-soft, #fff5f6);
+  color: var(--r-700, #9f1239);
   overflow-wrap: anywhere;
 }
 
 .tc-progress-failure summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   cursor: pointer;
-  line-height: 1.6;
-}
-
-.tc-progress-failure summary strong {
-  margin-right: 12px;
+  line-height: 1.55;
 }
 
 .tc-progress-failure summary small {
-  margin-left: 10px;
   padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(219, 75, 85, 0.12);
+  border: 1px solid var(--ui-color-danger-border);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-danger);
+  font-family: var(--ui-font-mono);
   font-size: 11px;
   font-weight: 600;
 }
 
+.tc-failure-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-color-danger-border);
+}
+
+.tc-failure-body ul,
+.tc-failure-body p {
+  margin: 0;
+  font-size: 12.5px;
+}
+
 .tc-progress-failure pre {
-  max-height: 160px;
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-danger-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
 }
 
 .tc-failure-secondary {
-  display: block;
+  flex-basis: 100%;
+  font-size: 12.5px;
 }
 
 .tc-detail-dialog > .tc-task-failure {
   margin: 8px 24px;
   flex-shrink: 0;
-  max-height: 180px;
+  max-height: 200px;
   overflow: auto;
 }
 

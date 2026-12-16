@@ -108,6 +108,8 @@ input[type='radio'] {
         .cursor-pagination,
         .tc-filter-popover,
         .bulk-round-picker,
+        .bulk-page,
+        .login-screen,
         .config-vue-page
       )
       *

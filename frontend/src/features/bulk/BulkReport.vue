@@ -2,21 +2,25 @@
 import { computed } from 'vue';
 import type { BulkRecord } from './contracts';
 import {
-  object,
-  rows,
+  businessGroups,
+  duration,
   number,
   numeric,
-  duration,
-  scopeText,
+  object,
   operationLabel,
   operationNames,
-  businessGroups,
-  planName,
-  offerName,
-  railWidth,
+  rows,
+  scopeText,
 } from './bulkReportPresentation';
 import BulkBusinessStats from './BulkBusinessStats.vue';
-const props = defineProps<{ report: BulkRecord; formatDateTime: (value: unknown) => string }>();
+import BulkReportDistributions from './BulkReportDistributions.vue';
+
+const props = defineProps<{
+  report: BulkRecord;
+  formatDateTime: (value: unknown) => string;
+  compactHeader?: boolean;
+}>();
+
 const supported = computed(() => Object.hasOwn(operationNames, String(props.report.operation_key)));
 const totals = computed(() => object(props.report.totals)),
   timing = computed(() => object(props.report.duration)),
@@ -33,15 +37,6 @@ const plans = computed(() =>
         : (numeric(b.accounts) || 0) - (numeric(a.accounts) || 0),
   ),
 );
-const offerRows = computed(() =>
-  rows(offers.value.by_plan).sort(
-    (a, b) =>
-      (numeric(b.accounts) || 0) - (numeric(a.accounts) || 0) ||
-      planName(a.plan).localeCompare(planName(b.plan)),
-  ),
-);
-const maxPlans = computed(() => Math.max(0, ...plans.value.map((row) => numeric(row.accounts) || 0))),
-  maxOffers = computed(() => Math.max(0, ...offerRows.value.map((row) => numeric(row.accounts) || 0)));
 const groups = computed(() => businessGroups(props.report.business_summary));
 const outcomeMetrics = [
   ['成功', 'success', 'is-success'],
@@ -60,11 +55,23 @@ const atResults = [
   ['刷新失败', 'failed_accounts', 'is-danger'],
   ['刷新中', 'pending_accounts', ''],
 ] as const;
-const offerTotals = [
-  ['有优惠账号', 'with_offer_accounts', '多个国家只算一个账号'],
-  ['确认无优惠', 'confirmed_no_offer_accounts', '完整查询成功且无优惠'],
-  ['优惠待确认', 'unknown_accounts', '含待完成、未执行或缺少结果'],
-] as const;
+
+const outcomeSegments = computed(() => {
+  const total = numeric(totals.value.accounts) || 0;
+  if (!total) return [];
+  return [
+    { key: 'success', value: numeric(totals.value.success) || 0 },
+    { key: 'partial', value: numeric(totals.value.partial_success) || 0 },
+    { key: 'failed', value: numeric(totals.value.failed) || 0 },
+    { key: 'active', value: numeric(totals.value.active) || 0 },
+    {
+      key: 'other',
+      value: (numeric(totals.value.not_executed) || 0) + (numeric(totals.value.cancelled) || 0),
+    },
+  ]
+    .filter((seg) => seg.value > 0)
+    .map((seg) => ({ key: seg.key, width: `${(100 * seg.value) / total}%` }));
+});
 </script>
 <template>
   <section
@@ -72,7 +79,7 @@ const offerTotals = [
     class="bulk-plan-report bulk-report-placeholder"
     :aria-label="operationLabel(report.operation_key) + '报告'"
   >
-    <h3>{{ operationLabel(report.operation_key) }}报告</h3>
+    <h3 v-if="!compactHeader">{{ operationLabel(report.operation_key) }}报告</h3>
     <p role="status">
       {{ scopeText(report) }} ·
       {{
@@ -86,7 +93,7 @@ const offerTotals = [
     <header class="bulk-report-header">
       <div>
         <div class="bulk-report-heading-line">
-          <h3 id="bulkPlanReportTitle">
+          <h3 v-if="!compactHeader" id="bulkPlanReportTitle">
             {{ operationLabel(report.operation_key) }}{{ completed ? '完成报告' : '实时报告' }}
           </h3>
           <span class="bulk-report-phase" :class="{ 'is-completed': completed }">{{
@@ -119,13 +126,21 @@ const offerTotals = [
         <dd>{{ number(totals[key]) }}<span>个</span></dd>
       </div>
     </dl>
+    <div v-if="outcomeSegments.length" class="bulk-multi-bar" aria-hidden="true">
+      <span
+        v-for="seg in outcomeSegments"
+        :key="seg.key"
+        :class="`is-${seg.key}`"
+        :style="{ width: seg.width }"
+      ></span>
+    </div>
     <div class="bulk-report-outcome-note">
-      <span>已结束 {{ number(totals.completed) }} / {{ number(totals.accounts) }} 个</span
-      ><span>未执行 {{ number(totals.not_executed) }} 个</span
-      ><span>已取消 {{ number(totals.cancelled) }} 个</span>
+      <span>已结束 {{ number(totals.completed) }} / {{ number(totals.accounts) }} 个</span>
+      <span>未执行 {{ number(totals.not_executed) }} 个</span>
+      <span>已取消 {{ number(totals.cancelled) }} 个</span>
     </div>
     <div class="bulk-report-execution">
-      <section aria-label="账号执行耗时">
+      <section class="bulk-report-card" aria-label="账号执行耗时">
         <div class="bulk-report-section-head">
           <h4>账号执行耗时</h4>
           <span>已结束样本 {{ number(timing.sample_count) }} 个</span>
@@ -152,7 +167,7 @@ const offerTotals = [
           ><template v-else-if="numeric(timing.sample_count) === 0"> 暂无有效耗时样本。</template>
         </p>
       </section>
-      <section v-if="planCheck" aria-label="AT 检查与自动刷新">
+      <section v-if="planCheck" class="bulk-report-card" aria-label="AT 检查与自动刷新">
         <div class="bulk-report-section-head">
           <h4>AT 检查与自动刷新</h4>
           <span>按账号去重</span>
@@ -184,7 +199,7 @@ const offerTotals = [
           >。待确认含执行中尚无结果及历史证据缺失；触发原因可能重叠，远端拒绝不等于本地过期。
         </p>
       </section>
-      <section v-else aria-label="功能统计">
+      <section v-else class="bulk-report-card" aria-label="功能统计">
         <div class="bulk-report-section-head">
           <h4>功能统计</h4>
           <span>当前查看范围</span>
@@ -192,74 +207,7 @@ const offerTotals = [
         <BulkBusinessStats :groups="groups" />
       </section>
     </div>
-    <div v-if="planCheck" class="bulk-report-distributions">
-      <section class="bulk-report-offers" aria-label="优惠结果">
-        <div class="bulk-report-section-head">
-          <div>
-            <h4>优惠结果</h4>
-            <p>统计本次查到的可用优惠，按账号去重</p>
-          </div>
-        </div>
-        <dl class="bulk-report-offer-totals">
-          <div
-            v-for="[title, key, note] in offerTotals"
-            :key="key"
-            class="bulk-report-metric"
-            :class="{ 'is-accent': key === 'with_offer_accounts' }"
-          >
-            <dt>{{ title }}</dt>
-            <dd>{{ number(offers[key]) }}<span>个</span></dd>
-            <small>{{ note }}</small>
-          </div>
-        </dl>
-        <div class="bulk-report-offer-list">
-          <div v-for="row in offerRows" :key="String(row.plan)" class="bulk-report-offer-row">
-            <div class="bulk-report-offer-line">
-              <strong>{{ planName(row.plan) }}</strong><span
-                ><b>{{ number(row.accounts) }}</b> 个账号</span
-              >
-            </div>
-            <span class="bulk-report-rail" aria-hidden="true"
-              ><span :style="{ width: railWidth(row.accounts, maxOffers) }"></span
-            ></span>
-            <dl class="bulk-report-kind-list">
-              <div v-for="kind in rows(row.kinds)" :key="String(kind.kind)">
-                <dt>{{ offerName(kind.kind) }}</dt>
-                <dd>{{ number(kind.accounts) }}<span>个</span></dd>
-              </div>
-            </dl>
-          </div>
-          <p v-if="!offerRows.length" class="bulk-report-empty">
-            {{ numeric(offers.with_offer_accounts) === 0 ? '本次尚未查到可用优惠。' : '暂无优惠套餐明细。' }}
-          </p>
-        </div>
-        <p class="bulk-report-note">同一账号可符合多个套餐或优惠，分项数量可能重叠。</p>
-      </section>
-      <section class="bulk-report-plans" aria-label="当前订阅套餐">
-        <div class="bulk-report-section-head">
-          <div>
-            <h4>当前订阅套餐</h4>
-            <p>本次查询确认的套餐状态</p>
-          </div>
-        </div>
-        <dl class="bulk-report-plan-list">
-          <div v-for="row in plans" :key="String(row.plan)" :class="{ 'is-unknown': row.plan === 'unknown' }">
-            <dt>{{ planName(row.plan) }}</dt>
-            <dd>
-              <span>{{ number(row.accounts) }}<small>个</small></span
-              ><span
-                class="bulk-report-rail"
-                :class="{ 'is-muted': row.plan === 'unknown' }"
-                aria-hidden="true"
-                ><span :style="{ width: railWidth(row.accounts, maxPlans) }"></span
-              ></span>
-            </dd>
-          </div>
-          <div v-if="!plans.length" class="bulk-report-empty">暂无套餐结果。</div>
-        </dl>
-        <p class="bulk-report-note">“尚未确认”包含待完成、失败或缺少套餐记录的账号。</p>
-      </section>
-    </div>
+    <BulkReportDistributions v-if="planCheck" :offers="offers" :plan-rows="plans" />
     <details v-if="planCheck && groups.length" class="bulk-business-details">
       <summary>更多查询统计<span>展开查看</span></summary>
       <BulkBusinessStats :groups="groups" />

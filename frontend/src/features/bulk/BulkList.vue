@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import CursorPagination from '../../components/CursorPagination.vue';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import BulkListFilters from './BulkListFilters.vue';
+import BulkListKpis from './BulkListKpis.vue';
 import BulkListTable from './BulkListTable.vue';
 import type { BulkListDependencies, BulkNavigation } from './contracts';
 import { useBulkList } from './useBulkList';
@@ -11,6 +12,8 @@ import {
   bulkListKpis,
   bulkListResultSegments,
   bulkListRows,
+  operations,
+  states,
 } from './bulkListPresentation';
 
 const props = defineProps<{ navigation: BulkNavigation; deps: BulkListDependencies }>();
@@ -28,10 +31,49 @@ const {
 } = list;
 const filters = ref<InstanceType<typeof BulkListFilters>>();
 const tableHost = ref<HTMLElement>();
+const draftSearch = ref(currentNavigation.value.q || '');
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+watch(
+  () => currentNavigation.value.q,
+  (value) => {
+    draftSearch.value = value || '';
+  },
+);
+
 const rows = computed(() => bulkListRows(items.value, (value) => props.deps.callbacks.formatDateTime(value)));
 const chips = computed(() => bulkListFilterChips(currentNavigation.value));
 const kpis = computed(() => bulkListKpis(summary.value, chips.value.length > 0));
 const resultSegments = computed(() => bulkListResultSegments(summary.value));
+
+function selectKpiState(filterState: '' | 'active' | 'ended') {
+  if (filterState === '') {
+    if (currentNavigation.value.state) void list.applyFilters({ state: '' });
+    return;
+  }
+  const nextState = currentNavigation.value.state === filterState ? '' : filterState;
+  void list.applyFilters({ state: nextState });
+}
+
+function commitSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = undefined;
+  const trimmed = draftSearch.value.trim();
+  if (trimmed !== (currentNavigation.value.q || '')) void list.applyFilters({ q: trimmed });
+}
+
+function onSearchInput() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(commitSearch, 300);
+}
+
+function clearSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = undefined;
+  draftSearch.value = '';
+  if (currentNavigation.value.q) void list.applyFilters({ q: '' });
+}
+
 function open(id: string, resultState?: string) {
   if (!visible.value || stale.value) return;
   props.deps.callbacks.navigate('detail', {
@@ -39,70 +81,87 @@ function open(id: string, resultState?: string) {
     ...(resultState ? { result_state: resultState } : {}),
   });
 }
+
 function report(id: string) {
   if (visible.value && !stale.value) props.deps.callbacks.navigate('detail', { batch_id: id }, true);
 }
+
 function canRender() {
   const selection = window.getSelection();
   return stale.value || !(selection?.toString() && tableHost.value?.contains(selection.anchorNode));
 }
+
 async function refresh(poll = false) {
   if (canRender()) await list.refresh(poll, canRender);
 }
+
 function setVisible(value: boolean) {
   if (!value) filters.value?.close();
   list.setVisible(value);
 }
+
+onBeforeUnmount(() => clearTimeout(searchTimer));
 defineExpose({ refresh, setVisible });
 </script>
 <template>
   <section class="ui-list bl-root" aria-label="批次列表" :aria-busy="loading">
-    <div
-      v-if="kpis.length"
-      class="bl-kpis"
-      :style="{ '--bl-kpi-count': kpis.length }"
-      aria-label="当前筛选范围的全部批次统计"
-      title="统计覆盖当前筛选范围的全部批次；同一账号在不同批次分别计数，批次内取账号当前结果。"
-    >
-      <div
-        v-for="kpi in kpis"
-        :key="kpi.key"
-        class="bl-kpi"
-        :class="`is-${kpi.tone}`"
-        :data-bulk-stat="kpi.key"
-        :title="
-          kpi.key === 'success_rate'
-            ? '成功率 = 成功 ÷（成功 + 部分成功 + 失败），不含待执行、取消和未执行。'
-            : undefined
-        "
-      >
-        <span>{{ kpi.label }}</span>
-        <div class="bl-kpi-value">
-          <strong :title="kpi.display"
-            >{{ kpi.display }}<small v-if="kpi.value !== null">{{ kpi.unit }}</small></strong
-          >
-          <span v-if="kpi.detail" class="bl-kpi-detail" :title="kpi.detail">{{ kpi.detail }}</span>
-        </div>
-        <span
-          v-if="kpi.key === 'success_rate' && resultSegments.length"
-          class="bl-kpi-rail"
-          role="img"
-          :aria-label="resultSegments.map((item) => `${item.label} ${item.value}`).join('，')"
-          ><i
-            v-for="segment in resultSegments"
-            :key="segment.key"
-            :class="`is-${segment.key}`"
-            :style="{ width: segment.width }"
-            aria-hidden="true"
-          ></i
-        ></span>
-      </div>
-    </div>
+    <BulkListKpis
+      :kpis="kpis"
+      :result-segments="resultSegments"
+      :active-state="currentNavigation.state || ''"
+      @select-state="selectKpiState"
+    />
     <div class="ui-list-toolbar bl-toolbar">
       <div class="ui-list-toolbar__main bl-toolbar-main">
         <span v-if="summary.total_batches != null" class="ui-list-count"
           >{{ Number(summary.total_batches).toLocaleString('zh-CN') }} 批</span
         >
+        <div class="bl-search-wrap" role="search">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="m10.5 10.5 3 3" stroke-linecap="round" />
+          </svg>
+          <input
+            v-model="draftSearch"
+            type="search"
+            data-bulk-list-search
+            aria-label="搜索批次名称或编号"
+            placeholder="搜索批次名称或编号…"
+            autocomplete="off"
+            @input="onSearchInput"
+            @keydown.enter.prevent="commitSearch"
+            @keydown.esc.prevent="clearSearch"
+          />
+          <button
+            v-if="draftSearch"
+            type="button"
+            class="bl-search-clear"
+            aria-label="清空批次搜索"
+            @click="clearSearch"
+          >
+            ×
+          </button>
+        </div>
+        <select
+          class="bl-quick-select"
+          aria-label="快捷筛选操作类型"
+          data-bulk-quick-operation
+          :value="currentNavigation.operation || ''"
+          @change="list.applyFilters({ operation: ($event.target as HTMLSelectElement).value })"
+        >
+          <option value="">全部操作</option>
+          <option v-for="(label, key) in operations" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select
+          class="bl-quick-select"
+          aria-label="快捷筛选运行状态"
+          data-bulk-quick-state
+          :value="currentNavigation.state || ''"
+          @change="list.applyFilters({ state: ($event.target as HTMLSelectElement).value })"
+        >
+          <option value="">全部状态</option>
+          <option v-for="(label, key) in states" :key="key" :value="key">{{ label }}</option>
+        </select>
         <ListFilterSummary :items="chips" @remove="list.removeFilter" />
       </div>
       <div v-if="props.navigation.view === 'list'" class="ui-list-toolbar__actions">
@@ -192,4 +251,3 @@ defineExpose({ refresh, setVisible });
     />
   </section>
 </template>
-<style scoped src="./bulk-list.css"></style>

@@ -329,10 +329,16 @@ describe('BulkCreate 实际表单', () => {
     await link.trigger('click');
     expect(callbacks.navigate).toHaveBeenCalledExactlyOnceWith('detail', { batch_id: '81' });
   });
-  it('操作不可用提示可见；固定名单等候由外层控制，无轮询timer', async () => {
+  it('操作不可用提示可见、不可用卡片带标记且并发预设可一键切换', async () => {
     const { w } = page();
     await flushPromises();
+    const unavailableCard = w.get('input[value="token_refresh"]').element.closest('.bulk-operation')!;
+    expect(unavailableCard.classList.contains('is-unavailable')).toBe(true);
+    expect(unavailableCard.textContent).toContain('不可用');
     await w.get('input[value="token_refresh"]').setValue();
     expect(w.get('[data-bulk-operation-warning]').text()).toContain('未配置驱动');
+    const preset20 = w.findAll('.bulk-preset-btn').find((btn) => btn.text().includes('20'))!;
+    await preset20.trigger('click');
+    expect(w.get<HTMLInputElement>('input[name="max_concurrency"]').element.value).toBe('20');
   });
 });

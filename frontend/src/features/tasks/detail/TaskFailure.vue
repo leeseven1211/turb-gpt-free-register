@@ -150,20 +150,22 @@ const evidence = computed(() => ({
         effectiveExecution.error_info.display_code
       }}</small>
     </summary>
-    <ul v-if="countryFailures.length">
-      <li v-for="(country, index) in countryFailures" :key="index">
-        {{ country.country }}：{{ country.summary || '诊断记录不完整' }}
-      </li>
-    </ul>
-    <p v-if="effectiveFailure?.event_id">关联事件 {{ effectiveFailure.event_id }}</p>
-    <p
-      v-if="
-        effectiveFailure?.reconcile_required ||
-        ['request_unknown', 'attention_required'].includes(text(status))
-      "
-    >
-      原请求证据已保留
-    </p>
-    <pre>{{ JSON.stringify(evidence, null, 2) }}</pre>
+    <div class="tc-failure-body">
+      <ul v-if="countryFailures.length">
+        <li v-for="(country, index) in countryFailures" :key="index">
+          {{ country.country }}：{{ country.summary || '诊断记录不完整' }}
+        </li>
+      </ul>
+      <p v-if="effectiveFailure?.event_id">关联事件 {{ effectiveFailure.event_id }}</p>
+      <p
+        v-if="
+          effectiveFailure?.reconcile_required ||
+          ['request_unknown', 'attention_required'].includes(text(status))
+        "
+      >
+        原请求证据已保留
+      </p>
+      <pre>{{ JSON.stringify(evidence, null, 2) }}</pre>
+    </div>
   </details>
 </template>

@@ -409,50 +409,48 @@ it.each([
     expect(h.request).toHaveBeenCalledTimes(q ? 2 : 1);
   },
 );
-it.each(['list', 'back-list'])(
-  '从新建页通过 %s 返回保留批次筛选、游标和已访问的上一页，替换新建页历史',
-  async (action) => {
-    const filters = {
-      q: '套餐',
-      state: 'ended',
-      operation: 'plan_check',
-      created_from: '2026-10-01',
-      created_to: '2026-10-31',
-    };
-    const h = fixture(filters);
-    h.request.mockResolvedValueOnce({ items: [{ id: '72' }], next_cursor: 'page/+=' });
-    await h.wrapper.vm.activate();
-    await flushPromises();
-    await h.wrapper.get('[data-cursor-next]').trigger('click');
-    await flushPromises();
-    const before = { tab: 'bulk', view: 'list', ...filters, cursor: 'page/+=' };
-    expect(h.wrapper.vm.navigationState()).toEqual(before);
-    const listQuery = h.request.mock.calls.at(-1)![0];
-    await h.wrapper.get('.bl-toolbar .ui-button--primary').trigger('click');
-    await flushPromises();
-    expect(h.deps.onNavigation).toHaveBeenLastCalledWith({ tab: 'bulk', view: 'create' }, 'push');
-    await h.wrapper.get(`[data-bulk-action="${action}"]`).trigger('click');
-    await flushPromises();
-    expect(h.wrapper.vm.navigationState()).toEqual(before);
-    expect(h.deps.onNavigation).toHaveBeenLastCalledWith(before, 'replace');
-    expect(
-      h.request.mock.calls
-        .filter(([path]) => path.startsWith('/batches?'))
-        .map(([path]) => path)
-        .slice(1),
-    ).toEqual([listQuery, listQuery]);
-    expect(h.wrapper.get<HTMLButtonElement>('[data-cursor-previous]').element.disabled).toBe(false);
-    await h.wrapper.get('[data-cursor-previous]').trigger('click');
-    await flushPromises();
-    expect(h.wrapper.vm.navigationState()).toEqual({ tab: 'bulk', view: 'list', ...filters });
-    expect(h.request.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-  },
-);
+it('从新建页返回保留批次筛选、游标和已访问的上一页，替换新建页历史且无重复返回按钮', async () => {
+  const filters = {
+    q: '套餐',
+    state: 'ended',
+    operation: 'plan_check',
+    created_from: '2026-10-01',
+    created_to: '2026-10-31',
+  };
+  const h = fixture(filters);
+  h.request.mockResolvedValueOnce({ items: [{ id: '72' }], next_cursor: 'page/+=' });
+  await h.wrapper.vm.activate();
+  await flushPromises();
+  await h.wrapper.get('[data-cursor-next]').trigger('click');
+  await flushPromises();
+  const before = { tab: 'bulk', view: 'list', ...filters, cursor: 'page/+=' };
+  expect(h.wrapper.vm.navigationState()).toEqual(before);
+  const listQuery = h.request.mock.calls.at(-1)![0];
+  await h.wrapper.get('.bl-toolbar .ui-button--primary').trigger('click');
+  await flushPromises();
+  expect(h.wrapper.find('[data-bulk-action="list"]').exists()).toBe(false);
+  expect(h.deps.onNavigation).toHaveBeenLastCalledWith({ tab: 'bulk', view: 'create' }, 'push');
+  await h.wrapper.get('[data-bulk-action="back-list"]').trigger('click');
+  await flushPromises();
+  expect(h.wrapper.vm.navigationState()).toEqual(before);
+  expect(h.deps.onNavigation).toHaveBeenLastCalledWith(before, 'replace');
+  expect(
+    h.request.mock.calls
+      .filter(([path]) => path.startsWith('/batches?'))
+      .map(([path]) => path)
+      .slice(1),
+  ).toEqual([listQuery, listQuery]);
+  expect(h.wrapper.get<HTMLButtonElement>('[data-cursor-previous]').element.disabled).toBe(false);
+  await h.wrapper.get('[data-cursor-previous]').trigger('click');
+  await flushPromises();
+  expect(h.wrapper.vm.navigationState()).toEqual({ tab: 'bulk', view: 'list', ...filters });
+  expect(h.request.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+});
 it('直开新建页后返回默认列表，替换当前历史且不沿用无来源的游标', async () => {
   const h = fixture({ view: 'create', cursor: 'unrelated' });
   await h.wrapper.vm.activate();
   await flushPromises();
-  await h.wrapper.get('[data-bulk-action="list"]').trigger('click');
+  await h.wrapper.get('[data-bulk-action="back-list"]').trigger('click');
   await flushPromises();
   expect(h.deps.onNavigation).toHaveBeenLastCalledWith({ tab: 'bulk', view: 'list' }, 'replace');
   const lists = h.request.mock.calls.filter(([path]) => path.startsWith('/batches?'));
@@ -553,14 +551,15 @@ it('报告加载期间改变列表筛选会取消报告读取，不再轮询隐�
   expect(h.wrapper.vm.navigationState()).toEqual({ tab: 'bulk', view: 'list' });
 });
 it.each(['list', 'detail'] as const)(
-  '隐藏批量任务时关闭 %s 报告并停止读取，返回时恢复原范围',
+  '隐藏批量任务时处理 %s 报告并停止读取，返回时恢复原范围',
   async (view) => {
     const h = fixture(view === 'detail' ? { view, batch_id: '9007199254740993' } : { view, q: '套餐' });
     await h.wrapper.vm.activate();
     if (view === 'detail') await h.wrapper.vm.showReport();
     else await h.wrapper.get('[data-bulk-report]').trigger('click');
     await flushPromises();
-    expect(document.querySelector('[data-bulk-report-dialog][open]')).not.toBeNull();
+    if (view === 'list') expect(document.querySelector('[data-bulk-report-dialog][open]')).not.toBeNull();
+    else expect(h.wrapper.get('.bulk-report-inline [data-bulk-plan-report]').isVisible()).toBe(true);
     h.wrapper.vm.setVisible(false);
     await flushPromises();
     expect(document.querySelector('dialog[open]')).toBeNull();

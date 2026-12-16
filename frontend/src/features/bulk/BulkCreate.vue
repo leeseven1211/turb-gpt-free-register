@@ -113,25 +113,16 @@ defineExpose({
       <BulkCreateOperationStep
         :operations="operations"
         :selected-key="draft.operation_key"
+        :availability-warning="availabilityWarning"
         :disabled="disabled"
         @select="owner.setOperation"
-        @back-to-list="deps.callbacks.navigate('list')"
-      />
-      <BulkCreateSettingsStep
-        :availability-warning="availabilityWarning"
-        :name="draft.name"
-        :max-concurrency="draft.max_concurrency"
-        :concurrency-max="concurrencyMax"
-        :disabled="disabled"
-        :error-field="errorField"
-        @update-field="owner.setDraftField"
       />
       <section class="bulk-card bulk-create-card" data-bulk-account-scope>
         <div class="bulk-step-head">
-          <span class="bulk-step-no">3</span>
+          <span class="bulk-step-no">2</span>
           <div>
             <h3>账号范围</h3>
-            <p class="bulk-section-note">与账号列表使用同一套筛选</p>
+            <p class="bulk-section-note">与账号列表共用筛选条件，提交时锁定当前名单</p>
           </div>
           <button
             type="button"
@@ -146,9 +137,10 @@ defineExpose({
         <div v-if="draft.source" class="bulk-source-banner">
           <span>{{
             draft.source.kind === 'ids' ? '使用已选账号' : `沿用批次 #${draft.source.batch_id} 的账号名单`
-          }}</span><button
+          }}</span>
+          <button
             type="button"
-            class="bulk-link"
+            class="ui-button"
             data-bulk-action="use-query"
             :disabled="disabled"
             @click="owner.clearFilters"
@@ -215,13 +207,22 @@ defineExpose({
               :disabled="disabled"
               @click="owner.clearFilter(chip.key)"
             >
-              {{ chip.label }}<span aria-hidden="true">×</span></button
-            ><span v-if="!chips.length && !draft.requiresScopeReview" class="bulk-filter-empty"
+              {{ chip.label }}<span aria-hidden="true">×</span>
+            </button>
+            <span v-if="!chips.length && !draft.requiresScopeReview" class="bulk-filter-empty"
               >全部未归档账号</span
             >
           </div>
         </div>
       </section>
+      <BulkCreateSettingsStep
+        :name="draft.name"
+        :max-concurrency="draft.max_concurrency"
+        :concurrency-max="concurrencyMax"
+        :disabled="disabled"
+        :error-field="errorField"
+        @update-field="owner.setDraftField"
+      />
     </div>
     <BulkCreateSidePanel
       :summary="summary"
@@ -244,4 +245,14 @@ defineExpose({
     />
   </form>
 </template>
-<style scoped src="./bulk-create.css"></style>
+<style scoped>
+.bulk-filter-group-title {
+  margin: 7px 0 2px;
+  color: var(--ui-color-text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+}
+.bulk-filter-group-title:first-child {
+  margin-top: 0;
+}
+</style>

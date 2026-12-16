@@ -174,16 +174,23 @@ export function projectTarget(row: BulkRecord) {
       error.code ||
       '',
   );
-  const reasonContent = [
-    error.summary || error.cause_summary || error.message || row.error_message || reason,
-    error.display_code || error.code || row.reason_code,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const errorCode = String(error.display_code || error.code || row.reason_code || '').trim();
+  const errorMessage = String(
+    error.summary || error.cause_summary || error.message || row.error_message || reason || '',
+  ).trim();
+  const reasonContent = [errorMessage || reason, errorCode].filter(Boolean).join('\n');
   const stage = String(row.stage_label || row.current_stage_label || row.stage || '').trim();
-  const capabilities = Object.entries(object(result.capabilities))
-    .map(([key, value]) => `${operationLabel(key)}：${label(object(value).state || object(value).status)}`)
-    .join('\n');
+  const capabilityItems = Object.entries(object(result.capabilities)).map(([key, value]) => {
+    const stateValue = object(value).state || object(value).status;
+    return {
+      key,
+      label: operationLabel(key),
+      stateKey: String(stateValue || ''),
+      stateLabel: label(stateValue),
+      tone: badgeTone(stateValue),
+    };
+  });
+  const capabilities = capabilityItems.map((item) => `${item.label}：${item.stateLabel}`).join('\n');
   const stateKey = row.state || row.outcome || row.status;
   const summaryShort = shortTargetResult(result, stateKey, summary);
   const reasonShort = reason
@@ -201,8 +208,11 @@ export function projectTarget(row: BulkRecord) {
     reason,
     reasonShort,
     reasonContent,
+    errorCode,
+    errorMessage,
     stage,
     capabilities,
+    capabilityItems,
     state: label(stateKey),
     stateKey,
     taskId: optionalId(row.task_id || row.owned_task_id || execution.task_id || owned.task_id),
