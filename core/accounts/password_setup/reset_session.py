@@ -109,7 +109,10 @@ def prepare_reset_session(state):
         state.note("password_reset", "登录页已确认要求重置密码，继续重置流程")
     reset_response = state.session.get(
         state.entry._RESET_PAGE,
-        headers=state.session.get_auth_navigate_headers(referer=state.entry._AUTH + "/log-in/password"),
+        # 跟随实际授权落点进入重置页。固定伪造登录密码页 Referer 会让
+        # 服务端看不到本轮真实导航链，页面虽返回 200，后续 send-otp
+        # 仍可能被判定为 invalid_state。
+        headers=state.session.get_auth_navigate_headers(referer=authorize_landing),
         allow_redirects=True,
     )
     state.entry.check_reset_page_response(reset_response)

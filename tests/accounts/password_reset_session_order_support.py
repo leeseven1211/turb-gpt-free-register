@@ -33,6 +33,7 @@ class TransactionSession:
         self.proxy = ROUTE
         self.session = SimpleNamespace(cookies=CookieJar(), close=Mock())
         self.events = []
+        self.navigate_headers = []
         self.authorized_state = None
 
     def request_cookie(self, url):
@@ -43,7 +44,8 @@ class TransactionSession:
     def transaction(self):
         return next((cookie.value for cookie in self.session.cookies if cookie.name == "auth-transaction"), None)
 
-    def get_auth_navigate_headers(self, **_kwargs):
+    def get_auth_navigate_headers(self, **kwargs):
+        self.navigate_headers.append(dict(kwargs))
         return {}
 
     def get_auth_headers(self, **_kwargs):

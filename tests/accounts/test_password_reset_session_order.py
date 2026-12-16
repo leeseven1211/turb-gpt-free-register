@@ -44,6 +44,20 @@ def test_synthetic_server_detects_old_post_signin_restore_as_invalid_state(monke
     assert session.events[-1] == "send-otp"
 
 
+def test_reset_page_referer_follows_actual_authorize_landing(monkeypatch):
+    session = TransactionSession()
+    monkeypatch.setattr(
+        reset,
+        "_network_preflight_with_retry",
+        Mock(return_value=(session, AUTH + "/authorize?state=transaction-B")),
+    )
+    state = reset_state(cached={})
+
+    assert reset_session.prepare_reset_session(state) is None
+
+    assert session.navigate_headers[-1]["referer"] == AUTH + "/"
+
+
 @pytest.mark.parametrize("cleanup_value_error", [False, True])
 def test_malformed_cookie_validation_does_not_trigger_plain_identity_fallback(monkeypatch, cleanup_value_error):
     session = TransactionSession()
