@@ -65,6 +65,8 @@ export const labels: Record<string, Record<string, string>> = {
     bulk_mutation:'执行批量变更', bulk_terminate:'执行批量终止', sentinel_check:'检查 Sentinel 资源',
     sales_sync:'同步店铺库存与订单', sales_listing:'核对与上架账号', sales_archive:'归档来源账号',
     manager_verify:'核验管理母号', member_leave:'退出工作区', member_remove:'移出成员',
+    cookie_session:'恢复登录会话', token_probe:'核验凭据工作区权限',
+    cookie_token_probe:'核验会话工作区权限', login_token_probe:'核验登录工作区权限',
     nested_live_check:'内联查活与刷新', remote_request:'远端请求', reconcile:'结果核验',
     device_replay:'设备证据重放', refresh_at:'改密前刷新会话', pre_login:'改密前登录准备',
     set_password:'设置账号密码', password_checkpoint:'保存密码检查点', password_reset:'重置账号密码', password_reset_otp:'验证密码重置邮件',

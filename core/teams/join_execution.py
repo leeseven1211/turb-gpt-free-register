@@ -179,6 +179,7 @@ def _join(context):
                 values = {"team_id": team_id, "invitation_id": invitation_id,
                           "error_code": code, "stage": summary.get("stage") or phase,
                           "child_task_id": child["task_id"], "child_run_id": child["id"]}
+                values.update(diagnostics.child_failure_context(context, child, phase))
                 return gateway.OperationResult.failed("Team 子任务未完成，可继续或重跑", values,
                                                       diagnostic=diagnostics.parent_child(context, child, phase))
         invitation = store.get_invitation(team_id, invitation_id)

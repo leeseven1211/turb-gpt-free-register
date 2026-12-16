@@ -67,6 +67,23 @@ describe('规范诊断统一呈现', () => {
     expect(table.get('td[data-label="当前步骤"]').text()).not.toContain('authenticate');
     table.unmount();
   });
+  it('Team 会话权限探测失败在列表和详情中均显示中文停止位置', () => {
+    const team = {...task, task_type: 'team_accept', diagnostic: {...diagnostic,
+      scope: {...diagnostic.scope, task_type: 'team_accept'}, primary: {...diagnostic.primary,
+        category: 'transport', reason_code: 'team_auth_transport_timeout',
+        location: {...diagnostic.primary.location, step_id: 'cookie_token_probe',
+          stage: 'cookie_token_probe', operation: 'team_auth'}},
+    }} as OperationTask;
+    const wrapper = mount(TaskFailure, {props: {execution: team, status: 'failed'}});
+    const table = mount(TaskTable, {props: {items: [team], selected: new Set<string>(), loading: false, busy: false, error: ''}});
+    try {
+      const location = wrapper.findAll('p').find(element => element.text().startsWith('停止位置：'));
+      expect(location?.text()).toBe('停止位置：核验会话工作区权限 · Team 身份认证');
+      const step = table.get('td[data-label="当前步骤"]');
+      expect(step.text()).toContain('停止于 核验会话工作区权限 · Team 身份认证');
+      expect(step.text()).not.toContain('cookie_token_probe');
+    } finally { wrapper.unmount(); table.unmount(); }
+  });
   it('过期诊断不再显示过期位置或确定原因', () => {
     const wrapper = mount(TaskTable, {props: {items: [{...task, diagnostic_state: 'stale', diagnostic: null}], selected: new Set<string>(), loading: false, busy: false, error: ''}});
     expect(wrapper.text()).toContain('诊断已过期');

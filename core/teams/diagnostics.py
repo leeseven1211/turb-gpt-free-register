@@ -3,9 +3,11 @@ from collections.abc import Mapping
 import logging
 
 from core.operations.diagnostics.adapters.aggregates import (
-    GAP, aggregate_observation, child_cause, detail_reference, known_code, problem, public_id,
+    GAP, detail_reference, known_code, problem, public_id,
 )
 from core.operations.diagnostics.legacy import identifier, request_observation
+from core.teams.child_failure import child_failure_details
+from core.teams.diagnostic_aggregation import aggregate_observation, item_for_child
 
 logger = logging.getLogger(__name__)
 
@@ -104,12 +106,9 @@ def parent_child(context, child, slot):
     return aggregate_observation([item_for_child(child)], detail_ref=ref, component="team")
 
 
-def item_for_child(run):
-    diagnostic = run.get("diagnostic") if run.get("diagnostic_state") == "ready" else None
-    item = {"status": run.get("status"), "child_cause": child_cause(run)}
-    if isinstance(diagnostic, Mapping):
-        item["child_issues"] = [issue for issue in diagnostic.get("issues") or [] if isinstance(issue, Mapping)]
-    return item
+def child_failure_context(context, child, slot):
+    """旧错误字段和规范诊断使用同一固定子执行，避免跨任务借用细因。"""
+    return child_failure_details(child, slot) if _bound_child(context, child, slot) else {}
 
 
 def member_observation(task_id, round_id, items, *, kind, data):

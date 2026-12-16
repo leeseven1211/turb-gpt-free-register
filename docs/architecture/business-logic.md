@@ -44,6 +44,10 @@ Team HTTP 成功响应含 `ok: true`、`request_id` 和 `data`，错误响应含
 
 账号的 Team 归属取已核验的成员记录。`apply_sync_snapshot` 写入同步结果，`get_account_memberships` 读取 `joined` 关系。优先按账号 ID 关联，未绑定 ID 的成员只能通过唯一匹配的邮箱关联。邀请已发送本身不足以确认成员身份。[同步写入](../../core/storage/teams/joins.py) · [账号归属读取](../../core/storage/teams/reads.py)
 
+Team 认证先复用已有凭据与会话，再核验可访问的工作区。复用期间读取会话或工作区权限的 GET 请求超时且未收到响应时，先完成当前线路的其他可用材料尝试，再沿用同一账号、设备身份和目标工作区换线恢复一次；两条线路均失败时保留各次认证证据。重新登录流程保持既有恢复行为，取消与租约失效按原控制信号退出。邀请、接受邀请等业务写入不经过该恢复分支。[认证入口](../../core/teams/auth.py)
+
+父任务按本次执行绑定的子 Run 汇总诊断，单一且一致的失败位置逐层保留；多个子项位置不同或证据不足时，查看各子任务明细。任务中心将 `cookie_token_probe` 展示为“核验会话工作区权限”，API 中仍保留原阶段标识。[父子诊断](../../core/teams/diagnostics.py) · [阶段词汇](../../core/operations/stage_catalog.py)
+
 成员列表提供“移出成员”和“退出工作区”。“移出成员”通过 `POST /api/teams/{team_id}/members/remove` 受理固定成员名单，由管理母号认证并执行；目标成员已停用或未关联本地账号时仍可处理，不使用目标成员的登录凭据。“退出工作区”沿用成员本人认证的自退流程。两者保留各自的任务、回执与重跑入口。[成员接口](../../webui/routes/team_routes/members.py) · [移出任务](../../core/teams/member_removals.py) · [自行退出](../../core/teams/member_leave.py)
 
 移出任务先核验母号权限、精确工作区和完整成员名单，禁止移出当前管理母号或最后一位 Owner。发送移除请求后通过完整名单确认目标缺席，再保存独立移出回执并核对本地成员关系与占用释放，全部确认后才报告成功。重跑先核对远端事实；已有确认回执时仅补本地保存，不重发移除请求。远端结果不明时保留待核验状态。[远端核验](../../core/teams/member_remove_remote.py) · [逐项执行](../../core/teams/member_remove.py)
