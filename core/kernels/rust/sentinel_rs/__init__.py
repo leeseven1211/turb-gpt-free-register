@@ -292,18 +292,41 @@ def _run_sentinel_rs_flow(
     finally:
         _cleanup_registration_workdir(workdir, workdir_identity)
 
-    _install_cookies(session, account.cookies)
-    if isinstance(account.device_snapshot, dict):
-        # 决策 6B：在落库前 _session_info 之前同步后处理会话为同一 Windows 设备画像；
-        # 异常退回原会话，且 _session_info 已保留 JWT 声明兜底，不阻断核心账号落库。
-        session._registration_device_snapshot = account.device_snapshot
-        try:
-            from core.registration.device_profile_capture import sync_postprocess_session
+    snapshot = account.device_snapshot if isinstance(account.device_snapshot, dict) else None
+    if hasattr(session, "sync_default_headers") and getattr(session, "session", None) is not None:
+        _install_cookies(session, account.cookies)
+        if snapshot is not None:
+            # 决策 6B：兼容直接传入已有 BrowserSession 的测试入口。
+            session._registration_device_snapshot = snapshot
+            try:
+                from core.registration.device_profile_capture import sync_postprocess_session
 
-            sync_postprocess_session(session, account.device_snapshot)
-        except Exception:
-            pass
-    session_info = _session_info(session, account.access_token, email)
+                sync_postprocess_session(session, snapshot)
+            except Exception:
+                pass
+        session_info = _session_info(session, account.access_token, email)
+        extra_post = {}
+    else:
+        if snapshot is not None:
+            session._registration_device_snapshot = snapshot
+        from core.registration.postprocess_session import build_postprocess_session
+
+        post_session = build_postprocess_session(
+            proxy=proxy, device_snapshot=snapshot, cookie_header=account.cookies,
+            protocol_traffic=getattr(session, "protocol_traffic", None),
+            fallback_to_base=True,
+        )
+        try:
+            session_info = _session_info(post_session, account.access_token, email)
+        except BaseException:
+            close = getattr(post_session, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
+            raise
+        extra_post = {"device_id": getattr(post_session, "device_id", None), "postprocess_session": post_session}
     return {
         "access_token": account.access_token,
         "session_info": session_info,
@@ -314,6 +337,8 @@ def _run_sentinel_rs_flow(
         "password_validated": bool(str(account.password or "").strip()),
         "remote_identity": "new",
         "sentinel_rs_account_id": account.account_id,
+        **({"device_snapshot": snapshot} if snapshot is not None else {}),
+        **extra_post,
     }
 
 
@@ -631,7 +656,6 @@ def run_sentinel_rs_registration(
     registration_options: dict | None = None, email_source: str | None = None,
 ) -> dict:
     """Rust 内核注册入口；账号落库、后处理和资源归还沿用本地生命周期。"""
-    from core.auth.protocol.session import BrowserSession
     from core.registration.protocol_oss_2.lifecycle import run_protocol_oss_2_lifecycle
 
     if str(existing_password or "").strip():
@@ -652,7 +676,6 @@ def run_sentinel_rs_registration(
         existing_password=existing_password, existing_totp_secret=existing_totp_secret,
         profile_id=profile_id, registration_options=options, email_source=email_source,
         _flow_runner=_run_sentinel_rs_flow, _driver_name="sentinel_rs", _label="Rust sentinel-rs",
-        _session_factory=lambda **kwargs: BrowserSession(**kwargs, detect_exit_geo=False),
     )
 
 
