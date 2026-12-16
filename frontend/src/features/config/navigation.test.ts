@@ -30,7 +30,7 @@ describe('complete legacy configuration navigation', () => {
     });
   });
   it('所有配置 API 字段均定位到对应配置菜单', () => {
-    expect(fixture).toHaveLength(257);
+    expect(fixture).toHaveLength(256);
     for (const field of fixture) {
       const item = field.legacyNavigation;
       expect(fieldDomain(field), field.key).toBe(item.domain);
@@ -41,7 +41,7 @@ describe('complete legacy configuration navigation', () => {
   it('六个配置菜单中每个可见字段只投影一次', () => {
     const duplicate = [...fields, fields[0]!];
     const projected = projectedFields(duplicate);
-    expect(projected).toHaveLength(256);
+    expect(projected).toHaveLength(255);
     expect(projected.find((field) => field.key === 'CONCURRENCY_POLICY_REVISION')).toBeUndefined();
     expect(new Set(projected.map((field) => field.key)).size).toBe(projected.length);
     expect(orderedMenus(fields)).toEqual([
@@ -67,5 +67,15 @@ describe('complete legacy configuration navigation', () => {
       expect(findDestination(key, fields)?.domain).toBe(fieldDomain(field));
     }
     expect(findDestination('网站配置', fields)?.domain).toBe('WebUI 授权');
+  });
+  it('已退役的协议版本配置不再提供导航入口', () => {
+    for (const key of [
+      'OPENAI_PROTOCOL_VERSION',
+      'ACCOUNT_TOKEN_REFRESH_DRIVER',
+      'ACCOUNT_AUTH_V2_ENABLED',
+    ]) {
+      expect(fields.find((field) => field.key === key)).toBeUndefined();
+      expect(findDestination(key, fields)).toBeNull();
+    }
   });
 });

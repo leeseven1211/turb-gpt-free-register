@@ -150,12 +150,7 @@ export const sectionKeys: Record<string, [string, string[]][]> = {
     ],
     [
       '账号处理策略',
-      [
-        'ACCOUNT_AUTH_V2_ENABLED',
-        'ACCOUNT_AUTH_RAW_CONTEXT_ENABLED',
-        'ACCOUNT_AUTH_RAW_CONTEXT_RETENTION_DAYS',
-        'ACCOUNT_CODEX_DRIVER',
-      ],
+      ['ACCOUNT_AUTH_RAW_CONTEXT_ENABLED', 'ACCOUNT_AUTH_RAW_CONTEXT_RETENTION_DAYS', 'ACCOUNT_CODEX_DRIVER'],
     ],
   ],
   注册调试: [
