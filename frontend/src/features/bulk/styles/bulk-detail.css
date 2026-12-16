@@ -93,6 +93,12 @@
   gap: 8px 12px;
 }
 
+.bulk-control-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
 .bulk-view-note {
   display: flex;
   align-items: center;

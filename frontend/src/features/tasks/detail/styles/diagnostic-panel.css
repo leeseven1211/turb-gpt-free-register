@@ -42,6 +42,11 @@
   flex-wrap: wrap;
   gap: 4px 8px;
 }
+.tc-diag-badge {
+  color: var(--r-600, #bb3a44);
+  font-size: 12px;
+  font-weight: 550;
+}
 .tc-diag-code {
   padding: 1px 6px;
   border: 1px solid var(--ui-color-danger-border);

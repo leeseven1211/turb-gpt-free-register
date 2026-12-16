@@ -3,6 +3,22 @@
   overflow: hidden;
 }
 
+.bulk-results-card > .bulk-notice {
+  margin: 10px 16px;
+}
+
+.bulk-targets {
+  min-width: 0;
+}
+
+.bulk-targets .ui-list-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 12px 16px;
+}
+
 .bulk-results-heading {
   display: flex;
   align-items: center;
@@ -234,6 +250,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.bulk-reason-pill:hover {
+  border-color: var(--ui-color-danger);
+  background: var(--r-100, #fde6e8);
 }
 
 .bulk-target-status-line,

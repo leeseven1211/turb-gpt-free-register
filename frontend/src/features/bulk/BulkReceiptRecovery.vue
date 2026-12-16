@@ -75,7 +75,7 @@ function receiptLabel({ path, body }: BulkIntentRecord) {
         {{ index + 1 }}. {{ receiptLabel(item) }}
       </option>
     </select>
-    <button type="button" class="jobs-tb-btn" :disabled="disabled" @click="emit('recover', selected)">
+    <button type="button" class="ui-button" :disabled="disabled" @click="emit('recover', selected)">
       {{ recovering ? '正在找回…' : '找回原请求' }}
     </button>
     <details v-if="pending && pending.length > 1 && selectedIds.length > 3">

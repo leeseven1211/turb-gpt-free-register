@@ -194,6 +194,13 @@
   font-size: 12.5px;
 }
 
+.bl-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
 @container (max-width: 1000px) {
   .bl-kpis {
     grid-template-columns: repeat(3, minmax(0, 1fr));

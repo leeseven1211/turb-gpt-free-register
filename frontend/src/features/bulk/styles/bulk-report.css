@@ -24,6 +24,7 @@
   inset: 24px;
   display: flex;
   flex-direction: column;
+  gap: 0;
   width: calc(100% - 48px);
   max-width: 1220px;
   height: min(880px, calc(100dvh - 48px));
@@ -165,6 +166,32 @@
   border-left: 3px solid var(--ui-color-border-strong);
   border-radius: var(--ui-radius-md);
   background: var(--ui-color-surface-subtle);
+}
+
+.bulk-report-dialog .bulk-report-outcomes .bulk-report-metric {
+  background: var(--ui-color-surface);
+}
+
+.bulk-report-offer-totals .bulk-report-metric dd {
+  font-size: 20px;
+}
+
+.bulk-report-placeholder {
+  padding: 20px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface);
+}
+
+.bulk-report-placeholder p {
+  color: var(--ui-color-text-secondary);
+}
+
+.bulk-report-load-error {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin-top: 12px;
 }
 
 .bulk-report-metric.is-success {
