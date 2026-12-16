@@ -266,7 +266,6 @@ def _validate_project_files(root: Path, *, pre_dashboard_release: bool = False) 
         has_console = (
             (root / "webui/static/console").exists()
             or (root / "frontend/src/app/main.ts").is_file()
-            or (root / "frontend/index.html").is_file()
         )
         if has_console:
             _validate_console_spa(root)

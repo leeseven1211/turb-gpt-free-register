@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from tests.tools.release_fixtures import _commit_fixture_paths, _dashboard_source, _git_source
-from tools.release import ReleaseError, check_release, prepare_release
+from tools.release import TASK_CENTER_ENTRYPOINTS, ReleaseError, check_release, prepare_release
 
 
 def test_release_keeps_dashboard_sources_and_assets_without_frontend_private_files(tmp_path):
@@ -213,3 +213,27 @@ def test_prepare_console_rejects_missing_manifest_or_referenced_chunk(tmp_path, 
 
     with pytest.raises(ReleaseError, match=missing.replace(".", r"\.")):
         prepare_release(source, tmp_path / "releases", "console-missing")
+
+
+def test_check_release_accepts_legacy_task_center_release_containing_frontend_index_html(tmp_path):
+    """含 legacy task-center 产物与 frontend/index.html 的旧发布包不得被误判为 console SPA。"""
+    source = _git_source(tmp_path)
+    files = {
+        "worker.py": "print('worker')\n",
+        "frontend/package.json": '{"name": "turb-console", "private": true}\n',
+        "frontend/package-lock.json": '{"name": "turb-console", "lockfileVersion": 3, "packages": {}}\n',
+        "frontend/index.html": '<!doctype html><div id="task-center-root"></div>\n',
+        "webui/static/task-center/task-center.css": "body {}\n",
+    }
+    for page in TASK_CENTER_ENTRYPOINTS:
+        source_name = "main" if page == "task-center" else page
+        files[f"frontend/src/{source_name}.ts"] = f"export const page = '{page}';\n"
+        files[f"webui/static/task-center/{page}.js"] = f"console.log('{page}');\n"
+    for relative, content in files.items():
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    _commit_fixture_paths(source, list(files))
+
+    release = prepare_release(source, tmp_path / "releases", "legacy-task-center")
+    assert check_release(release)["ok"] is True
