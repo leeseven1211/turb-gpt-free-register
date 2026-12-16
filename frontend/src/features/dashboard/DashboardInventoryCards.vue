@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fmt, pct } from './dashboardViewModel';
+import { fmt, num, pct } from './dashboardViewModel';
 import { proxyLabel } from './useDashboard';
 import type { DashboardViewModel } from './dashboardViewModel';
 
@@ -79,28 +79,27 @@ const go = (tab: string) => emit('navigate', tab);
       </button>
     </header>
     <div class="ov-figure">
-      <strong>{{ fmt(codex.total) }}</strong><span>已导出凭证</span>
+      <strong>{{ fmt(codex.total) }}</strong><span>凭证总数</span>
       <em v-if="codexTone === 'warn'" class="ov-chip is-warn">待导出</em>
     </div>
     <div class="ov-bar-label">
       <span>导出进度</span><small>{{ fmt(codex.exported) }} / {{ fmt(codex.total) }}</small>
     </div>
     <div class="ov-bar ov-bar--thick"><i :style="{ width: pct(codex.exported, codex.total) + '%' }"></i></div>
-    <div class="ov-mini-grid ov-mini-grid--3">
+    <div class="ov-mini-grid ov-mini-grid--2">
       <div>
-        <span>已导出</span><strong>{{ fmt(codex.exported) }}</strong>
+        <span>已导出</span><strong class="is-ok">{{ fmt(codex.exported) }}</strong>
       </div>
       <div>
-        <span>待导出</span><strong>{{ fmt(codex.pending) }}</strong>
-      </div>
-      <div>
-        <span>账号就绪</span><strong>{{ fmt(accounts.codex_ready) }}</strong>
+        <span>待导出</span
+        ><strong :class="{ 'is-warn': num(codex.pending) > 0 }">{{ fmt(codex.pending) }}</strong>
       </div>
     </div>
-    <p class="ov-foot">
-      账号 Codex 就绪 {{ fmt(accounts.codex_ready) }} · 覆盖 {{ pct(accounts.codex_ready, accounts.active) }}%
-      活跃账号
+    <p v-if="num(codex.total) > 0" class="ov-foot">
+      导出率 {{ pct(codex.exported, codex.total) }}% ·
+      {{ num(codex.pending) > 0 ? `待导出 ${fmt(codex.pending)} 个` : '已全部导出' }}
     </p>
+    <p v-else class="ov-foot">暂无已记录的授权凭证</p>
   </article>
 
   <article
@@ -130,7 +129,11 @@ const go = (tab: string) => emit('navigate', tab);
         <strong>{{ fmt(plans.length) }}</strong><span>种套餐 · {{ fmt(planTotal) }} 个账号</span>
       </div>
       <ul class="ov-bars">
-        <li v-for="plan in plans" :key="plan.key">
+        <li
+          v-for="plan in plans"
+          :key="plan.key"
+          :title="`${plan.label}：${fmt(plan.count)} 个（占 ${pct(plan.count, planTotal)}%）`"
+        >
           <div class="ov-bar-label">
             <span>{{ plan.label }}</span><small
               >{{ fmt(plan.count) }} · {{ pct(plan.count, planTotal) }}%</small
@@ -169,7 +172,9 @@ const go = (tab: string) => emit('navigate', tab);
     </header>
     <div class="ov-figure">
       <strong>{{ fmt(proxy.active_leases) }}</strong><span>活跃出口</span>
-      <em class="ov-chip">{{ proxyLabel(proxy.platform) }}</em>
+      <em class="ov-chip" :class="{ 'is-idle': registrationProxyDisabled }">{{
+        registrationProxyDisabled ? '未启用' : proxyLabel(proxy.platform)
+      }}</em>
     </div>
     <ul v-if="leases.length" class="ov-lease-list">
       <li v-for="(lease, index) in leases" :key="index">
@@ -180,7 +185,7 @@ const go = (tab: string) => emit('navigate', tab);
     <p v-else class="ov-empty">
       {{
         registrationProxyDisabled
-          ? '注册代理未启用，当前没有活跃租约。'
+          ? `注册代理未启用，当前没有活跃租约（配置：${proxyLabel(proxy.platform)}）。`
           : `当前没有活跃的代理租约，新任务会走 ${proxyLabel(proxy.platform)}。`
       }}
     </p>

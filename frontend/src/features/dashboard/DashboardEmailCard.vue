@@ -30,7 +30,9 @@ const go = (tab: string) => emit('navigate', tab);
       </button>
     </header>
     <div class="ov-figure">
-      <strong :class="{ 'is-danger': emailTone === 'warn' }">{{ emailNumber }}</strong><span>可用</span>
+      <strong :class="{ 'is-danger': emailTone === 'warn' || emailTone === 'danger' }">{{
+        emailNumber
+      }}</strong><span>可用</span>
       <em v-if="emailTone !== 'ok'" class="ov-chip" :class="`is-${emailTone}`">{{ emailChip }}</em>
     </div>
     <div class="ov-mini-grid ov-mini-grid--3">
@@ -48,6 +50,7 @@ const go = (tab: string) => emit('navigate', tab);
       <li v-for="source in emailSources" :key="source.source">
         <div class="ov-bar-label">
           <span>{{ source.label }}</span><small
+            :class="{ 'is-spent': num(source.available) === 0 && num(source.total) > 0 }"
             >{{ num(source.available) === 0 ? '已用尽' : `可用 ${fmt(source.available)}` }} /
             {{ fmt(source.total) }}</small
           >

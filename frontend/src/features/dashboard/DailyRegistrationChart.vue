@@ -58,11 +58,8 @@ function moveDate(event: KeyboardEvent, index: number) {
       <div>
         <h3 id="daily-combined-title">每日账号数与优惠占比</h3>
         <p class="daily-chart-note">
-          <span>柱形：账号数<template v-if="activeKinds.length">（按优惠拆分）</template></span
-          ><span v-if="showShareLegend">柱顶：账号数 / 优惠占比</span><span v-else>柱顶：账号数</span
-          ><span v-if="showShareLegend">折线：优惠占比</span
-          ><span v-if="showShareLegend">占比 = 有优惠 ÷ 总账号</span
-          ><span v-if="hiddenDataDays > 0">仅显示有账号的日期</span>
+          <span>柱形按优惠拆分 · 折线为优惠占比</span>
+          <span v-if="hiddenDataDays > 0">仅显示有账号的日期</span>
         </p>
       </div>
       <div v-if="activeKinds.length || showShareLegend" class="daily-legend" aria-label="图例">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useDashboard } from './useDashboard';
+import { useDashboardAlerts } from './useDashboardAlerts';
 import { dashboardViewModel } from './dashboardViewModel';
 import DashboardEmailCard from './DashboardEmailCard.vue';
 import DashboardInventoryCards from './DashboardInventoryCards.vue';
@@ -23,7 +24,7 @@ const {
   dailyScopeCurrent,
   loading,
   error,
-  updatedAt,
+  hasData,
 } = owner;
 const mounted = ref(false);
 onMounted(() => {
@@ -31,11 +32,9 @@ onMounted(() => {
 });
 
 const view = computed(() => dashboardViewModel(data.value, caps.value));
+const alerts = computed(() => view.value.alerts);
+const { visibleAlerts, dismiss: dismissAlert } = useDashboardAlerts(alerts, hasData);
 
-const updatedLabel = computed(() => {
-  if (!updatedAt.value) return loading.value ? '正在读取…' : '尚未读取';
-  return `数据更新 ${new Date(updatedAt.value).toLocaleTimeString('zh-CN', { hour12: false })}`;
-});
 const go = (tab: string) => props.deps.onNavigate?.(tab);
 const dailyState = computed<DailyRegistrationStatsState>(() => ({
   data: daily.value,
@@ -60,19 +59,6 @@ defineExpose({
 
 <template>
   <div class="ov-page" :class="{ 'is-mounted': mounted }">
-    <div class="ov-section-head">
-      <div class="ov-section-actions">
-        <span class="ov-updated"><i aria-hidden="true"></i>{{ updatedLabel }}</span>
-        <button type="button" class="ov-refresh ui-refresh-button" :disabled="loading" @click="owner.load()">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20 11a8 8 0 1 0-2.3 6.7" />
-            <path d="M20 4v7h-7" />
-          </svg>
-          {{ loading ? '刷新中' : '刷新' }}
-        </button>
-      </div>
-    </div>
-
     <div v-if="error" class="ov-error" role="alert">
       <div>
         <strong>总览加载失败</strong><span>{{ error }}</span>
@@ -80,53 +66,71 @@ defineExpose({
       <button type="button" @click="owner.load()">重试</button>
     </div>
 
-    <section v-if="view.alerts.length" class="ov-alerts" aria-label="需要关注">
-      <article v-for="item in view.alerts" :key="item.text" class="ov-alert" :class="`is-${item.tone}`">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 9v4" />
-          <path d="M12 17h.01" />
-          <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-        </svg>
+    <section v-if="visibleAlerts.length" class="ov-alerts" aria-label="需要关注">
+      <article
+        v-for="item in visibleAlerts"
+        :key="item.id"
+        class="ov-alert"
+        :class="`is-${item.tone}`"
+        :data-overview-alert="item.id"
+      >
+        <span class="ov-alert-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
+            <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+          </svg>
+        </span>
         <p>{{ item.text }}</p>
-        <button type="button" @click="go(item.tab)">{{ item.label }}</button>
+        <div class="ov-alert-actions">
+          <button type="button" class="ov-alert-primary" @click="go(item.tab)">{{ item.label }}</button>
+          <button
+            type="button"
+            class="ov-alert-dismiss"
+            :data-overview-alert-dismiss="item.id"
+            :aria-label="`忽略提醒：${item.text}`"
+            @click="dismissAlert(item.id)"
+          >
+            忽略
+          </button>
+        </div>
       </article>
     </section>
 
-    <section v-if="!data && loading" class="ov-skeleton" aria-label="正在读取总览">
-      <div class="ov-skeleton-pulse"></div>
-      <div class="ov-skeleton-grid"><i></i><i></i><i></i><i></i></div>
+    <section v-if="!data && loading" class="ov-skeleton-pulse" aria-label="正在读取总览">
+      <i v-for="n in 6" :key="n"></i>
     </section>
 
-    <template v-if="data">
-      <nav class="ov-pulse" aria-label="服务脉搏">
-        <button
-          v-for="item in view.pulse"
-          :key="item.id"
-          type="button"
-          class="ov-pulse-item"
-          :class="[`is-${item.tone}`, { 'is-zero': item.value === '0' }]"
-          :title="`${item.label} · ${item.hint}`"
-          @click="go(item.tab)"
+    <nav v-if="data" class="ov-pulse" aria-label="服务脉搏">
+      <button
+        v-for="item in view.pulse"
+        :key="item.id"
+        type="button"
+        class="ov-pulse-item"
+        :class="[`is-${item.tone}`, { 'is-zero': item.value === '0' }]"
+        :title="`${item.label} · ${item.hint}`"
+        @click="go(item.tab)"
+      >
+        <span class="ov-pulse-top"><i aria-hidden="true"></i>{{ item.label }}</span>
+        <span class="ov-pulse-badge"
+          ><strong>{{ item.badge }}</strong></span
         >
-          <span class="ov-pulse-top"><i aria-hidden="true"></i>{{ item.label }}</span>
-          <span class="ov-pulse-badge"
-            ><strong>{{ item.badge }}</strong></span
-          >
-        </button>
-      </nav>
-    </template>
+      </button>
+    </nav>
 
     <DailyRegistrationStats :state="dailyState" />
 
-    <template v-if="data">
-      <div class="ov-grid">
-        <DashboardEmailCard v-bind="view.emailCard" @navigate="go" />
+    <section v-if="!data && loading" class="ov-skeleton-grid" aria-hidden="true">
+      <i v-for="n in 6" :key="n"></i>
+    </section>
 
-        <DashboardInventoryCards v-bind="view.inventoryCards" @navigate="go" />
+    <div v-if="data" class="ov-grid">
+      <DashboardEmailCard v-bind="view.emailCard" @navigate="go" />
 
-        <DashboardJobsCard v-bind="view.jobsCard" @navigate="go" />
-      </div>
-    </template>
+      <DashboardInventoryCards v-bind="view.inventoryCards" @navigate="go" />
+
+      <DashboardJobsCard v-bind="view.jobsCard" @navigate="go" />
+    </div>
   </div>
 </template>
 

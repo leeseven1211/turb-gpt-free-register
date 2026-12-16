@@ -4,55 +4,16 @@ import type {
   DashboardProxyLease,
   DashboardResponse,
 } from '../../api/dashboard';
+import type {
+  DashboardAccountsCardData,
+  DashboardAlert,
+  DashboardJobsCardData,
+  DashboardProxyCardData,
+  DashboardViewModel,
+} from './contracts';
 import { proxyLabel } from './useDashboard';
 
-type DashboardAccountsCardData = NonNullable<DashboardResponse['accounts']>;
-type DashboardCodexCardData = NonNullable<DashboardResponse['codex']>;
-type DashboardProxyCardData = NonNullable<DashboardResponse['proxy']>;
-type DashboardJobsCardData = NonNullable<DashboardResponse['jobs']> & { total: number };
-
-export interface DashboardViewModel {
-  emailCard: {
-    emailSources: DashboardEmailSource[];
-    emailIdle: number;
-    emailNumber: string;
-    emailTotal: number;
-    emailUsed: number;
-    emailBroken: number;
-    emailTone: string;
-    emailChip: string;
-  };
-  inventoryCards: {
-    accounts: DashboardAccountsCardData;
-    codex: DashboardCodexCardData;
-    codexTone: string;
-    plans: Array<{ key: string; label: string; count: number }>;
-    planMax: number;
-    planTotal: number;
-    proxy: DashboardProxyCardData;
-    leases: DashboardProxyLease[];
-    remainingLeases: number;
-    registrationProxyDisabled: boolean;
-  };
-  jobsCard: {
-    jobs: DashboardJobsCardData;
-    registrationDisabled: boolean;
-    jobCounts: Record<string, number>;
-    todayCounts: Record<string, number>;
-    todayTotal: number;
-    cumulative: Array<{ key: string; label: string; value: number; color: string }>;
-  };
-  pulse: Array<{
-    id: string;
-    label: string;
-    value: string;
-    badge: string;
-    hint: string;
-    tone: string;
-    tab: string;
-  }>;
-  alerts: Array<{ tone: string; text: string; tab: string; label: string }>;
-}
+export type { DashboardAlert, DashboardViewModel } from './contracts';
 
 export const fmt = (value: unknown) => new Intl.NumberFormat('zh-CN').format(Number(value || 0));
 export const num = (value: unknown) => Number(value || 0);
@@ -126,6 +87,7 @@ export function dashboardViewModel(
   const activeJobs = num(jobCounts.pending) + num(jobCounts.running) + num(jobCounts.stopping);
   const todayTotal = num(todayCounts.success) + num(todayCounts.partial_success) + num(todayCounts.failed);
   const cumulative = [
+    { key: 'active', label: '进行中', value: activeJobs, color: '#5b5ce2' },
     { key: 'success', label: '成功', value: num(jobCounts.success), color: '#1f9d75' },
     { key: 'partial_success', label: '部分成功', value: num(jobCounts.partial_success), color: '#d99a2b' },
     { key: 'failed', label: '失败', value: num(jobCounts.failed), color: '#d9534f' },
@@ -136,26 +98,50 @@ export function dashboardViewModel(
       color: '#98a2b3',
     },
   ].filter((item) => item.value > 0);
+  const cumulativeTotal = cumulative.reduce((sum, item) => sum + item.value, 0);
   const jobTone = activeJobs > 0 ? 'active' : num(todayCounts.failed) > 0 ? 'warn' : 'idle';
+  const jobChip =
+    activeJobs > 0 ? '运行中' : num(todayCounts.failed) > 0 ? `今日失败 ${fmt(todayCounts.failed)}` : '空闲';
 
   const proxy: DashboardProxyCardData = data?.proxy || {};
   const leases: DashboardProxyLease[] = Array.isArray(proxy.leases) ? proxy.leases.slice(0, 3) : [];
   const remainingLeases = Math.max(0, num(proxy.active_leases) - leases.length);
   const registrationProxyDisabled = caps?.proxy?.registration?.enabled === false;
   const proxyTone = num(proxy.active_leases) > 0 ? 'ok' : 'idle';
+  const emailBadge =
+    email?.status === 'error'
+      ? '读取失败'
+      : emailTotal === 0
+        ? '未配置'
+        : num(email?.available) === 0
+          ? '库存耗尽'
+          : `${emailNumber} 可用`;
+  const emailHint =
+    email?.status === 'error'
+      ? '统计读取失败'
+      : emailTotal === 0
+        ? '尚未导入邮箱'
+        : num(email?.available) === 0
+          ? '库存耗尽'
+          : `邮箱总量 ${fmt(emailTotal)}`;
+  const proxyBadge =
+    num(proxy.active_leases) > 0
+      ? `${fmt(proxy.active_leases)} 出口`
+      : registrationProxyDisabled
+        ? '未启用'
+        : proxyLabel(proxy.platform);
+  const proxyHint =
+    registrationProxyDisabled && num(proxy.active_leases) === 0
+      ? '注册代理未启用'
+      : proxyLabel(proxy.platform);
 
   const pulse = [
     {
       id: 'email',
       label: '邮箱',
       value: emailNumber,
-      badge:
-        email?.status === 'error'
-          ? '读取失败'
-          : num(email?.available) === 0
-            ? '库存耗尽'
-            : `${emailNumber} 可用`,
-      hint: num(email?.available) === 0 ? '库存耗尽' : `邮箱总量 ${fmt(emailTotal)}`,
+      badge: emailBadge,
+      hint: emailHint,
       tone: emailTone,
       tab: 'outlook',
     },
@@ -190,8 +176,8 @@ export function dashboardViewModel(
       id: 'proxy',
       label: '代理',
       value: fmt(proxy.active_leases),
-      badge: num(proxy.active_leases) > 0 ? `${fmt(proxy.active_leases)} 出口` : proxyLabel(proxy.platform),
-      hint: proxyLabel(proxy.platform),
+      badge: proxyBadge,
+      hint: proxyHint,
       tone: proxyTone,
       tab: 'proxy-traffic',
     },
@@ -211,9 +197,10 @@ export function dashboardViewModel(
     },
   ];
 
-  const alerts: Array<{ tone: string; text: string; tab: string; label: string }> = [];
+  const alerts: DashboardAlert[] = [];
   if (email?.status === 'error') {
     alerts.push({
+      id: 'email_pool_error',
       tone: 'danger',
       text: '邮箱池统计读取失败，暂时无法判断可用库存。',
       tab: 'outlook',
@@ -221,6 +208,7 @@ export function dashboardViewModel(
     });
   } else if (emailTotal > 0 && num(email?.available) === 0) {
     alerts.push({
+      id: 'email_pool_exhausted',
       tone: 'warning',
       text: `邮箱池已用完（已用 ${fmt(emailUsed)} / 邮箱总量 ${fmt(emailTotal)}），新的注册任务取不到邮箱。`,
       tab: 'outlook',
@@ -251,7 +239,18 @@ export function dashboardViewModel(
       remainingLeases,
       registrationProxyDisabled,
     },
-    jobsCard: { jobs, registrationDisabled, jobCounts, todayCounts, todayTotal, cumulative },
+    jobsCard: {
+      jobs,
+      registrationDisabled,
+      jobCounts,
+      todayCounts,
+      todayTotal,
+      activeJobs,
+      jobTone,
+      jobChip,
+      cumulative,
+      cumulativeTotal,
+    },
     pulse,
     alerts: alerts.slice(0, 2),
   };

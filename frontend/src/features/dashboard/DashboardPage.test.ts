@@ -4,6 +4,7 @@ import { nextTick } from 'vue';
 import DashboardPage from './DashboardPage.vue';
 import { createDashboardApi } from '../../api/dashboard';
 import { DASHBOARD_POLL_MS } from './useDashboard';
+import { DASHBOARD_DISMISSED_ALERTS_KEY } from './useDashboardAlerts';
 
 const wrappers: ReturnType<typeof mount>[] = [];
 const sample = {
@@ -47,12 +48,12 @@ const sample = {
   codex: { total: 4, pending: 1, exported: 3 },
 };
 
-function setup() {
+function setup(data: any = sample, capabilities: any = { features: { register: { enabled: true } } }) {
   const calls: string[] = [];
   const api = createDashboardApi(async (path) => {
     calls.push(path);
-    if (path === '/api/dashboard') return sample;
-    return { features: { register: { enabled: true } } };
+    if (path === '/api/dashboard') return data;
+    return capabilities;
   });
   const wrapper = mount(DashboardPage, {
     attachTo: document.body,
@@ -63,11 +64,13 @@ function setup() {
 }
 beforeEach(() => {
   vi.useFakeTimers();
+  window.localStorage.clear();
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
 });
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount());
   document.body.replaceChildren();
+  window.localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -107,6 +110,8 @@ describe('dashboard Vue owner', () => {
     });
     wrappers.push(wrapper);
     await flushPromises();
+    expect(wrapper.find('.ov-section-head').exists()).toBe(false);
+    expect(wrapper.find('button.ui-refresh-button').exists()).toBe(false);
     expect(wrapper.get('[data-daily-bar="2026-11-26"]').attributes('aria-label')).toContain(
       '有优惠 1 个，占比 50%',
     );
@@ -116,55 +121,68 @@ describe('dashboard Vue owner', () => {
     expect(wrapper.find('[data-daily-bulk]').exists()).toBe(false);
     expect(wrapper.find('[data-daily-summary-bulk]').exists()).toBe(false);
     expect(wrapper.find('[data-overview-card="accounts"]').exists()).toBe(false);
-    expect(wrapper.find('[aria-label="正在读取总览"]').exists()).toBe(true);
+    expect(wrapper.findAll('[aria-label="正在读取总览"] i')).toHaveLength(6);
+    expect(wrapper.findAll('.ov-skeleton-grid i')).toHaveLength(6);
     resolveDashboard(sample);
     await flushPromises();
+    expect(wrapper.find('[aria-label="正在读取总览"]').exists()).toBe(false);
+    expect(wrapper.find('.ov-skeleton-grid').exists()).toBe(false);
     expect(wrapper.findAll('[data-daily-bar]')).toHaveLength(1);
     expect(wrapper.find('[data-daily-row]').exists()).toBe(false);
     expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
   });
 
-  it('展示六个服务区域及实时统计', async () => {
+  it('展示六个服务区域及实时统计，并统一单卡布局与文案口径', async () => {
     const { wrapper, calls } = setup();
     await flushPromises();
     expect(calls).toContain('/api/dashboard');
+    expect(wrapper.find('.ov-section-head').exists()).toBe(false);
+    expect(wrapper.findAll('.ov-grid > .ov-card')).toHaveLength(6);
     expect(wrapper.get('[data-overview-card="email"]').text()).toContain('12');
     expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
-    expect(wrapper.get('[data-overview-card="codex"]').text()).toContain('4');
+
+    const codexCard = wrapper.get('[data-overview-card="codex"]');
+    expect(codexCard.text()).toContain('4');
+    expect(codexCard.text()).toContain('凭证总数');
+    expect(codexCard.text()).not.toContain('已导出凭证');
+    expect(codexCard.get('.ov-foot').text()).toBe('导出率 75% · 待导出 1 个');
+
     expect(wrapper.get('[data-overview-card="plans"]').text()).toContain('Plus');
     expect(wrapper.get('[data-overview-card="proxy"]').text()).toContain('1024Proxy');
-    expect(wrapper.get('[data-overview-card="jobs"]').text()).toContain('今天');
+
+    const jobsCard = wrapper.get('[data-overview-card="jobs"]');
+    expect(jobsCard.text()).toContain('活跃任务');
+    expect(jobsCard.text()).toContain('运行中');
+    expect(jobsCard.text()).toContain('待处理');
+    expect(jobsCard.text()).toContain('停止中');
+    expect(jobsCard.text()).toContain('今天');
+    expect(jobsCard.text()).toContain('共 5 个任务');
+    expect(jobsCard.text()).toContain('进行中 1');
+    expect(jobsCard.text()).toContain('成功 3');
+    expect(jobsCard.text()).toContain('失败 1');
     expect(wrapper.findAll('.ov-pulse-item')).toHaveLength(6);
   });
 
   it.each([0, 1])('shows an actual ready rate for %i of 100 accounts', async (ready) => {
-    const api = createDashboardApi(async (path) =>
-      path === '/api/dashboard'
-        ? {
-            ...sample,
-            accounts: {
-              ...sample.accounts,
-              total: 100,
-              active: 100,
-              archived: 0,
-              codex_ready: ready,
-              plans: { free: 99, plus: 1 },
-            },
-          }
-        : {},
+    const { wrapper } = setup(
+      {
+        ...sample,
+        accounts: {
+          ...sample.accounts,
+          total: 100,
+          active: 100,
+          archived: 0,
+          codex_ready: ready,
+          plans: { free: 99, plus: 1 },
+        },
+      },
+      {},
     );
-    const wrapper = mount(DashboardPage, {
-      attachTo: document.body,
-      props: { api, deps: { visible: true } },
-    });
-    wrappers.push(wrapper);
     await flushPromises();
     const meter = wrapper.get('[data-overview-card="accounts"] .ov-meter');
     expect(meter.get('strong').text()).toBe(`${ready}%`);
     expect(meter.get('.ov-bar > i').attributes('style')).toContain(`width: ${ready}%`);
-    expect(wrapper.get('[data-overview-card="codex"] .ov-foot').text()).toBe(
-      `账号 Codex 就绪 ${ready} · 覆盖 ${ready}% 活跃账号`,
-    );
+    expect(wrapper.get('[data-overview-card="codex"] .ov-foot').text()).toBe('导出率 75% · 待导出 1 个');
     const plus = wrapper
       .get('[data-overview-card="plans"]')
       .findAll('.ov-bars li')
@@ -172,66 +190,137 @@ describe('dashboard Vue owner', () => {
     expect(plus.text()).toContain('1 · 1%');
   });
 
-  it('surfaces an exhausted email pool as a warning instead of hiding it', async () => {
-    const api = createDashboardApi(async (path) =>
-      path === '/api/dashboard'
-        ? {
-            ...sample,
-            email: {
-              supply: {
-                ...sample.email.supply,
+  it('surfaces an exhausted email pool as a warning and renders empty spent bar accurately', async () => {
+    const { wrapper } = setup(
+      {
+        ...sample,
+        email: {
+          supply: {
+            ...sample.email.supply,
+            available: 0,
+            used: 20,
+            sources: [
+              {
+                source: 'outlook',
+                label: 'Outlook',
+                kind: 'local_pool',
+                total: 20,
                 available: 0,
                 used: 20,
-                sources: [
-                  {
-                    source: 'outlook',
-                    label: 'Outlook',
-                    kind: 'local_pool',
-                    total: 20,
-                    available: 0,
-                    used: 20,
-                  },
-                ],
               },
-              sources: [],
-            },
-          }
-        : {},
+            ],
+          },
+          sources: [],
+        },
+      },
+      {},
     );
-    const wrapper = mount(DashboardPage, {
+    await flushPromises();
+    const emailCard = wrapper.get('[data-overview-card="email"]');
+    expect(emailCard.text()).toContain('库存耗尽');
+    expect(emailCard.get('.ov-bar.is-spent > i').attributes('style')).toContain('width: 0%');
+    expect(wrapper.get('.ov-alerts').text()).toContain('邮箱池已用完');
+    expect(wrapper.find('[data-overview-alert-dismiss="email_pool_exhausted"]').exists()).toBe(true);
+  });
+
+  it('支持忽略告警并在本地持久化，库存恢复后自动清除忽略记录重新提醒', async () => {
+    const exhausted = {
+      ...sample,
+      email: {
+        supply: {
+          ...sample.email.supply,
+          available: 0,
+          used: 20,
+          sources: [
+            {
+              source: 'outlook',
+              label: 'Outlook',
+              kind: 'local_pool',
+              total: 20,
+              available: 0,
+              used: 20,
+            },
+          ],
+        },
+        sources: [],
+      },
+    };
+    let currentData = exhausted;
+    const api = createDashboardApi(async (path) => (path === '/api/dashboard' ? currentData : {}));
+    const first = mount(DashboardPage, {
       attachTo: document.body,
       props: { api, deps: { visible: true } },
     });
-    wrappers.push(wrapper);
+    wrappers.push(first);
     await flushPromises();
-    expect(wrapper.get('[data-overview-card="email"]').text()).toContain('库存耗尽');
-    expect(wrapper.get('.ov-alerts').text()).toContain('邮箱池已用完');
+
+    await first.get('[data-overview-alert-dismiss="email_pool_exhausted"]').trigger('click');
+    expect(first.find('.ov-alerts').exists()).toBe(false);
+    expect(JSON.parse(window.localStorage.getItem(DASHBOARD_DISMISSED_ALERTS_KEY) || '[]')).toEqual([
+      'email_pool_exhausted',
+    ]);
+    first.unmount();
+    wrappers.splice(wrappers.indexOf(first), 1);
+
+    const second = mount(DashboardPage, {
+      attachTo: document.body,
+      props: { api, deps: { visible: true } },
+    });
+    wrappers.push(second);
+    await flushPromises();
+    expect(second.find('.ov-alerts').exists()).toBe(false);
+
+    currentData = sample;
+    await (second.vm as any).load();
+    await flushPromises();
+    expect(window.localStorage.getItem(DASHBOARD_DISMISSED_ALERTS_KEY)).toBeNull();
+
+    currentData = exhausted;
+    await (second.vm as any).load();
+    await flushPromises();
+    expect(second.get('.ov-alerts').text()).toContain('邮箱池已用完');
   });
 
   it('keeps an errored local supply visible as a read failure instead of zero', async () => {
-    const api = createDashboardApi(async (path) =>
-      path === '/api/dashboard'
-        ? {
-            ...sample,
-            email: {
-              supply: {
-                status: 'error',
-                reason: 'offline',
-                sources: [{ source: 'outlook', kind: 'local_pool', status: 'error' }],
-              },
-              sources: [],
-            },
-          }
-        : {},
+    const { wrapper } = setup(
+      {
+        ...sample,
+        email: {
+          supply: {
+            status: 'error',
+            reason: 'offline',
+            sources: [{ source: 'outlook', kind: 'local_pool', status: 'error' }],
+          },
+          sources: [],
+        },
+      },
+      {},
     );
-    const wrapper = mount(DashboardPage, {
-      attachTo: document.body,
-      props: { api, deps: { visible: true } },
-    });
-    wrappers.push(wrapper);
     await flushPromises();
     expect(wrapper.get('[data-overview-card="email"]').text()).toContain('读取失败');
     expect(wrapper.get('[data-overview-card="email"]').text()).not.toContain('库存耗尽');
+    expect(wrapper.get('[data-overview-alert="email_pool_error"]').text()).toContain('邮箱池统计读取失败');
+  });
+
+  it('顶部脉搏与卡片口径保持一致（未配置邮箱与未启用注册代理）', async () => {
+    const { wrapper } = setup(
+      {
+        ...sample,
+        email: {
+          supply: { status: 'known', total: 0, available: 0, used: 0, failed: 0, disabled: 0, sources: [] },
+          sources: [],
+        },
+        proxy: { platform: '711proxy', active_leases: 0, leases: [] },
+      },
+      { features: { register: { enabled: true } }, proxy: { registration: { enabled: false } } },
+    );
+    await flushPromises();
+    const pulse = wrapper.findAll('.ov-pulse-item');
+    expect(pulse[0]!.text()).toContain('未配置');
+    expect(pulse[0]!.text()).not.toContain('库存耗尽');
+    expect(pulse[4]!.text()).toContain('未启用');
+    expect(wrapper.get('[data-overview-card="email"]').text()).toContain('未配置');
+    expect(wrapper.get('[data-overview-card="proxy"]').text()).toContain('未启用');
   });
 
   it('does not read while hidden and discards a late response after hiding', async () => {
@@ -290,7 +379,7 @@ describe('dashboard Vue owner', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it('首次和手动刷新期间显示加载态，后台轮询期间保留按钮可操作', async () => {
+  it('首次加载显示骨架屏并在后台轮询期间静默更新已显示的数据', async () => {
     let resolve!: (value: any) => void;
     const read = vi.fn(
       () =>
@@ -307,13 +396,14 @@ describe('dashboard Vue owner', () => {
     });
     wrappers.push(wrapper);
     await nextTick();
-    const button = wrapper.get('button.ui-refresh-button');
-    expect(button.attributes('disabled')).toBeDefined();
-    expect(button.text()).toContain('刷新中');
+    expect(wrapper.find('.ov-section-head').exists()).toBe(false);
+    expect(wrapper.find('button.ui-refresh-button').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="正在读取总览"]').exists()).toBe(true);
+    expect(wrapper.findAll('.ov-skeleton-grid i')).toHaveLength(6);
     resolve(sample);
     await flushPromises();
-    expect(button.attributes('disabled')).toBeUndefined();
-    expect(button.text()).toBe('刷新');
+    expect(wrapper.find('[aria-label="正在读取总览"]').exists()).toBe(false);
+    expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
 
     let pollResolve!: (value: any) => void;
     read.mockImplementation(
@@ -323,26 +413,11 @@ describe('dashboard Vue owner', () => {
         }),
     );
     await vi.advanceTimersByTimeAsync(DASHBOARD_POLL_MS);
-    expect(button.attributes('disabled')).toBeUndefined();
-    expect(button.text()).toBe('刷新');
+    expect(wrapper.find('[aria-label="正在读取总览"]').exists()).toBe(false);
     expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
-    pollResolve(sample);
+    pollResolve({ ...sample, accounts: { ...sample.accounts, active: 18 } });
     await flushPromises();
-
-    let manualResolve!: (value: any) => void;
-    read.mockImplementation(
-      () =>
-        new Promise<any>((done) => {
-          manualResolve = done;
-        }),
-    );
-    const manual = wrapper.get('button.ui-refresh-button').trigger('click');
-    await Promise.resolve();
-    expect(button.attributes('disabled')).toBeDefined();
-    expect(button.text()).toContain('刷新中');
-    manualResolve(sample);
-    await manual;
-    await flushPromises();
+    expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('18');
   });
 
   it('已加载总览在恢复可见时静默刷新并保留旧数据', async () => {
@@ -356,7 +431,6 @@ describe('dashboard Vue owner', () => {
     });
     wrappers.push(wrapper);
     await flushPromises();
-    const button = wrapper.get('button.ui-refresh-button');
     await (wrapper.vm as any).setVisible(false);
     let resolve!: (value: any) => void;
     read.mockImplementation(
@@ -367,24 +441,25 @@ describe('dashboard Vue owner', () => {
     );
     await (wrapper.vm as any).setVisible(true);
     await nextTick();
-    expect(button.attributes('disabled')).toBeUndefined();
-    expect(button.text()).toBe('刷新');
+    expect(wrapper.find('[aria-label="正在读取总览"]').exists()).toBe(false);
     expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
-    resolve(sample);
+    resolve({ ...sample, accounts: { ...sample.accounts, active: 14 } });
     await flushPromises();
+    expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('14');
   });
 
-  it('首次加载失败后后台重试显示加载态并保留旧错误直到成功', async () => {
+  it('首次加载失败后支持后台重试并保留旧错误，手动重试成功后恢复视图', async () => {
+    let pollResolve!: (value: any) => void;
+    let retryResolve!: (value: any) => void;
     const read = vi
       .fn()
       .mockRejectedValueOnce(new Error('首次读取失败'))
       .mockImplementationOnce(
         () =>
           new Promise<any>((done) => {
-            resolve = done;
+            pollResolve = done;
           }),
       );
-    let resolve!: (value: any) => void;
     const wrapper = mount(DashboardPage, {
       attachTo: document.body,
       props: {
@@ -395,11 +470,29 @@ describe('dashboard Vue owner', () => {
     wrappers.push(wrapper);
     await flushPromises();
     expect(wrapper.get('.ov-error').text()).toContain('首次读取失败');
+
     await vi.advanceTimersByTimeAsync(DASHBOARD_POLL_MS);
     await nextTick();
-    expect(wrapper.get('button.ui-refresh-button').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[aria-label="正在读取总览"]').exists()).toBe(true);
     expect(wrapper.get('.ov-error').text()).toContain('首次读取失败');
-    resolve(sample);
+    pollResolve(sample);
+    await flushPromises();
+    expect(wrapper.find('.ov-error').exists()).toBe(false);
+    expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
+
+    read.mockRejectedValueOnce(new Error('再次读取失败')).mockImplementationOnce(
+      () =>
+        new Promise<any>((done) => {
+          retryResolve = done;
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(DASHBOARD_POLL_MS);
+    await flushPromises();
+    expect(wrapper.get('.ov-error').text()).toContain('再次读取失败');
+    await wrapper.get('.ov-error button').trigger('click');
+    await nextTick();
+    expect(wrapper.find('.ov-error').exists()).toBe(false);
+    retryResolve(sample);
     await flushPromises();
     expect(wrapper.find('.ov-error').exists()).toBe(false);
   });

@@ -2,7 +2,7 @@
   box-sizing: border-box;
 }
 .ov-link:focus-visible {
-  outline: 2px solid #5b5ce2;
+  outline: 2px solid var(--ui-color-brand, #5b5ce2);
   outline-offset: 2px;
 }
 .ov-card {
@@ -11,42 +11,49 @@
   flex-direction: column;
   gap: 13px;
   min-width: 0;
-  padding: 18px;
+  padding: 20px;
   border: 1px solid var(--ov-line);
-  border-radius: 14px;
+  border-radius: 16px;
   background: #fff;
   box-shadow:
     0 1px 2px rgba(16, 24, 40, 0.03),
-    0 6px 18px rgba(16, 24, 40, 0.035);
+    0 8px 24px rgba(16, 24, 40, 0.035);
   overflow: hidden;
   transition:
     border-color 0.18s ease,
-    box-shadow 0.18s ease;
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+.ov-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 45%, transparent));
+  opacity: 0.88;
 }
 .ov-card:hover {
-  border-color: #d7dce7;
+  border-color: #d3d9e6;
   box-shadow:
-    0 2px 6px rgba(16, 24, 40, 0.04),
-    0 10px 24px rgba(16, 24, 40, 0.055);
+    0 3px 8px rgba(16, 24, 40, 0.045),
+    0 14px 30px rgba(16, 24, 40, 0.06);
 }
 .ov-card--email,
 .ov-card--accounts,
 .ov-card--codex,
 .ov-card--plans,
-.ov-card--proxy {
-  grid-column: span 4;
-}
+.ov-card--proxy,
 .ov-card--jobs {
-  grid-column: span 12;
+  grid-column: span 4;
 }
 .ov-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 38px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #f1f3f8;
+  min-height: 40px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid #f0f3f8;
 }
 .ov-card-title {
   display: flex;
@@ -57,10 +64,10 @@
 .ov-icon {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   flex: none;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -69,7 +76,7 @@
   height: 18px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.7;
+  stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -84,26 +91,27 @@
   margin: 2px 0 0;
   color: #647086;
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 .ov-link {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   flex: none;
-  min-height: 28px;
-  padding: 0 4px 0 9px;
-  border: 0;
-  border-radius: 7px;
+  min-height: 30px;
+  padding: 0 6px 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
-  color: #768196;
+  color: #6b768c;
   font: inherit;
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
   transition:
     background 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 .ov-link svg {
   width: 13px;
@@ -113,24 +121,29 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: transform 0.15s ease;
 }
 .ov-link:hover {
   color: var(--accent);
   background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.ov-link:hover svg {
+  transform: translateX(2px);
 }
 
 .ov-figure {
   display: flex;
   align-items: baseline;
-  gap: 7px;
+  gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
 }
 .ov-figure strong {
-  font-size: 34px;
+  font-size: 32px;
   line-height: 1;
   letter-spacing: -0.035em;
-  font-weight: 730;
+  font-weight: 740;
   font-variant-numeric: tabular-nums;
 }
 .ov-figure strong.is-danger {

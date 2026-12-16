@@ -55,6 +55,14 @@ const errorLabel = computed(() =>
     ? `${props.state.error}，当前仍显示上次成功的统计。`
     : props.state.error,
 );
+const customRangeError = computed(() =>
+  mode.value === 'custom' && Boolean(customFrom.value && customTo.value && customFrom.value > customTo.value)
+    ? '开始日期不能晚于结束日期'
+    : '',
+);
+const selectedRow = computed(
+  () => chartRows.value.find((item) => item.row.date === selectedDate.value) || null,
+);
 const summary = computed(() => buildDailySummary(props.state.data));
 
 function selectDate(date: string) {
@@ -103,28 +111,30 @@ watch(
       </div>
     </header>
     <div class="daily-stats-controls" role="group" aria-label="统计日期范围">
-      <button
-        v-for="days in ['3', '7', '30'] as const"
-        :key="days"
-        type="button"
-        :data-daily-range-3="days === '3' ? '' : undefined"
-        :data-daily-range-7="days === '7' ? '' : undefined"
-        :data-daily-range-30="days === '30' ? '' : undefined"
-        :class="{ active: mode === days }"
-        :aria-pressed="mode === days"
-        @click="choosePreset(days)"
-      >
-        最近 {{ days }} 个有数据日
-      </button>
-      <button
-        type="button"
-        data-daily-range-custom
-        :class="{ active: mode === 'custom' }"
-        :aria-pressed="mode === 'custom'"
-        @click="chooseCustom"
-      >
-        自定义
-      </button>
+      <div class="daily-range-group">
+        <button
+          v-for="days in ['3', '7', '30'] as const"
+          :key="days"
+          type="button"
+          :data-daily-range-3="days === '3' ? '' : undefined"
+          :data-daily-range-7="days === '7' ? '' : undefined"
+          :data-daily-range-30="days === '30' ? '' : undefined"
+          :class="{ active: mode === days }"
+          :aria-pressed="mode === days"
+          @click="choosePreset(days)"
+        >
+          最近 {{ days }} 个有数据日
+        </button>
+        <button
+          type="button"
+          data-daily-range-custom
+          :class="{ active: mode === 'custom' }"
+          :aria-pressed="mode === 'custom'"
+          @click="chooseCustom"
+        >
+          自定义
+        </button>
+      </div>
       <template v-if="mode === 'custom'"
         ><label
           >开始日期<input
@@ -134,7 +144,10 @@ watch(
             @change="applyCustom" /></label
         ><label
           >结束日期<input v-model="customTo" aria-label="结束日期" type="date" @change="applyCustom" /></label
-      ></template>
+        ><span v-if="customRangeError" class="daily-range-invalid" data-daily-range-invalid role="alert">{{
+          customRangeError
+        }}</span></template
+      >
     </div>
     <div v-if="state.error" class="daily-stats-error" data-daily-error role="alert">
       <span>{{ errorLabel }}</span><button
@@ -165,6 +178,21 @@ watch(
         @select="selectDate"
       />
       <p v-else class="daily-stats-empty">所选日期暂无账号统计。</p>
+      <div v-if="selectedRow" class="daily-selected-detail" data-daily-selected-detail>
+        <div class="daily-selected-head">
+          <span class="daily-selected-date">{{ selectedRow.row.date }}</span>
+          <strong>账号 {{ displayCount(selectedRow.total) }}</strong>
+        </div>
+        <div v-if="selectedRow.segments.length" class="daily-selected-pills">
+          <span v-for="segment in selectedRow.segments" :key="segment.key" class="daily-selected-pill">
+            <i :style="{ backgroundColor: segment.color }"></i>
+            <span>{{ segment.label }}</span>
+            <strong>{{ displayCount(segment.count) }}</strong>
+            <small>{{ shareLabel(segment.percent) }}</small>
+          </span>
+        </div>
+        <span v-else class="daily-selected-pending">优惠数据待查</span>
+      </div>
       <div v-if="summary" class="daily-stats-summary" data-daily-summary>
         <strong>区间汇总</strong>
         <span v-if="summary.values"

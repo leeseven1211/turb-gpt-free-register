@@ -1,7 +1,7 @@
 .ov-pulse {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 .ov-pulse-item {
   display: flex;
@@ -9,16 +9,18 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  height: 40px;
-  padding: 0 11px;
+  min-height: 46px;
+  padding: 7px 12px;
   border: 1px solid var(--ov-line);
-  border-radius: 999px;
+  border-radius: 12px;
   background: #fff;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.03),
+    0 4px 12px rgba(16, 24, 40, 0.025);
   transition:
     transform 0.16s ease,
     box-shadow 0.16s ease,
@@ -28,8 +30,8 @@
 .ov-pulse-item:hover {
   transform: translateY(-1px);
   border-color: #cfd5e3;
-  background: #fbfcfe;
-  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.06);
+  background: #fcfdff;
+  box-shadow: 0 6px 16px rgba(16, 24, 40, 0.06);
 }
 .ov-pulse-item.is-ok:hover {
   border-color: #b8e3d4;
@@ -50,11 +52,11 @@
 .ov-pulse-top {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex: none;
   color: #3d4659;
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 680;
   white-space: nowrap;
 }
 .ov-pulse-top i {
@@ -88,8 +90,8 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  height: 22px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 999px;
   background: #f2f4f8;
   color: #566175;
@@ -101,23 +103,23 @@
 }
 .ov-pulse-badge strong {
   font-size: 11.5px;
-  font-weight: 680;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .ov-pulse-item.is-ok .ov-pulse-badge {
-  background: #eefaf5;
-  color: #17805f;
+  background: #e9f8f2;
+  color: #167a5a;
 }
 .ov-pulse-item.is-warn .ov-pulse-badge {
-  background: #fff6e5;
-  color: #b46a12;
+  background: #fff4df;
+  color: #ad620e;
 }
 .ov-pulse-item.is-danger .ov-pulse-badge {
-  background: #fff0f1;
-  color: #c0392b;
+  background: #ffeff0;
+  color: #b8333d;
 }
 .ov-pulse-item.is-active .ov-pulse-badge {
   background: #eef0ff;
@@ -169,34 +171,47 @@
   .ov-pulse-top i {
     animation: none !important;
   }
-  .ov-skeleton-pulse,
+  .ov-skeleton-pulse i,
   .ov-skeleton-grid i {
     animation: none;
   }
 }
 @media (max-width: 1180px) {
-  .ov-pulse {
+  .ov-pulse,
+  .ov-skeleton-pulse {
     display: flex;
     overflow-x: auto;
     scrollbar-width: none;
     gap: 8px;
     padding-bottom: 2px;
   }
-  .ov-pulse::-webkit-scrollbar {
+  .ov-pulse::-webkit-scrollbar,
+  .ov-skeleton-pulse::-webkit-scrollbar {
     display: none;
   }
-  .ov-pulse-item {
+  .ov-pulse-item,
+  .ov-skeleton-pulse i {
     flex: 0 0 auto;
-    min-width: 136px;
+    min-width: 146px;
   }
-}
-@media (max-width: 900px) {
-  .ov-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+  .ov-skeleton-grid i {
+    grid-column: span 6;
   }
 }
 @media (max-width: 620px) {
-  .ov-grid {
+  .ov-alert {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .ov-alert-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .ov-grid,
+  .ov-skeleton-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .ov-skeleton-grid i {
+    grid-column: 1 / -1;
   }
 }

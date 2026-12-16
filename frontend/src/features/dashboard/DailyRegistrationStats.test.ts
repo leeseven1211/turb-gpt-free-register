@@ -370,4 +370,41 @@ describe('DailyRegistrationStats', () => {
     await flushPromises();
     expect(load).toHaveBeenLastCalledWith({ from: '2026-11-01', to: '2026-11-03' });
   });
+
+  it('点击和键盘切换日期后展示已选日期明细，缺失优惠数据时提示待查', async () => {
+    const wrapper = render();
+    const detail = () => wrapper.get('[data-daily-selected-detail]');
+    expect(detail().text()).toContain('2026-11-24');
+    expect(detail().text()).toContain('账号 100');
+    expect(detail().text()).toContain('有优惠');
+    expect(detail().text()).toContain('40%');
+
+    await wrapper.get('[data-daily-bar="2026-11-25"]').trigger('click');
+    expect(detail().text()).toContain('2026-11-25');
+    expect(detail().text()).toContain('账号 200');
+    expect(detail().text()).toContain('80');
+
+    await wrapper.setProps({
+      state: {
+        ...state,
+        data: { ...state.data!, rows: [{ ...state.data!.rows![0]!, promotion_presence: null }] },
+      },
+    });
+    expect(detail().text()).toContain('2026-11-24');
+    expect(detail().text()).toContain('优惠数据待查');
+  });
+
+  it('自定义日期开始晚于结束时显示校验提示且不触发请求，修正后恢复', async () => {
+    const load = vi.fn();
+    const wrapper = render({ ...state, load });
+    await wrapper.get('[data-daily-range-custom]').trigger('click');
+    await wrapper.get('input[aria-label="开始日期"]').setValue('2026-11-28');
+    expect(wrapper.get('[data-daily-range-invalid]').text()).toBe('开始日期不能晚于结束日期');
+    expect(load).not.toHaveBeenCalled();
+
+    await wrapper.get('input[aria-label="开始日期"]').setValue('2026-11-20');
+    await flushPromises();
+    expect(wrapper.find('[data-daily-range-invalid]').exists()).toBe(false);
+    expect(load).toHaveBeenCalledWith({ from: '2026-11-20', to: '2026-11-26' });
+  });
 });

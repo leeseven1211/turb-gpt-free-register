@@ -2,6 +2,8 @@ import type {
   CapabilitiesResponse,
   DailyRegistrationQuery,
   DashboardApi,
+  DashboardEmailSource,
+  DashboardProxyLease,
   DashboardResponse,
   PendingCapabilities,
   RecentDataDays,
@@ -27,18 +29,65 @@ export interface DashboardHandle {
   resetLayout(): void;
   destroy(): void;
 }
-export type DashboardRegion = 'metrics' | 'panels';
-export interface DashboardCard {
+
+export type DashboardAccountsCardData = NonNullable<DashboardResponse['accounts']>;
+export type DashboardCodexCardData = NonNullable<DashboardResponse['codex']>;
+export type DashboardProxyCardData = NonNullable<DashboardResponse['proxy']>;
+export type DashboardJobsCardData = NonNullable<DashboardResponse['jobs']> & { total: number };
+
+export interface DashboardAlert {
   id: string;
-  region: DashboardRegion;
+  tone: string;
+  text: string;
+  tab: string;
   label: string;
-  available: (data: DashboardResponse | null) => boolean;
 }
-export interface DashboardPreferences {
-  order: Record<DashboardRegion, string[]>;
-  hidden: string[];
-  sizes: Record<string, string>;
-  heights: Record<string, number>;
+
+export interface DashboardViewModel {
+  emailCard: {
+    emailSources: DashboardEmailSource[];
+    emailIdle: number;
+    emailNumber: string;
+    emailTotal: number;
+    emailUsed: number;
+    emailBroken: number;
+    emailTone: string;
+    emailChip: string;
+  };
+  inventoryCards: {
+    accounts: DashboardAccountsCardData;
+    codex: DashboardCodexCardData;
+    codexTone: string;
+    plans: Array<{ key: string; label: string; count: number }>;
+    planMax: number;
+    planTotal: number;
+    proxy: DashboardProxyCardData;
+    leases: DashboardProxyLease[];
+    remainingLeases: number;
+    registrationProxyDisabled: boolean;
+  };
+  jobsCard: {
+    jobs: DashboardJobsCardData;
+    registrationDisabled: boolean;
+    jobCounts: Record<string, number>;
+    todayCounts: Record<string, number>;
+    todayTotal: number;
+    activeJobs: number;
+    jobTone: string;
+    jobChip: string;
+    cumulative: Array<{ key: string; label: string; value: number; color: string }>;
+    cumulativeTotal: number;
+  };
+  pulse: Array<{
+    id: string;
+    label: string;
+    value: string;
+    badge: string;
+    hint: string;
+    tone: string;
+    tab: string;
+  }>;
+  alerts: DashboardAlert[];
 }
 
 export interface DailyPromotionOffer {
