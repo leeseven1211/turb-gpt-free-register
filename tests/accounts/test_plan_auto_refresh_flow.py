@@ -44,7 +44,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
     def context(self, *, countries=None, enabled=True, trigger="manual", snapshot=None):
         settings = {
             "auto_refresh_at_enabled": enabled, "refresh_driver": "protocol",
-            "refresh_protocol_version": "v2", "network_timeout_seconds": 30,
+            "network_timeout_seconds": 30,
             "plan_check_max_attempts": 1, "country_wait_timeout": 5,
             "min_interval": 0, "jitter": 0, "payment_methods_enabled": False,
         } if snapshot is None else snapshot
@@ -97,7 +97,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         self.refresh_contexts.append(context)
         self.assertFalse(kwargs["finish_operation"])
         self.assertTrue(kwargs["force_refresh"])
-        self.assertEqual("v2", kwargs["refresh_driver"])
+        self.assertEqual("protocol", kwargs["refresh_driver"])
         self.assertEqual("running", operation.get_run(context.run_id)["status"])
         self.assertEqual(context.run_id, context.execution_fence["run_id"])
         self.events.append(("refresh",))
@@ -271,7 +271,7 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         self.assertTrue(snapshot["auto_refresh_at_enabled"])
         self.assertEqual("current", snapshot["auth_profile_mode"])
         self.assertEqual("protocol", snapshot["refresh_driver"])
-        self.assertEqual("v3", snapshot["refresh_protocol_version"])
+        self.assertNotIn("refresh_protocol_version", snapshot)
         self.assertEqual("queued", accounts.get_account(self.account_id)["plan_check_status"])
 
     def test_manual_retry_preserves_an_existing_disabled_switch_and_refresh_driver(self):
@@ -285,5 +285,6 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         current.assert_not_called()
         self.assertTrue(retried["accepted"])
         run = operation.get_run(retried["run_id"])
-        self.assertEqual(frozen, run["data"]["config_snapshot"])
+        self.assertEqual({key: value for key, value in frozen.items() if key != "refresh_protocol_version"},
+                         run["data"]["config_snapshot"])
         self.assertEqual(["VN"], run["data"]["countries"])

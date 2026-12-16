@@ -17,7 +17,6 @@ EMAIL_CHANGE_CONFIG_ALLOWLIST = {
     "email_change_enabled": "ACCOUNT_EMAIL_CHANGE_ENABLED",
     "email_change_proxy_mode": "ACCOUNT_EMAIL_CHANGE_PROXY_MODE",
     "auth_profile_mode": "ACCOUNT_AUTH_PROFILE_MODE",
-    "protocol_version": "OPENAI_PROTOCOL_VERSION",
     "email_derivation_enabled": "EMAIL_DERIVATION_ENABLED",
     "email_derivation_sources": "EMAIL_DERIVATION_SOURCES",
     "email_derivation_max_children": "EMAIL_DERIVATION_MAX_CHILDREN",

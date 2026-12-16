@@ -1298,6 +1298,7 @@
       "is_active",
       "read_snapshot",
       "read_values",
+      "retire_refresh_protocol_config",
       "revision_receipt",
       "submission_scope",
       "write_values"

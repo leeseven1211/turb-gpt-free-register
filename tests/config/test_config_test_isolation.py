@@ -27,12 +27,12 @@ _CONFIG_ENV_KEYS = (
 
 def test_config_defaults_are_loaded_without_project_env_overrides():
     assert {key: os.getenv(key) for key in _CONFIG_ENV_KEYS if os.getenv(key) is not None} == {}
-    assert openai_protocol.OPENAI_PROTOCOL_VERSION == "v1"
+    assert not hasattr(openai_protocol, "OPENAI_PROTOCOL_VERSION")
     assert account_config.ACCOUNT_LIVE_CHECK_BROWSER_ENABLED is False
     assert account_config.ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK is False
     assert account_config.ACCOUNT_AUTH_RAW_CONTEXT_ENABLED is False
-    assert account_config.ACCOUNT_TOKEN_REFRESH_DRIVER == "legacy"
-    assert account_config.ACCOUNT_AUTH_V2_ENABLED is False
+    assert not hasattr(account_config, "ACCOUNT_TOKEN_REFRESH_DRIVER")
+    assert not hasattr(account_config, "ACCOUNT_AUTH_V2_ENABLED")
 
 
 def test_unified_runner_removes_all_application_environment_keys():
@@ -78,13 +78,13 @@ def test_unified_runner_removes_all_application_environment_keys():
     assert environment["PYTHON_DOTENV_DISABLED"] == "1"
 
 
-def test_explicit_environment_override_remains_supported(monkeypatch):
+def test_retired_protocol_version_environment_does_not_restore_config(monkeypatch):
     with monkeypatch.context() as context:
         context.setenv("OPENAI_PROTOCOL_VERSION", "v2")
         importlib.reload(openai_protocol)
-        assert openai_protocol.OPENAI_PROTOCOL_VERSION == "v2"
+        assert not hasattr(openai_protocol, "OPENAI_PROTOCOL_VERSION")
     importlib.reload(openai_protocol)
-    assert openai_protocol.OPENAI_PROTOCOL_VERSION == "v1"
+    assert not hasattr(openai_protocol, "OPENAI_PROTOCOL_VERSION")
 
 
 def test_isolated_runner_clears_defaults_for_generated_fields_without_importing_schema(tmp_path):
@@ -148,7 +148,7 @@ def test_locked_runner_ignores_decoy_dotenv(monkeypatch, tmp_path):
     assert os.getenv("TURB_DECOY_SENTINEL") is None
     assert os.getenv("OPENAI_PROTOCOL_VERSION") is None
     importlib.reload(openai_protocol)
-    assert openai_protocol.OPENAI_PROTOCOL_VERSION == "v1"
+    assert not hasattr(openai_protocol, "OPENAI_PROTOCOL_VERSION")
 
 
 def test_isolated_runner_profile_defaults_to_default_and_consumes_option():

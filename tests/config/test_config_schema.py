@@ -143,8 +143,8 @@ class ConfigSchemaTests(unittest.TestCase):
         with self.assertRaises(ConfigValidationError):
             validate_value("REGISTRATION_PROXY_MODE", "not-a-route")
         with self.assertRaises(ConfigValidationError):
-            validate_value("OPENAI_PROTOCOL_VERSION", "explicit-test-v2")
-        self.assertEqual("v2", validate_value("OPENAI_PROTOCOL_VERSION", "v2"))
+            validate_value("ACCOUNT_AT_REFRESH_DRIVER", "unknown")
+        self.assertEqual("protocol", validate_value("ACCOUNT_AT_REFRESH_DRIVER", "protocol"))
         with self.assertRaises(ConfigValidationError):
             validate_config_updates({"NOT_IN_SCHEMA": "x"})
         with self.assertRaises(ConfigValidationError):
@@ -174,15 +174,40 @@ class ConfigSchemaTests(unittest.TestCase):
             with self.subTest(key=field.key):
                 self.assertEqual(field.default, validate_value(field.key, field.default))
 
+    def test_retired_refresh_version_settings_are_not_runtime_configuration(self):
+        from config import account, openai_protocol
+
+        retired = {
+            "OPENAI_PROTOCOL_VERSION": "v2",
+            "ACCOUNT_TOKEN_REFRESH_DRIVER": "protocol_v2",
+            "ACCOUNT_AUTH_V2_ENABLED": "True",
+        }
+        for key, value in retired.items():
+            with self.subTest(key=key):
+                self.assertNotIn(key, CONFIG_SCHEMA)
+                self.assertNotIn(key, config_schema.DEFAULTS)
+                self.assertNotIn(key, config_schema.LEGACY_ENV_OVERRIDE_TYPES)
+                self.assertNotIn(key, config.__all__)
+                self.assertFalse(hasattr(config, key))
+                self.assertFalse(hasattr(account, key))
+                self.assertFalse(hasattr(openai_protocol, key))
+                with self.assertRaises(ConfigValidationError):
+                    validate_config_updates({key: value})
+        snapshot = build_non_sensitive_snapshot({
+            **retired, "ACCOUNT_AT_REFRESH_DRIVER": "protocol",
+        }, strict=True)
+        self.assertTrue(retired.keys().isdisjoint(snapshot.values))
+        self.assertEqual("protocol", snapshot["ACCOUNT_AT_REFRESH_DRIVER"])
+
     def test_real_protocol_module_accepts_only_schema_legal_override(self):
         from config import openai_protocol
 
         old_loaded = env_loader._LOADED
         env_loader._LOADED = True
         try:
-            with patch.dict(os.environ, {"OPENAI_PROTOCOL_VERSION": "v2"}, clear=False):
+            with patch.dict(os.environ, {"OPENAI_CF_PREFLIGHT_ENABLED": "True"}, clear=False):
                 reloaded = importlib.reload(openai_protocol)
-                self.assertEqual("v2", reloaded.OPENAI_PROTOCOL_VERSION)
+                self.assertIs(True, reloaded.OPENAI_CF_PREFLIGHT_ENABLED)
         finally:
             env_loader._LOADED = old_loaded
             importlib.reload(openai_protocol)

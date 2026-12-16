@@ -216,7 +216,7 @@ def classify_task_error(
             if raw_projection is not None and raw_projection["code"] in raw_override_codes:
                 cause = None
     if cause is not None and cause["cause_code"] in {
-        "refresh_driver_exception", "protocol_v2_unknown_error", "protocol_v3_unknown_error",
+        "refresh_driver_exception", "protocol_auth_unknown_error", "protocol_v2_unknown_error", "protocol_v3_unknown_error",
         "protocol_rust_unknown_error", "post_register_failure",
     }:
         raw_projection = _classify_raw_task_error(raw, stage=stage, task_type=task_type, error_code=error_code)

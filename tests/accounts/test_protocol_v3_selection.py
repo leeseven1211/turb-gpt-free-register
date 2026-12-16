@@ -1,40 +1,24 @@
 # -*- coding: utf-8 -*-
-"""v3 只进入显式 AT 刷新，并随任务快照冻结。"""
+"""统一协议只进入显式 AT 刷新，并随新任务冻结。"""
 import unittest
 from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
 from config import account as account_config
 from core.accounts.liveness import service
-from core.auth.protocol.version import normalize_protocol_version, resolve_protocol_version
 
 
 class ProtocolV3SelectionTests(unittest.TestCase):
-    def test_schema_accepts_v3_without_changing_default(self):
+    def test_version_field_is_retired_and_new_aliases_use_protocol(self):
         from config import schema
-        field = schema.CONFIG_SCHEMA["OPENAI_PROTOCOL_VERSION"]
-        self.assertEqual("v1", field.default)
-        self.assertEqual({"v1", "v2", "v3"}, {option.value for option in field.options})
-        self.assertEqual({"OPENAI_PROTOCOL_VERSION": "v3"}, schema.validate_config_updates({
-            "OPENAI_PROTOCOL_VERSION": "v3",
-        }))
+        self.assertNotIn("OPENAI_PROTOCOL_VERSION", schema.CONFIG_SCHEMA)
+        for alias in ("v1", "v2", "v3", "protocol_v2", "protocol_v3"):
+            with self.subTest(alias=alias):
+                self.assertEqual("protocol", service._resolve_refresh_driver(alias))
+        self.assertEqual("protocol", service._refresh_driver_request("protocol_v3"))
 
-    def test_v3_is_public_refresh_version_only(self):
-        self.assertEqual("v3", normalize_protocol_version("3"))
-        self.assertEqual("v3", resolve_protocol_version("refresh_at", requested="v3"))
-        for step in ("registration", "twofa", "plan_check", "live_check", "codex_oauth"):
-            with self.subTest(step=step):
-                self.assertEqual("v1", resolve_protocol_version(step, requested="v3"))
-
-    def test_v3_selection_does_not_depend_on_v2_legacy_gate(self):
-        with patch.object(account_config, "ACCOUNT_AUTH_V2_ENABLED", False):
-            for value in ("v3", "3", "protocol_v3"):
-                with self.subTest(value=value):
-                    self.assertEqual("protocol_v3", service._resolve_refresh_driver(value))
-        self.assertEqual("v3", service._refresh_driver_request("protocol_v3"))
-
-    def test_saved_snapshot_selects_v3_and_roxy_remains_independent(self):
-        self.assertEqual("protocol_v3", service._resolve_refresh_driver(
+    def test_new_request_keeps_roxy_independent_of_old_global_version(self):
+        self.assertEqual("protocol", service._resolve_refresh_driver(
             config_snapshot={"refresh_driver": "protocol", "refresh_protocol_version": "v3"},
         ))
         self.assertEqual("browser_roxy", service._resolve_refresh_driver(
@@ -57,8 +41,8 @@ class ProtocolV3SelectionTests(unittest.TestCase):
                 driver="v3",
             )
         self.assertTrue(result["accepted"])
-        self.assertEqual("protocol_v3", result["token_refresh_driver"])
-        self.assertEqual("v3", submit.call_args.kwargs["data"]["refresh_driver"])
+        self.assertEqual("protocol", result["token_refresh_driver"])
+        self.assertEqual("protocol", submit.call_args.kwargs["data"]["refresh_driver"])
 
     def test_worker_routes_v3_with_account_and_keeps_old_drivers_idle(self):
         for proxy in (None, "http://proxy.example:8080"):
@@ -76,9 +60,9 @@ class ProtocolV3SelectionTests(unittest.TestCase):
                     patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
                 ):
                     stack.enter_context(item)
-                v3 = stack.enter_context(patch("core.accounts.liveness.protocol.v3.refresh_access_token", return_value={
+                v3 = stack.enter_context(patch("core.accounts.liveness.protocol.refresh.refresh_access_token", return_value={
                     "ok": True, "status": "live", "access_token": "fixture-fresh", "session": {},
-                    "session_reused": True, "auth_method": "session_cookie", "live_check_driver": "protocol_v3",
+                    "session_reused": True, "auth_method": "session_cookie", "live_check_driver": "protocol",
                 }))
                 v2 = stack.enter_context(patch("core.accounts.liveness.protocol.v2.refresh_access_token"))
                 legacy = stack.enter_context(patch.object(service, "check_account_liveness"))
@@ -93,7 +77,7 @@ class ProtocolV3SelectionTests(unittest.TestCase):
                     },
                 )
                 self.assertTrue(result["ok"])
-                self.assertEqual("v3", result["protocol_version"])
+                self.assertNotIn("protocol_version", result)
                 self.assertEqual(7, v3.call_args.kwargs["account_id"])
                 v3.assert_called_once()
                 v2.assert_not_called()
@@ -111,7 +95,7 @@ class ProtocolV3SelectionTests(unittest.TestCase):
             with self.subTest(cause=cause):
                 reporter = MagicMock()
                 service._report_protocol_v2_refresh(reporter, {
-                    "ok": False, "live_check_driver": "protocol_v3", "error_code": cause,
+                    "ok": False, "live_check_driver": "protocol", "error_code": cause,
                     "auth_method": "password_email_otp_mfa", "password_auth_status": "verified",
                     "email_otp_status": email_status, "mfa_status": mfa_status,
                 })

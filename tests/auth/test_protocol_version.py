@@ -1,56 +1,67 @@
 # -*- coding: utf-8 -*-
+"""协议版本退役后，旧环境与迁移输入不得恢复当前选择器。"""
 import os
 import unittest
 from unittest.mock import patch
 
-from config import openai_protocol
-from core.auth.protocol.version import PROTOCOL_STEP_CAPABILITIES, normalize_protocol_version, resolve_protocol_version
+from config import runtime
+from contracts.operation_drivers import REFRESH_AT_HISTORICAL_VERSIONS, REFRESH_AT_LEGACY_ALIASES
+from tools.migrations.migrate_runtime_config import MigrationError, _classify
 
 
-class ProtocolVersionTests(unittest.TestCase):
-    def test_normalize_accepts_public_versions(self):
-        self.assertEqual("v1", normalize_protocol_version("1"))
-        self.assertEqual("v2", normalize_protocol_version("v2"))
-        with self.assertRaises(ValueError):
-            normalize_protocol_version("protocol_v2")
+class RetiredProtocolConfigTests(unittest.TestCase):
+    def test_history_aliases_are_finite_and_do_not_label_canonical_protocol(self):
+        for version in ("v1", "v2", "v3"):
+            self.assertEqual(version, REFRESH_AT_HISTORICAL_VERSIONS[version])
+            self.assertEqual("protocol", REFRESH_AT_LEGACY_ALIASES[version])
+        self.assertNotIn("protocol", REFRESH_AT_HISTORICAL_VERSIONS)
+        self.assertNotIn("", REFRESH_AT_HISTORICAL_VERSIONS)
 
-    def test_multi_version_step_follows_shared_protocol_version(self):
-        with patch.object(openai_protocol, "OPENAI_PROTOCOL_VERSION", "v2", create=True):
-            self.assertEqual("v2", resolve_protocol_version("refresh_at"))
-
-        with patch.object(openai_protocol, "OPENAI_PROTOCOL_VERSION", "v1", create=True):
-            self.assertEqual("v1", resolve_protocol_version("refresh_at"))
-
-    def test_single_version_step_ignores_shared_protocol_version(self):
-        with patch.object(openai_protocol, "OPENAI_PROTOCOL_VERSION", "v2", create=True):
-            self.assertEqual("v1", resolve_protocol_version("registration"))
-            self.assertEqual("v1", resolve_protocol_version("twofa"))
-            self.assertEqual("v1", resolve_protocol_version("plan_check"))
-
-    def test_capability_matrix_exposes_multiple_versions_only_for_refresh(self):
-        dual_version_steps = {
-            step for step, versions in PROTOCOL_STEP_CAPABILITIES.items()
-            if len(versions) > 1
-        }
-        self.assertEqual({"refresh_at"}, dual_version_steps)
-
-    def test_new_environment_setting_takes_precedence_over_legacy_refresh_setting(self):
-        from core.auth.protocol.version import configured_protocol_version
-
-        with patch.dict(
-            os.environ,
-            {"OPENAI_PROTOCOL_VERSION": "v1", "ACCOUNT_TOKEN_REFRESH_DRIVER": "protocol_v2"},
-            clear=True,
+    def test_projection_removes_retired_keys_even_when_database_still_contains_them(self):
+        values = {key: "old-selector" for key in runtime.RETIRED_RUNTIME_KEYS}
+        values["ACCOUNT_AT_REFRESH_DRIVER"] = "protocol"
+        with patch.dict(os.environ, values, clear=True), patch.object(
+            runtime, "_known_runtime_keys", return_value=set(),
         ):
-            self.assertEqual("v1", configured_protocol_version())
+            before = runtime.capture_state()
+            try:
+                runtime._project(values, read_file=False)
+                self.assertTrue(runtime.RETIRED_RUNTIME_KEYS.isdisjoint(os.environ))
+                self.assertEqual("protocol", os.environ["ACCOUNT_AT_REFRESH_DRIVER"])
+            finally:
+                runtime.restore_state(before)
 
-    def test_legacy_refresh_setting_is_migrated_when_new_setting_is_absent(self):
-        from core.auth.protocol.version import configured_protocol_version
+    def test_pinned_snapshot_filters_retired_keys_without_reading_database(self):
+        values = {"OPENAI_PROTOCOL_VERSION": "v2", "ACCOUNT_AT_REFRESH_DRIVER": "protocol"}
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            runtime, "_known_runtime_keys", return_value=set(),
+        ), patch.object(runtime, "_repository", side_effect=AssertionError("不得连库")):
+            before = runtime.capture_state()
+            try:
+                with runtime.pinned_values(values):
+                    self.assertEqual({"ACCOUNT_AT_REFRESH_DRIVER": "protocol"}, runtime.load_values())
+                self.assertNotIn("OPENAI_PROTOCOL_VERSION", os.environ)
+            finally:
+                runtime.restore_state(before)
 
-        with patch.dict(os.environ, {"ACCOUNT_TOKEN_REFRESH_DRIVER": "protocol_v2"}, clear=True):
-            self.assertEqual("v2", configured_protocol_version())
-        with patch.dict(os.environ, {"ACCOUNT_TOKEN_REFRESH_DRIVER": "legacy"}, clear=True):
-            self.assertEqual("v1", configured_protocol_version())
+    def test_facade_rejects_retired_write_before_reading_database(self):
+        with patch.object(runtime, "database_enabled", side_effect=AssertionError("不得连库")):
+            for key in runtime.RETIRED_RUNTIME_KEYS:
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "runtime_config_retired_keys"):
+                    runtime.write_persisted_values({key: "old-selector"})
+
+    def test_migration_rejects_retired_keys_without_exposing_values(self):
+        values = {key: "private-old-selector" for key in runtime.RETIRED_RUNTIME_KEYS}
+        with self.assertRaises(MigrationError) as captured:
+            _classify(values)
+        self.assertEqual("retired_runtime_config", captured.exception.category)
+        self.assertEqual(tuple(sorted(runtime.RETIRED_RUNTIME_KEYS)), captured.exception.keys)
+        self.assertNotIn("private-old-selector", str(captured.exception))
+
+    def test_migration_keeps_current_driver_and_bootstrap_classification(self):
+        self.assertEqual((
+            {"DATABASE_URL": "fixture-database"}, {"ACCOUNT_AT_REFRESH_DRIVER": "rust"},
+        ), _classify({"DATABASE_URL": "fixture-database", "ACCOUNT_AT_REFRESH_DRIVER": "rust"}))
 
 
 if __name__ == "__main__":

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import logging
+import sys
 
 from core import db
 from core.accounts.credentials import get_account_login_credentials
-from core.accounts.liveness.protocol import legacy, v2, v3
+from core.accounts.liveness.protocol import refresh as protocol_refresh
+from core.auth.protocol import auth_steps as protocol_auth, login_steps, session_state_steps as session_state
 from core.accounts.password_setup.protocol import ProtocolPasswordSetupError
 from core.accounts.password_setup.proxy import is_proxy_transport_failure
 from core.auth.browser.auth_context import checkpoint
@@ -41,7 +43,7 @@ def _remote_auth_code(error: Exception, diagnostics: dict) -> str:
             try:
                 payload = _auth_payload_from_body(getattr(response, "text", ""))
             except Exception as exc:
-                v2._reraise_control(exc)
+                protocol_auth._reraise_control(exc)
                 payload = {}
             remote_error = payload.get("error")
             candidate = remote_error.get("code") if isinstance(remote_error, dict) else None
@@ -53,7 +55,7 @@ def _remote_auth_code(error: Exception, diagnostics: dict) -> str:
 
 def _auth_error(error: Exception) -> ProtocolPasswordSetupError:
     """保留认证原因，远端原始数据与凭据不进入补密码任务结果。"""
-    v2._reraise_control(error)
+    protocol_auth._reraise_control(error)
     code = str(getattr(error, "code", "") or "")
     diagnostics = getattr(error, "diagnostics", {}) or {}
     status = diagnostics.get("http_status") if isinstance(diagnostics, dict) else None
@@ -117,7 +119,7 @@ def refresh_access_token(
     route_recover=None,
     route_checkpoint=None,
 ) -> dict:
-    """有密码沿用 v2；无密码只完成已有账号的邮箱、MFA 与回调。"""
+    """有密码使用统一协议认证；无密码保留已有账号的邮箱、MFA 与同会话续接。"""
 
     def adapt_session(session):
         from core.accounts.password_setup.route_recovery import AccountActionSession
@@ -130,13 +132,16 @@ def refresh_access_token(
             signal_control=True,
         )
 
+    caller_error = sys.exc_info()[1]
     password, secret = get_account_login_credentials(email)
     if password:
-        return v2.refresh_access_token(
+        return protocol_refresh.refresh_access_token(
             email,
             proxy=proxy,
             on_authenticated=on_authenticated,
             allow_password_email_fallback=allow_password_email_fallback,
+            reuse_session=False,
+            persist_session=False,
             **({"proxy_supplier": proxy_supplier} if callable(proxy_supplier) else {}),
             **({"on_network_failure": on_network_failure} if callable(on_network_failure) else {}),
             **({"session_adapter": adapt_session} if callable(route_recover) else {}),
@@ -148,7 +153,7 @@ def refresh_access_token(
         try:
             checkpoint()
             target = db.get_account_by_email(email) or {}
-            session, authorize_url = legacy._network_preflight_with_retry(
+            session, authorize_url = login_steps._network_preflight_with_retry(
                 email,
                 proxy or "",
                 **({"proxy_supplier": proxy_supplier} if callable(proxy_supplier) else {}),
@@ -164,15 +169,15 @@ def refresh_access_token(
                 target=target,
                 secret=secret,
                 progress=progress,
-                authenticate=v3._authenticate,
-                verify_identity=v3._verify_identity,
+                authenticate=protocol_refresh._authenticate,
+                verify_identity=session_state._verify_identity,
                 checkpoint=checkpoint,
-                now=v2._now,
+                now=protocol_auth._now,
                 cooperative_wait=use_cooperative_wait,
                 project_auth=auth_result_for_operation,
             )
         except Exception as exc:
-            v2._reraise_control(exc)
+            protocol_auth._reraise_control(exc)
             if isinstance(exc, AccountUnusableError) or getattr(exc, "code", "") == "account_deactivated":
                 return {"ok": False, "status": "deactivated", "error": "account_deactivated"}
             if callable(on_network_failure):
@@ -181,9 +186,14 @@ def refresh_access_token(
         checkpoint()
         return on_authenticated(result, session) if callable(on_authenticated) else result
     finally:
+        primary_error = sys.exc_info()[1]
+        if primary_error is caller_error:
+            primary_error = None
         if session is not None:
             try:
                 session.session.close()
             except Exception as exc:
-                v2._reraise_control(exc)
+                if primary_error is not None:
+                    protocol_auth._reraise_control(primary_error)
+                protocol_auth._reraise_control(exc)
                 logger.warning("[补密码] 登录协议会话关闭失败")

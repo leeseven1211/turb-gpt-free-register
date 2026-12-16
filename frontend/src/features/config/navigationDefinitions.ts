@@ -49,7 +49,6 @@ export const actions: Record<string, [string, string[]][]> = {
         'ACCOUNT_AT_REFRESH_DRIVER',
         'SENTINEL_RS_REFRESH_BIN',
         'ACCOUNT_AT_REFRESH_COUNTRY',
-        'OPENAI_PROTOCOL_VERSION',
         'ACCOUNT_AT_REFRESH_NETWORK_RETRIES',
         'ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS',
         'LIVE_CHECK_ROXY_FALLBACK_ENABLED',

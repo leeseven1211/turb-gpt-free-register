@@ -104,7 +104,12 @@ def test_browserless_metadata_explains_unavailable_choices_and_keeps_protocol_op
     assert metadata["ROXY_API_BASE"]["readonly"] is True
     assert metadata["ROXY_API_BASE"]["reason"]
     assert metadata["ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED"]["readonly"] is True
-    assert not metadata["OPENAI_PROTOCOL_VERSION"].get("readonly", False)
+    refresh_options = {option["value"]: option for option in metadata["ACCOUNT_AT_REFRESH_DRIVER"]["options"]}
+    assert set(refresh_options) == {"protocol", "browser_roxy", "rust"}
+    assert not refresh_options["protocol"].get("disabled", False)
+    assert not refresh_options["rust"].get("disabled", False)
+    assert refresh_options["browser_roxy"]["disabled"] is True
+    assert "OPENAI_PROTOCOL_VERSION" not in metadata
     assert metadata["LIVE_CHECK_ROXY_FALLBACK_ENABLED"]["disable_enable"] is True
     assert "TURB_BROWSER_ENABLED" not in metadata
 

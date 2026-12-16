@@ -17,7 +17,7 @@ class RoxyRefreshRouteCases:
             for alias in ("roxy", "browser_roxy"):
                 self.assertEqual("browser_roxy", service._resolve_refresh_driver(alias))
             self.assertIsNone(service._refresh_protocol_version("browser_roxy"))
-            self.assertEqual("legacy", service._resolve_refresh_driver(config_snapshot={
+            self.assertEqual("protocol", service._resolve_refresh_driver(config_snapshot={
                 "refresh_driver": "protocol", "refresh_protocol_version": "v1",
             }))
         self.assertEqual("ACCOUNT_AT_REFRESH_DRIVER", service.LIVE_CONFIG_ALLOWLIST["refresh_driver"])
@@ -34,12 +34,15 @@ class RoxyRefreshRouteCases:
             patch.object(service, "_append_log"),
             patch.object(service, "_submit_native_live", return_value={"accepted": True, "task_id": 2, "run_id": 3}) as submit,
         ):
-            result = service.enqueue_account_live_check(account_id=1, email=EMAIL, force_refresh=True)
+            result = service.enqueue_account_live_check(
+                account_id=1, email=EMAIL, force_refresh=True,
+                config_snapshot={"refresh_driver": "browser_roxy", "auth_profile_mode": "current"},
+            )
 
         self.assertTrue(result["accepted"])
         self.assertEqual("browser_roxy", submit.call_args.kwargs["refresh_driver"])
         self.assertEqual("browser_roxy", result["token_refresh_driver"])
-        self.assertIsNone(result["protocol_version"])
+        self.assertNotIn("protocol_version", result)
 
     def test_inline_preserves_browser_driver_for_invalid_email(self):
         context = SimpleNamespace(task_id=2)
@@ -129,7 +132,7 @@ class RoxyRefreshRouteCases:
                     stack.enter_context(item)
                 acquire = stack.enter_context(patch("core.proxy.account_routes.acquire_account_proxy", return_value=route))
                 browser = stack.enter_context(patch.object(roxy_liveness, "refresh_access_token", return_value=browser_result))
-                protocol = stack.enter_context(patch("core.accounts.liveness.protocol.v2.refresh_access_token"))
+                protocol = stack.enter_context(patch("core.accounts.liveness.protocol.refresh.refresh_access_token"))
                 legacy = stack.enter_context(patch.object(service, "check_account_liveness"))
 
                 result = service._run_live_check(
@@ -140,7 +143,7 @@ class RoxyRefreshRouteCases:
 
                 self.assertEqual(success, result["ok"])
                 self.assertEqual("browser_roxy", result["token_refresh_driver"])
-                self.assertIsNone(result["protocol_version"])
+                self.assertNotIn("protocol_version", result)
                 acquire.assert_called_once()
                 browser.assert_called_once()
                 protocol.assert_not_called()

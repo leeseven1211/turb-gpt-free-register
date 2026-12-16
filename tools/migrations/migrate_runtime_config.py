@@ -90,7 +90,10 @@ def _migration_environment(values: dict[str, str], *, strict_connection: bool = 
 
 def _classify(values: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
     with _migration_environment({}):
-        from config.runtime import is_bootstrap_key
+        from config.runtime import is_bootstrap_key, is_retired_runtime_key
+        retired = tuple(key for key in values if is_retired_runtime_key(key))
+        if retired:
+            raise MigrationError("retired_runtime_config", keys=retired)
         bootstrap = {key: value for key, value in values.items() if is_bootstrap_key(key)}
         runtime = {key: value for key, value in values.items() if not is_bootstrap_key(key)}
     return bootstrap, runtime

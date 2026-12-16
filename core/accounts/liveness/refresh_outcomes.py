@@ -18,7 +18,7 @@ def _refresh_result_is_unknown(result: dict | None) -> bool:
     ]
     markers = (
         "request_unknown", "password_result_unknown", "protocol_v2_unknown_error", "protocol_v3_unknown_error",
-        "protocol_rust_unknown_error", "oauth_callback_failed",
+        "protocol_auth_unknown_error", "protocol_rust_unknown_error", "oauth_callback_failed",
     )
     return bool(
         value.get("request_unknown") or value.get("manual_reconcile") or value.get("reconcile_required") or
@@ -48,7 +48,7 @@ def _refresh_exception_is_unknown(exc: BaseException) -> bool:
     text = str(exc or "").strip().lower()
     return any(marker in text for marker in (
         "request_unknown", "password_result_unknown", "oauth_callback_failed",
-        "protocol_v2_unknown_error", "protocol_v3_unknown_error", "protocol_rust_unknown_error",
+        "protocol_auth_unknown_error", "protocol_v2_unknown_error", "protocol_v3_unknown_error", "protocol_rust_unknown_error",
     ))
 
 
@@ -133,7 +133,7 @@ def _refresh_result_is_rejected(result: dict | None) -> bool:
         for key in ("code", "status")
     }
     # 密码拒绝后进入邮箱兜底，后续失败并不能证明整条刷新已被远端拒绝。
-    # v2 会同时保留 password_auth_status=rejected，不能让这个步骤状态覆盖最终结果。
+    # 认证器会同时保留 password_auth_status=rejected，不能让这个步骤状态覆盖最终结果。
     if "password_rejected_email_fallback_failed" in final_codes:
         return False
     codes = [

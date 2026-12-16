@@ -10,6 +10,7 @@ from core.storage.operations.retry_work import retry_work, retry_scope
 from core.accounts import operation_settings
 from core.accounts.completion import completion_plan
 from core.accounts.liveness import service as liveness
+from core.accounts.liveness.settings import migrate_refresh_snapshot
 from core.accounts.plans import service as plans
 from core.accounts.plans.handlers import legacy_retry_snapshot
 from core.codex import operation_service as codex
@@ -176,9 +177,14 @@ def _prepare(task, kind, account, active, shared):
                 shared[scope] = registration.registration_deployment_unavailable(
                     registration.registration_options_for_job(source))
             return updates, shared[scope]
-        key = ("runtime_settings", _settings_key(data.get("config_snapshot")))
+        snapshot = migrate_refresh_snapshot(data.get("config_snapshot"))
+        if snapshot != (data.get("config_snapshot") or {}):
+            updates.update(config_snapshot=snapshot, refresh_protocol_migration={
+                "source_run_id": int(_latest(task).get("id") or task.get("last_run_id") or 0),
+                "reason": "unified_protocol"})
+        key = ("runtime_settings", _settings_key(snapshot))
         if key not in shared:
-            shared[key] = operation_settings.completion_settings_from_snapshot(data.get("config_snapshot"))
+            shared[key] = operation_settings.completion_settings_from_snapshot(snapshot)
         settings = shared[key]
         if task.get("task_type") == "account_completion":
             steps = set(completion_plan(account, settings)["missing_steps"])
@@ -197,13 +203,18 @@ def _prepare(task, kind, account, active, shared):
         return updates, shared[scope]
     if kind == "plan":
         snapshot = dict((_latest(task).get("data") or {}).get("config_snapshot") or {})
+        original = snapshot
         if "auto_refresh_at_enabled" not in snapshot:
             if "plan_current" not in shared:
                 shared["plan_current"] = task_gateway.normalize_config_snapshot(
                     plans.get_config_snapshot(), allowlist=plans.PLAN_CONFIG_ALLOWLIST)
-            updates["config_snapshot"] = legacy_retry_snapshot(
-                snapshot, shared["plan_current"], plans.LIVE_CONFIG_ALLOWLIST,
-            )
+            snapshot = legacy_retry_snapshot(snapshot, shared["plan_current"], plans.LIVE_CONFIG_ALLOWLIST)
+        else:
+            snapshot = migrate_refresh_snapshot(snapshot)
+        if snapshot != original:
+            updates.update(config_snapshot=snapshot, refresh_protocol_migration={
+                "source_run_id": int(_latest(task).get("id") or task.get("last_run_id") or 0),
+                "reason": "unified_protocol"})
         return updates, None
     if kind == "live":
         snapshot = data.get("config_snapshot") if isinstance(data.get("config_snapshot"), dict) else None
@@ -217,6 +228,7 @@ def _prepare(task, kind, account, active, shared):
         if "refresh_current" not in shared:
             snapshot = task_gateway.normalize_config_snapshot(
                 liveness.get_config_snapshot(), allowlist=liveness.LIVE_CONFIG_ALLOWLIST)
+            snapshot = migrate_refresh_snapshot(snapshot)
             driver = liveness._resolve_refresh_driver(config_snapshot=snapshot)
             shared["refresh_current"] = (snapshot, driver,
                 liveness.deployment_unavailable(force_refresh=True, driver=driver, config_snapshot=snapshot))

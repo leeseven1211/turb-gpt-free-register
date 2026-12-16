@@ -17,6 +17,23 @@ def _handle_live_operation(context):
                        )})
         return None
     data = context.run.get("data") if isinstance(context.run.get("data"), dict) else {}
+    if data.get("force_refresh"):
+        from core.accounts.liveness.settings import retired_refresh_snapshot
+
+        raw_snapshot = data.get("config_snapshot")
+        if (retired_refresh_snapshot(raw_snapshot, data.get("refresh_driver"))
+                or retired_refresh_snapshot(context.config_snapshot, data.get("refresh_driver"))):
+            result = {
+                "ok": False, "status": "failed", "retired_snapshot": True,
+                "error_code": "refresh_protocol_snapshot_retired",
+                "error": "旧任务所选的刷新协议已退役，请创建新的刷新任务",
+            }
+            return service.account_task_store.OperationResult.failed(
+                result["error"], result,
+                diagnostic=service.accounts_health.liveness_observation(
+                    result, status="failed", refresh=True, stage="preflight",
+                ),
+            )
     unavailable = service.deployment_unavailable(
         force_refresh=bool(data.get("force_refresh")),
         driver=data.get("refresh_driver") if data.get("force_refresh") else data.get("driver"),
@@ -92,6 +109,9 @@ def _retry_token_refresh_operation(task: dict) -> dict:
     snapshot = service.account_task_store.normalize_config_snapshot(
         service.get_config_snapshot(), allowlist=service.LIVE_CONFIG_ALLOWLIST,
     )
+    from core.accounts.liveness.settings import migrate_refresh_snapshot
+
+    snapshot = migrate_refresh_snapshot(snapshot)
     refresh_driver = service._resolve_refresh_driver(config_snapshot=snapshot)
     unavailable = service.deployment_unavailable(force_refresh=True, driver=refresh_driver, config_snapshot=snapshot)
     if unavailable:

@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
-from core.accounts.liveness.protocol import v2 as protocol_auth
+from core.auth.protocol import auth_steps as protocol_auth
 from core.accounts.password_setup.proxy import is_proxy_transport_failure
 from core.auth.protocol.openai_auth import build_sentinel_header, request_sentinel_token
 from core.auth.protocol.sentinel_runner import generate_sentinel_token

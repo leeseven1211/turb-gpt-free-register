@@ -2,6 +2,20 @@
 from __future__ import annotations
 
 
+def _refresh_auth_operation(driver_name) -> str:
+    """按实际驱动标记认证阶段，同时保留旧回执的版本标识。"""
+    return {
+        "protocol": "protocol_auth",
+        "protocol_v2": "protocol_v2_auth",
+        "protocol_v3": "protocol_v3_auth",
+        "rust": "rust_refresh",
+        "sentinel_rs": "rust_refresh",
+        "sentinel-rs": "rust_refresh",
+        "browser_roxy": "roxy_login",
+        "roxy_browser": "roxy_login",
+    }.get(str(driver_name or "").strip().lower(), "token_refresh")
+
+
 def invoke_refresh_once(
     entry, call, *, driver_name, operation_context, trigger, force_refresh, reporter,
     current_boundary, publish_boundary, close_unsubmitted_boundary,
@@ -27,7 +41,6 @@ def invoke_refresh_once(
             detail={
                 "driver": str(driver_name or "unknown"),
                 "trigger": str(trigger or "manual"),
-                "protocol_version": entry._refresh_protocol_version(driver_name),
             },
         )
         publish_boundary({
@@ -80,7 +93,7 @@ def invoke_refresh_once(
                 "error": "refresh_driver_exception",
                 "error_category": "network" if transport_failure else "runtime",
                 "auth_diagnostics": {
-                    "operation": "protocol_v3_auth" if driver_name == "protocol_v3" else "protocol_v2_auth",
+                    "operation": _refresh_auth_operation(driver_name),
                     "failure_kind": "runtime_exception",
                     "exception_type": type(exc).__name__[:80],
                     **(transport_failure or {}),

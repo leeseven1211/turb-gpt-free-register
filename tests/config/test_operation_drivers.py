@@ -41,6 +41,18 @@ def test_aliases_only_apply_to_their_own_operation():
     assert "same_as_registration" not in operation_driver_values("refresh_at", include_aliases=True)
 
 
+def test_refresh_has_one_protocol_choice_and_keeps_native_and_browser_choices():
+    assert operation_driver_values("refresh_at") == frozenset({"protocol", "browser_roxy", "rust"})
+    assert operation_driver_options("refresh_at") == (
+        ("protocol", "协议刷新"),
+        ("browser_roxy", "Roxy 指纹浏览器"),
+        ("rust", "Rust sentinel-rs"),
+    )
+    for historical in ("legacy", "protocol_v2", "protocol_v3", "v1", "v2", "v3"):
+        with pytest.raises(KeyError):
+            get_operation_driver("refresh_at", historical)
+
+
 def test_metadata_is_immutable_for_concurrent_callers():
     definition = get_operation_driver("registration", "roxy")
     with pytest.raises(FrozenInstanceError):

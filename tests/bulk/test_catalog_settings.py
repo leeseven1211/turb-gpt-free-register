@@ -44,15 +44,16 @@ class BulkCatalogSettingsTests(TestCase):
             with self.subTest(operation=operation, parameters=parameters), self.assertRaises(catalog.ParameterError):
                 catalog.normalize_parameters(operation, parameters)
 
-    def test_refresh_availability_reads_the_overridden_driver_and_protocol(self):
+    def test_refresh_availability_migrates_old_request_to_canonical_driver(self):
         with patch("config.schema.non_sensitive_snapshot", return_value=self.snapshot()), \
                 patch("core.accounts.liveness.service.deployment_unavailable", return_value=None) as availability, \
                 patch("core.proxy.account_routes.proxy_configuration_status", return_value={"ok": True}):
             value = catalog.capture_settings("token_refresh", {"refresh_driver": "protocol", "refresh_protocol_version": "v3"})
         snapshot = value["config_snapshot"]
         self.assertEqual(snapshot["refresh_driver"], "protocol")
-        self.assertEqual(snapshot["refresh_protocol_version"], "v3")
-        self.assertEqual(availability.call_args.kwargs["driver"], "protocol_v3")
+        self.assertNotIn("refresh_protocol_version", snapshot)
+        self.assertNotIn("refresh_protocol_version", value["parameters"])
+        self.assertEqual(availability.call_args.kwargs["driver"], "protocol")
         self.assertEqual(availability.call_args.kwargs["config_snapshot"], snapshot)
 
     def test_setup_availability_reads_only_this_batch_driver(self):

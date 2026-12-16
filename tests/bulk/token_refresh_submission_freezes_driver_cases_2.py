@@ -40,7 +40,7 @@ class TokenRefreshStoreTestsPart1:
         self.stack.enter_context(patch.object(live_service, "_append_log"))
         self.ids = bulk_record_facts.seed_accounts( [{"email": f"at-bulk-{index}@example.test", "access_token": "old-synthetic-at",
             "account_status": "active", "email_source": "cloudflare", "registration_proxy_region": "JP"} for index in range(1, 5)])
-        self.snapshot = {"config_snapshot_revision": 71, "refresh_driver": "protocol", "refresh_protocol_version": "v2",
+        self.snapshot = {"config_snapshot_revision": 71, "refresh_driver": "protocol",
             "refresh_at_country": "JP", "refresh_at_proxy_mode": "pool", "roxy_fallback_enabled": False,
             "network_retry_limit": 0, "network_timeout_seconds": 30}
         self.stack.enter_context(patch("core.bulk_operations.catalog.capture_settings", return_value={
@@ -70,7 +70,7 @@ class TokenRefreshStoreTestsPart1:
             kwargs["on_remote_request_started"]()
             return dict(response)
         with patch("core.proxy.account_routes.acquire_account_proxy", return_value=route), \
-                patch("core.accounts.liveness.protocol.v2.refresh_access_token", side_effect=refresh), \
+                patch("core.accounts.liveness.protocol.refresh.refresh_access_token", side_effect=refresh), \
                 patch("core.accounts.liveness.protocol.legacy.check_account_liveness", side_effect=AssertionError("不能验证旧AT替代刷新")):
             return task_gateway._execute_operation_handler("token_refresh", run_id)
 
@@ -81,7 +81,8 @@ class TokenRefreshStoreTestsPart1:
         self.assertEqual(run["task_type"], "token_refresh")
         self.assertEqual(run["resource_family"], "openai_interactive")
         self.assertTrue(run["data"]["force_refresh"])
-        self.assertEqual(run["data"]["refresh_driver"], "v2")
+        self.assertEqual(run["data"]["refresh_driver"], "protocol")
+        self.assertNotIn("refresh_protocol_version", run["data"]["config_snapshot"])
         self.assertEqual(run["data"]["config_snapshot"]["config_snapshot_revision"], 71)
         self.assertNotIn("old-synthetic-at", str(run))
         self.assertEqual(bulk_record_facts.snapshot_account( self.ids[0])["live_check_status"], "queued")
@@ -189,7 +190,7 @@ class TokenRefreshStoreTestsPart1:
         batch = self.make_batch()
         run_id, task_id = self.submit(batch)
         result = self.run_mocked_refresh(run_id, {"ok": True, "status": "live", "access_token": "fresh-synthetic-at",
-            "validation_method": "authenticated_session", "live_check_driver": "protocol_v2", "auth_method": "email_otp",
+            "validation_method": "authenticated_session", "live_check_driver": "protocol", "auth_method": "email_otp",
             "session": {"account": {"planType": "free"}}, "roxy_fallback_allowed": False})
         self.assertEqual(result["status"], "success")
         self.assertEqual(store.get_run(run_id)["data"]["remote_intent"]["receipt_state"], "confirmed")
@@ -213,7 +214,7 @@ class TokenRefreshStoreTestsPart1:
         run_id, _task_id = self.submit(batch)
         self.run_mocked_refresh(run_id, {"ok": False, "status": "failed", "error": "response_missing",
             "error_code": "request_unknown", "reconcile_required": True, "mutation_submitted": True,
-            "live_check_driver": "protocol_v2", "roxy_fallback_allowed": False})
+            "live_check_driver": "protocol", "roxy_fallback_allowed": False})
         bulk.project_pending()
         detail = bulk.get_batch(batch["id"])
         self.assertEqual(detail["counts"]["failed"], 1)

@@ -12,91 +12,21 @@ from core.email import mailbox_wait
 from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
 
-EMAIL = "password-auth@example.test"
-AUTH = "https://auth.openai.com"
-CHAT = "https://chatgpt.com"
-CALLBACK = CHAT + "/api/auth/callback/openai"
-INFO = {"accessToken": "fixture-at", "user": {"email": EMAIL, "id": "fixture-user"},
-        "account": {"id": "fixture-account"}}
+from tests.accounts._password_setup_auth_support import (
+    AUTH, CALLBACK, CHAT, EMAIL, INFO, PasswordSetupAuthCase, Response, Session,
+)
 
 
-class Response:
-    def __init__(self, payload=None, status=200, location=None, text=None):
-        self.payload, self.status_code = payload, status
-        self.headers = {"location": location} if location else {}
-        self.text, self.url = text if text is not None else json.dumps(payload or {}), ""
-
-    def json(self):
-        return self.payload
-
-
-class Session:
-    def __init__(self, landing="/email-verification", routes=None):
-        self.proxy = "fixture-route"
-        self.session = SimpleNamespace(cookies=CookieJar(), close=Mock())
-        self.calls = []
-        self.routes = {
-            ("GET", AUTH + "/authorize/start"): Response(status=302, location=AUTH + landing),
-            ("GET", AUTH + landing): Response({}),
-            ("GET", AUTH + "/api/accounts/email-otp/send"): Response({}),
-            ("POST", AUTH + "/api/accounts/email-otp/validate"): Response({"continue_url": CALLBACK}),
-            ("GET", CALLBACK): Response({}),
-            ("GET", CHAT + "/api/auth/session"): Response(INFO),
-            ("POST", AUTH + "/api/accounts/mfa/issue_challenge"): Response({}),
-            ("POST", AUTH + "/api/accounts/mfa/verify"): Response({"continue_url": CALLBACK}),
-        }
-        self.routes.update(routes or {})
-
-    def request(self, method, url, **kwargs):
-        self.calls.append((method, url, kwargs))
-        if (method, url) not in self.routes:
-            raise AssertionError(f"非预期请求：{method} {url}")
-        response = self.routes[(method, url)]
-        if isinstance(response, Exception):
-            raise response
-        response.url = url
-        return response
-
-    def get(self, url, **kwargs):
-        return self.request("GET", url, **kwargs)
-
-    def post(self, url, **kwargs):
-        return self.request("POST", url, **kwargs)
-
-    def get_auth_headers(self, **kwargs):
-        return {}
-
-    get_auth_navigate_headers = get_auth_headers
-    get_chatgpt_navigate_headers = get_auth_headers
-    get_nextauth_headers = get_auth_headers
-
-
-class PasswordSetupAuthTests(unittest.TestCase):
-    def setUp(self):
-        self.stack = ExitStack()
-        self.addCleanup(self.stack.close)
-        self.credentials = self.stack.enter_context(patch.object(auth, "get_account_login_credentials",
-                                                                 return_value=("", "fixture-secret")))
-        self.stack.enter_context(patch.object(auth.db, "get_account_by_email", return_value={"id": 7, "email": EMAIL,
-            "user_id": "fixture-user", "chatgpt_account_id": "fixture-account"}))
-        self.stack.enter_context(patch.object(auth.v3, "account_email_is_invalid", return_value=False))
-        self.wait = self.stack.enter_context(patch.object(auth.v3, "wait_for_otp", return_value="123456"))
-        self.totp = self.stack.enter_context(patch.object(auth.v3, "_totp_code", return_value="654321"))
-        self.preflight = self.stack.enter_context(patch.object(auth.legacy, "_network_preflight_with_retry"))
-        self.delegate = self.stack.enter_context(patch.object(auth.v2, "refresh_access_token", return_value={"ok": True}))
-
-    def run_flow(self, session, **kwargs):
-        self.preflight.return_value = (session, AUTH + "/authorize/start")
-        return auth.refresh_access_token(EMAIL, proxy="fixture-route", **kwargs)
-
-    def test_password_path_delegates_all_existing_v2_arguments(self):
+class PasswordSetupAuthTests(PasswordSetupAuthCase):
+    def test_password_path_delegates_to_unified_auth_without_early_cache(self):
         self.credentials.return_value = ("fixture-password", "fixture-secret")
         supplier, network_failed, completed = Mock(), Mock(), Mock()
         result = auth.refresh_access_token(EMAIL, proxy="fixture-route", on_authenticated=completed,
             allow_password_email_fallback=False, proxy_supplier=supplier, on_network_failure=network_failed)
         self.assertEqual({"ok": True}, result)
         self.delegate.assert_called_once_with(EMAIL, proxy="fixture-route", on_authenticated=completed,
-            allow_password_email_fallback=False, proxy_supplier=supplier, on_network_failure=network_failed)
+            allow_password_email_fallback=False, proxy_supplier=supplier, on_network_failure=network_failed,
+            reuse_session=False, persist_session=False)
         self.preflight.assert_not_called()
 
     def test_password_login_installs_only_explicit_account_session_adapter(self):
@@ -160,8 +90,8 @@ class PasswordSetupAuthTests(unittest.TestCase):
             self.assertEqual(10, mailbox_wait.bounded_timeout(30))
             return "123456"
         self.wait.side_effect = received
-        with patch.object(auth.v3, "time", SimpleNamespace(time=clock)), \
-                patch.object(auth.v2, "_success", side_effect=AssertionError("无密码认证不能记录密码成功")), \
+        with patch.object(auth.protocol_refresh._support, "time", SimpleNamespace(time=clock)), \
+                patch.object(auth.protocol_refresh, "_success", side_effect=AssertionError("无密码认证不能记录密码成功")), \
                 self.assertLogs(auth.logger, level="INFO") as logs:
             result = self.run_flow(session)
         self.assertTrue(result["ok"])
@@ -301,7 +231,7 @@ class PasswordSetupAuthTests(unittest.TestCase):
                 self.assertNotIn("private-route", str(caught.exception))
 
     def test_known_diagnostic_code_takes_precedence_over_wrapped_response(self):
-        error = auth.v2.ProtocolV2AuthError("email_otp_validate_failed")
+        error = auth.protocol_auth.ProtocolV2AuthError("email_otp_validate_failed")
         error.diagnostics = {"http_status": 400, "auth_error": {"code": "invalid_otp"}}
         cause = RuntimeError("响应不可直接输出")
         cause.response = Response({"error": {"code": "identity_provider_mismatch"}}, status=400)
@@ -329,7 +259,7 @@ class PasswordSetupAuthTests(unittest.TestCase):
     def test_other_mailbox_diagnostics_keep_existing_password_setup_mapping(self):
         for code in ("inbound_code_timeout", "source_authentication_failed", "unknown"):
             with self.subTest(code=code):
-                error = auth.v2.ProtocolV2AuthError("email_otp_failed")
+                error = auth.protocol_auth.ProtocolV2AuthError("email_otp_failed")
                 error.diagnostics = {"mailbox_error_code": code}
                 self.assertEqual("password_setup_email_otp_failed", auth._auth_error(error).code)
 

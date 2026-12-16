@@ -137,8 +137,6 @@ LEGACY_ENV_OVERRIDE_TYPES: Mapping[str, str] = MappingProxyType({
     "QQ_IMAP_PORT": "int",
     "OUTLOOK_API_BASE": "str",
     "PROXY_1024_PERSIST_LEASES": "bool",
-    "ACCOUNT_TOKEN_REFRESH_DRIVER": "str",
-    "ACCOUNT_AUTH_V2_ENABLED": "bool",
     "SUB2API_API_URL": "str",
     "SUB2API_API_AUTH_HEADER": "str",
     "SUB2API_API_AUTH_PREFIX": "str",

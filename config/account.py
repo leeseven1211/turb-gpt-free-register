@@ -51,7 +51,7 @@ ACCOUNT_LIVE_CHECK_DRIVER = schema_default("ACCOUNT_LIVE_CHECK_DRIVER")
 # Roxy 旧 AT probe 默认关闭；本地明确开启 gate 后才允许使用。
 ACCOUNT_LIVE_CHECK_BROWSER_ENABLED = schema_default("ACCOUNT_LIVE_CHECK_BROWSER_ENABLED")
 
-# 刷新 AT 的驱动与协议版本独立；调试开关仅作用于实际使用 Roxy 的刷新任务。
+# 刷新 AT 使用独立驱动；调试开关仅作用于实际使用 Roxy 的刷新任务。
 ACCOUNT_AT_REFRESH_DRIVER = schema_default("ACCOUNT_AT_REFRESH_DRIVER")
 ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED = schema_default("ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED")
 # 空值沿用账号注册出口国家；填写 ISO 两位国家代码时只固定独立 AT 刷新的领取国家。
@@ -59,17 +59,10 @@ ACCOUNT_AT_REFRESH_COUNTRY = schema_default("ACCOUNT_AT_REFRESH_COUNTRY")
 ACCOUNT_AT_REFRESH_NETWORK_RETRIES = schema_default("ACCOUNT_AT_REFRESH_NETWORK_RETRIES")
 ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS = schema_default("ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS")
 
-# 旧刷新配置仅为历史 .env 兼容保留；新的协议版本统一配置位于
-# config.openai_protocol.OPENAI_PROTOCOL_VERSION。只有刷新 AT 同时支持 v1/v2，
-# 才会按该配置选择；其他步骤会忽略它并使用自己的唯一实现。
-ACCOUNT_TOKEN_REFRESH_DRIVER = "legacy"
-# 旧配置的 v2 安全开关仅对历史 ACCOUNT_TOKEN_REFRESH_DRIVER=protocol_v2 生效。
-# 新的 OPENAI_PROTOCOL_VERSION=v2 是显式选择，不再依赖此兼容字段。
-ACCOUNT_AUTH_V2_ENABLED = False
 # 密码明确错误后是否允许另起认证会话发送一次邮箱 OTP。默认关闭，避免把
 # 过期/录错密码静默掩盖；开启后任务结果仍保留 password_rejected。
 ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK = schema_default("ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK")
-# v2/v3 协议刷新 AT 的设备画像模式默认优先使用账号长期设备档案 device_profile
+# 协议刷新 AT 的设备画像模式默认优先使用账号长期设备档案 device_profile
 # （命中即复用、缺失按安全条件懒回填）；仍完整保留 current（每会话随机）与
 # account_stable（旧派生表）供显式切换与历史冻结任务重跑兼容。
 ACCOUNT_AUTH_PROFILE_MODE = schema_default("ACCOUNT_AUTH_PROFILE_MODE")
@@ -84,8 +77,6 @@ apply_env_overrides(globals())
 
 def completion_settings() -> dict[str, object]:
     """Return a small, non-sensitive snapshot used by planning and task data."""
-    from core.auth.protocol.version import configured_protocol_version
-
     return {
         "password_enabled": bool(ACCOUNT_COMPLETION_PASSWORD_ENABLED),
         "plan_check_enabled": bool(ACCOUNT_COMPLETION_PLAN_CHECK_ENABLED),
@@ -108,11 +99,6 @@ def completion_settings() -> dict[str, object]:
         "email_change_enabled": bool(ACCOUNT_EMAIL_CHANGE_ENABLED),
         "email_change_min_account_age_hours": int(ACCOUNT_EMAIL_CHANGE_MIN_ACCOUNT_AGE_HOURS or 0),
         "email_change_proxy_mode": str(ACCOUNT_EMAIL_CHANGE_PROXY_MODE or "registration").strip().lower() or "registration",
-        "protocol_version": configured_protocol_version(),
-        # Compatibility projection for old callers; new code should consume
-        # protocol_version instead of this legacy driver name.
-        "token_refresh_driver": str(ACCOUNT_TOKEN_REFRESH_DRIVER or "legacy").strip().lower() or "legacy",
-        "auth_v2_enabled": bool(ACCOUNT_AUTH_V2_ENABLED),
         "auth_password_email_fallback": bool(ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK),
         "auth_profile_mode": str(ACCOUNT_AUTH_PROFILE_MODE or "device_profile").strip().lower() or "device_profile",
         "auth_raw_context_enabled": bool(ACCOUNT_AUTH_RAW_CONTEXT_ENABLED),

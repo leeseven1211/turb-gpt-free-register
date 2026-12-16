@@ -6,6 +6,8 @@ from contextlib import nullcontext
 from types import ModuleType
 from urllib.parse import urlparse
 
+from contracts.operation_drivers import REFRESH_AT_LEGACY_ALIASES
+
 
 def refresh_before_reset(
     entry: ModuleType,
@@ -29,6 +31,7 @@ def refresh_before_reset(
 
     try:
         driver = refresh_driver or live_service._resolve_refresh_driver(None)
+        driver = REFRESH_AT_LEGACY_ALIASES.get(driver, driver)
         runner = live_service._refresh_execution_runner(driver)
         credentials = (
             override_account_login_credentials(
@@ -40,7 +43,7 @@ def refresh_before_reset(
         def capture(result, active_session):
             if isinstance(authenticated_context, dict) and isinstance(result, dict) and result.get("ok"):
                 if active_session is not None:
-                    from core.accounts.liveness.protocol.v3 import _cookie_payload
+                    from core.auth.protocol.session_state_steps import _cookie_payload
 
                     authenticated_context.update(_cookie_payload(active_session, result.get("session") or {}))
                 elif isinstance(result.get("_protocol_session"), dict):
@@ -51,7 +54,7 @@ def refresh_before_reset(
             options = {} if driver == "browser_roxy" else {"proxy_supplier": proxy_supplier}
             if isinstance(authenticated_context, dict):
                 options["on_authenticated"] = capture
-                if driver in {"rust", "protocol_v3"}:
+                if driver in {"rust", "protocol"}:
                     options["persist_session"] = False
             result = runner(email, proxy=proxy, on_remote_request_started=None, **options)
     except (entry.CancellationRequested, entry.OperationCancelled, entry.OperationLeaseLost):
@@ -91,14 +94,12 @@ def run_password_verification(
     from core.accounts.credentials import (
         get_account_totp_secret_candidate, override_account_login_credentials,
     )
-    from core.accounts.liveness.protocol import v3
+    from core.auth.protocol.session_state_steps import _cookie_payload
     if callable(checkpoint):
         checkpoint()
     driver = refresh_driver or live_service._resolve_refresh_driver(None)
-    # v1 只做邮箱认证，无法证明候选密码；改密验证明确使用现有 v2 密码能力，
-    # 不改变普通刷新任务的版本选择。
-    if driver in {"legacy", "protocol_v1"}:
-        driver = "protocol_v2"
+    # 这是本轮候选验证的新认证请求；历史 Python 名称只在这里归一为统一入口。
+    driver = REFRESH_AT_LEGACY_ALIASES.get(driver, driver)
     runner = live_service._refresh_execution_runner(driver)
 
     def authenticated(result, active_session):
@@ -106,21 +107,25 @@ def run_password_verification(
             checkpoint()
         if isinstance(result, dict) and result.get("ok") and active_session is not None:
             try:
-                result["_protocol_session"] = v3._cookie_payload(active_session, result.get("session") or {})
+                result["_protocol_session"] = _cookie_payload(active_session, result.get("session") or {})
             except (entry.CancellationRequested, entry.OperationCancelled, entry.OperationLeaseLost):
                 raise
             except Exception as exc:
+                from core.auth.protocol.auth_errors import _reraise_control
+
+                _reraise_control(exc)
                 result["_session_capture_error"] = type(exc).__name__
         return result
 
     options = {"on_authenticated": authenticated}
-    if identity and driver in {"protocol_v2", "protocol_v3", "rust"}:
+    if identity and driver in {"protocol", "rust"}:
         options["identity"] = identity
-    if driver in {"protocol_v3", "rust"}:
+    if driver in {"protocol", "rust"}:
         options["persist_session"] = False
         options["reuse_session"] = False
-    if driver == "protocol_v2":
+    if driver == "protocol":
         options["allow_password_email_fallback"] = False
+        options["require_password"] = True
     if driver != "browser_roxy":
         options["proxy_supplier"] = proxy_supplier
     with override_account_login_credentials(

@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from config import email as email_config
-from core.accounts.liveness.protocol import legacy as account_liveness
+from core.auth.protocol import login_steps as account_liveness
 from core.email import provider as email_provider
 
 

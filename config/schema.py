@@ -6,7 +6,6 @@ import threading
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from config.operation_drivers import PROTOCOL_VERSION_OPTIONS, operation_driver_options
 from config.schema_data.constraints import (
     LEGACY_ENV_OVERRIDE_TYPES, _ALIASES, _DYNAMIC_PATTERNS, _PLACEHOLDER_EMPTY,
     _PROVIDER_PROXY_KEYS, _RESTART_KEYS, _SECRET_KEYS,

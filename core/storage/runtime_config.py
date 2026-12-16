@@ -241,3 +241,6 @@ def submission_scope():
 def revision_receipt(batch) -> int:
     """只读取受限事务能力，不接收或转发原始连接。"""
     return batch.current_revision()
+
+
+from core.storage.runtime_config_retirement import retire_refresh_protocol_config as retire_refresh_protocol_config

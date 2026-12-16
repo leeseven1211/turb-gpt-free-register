@@ -11,14 +11,13 @@ def attach_execution_result(entry: ModuleType, result, *, force_refresh, selecte
             auth_method=str(
                 result.get("auth_method")
                 or result.get("live_check_driver")
-                or ("legacy_email_otp" if force_refresh else "access_token")
+                or ((selected_refresh_driver or "protocol") if force_refresh else "access_token")
             ),
         )
     if force_refresh and entry._refresh_result_is_unknown(result):
         result.update(entry._mark_refresh_reconcile_required(result))
     if selected_refresh_driver:
         result.setdefault("token_refresh_driver", selected_refresh_driver)
-        result.setdefault("protocol_version", entry._refresh_protocol_version(selected_refresh_driver))
     result.update({
         "proxy_provider": routes.view.get("proxy_provider"),
         "proxy_region": routes.view.get("proxy_region"),
@@ -39,6 +38,8 @@ def report_execution_finished(
     if result.get("ok"):
         if result.get("validation_method") == "access_token":
             entry._append_log(email, "[查活] 完成：账号正常，现有 accessToken 已通过在线验证")
+        elif result.get("session_reused") or result.get("auth_method") == "session_cookie":
+            entry._append_log(email, "[查活] 完成：账号正常，已通过登录会话获取有效 accessToken")
         else:
             entry._append_log(email, "[查活] 完成：账号正常，已重新登录刷新 accessToken")
     elif result.get("status") == "deactivated":
@@ -54,6 +55,8 @@ def report_execution_finished(
         message=(
             "账号正常，AT 在线验证成功"
             if result.get("ok") and result.get("validation_method") == "access_token"
+            else "账号正常，已通过登录会话获取有效 AT"
+            if result.get("ok") and (result.get("session_reused") or result.get("auth_method") == "session_cookie")
             else "账号正常，已重新登录刷新 AT"
             if result.get("ok")
             else "账号已确认停用"

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 def legacy_retry_snapshot(snapshot: dict, current: dict, live_keys) -> dict:
     """单项和批量重跑共享补键规则，历史认证模式不随当前配置变化。"""
-    result = {"auth_profile_mode": "current", **snapshot}
+    from core.accounts.liveness.settings import migrate_refresh_snapshot
+
+    result = migrate_refresh_snapshot({"auth_profile_mode": "current", **snapshot})
     for key in ("auto_refresh_at_enabled", *live_keys):
         if key not in result and key in current:
             result[key] = current[key]
@@ -12,7 +14,7 @@ def legacy_retry_snapshot(snapshot: dict, current: dict, live_keys) -> dict:
 
 
 def _retry_plan_operation(owner, task):
-    """旧 Run 首次重跑补齐新增配置，已有快照保持原选择。"""
+    """新 Run 迁移退役刷新选择器，其他套餐与认证策略保持冻结。"""
     from core.bulk_operations.execution import retry_managed
     managed_retry = retry_managed(task)
     if managed_retry is not None:
@@ -25,15 +27,23 @@ def _retry_plan_operation(owner, task):
     previous = store.get_run(int(task.get("last_run_id") or 0)) or {}
     previous_data = previous.get("data") or {}
     snapshot = dict(previous_data.get("config_snapshot") or {})
-    if "auto_refresh_at_enabled" in snapshot:
+    from core.accounts.liveness.settings import migrate_refresh_snapshot
+
+    original = snapshot
+    if "auto_refresh_at_enabled" not in snapshot:
+        current = owner.account_task_store.normalize_config_snapshot(
+            owner.get_config_snapshot(), allowlist=owner.PLAN_CONFIG_ALLOWLIST,
+        )
+        snapshot = legacy_retry_snapshot(snapshot, current, owner.LIVE_CONFIG_ALLOWLIST)
+    else:
+        snapshot = migrate_refresh_snapshot(snapshot)
+    if snapshot == original:
         return owner.account_task_store.default_operation_retry(task)
-    current = owner.account_task_store.normalize_config_snapshot(
-        owner.get_config_snapshot(), allowlist=owner.PLAN_CONFIG_ALLOWLIST,
-    )
-    snapshot = legacy_retry_snapshot(snapshot, current, owner.LIVE_CONFIG_ALLOWLIST)
+    updates = {"retry_action": "manual_retry", "config_snapshot": snapshot,
+               "refresh_protocol_migration": {"source_run_id": int(previous.get("id") or task.get("last_run_id") or 0),
+                                              "reason": "unified_protocol"}}
     try:
-        run = store.retry_runtime_task(int(task["id"]), trigger="manual_retry",
-                                      data={"retry_action": "manual_retry", "config_snapshot": snapshot})
+        run = store.retry_runtime_task(int(task["id"]), trigger="manual_retry", data=updates)
     except (LookupError, ValueError) as exc:
         return {"accepted": False, "busy": False, "error": str(exc)}
     owner.account_task_store.notify_dispatch()

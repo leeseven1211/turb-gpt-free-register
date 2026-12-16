@@ -96,6 +96,10 @@ def enqueue_account_live_check(
         return {"accepted": False, "busy": False, "error": "email 为空"}
     snapshot = (dict(config_snapshot) if config_snapshot is not None else
                 entry.account_task_store.normalize_config_snapshot(entry.get_config_snapshot(), allowlist=entry.LIVE_CONFIG_ALLOWLIST))
+    if force_refresh:
+        from core.accounts.liveness.settings import migrate_refresh_snapshot
+
+        snapshot = migrate_refresh_snapshot(snapshot)
     effective_live_check_driver = None
     effective_refresh_driver = None
     if not force_refresh:
@@ -104,8 +108,10 @@ def enqueue_account_live_check(
         except entry.LiveCheckDriverError as exc:
             return {"accepted": False, "busy": False, "error": str(exc)}
     else:
-        effective_refresh_driver = (entry._resolve_refresh_driver(driver, config_snapshot=snapshot)
-                                    if config_snapshot is not None else entry._resolve_refresh_driver(driver))
+        try:
+            effective_refresh_driver = entry._resolve_refresh_driver(driver, config_snapshot=snapshot)
+        except ValueError as exc:
+            return {"accepted": False, "busy": False, "error_code": "refresh_driver_invalid", "error": str(exc)}
     unavailable = entry.deployment_unavailable(
         force_refresh=force_refresh, driver=effective_refresh_driver if force_refresh else effective_live_check_driver,
         config_snapshot=snapshot,
@@ -183,5 +189,4 @@ def enqueue_account_live_check(
         response["live_check_driver"] = effective_live_check_driver
     if force_refresh:
         response["token_refresh_driver"] = effective_refresh_driver
-        response["protocol_version"] = entry._refresh_protocol_version(effective_refresh_driver)
     return response

@@ -98,7 +98,7 @@ class CompletionRefreshAuthTests(unittest.TestCase):
 
 class CompletionRefreshFallbackTests(unittest.TestCase):
     def _dispatch_refresh(self, protocol_result, *, completion_auth=True,
-                          fallback_enabled=True, driver="v2"):
+                          fallback_enabled=True, driver="protocol"):
         account = {"id": 41, "email": "completion@example.test", "access_token": ""}
         execution = []
         written_results = []
@@ -165,8 +165,8 @@ class CompletionRefreshFallbackTests(unittest.TestCase):
             patch.object(live_check_service, "_checkpoint"),
             patch.object(live_check_service, "operation_log_context", return_value=nullcontext()),
             patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
-            patch("core.accounts.liveness.protocol.v2.refresh_access_token", side_effect=protocol),
-            patch.object(live_check_service, "check_account_liveness", side_effect=AssertionError("本用例不应调用 v1 认证")),
+            patch("core.accounts.liveness.protocol.refresh.refresh_access_token", side_effect=protocol),
+            patch.object(live_check_service, "check_account_liveness", side_effect=AssertionError("本用例不应调用历史兼容认证入口")),
             patch("core.accounts.liveness.roxy.flow.available", return_value=True),
             patch("core.runtime.capabilities.browser_enabled", return_value=True),
             patch("core.accounts.liveness.roxy.flow.refresh_access_token", side_effect=browser),

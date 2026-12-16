@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contracts.operation_drivers import REFRESH_AT_LEGACY_ALIASES
+
 
 class ResetExecutionState:
     def __init__(
@@ -157,7 +159,7 @@ class ResetExecutionState:
             self.note(
                 "login_password",
                 "正在使用已保存的新密码重新登录",
-                driver="protocol_v2" if selected_driver in {"legacy", "protocol_v1"} else selected_driver,
+                driver=REFRESH_AT_LEGACY_ALIASES.get(selected_driver, selected_driver),
                 configured_driver=self.refresh_driver,
                 checkpoint="password_change_verification",
             )

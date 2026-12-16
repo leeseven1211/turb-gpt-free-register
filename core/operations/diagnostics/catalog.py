@@ -53,6 +53,7 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
         browser_unavailable_on_deployment configuration.invalid configuration.missing
         plan_config_invalid roxy_not_configured sentinel_rs_binary_unavailable
         butler_configuration_invalid butler_credentials_missing
+        refresh_protocol_snapshot_retired password_verification_requires_fresh_session
     """),
     ("configuration", "coarse", """
         external.c2a.configuration external.sub2api.configuration
@@ -149,7 +150,7 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
         unknown.unclassified adapter_operation_unmapped adapter_status_unmapped
         c2a_remote_diagnostic_missing email_otp_evidence_missing password_recovery_cause_unregistered
         plan_country_queries_failed plan_result_confirmation_missing protocol_failure_evidence_missing
-        protocol_v2_unknown_error protocol_v3_unknown_error protocol_rust_unknown_error
+        protocol_auth_unknown_error protocol_v2_unknown_error protocol_v3_unknown_error protocol_rust_unknown_error
         refresh_confirmation_missing setup_confirmation_missing
     """),
     ("control", "identified", """

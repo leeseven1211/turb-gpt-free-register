@@ -1,4 +1,4 @@
-"""只有明确请求的 v3/Rust 内联刷新能关闭会话复用。"""
+"""统一协议和 Rust 内联刷新可显式关闭会话复用。"""
 from contextlib import ExitStack
 from types import SimpleNamespace
 import unittest
@@ -51,31 +51,31 @@ class RefreshSessionReuseOptionTests(unittest.TestCase):
         return runner.call_args.kwargs
 
     def test_inline_default_preserves_existing_worker_arguments(self):
-        for driver in ("protocol_v3", "rust", "v2", "browser_roxy"):
+        for driver in ("protocol", "rust", "browser_roxy"):
             with self.subTest(driver=driver):
                 self.assertNotIn("reuse_session", self.inline(driver=driver))
 
     def test_inline_passes_explicit_option_only_to_supported_drivers(self):
-        for driver in ("protocol_v3", "rust", "v2", "browser_roxy"):
+        for driver in ("protocol", "rust", "browser_roxy"):
             with self.subTest(driver=driver):
                 arguments = self.inline(driver=driver, reuse_session=False)
-                if driver in {"protocol_v3", "rust"}:
+                if driver in {"protocol", "rust"}:
                     self.assertIs(False, arguments.get("reuse_session"))
                 else:
                     self.assertNotIn("reuse_session", arguments)
 
     def test_worker_default_keeps_runner_arguments_unchanged_on_both_proxy_paths(self):
-        for driver in ("v3", "rust", "v2", "browser_roxy"):
+        for driver in ("protocol", "rust", "v2", "browser_roxy"):
             for proxy in (None, "http://fixture.example:8080"):
                 with self.subTest(driver=driver, proxy=proxy):
                     self.assertNotIn("reuse_session", self.worker(driver=driver, proxy=proxy))
 
-    def test_worker_passes_explicit_option_only_to_v3_and_rust_on_both_proxy_paths(self):
-        for driver in ("v3", "rust", "v2", "browser_roxy"):
+    def test_worker_passes_explicit_option_to_protocol_and_rust_on_both_proxy_paths(self):
+        for driver in ("protocol", "rust", "v2", "browser_roxy"):
             for proxy in (None, "http://fixture.example:8080"):
                 with self.subTest(driver=driver, proxy=proxy):
                     arguments = self.worker(driver=driver, proxy=proxy, reuse_session=False)
-                    if driver in {"v3", "rust"}:
+                    if driver in {"protocol", "rust", "v2"}:
                         self.assertIs(False, arguments.get("reuse_session"))
                     else:
                         self.assertNotIn("reuse_session", arguments)

@@ -9,6 +9,9 @@ from typing import Any
 from core.accounts.query import normalize_query, query_schema
 from core.storage.operations.bulk_common import BulkError
 from core.storage.operations.bulk_execution_work import BulkExecutionWork
+from core.bulk_operations.refresh_compatibility import (
+    batch_parameters, frozen_refresh_retired, same_selection_parameters,
+)
 
 def _catalog():
     from core.bulk_operations import catalog
@@ -131,7 +134,8 @@ def create_selection(payload: dict, request_key: str, *, get_store, wake, logger
     expected = payload.get("expected_config_revision")
     if previous:
         if (previous["action_key"] != key or previous["action_version"] != version
-                or previous["parameters"] != parameters or previous_source != source
+                or not same_selection_parameters(key, payload.get("parameters") or {}, previous["parameters"], parameters)
+                or previous_source != source
                 or (expected is not None and str(expected) != str(previous["config_revision"]))):
             raise _error("idempotency_conflict", "该幂等键已经用于不同的账号范围或参数。", 409)
         return dict(previous, reused=True)
@@ -193,9 +197,15 @@ def create_batch(payload: dict, request_key: str, *, get_store, wake) -> dict:
     name = payload.get("name") or ""
     if not isinstance(name, str) or len(name.strip()) > 120:
         raise _error("parameter_invalid", "批次名称不能超过 120 字符。", field="name")
+    selection_id = _id(payload.get("selection_id"), "selection_id")
+    selection = get_store().get_selection(selection_id, limit=1)
+    if (frozen_refresh_retired(key, selection.get("config_snapshot") or {})
+            and selection.get("status") != "consumed"):
+        raise _error("refresh_protocol_snapshot_retired", "名单包含已退役的刷新协议，请重新预览。", 409)
+    parameters = batch_parameters(key, payload.get("parameters") or {}, parameters, selection)
     # 仓储先核验原请求身份；已受理重发不得因当前配置变化破坏幂等回执。
     result = get_store().create_batch(request_key=request_key,
-        selection_id=_id(payload.get("selection_id"), "selection_id"),
+        selection_id=selection_id,
         selection_revision=revision, operation_key=key,
         parameters=parameters, config_revision=str(payload.get("expected_config_revision") or ""),
         name=name.strip() or f"{_catalog().OPERATIONS[key]}批量任务", max_concurrency=maximum,

@@ -21,7 +21,7 @@ _PARAMETER_CONFIG = {
     "team_join": {},
     "plan_check": {"countries": "PLAN_CHECK_COUNTRIES", "driver": "ACCOUNT_PLAN_CHECK_DRIVER",
                    "auto_refresh_at_enabled": "PLAN_CHECK_AUTO_REFRESH_AT_ENABLED"},
-    "token_refresh": {"refresh_driver": "ACCOUNT_AT_REFRESH_DRIVER", "refresh_protocol_version": "OPENAI_PROTOCOL_VERSION"},
+    "token_refresh": {"refresh_driver": "ACCOUNT_AT_REFRESH_DRIVER"},
     "password_setup": {"password_driver": "ACCOUNT_PASSWORD_DRIVER"},
     "twofa_setup": {"twofa_driver": "ACCOUNT_2FA_DRIVER"},
     "codex_retry": {"driver": "ACCOUNT_CODEX_DRIVER"},
@@ -37,7 +37,7 @@ _PARAMETER_CONFIG = {
 }
 _PARAMETER_LABELS = {
     "countries": "查询国家", "driver": "执行驱动", "auto_refresh_at_enabled": "自动刷新 AT",
-    "refresh_driver": "AT 刷新驱动", "refresh_protocol_version": "AT 刷新协议",
+    "refresh_driver": "AT 刷新驱动",
     "password_driver": "密码驱动", "twofa_driver": "2FA 驱动", "codex_driver": "Codex 驱动",
     "password_enabled": "补密码", "plan_check_enabled": "查询套餐", "twofa_enabled": "补 2FA",
     "codex_enabled": "补 Codex", "refresh_at_enabled": "刷新 AT",
@@ -63,6 +63,20 @@ def normalize_parameters(operation_key: str, parameters: Mapping | None = None) 
                 or not 0 < int(value) < 2**63):
             raise ParameterError("team_id 必须为本地 Team 的正整数十进制字符串")
         return {"team_id": value}
+    if operation_key == "token_refresh":
+        from core.accounts.liveness.settings import normalize_refresh_request
+        from contracts.operation_drivers import REFRESH_AT_HISTORICAL_VERSIONS
+        if "refresh_protocol_version" in result:
+            version = result.pop("refresh_protocol_version")
+            if not isinstance(version, str) or version.strip().lower() not in REFRESH_AT_HISTORICAL_VERSIONS:
+                raise ParameterError("AT 刷新历史协议版本无效")
+        if "refresh_driver" in result:
+            if not isinstance(result["refresh_driver"], str):
+                raise ParameterError("AT 刷新驱动必须为文本")
+            try:
+                result["refresh_driver"] = normalize_refresh_request(result["refresh_driver"])
+            except ValueError as exc:
+                raise ParameterError(str(exc)) from exc
     allowed = set(_PARAMETER_CONFIG[operation_key])
     if operation_key == "plan_check":
         allowed.add("timezone_offset_min")
@@ -150,6 +164,9 @@ def capture_settings(operation_key: str, parameters: Mapping | None = None) -> d
         from core.proxy.account_routes import proxy_configuration_status
         captured = _with_parameters(schema.non_sensitive_snapshot(), operation_key, parameters)
         snapshot = normalize_config_snapshot(captured, allowlist=live_service.LIVE_CONFIG_ALLOWLIST)
+        from core.accounts.liveness.settings import migrate_refresh_snapshot
+        snapshot = migrate_refresh_snapshot(snapshot)
+        snapshot.setdefault("refresh_driver", "protocol")
         unavailable = live_service.configured_refresh_unavailable(snapshot)
         proxy = proxy_configuration_status("token-refresh")
         if unavailable is None and not proxy.get("ok"):
@@ -179,6 +196,9 @@ def capture_settings(operation_key: str, parameters: Mapping | None = None) -> d
         if operation_key != "account_completion":
             steps = {"password"} if operation_key == "password_setup" else {"twofa"}
             unavailable = account_setup_unavailable(steps, dict(snapshot))
+    if operation_key != "team_join":
+        from core.accounts.liveness.settings import migrate_refresh_snapshot
+        snapshot = migrate_refresh_snapshot(snapshot)
     revision = str(snapshot.get("config_snapshot_revision", "legacy"))
     return {
         "operation_key": operation_key, "version": 1, "parameters": parameters,

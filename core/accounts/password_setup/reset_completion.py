@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 from core import db as db
-from core.accounts.liveness.protocol.v3 import _verify_identity as _verify_identity
+from core.auth.protocol.session_state_steps import _verify_identity as _verify_identity
 from core.accounts.plans.client import check_account_plan as check_account_plan, token_claims as token_claims
 from core.accounts.password_setup import reset_completion_verification, reset_session_evidence
 from core.accounts.password_setup.reset_completion_results import (

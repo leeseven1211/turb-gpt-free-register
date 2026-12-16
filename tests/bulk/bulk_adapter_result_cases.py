@@ -51,21 +51,42 @@ class BulkResultTestsPart1:
         self.assertEqual(children["codex"]["config_snapshot_revision"], 42)
 
     def test_managed_batch_scope_reads_limit_inside_policy_connection(self):
-        from unittest.mock import MagicMock
+        from types import SimpleNamespace
+        from unittest.mock import Mock, sentinel
         from config.concurrency import policy_values
         from core.operations import concurrency
-        connection = MagicMock()
-        cursor = connection.cursor.return_value.__enter__.return_value
-        cursor.fetchone.return_value = {"batch_id": 70, "desired_workers": 1}
+
+        events = []
+
+        def managed_limit(run_id):
+            self.assertEqual(9, run_id)
+            events.append("managed_limit")
+            return {"batch_id": 70, "desired_workers": 1}
+
+        work = SimpleNamespace(managed_batch_limit=Mock(side_effect=managed_limit))
+
+        def read_policy(current):
+            self.assertIs(work, current)
+            events.append("policy")
+            return policy_values({}), 12, False
+
         args = task_gateway._operation_admission_arguments({"id": 9, "task_type": "plan_check", "account_id": 2,
             "batch_id": 70, "resource_family": "openai_interactive", "data": {"bulk_target_round_id": 6}})
         self.assertTrue(callable(args["extra_scopes"]))
         provider = concurrency._scope_policy(concurrency.resolve_admission_class("plan_check"),
                                             extra_scopes=args["extra_scopes"])
-        with patch.object(concurrency_policy, "_policy", return_value=(policy_values({}), 12, False)):
-            scopes, _, _ = provider(connection)
+        work.managed_batch_limit.assert_not_called()
+        with (patch("core.storage.operations.admission_work.admission_work", return_value=work) as adapt,
+              patch.object(concurrency_policy, "_policy", side_effect=read_policy) as policy):
+            scopes, revision, blockers = provider(sentinel.policy_connection)
+        adapt.assert_called_once_with(sentinel.policy_connection)
+        policy.assert_called_once_with(work)
+        work.managed_batch_limit.assert_called_once_with(9)
+        self.assertEqual(["policy", "managed_limit"], events)
+        self.assertEqual(12, revision)
+        self.assertEqual([], blockers)
+        self.assertIn({"kind": "account", "key": "2:openai_interactive", "limit": 1}, scopes)
         self.assertIn({"kind": "batch", "key": "operation:70", "limit": 1}, scopes)
-        cursor.execute.assert_called_once()
 
     def test_parameters_reject_silent_overrides_and_bool(self):
         for value in (True, -841, 841, "-480"):

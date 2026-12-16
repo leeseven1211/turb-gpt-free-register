@@ -37,6 +37,23 @@ python3 tools/deploy.py "$target" --check
    随后在当前环境执行 `python tools/maintenance/auth_profile_mode_rollback.py precheck --check-tasks`（执行两选项兼容模拟严格预检并扫描含顶层/嵌套 `child_execution` 的 `device_profile` 任务），再于目标旧版代码目录离线执行一次旧版 `config.schema.build_non_sensitive_snapshot(strict=True)` 确认无任何字段校验冲突。
 4. **切回服务与后续重升**：预检全部通过后按上节部署回退切换服务并复核配置与接口。再次升级时先执行 `python tools/maintenance/auth_profile_mode_rollback.py reupgrade --expected-value <val> --expected-source <src> --expected-revision <ver>` 在同一事务锁内比对回退期间配置版本与覆盖来源；发现人工改动冲突时中止并人工确认，仅在其他配置项有合法变更时核对差异后加 `--allow-unrelated-revision-drift --apply` 恢复预期模式。
 
+### 协议刷新 AT 合并切换
+
+协议刷新只保留 `protocol`，密码、验证码、MFA 与登录预检使用共用步骤。Rust 与 Roxy 仍是独立驱动。旧 `v1/v2/v3` 任务、日志和配置历史保留原始记录；新请求的旧别名在受理边界规范化，新代码不执行旧冻结版本。
+
+切换前暂停新任务，排空所有引用旧刷新选择或仍可派生旧刷新执行的非终态任务、批次与 Run，包含排队、等待、运行、取消及结算中的任务，以及套餐、补全、改密和批量任务。不能只检查正在运行的 `token_refresh`。未结束的旧任务应在旧版收尾，或通过现有取消入口结束后再新建 Run，不得直接改写冻结快照。新版遇到遗漏旧快照会在认证网络请求前返回退役诊断；重跑需生成使用统一入口的新 Run。
+
+新版部署并核对双角色后，在部署目录使用该服务解释器和原 bootstrap 执行：
+
+```bash
+python tools/maintenance/retire_refresh_protocol_config.py
+python tools/maintenance/retire_refresh_protocol_config.py --expected-revision <预览版本> --apply
+```
+
+默认预览只报告键名、版本和 bootstrap 摘要，不显示配置值。应用只退役 `OPENAI_PROTOCOL_VERSION`、`ACCOUNT_TOKEN_REFRESH_DRIVER`、`ACCOUNT_AUTH_V2_ENABLED`，保留 `ACCOUNT_AT_REFRESH_DRIVER`。配置仓储在现有锁序下核对版本和旧值，同一事务归档旧密文、写入带退役来源的加密标记、删除当前覆盖并增加一次版本；这些历史标记不是可重新加载的配置值。
+
+bootstrap 仅删除这三个键的完整赋值，保留其他字节；有改动时先在原文件旁生成 `0600` 备份。数据库退役与文件替换不共用事务：若文件清理失败，回执明确报告数据库已提交，修复文件权限或冲突后重新预览再执行。重复执行不产生额外配置历史。回退旧代码前按私有备份及历史原值恢复所需旧配置，核对版本来源，不把退役标记当作旧值。代码回退不会自动恢复配置。
+
 ### Team 维护验收
 
 核对 `runtime_workers.status.components.team_maintenance` 中的 `alive`、`listening`、`checks`、`idle_checks`、`processed`、`reconciled` 和 `failures`。计数随 Worker 重启重置。监听短时不可用时仍会定时核对。若失败数持续增长，检查本次 Worker 日志、数据库连通性和待投递事件的到期时间。不要在生产库手动改写租约、任务状态或历史回执。

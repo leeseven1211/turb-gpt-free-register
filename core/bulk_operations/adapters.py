@@ -9,6 +9,9 @@ from core.accounts.liveness import submission as live_submission
 from core.accounts.plans import submission as plan_submission
 from core.bulk_operations.catalog import normalize_parameters
 from core.bulk_operations import preflight_policy
+from core.bulk_operations.refresh_compatibility import (
+    RETIRED_REASON, frozen_refresh_retired, is_explicit_retry, migration_receipt, new_run_context,
+)
 from core.storage.operations import policy as storage_policy
 from core.storage.operations.bulk_execution_work import execution_work
 
@@ -45,6 +48,9 @@ def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, prefligh
     if not account_ids:
         return [{"target": dict(target), "disposition": "not_executable", "reason_code": "account_missing"} for target in targets]
     key, snapshot = _key(context), _settings(context)
+    if frozen_refresh_retired(key, snapshot):
+        return [{"target": dict(target), "disposition": "not_executable",
+                 "reason_code": RETIRED_REASON, "blocker_run_id": None} for target in targets]
     if preflight_only and key == "plan_check":
         return conn.plan_preflight(targets, settings=snapshot)
     accounts, active, jobs = conn.execution_facts(
@@ -124,24 +130,34 @@ def preflight_many(targets: Sequence[Mapping], *, operation_key: str, settings: 
             for item in prepare_many(targets, context=context, conn=conn, preflight_only=True)]
 
 
-def _task_data(key: str, item: Mapping) -> dict:
+def _task_data(key: str, item: Mapping, context: Mapping | None = None) -> dict:
     data = {"bulk_target_round_id": _target_round_id(item["target"]), **(item.get("operation_data") or {})}
     if key in {"password_setup", "twofa_setup"}:
         data.update(steps=["password" if key == "password_setup" else "twofa"], task_trigger="manual_bulk", force_password_reset=False, force_twofa_change=False)
     elif key == "account_completion":
         plan = item["plan"]
         data.update(planned_steps=list(plan["missing_steps"]), configured_steps=list(plan["configured_steps"]), required_steps=list(plan["required_steps"]), blocked=list(plan["blocked"]), task_trigger="manual_bulk")
-    return data
+    return {**data, **migration_receipt(item, context)}
 
 
 def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dict]:
     """调用者持 control/target/account 锁；本函数不提交事务、不唤醒或执行远端。"""
-    conn = execution_work(conn)
     key, snapshot = _key(context), _settings(context)
-    context = {**context, "parameters": normalize_parameters(key, context.get("parameters"))}
+    blocked = []
+    if frozen_refresh_retired(key, snapshot):
+        blocked = [{"target_round_id": _target_round_id(target), "disposition": "not_executed",
+                    "reason_code": RETIRED_REASON, "blocker_run_id": None, "task_id": None,
+                    "run_id": None, "step_key": key, "relation": "owned_root", "generation": 1}
+                   for target in targets if not is_explicit_retry(target)]
+        targets = [target for target in targets if is_explicit_retry(target)]
+    if not targets:
+        return blocked
+    conn = execution_work(conn)
+    context = new_run_context({**context, "parameters": normalize_parameters(key, context.get("parameters"))})
+    snapshot = _settings(context)
     stage = _STAGE_SUBMISSIONS.get(key)
     prepared = prepare_many(targets, context=context, conn=conn)
-    receipts = []
+    receipts = list(blocked)
     fresh = [item for item in prepared if item["disposition"] == "ready" and not item["target"].get("source_task_id")]
     fresh_receipts = _submit_fresh(conn, fresh, context) if fresh else {}
     retries = [item for item in prepared if item["disposition"] == "ready" and item["target"].get("source_task_id")]
@@ -150,7 +166,7 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
         retry_specs = [{
             "target_round_id": _target_round_id(item["target"]), "task_id": int(item["target"]["source_task_id"]),
             "account_id": int(item["account"]["id"]), "account": item["account"],
-            "data": {**_task_data(key, item), "config_snapshot": snapshot},
+            "data": {**_task_data(key, item, context), "config_snapshot": snapshot},
         } for item in retries]
         retry_receipts = conn.retry_native(
             retry_specs, operation_key=key, stage=bool(stage),
@@ -173,7 +189,7 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
         try:
             with conn.retry_item():
                 account = item["account"]
-                data = _task_data(key, item)
+                data = _task_data(key, item, context)
                 source_task_id = int(target["source_task_id"])
                 account_id = int(account["id"])
                 queued_at = datetime.now(timezone.utc).isoformat()
@@ -231,7 +247,7 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
             "source_system": "webui_runtime" if key in {"password_setup", "twofa_setup", "account_completion"} else "native_operations",
             "source_id": f"bulk:{context['batch_id']}:{target.get('canonical_target_id') or target.get('member_target_id') or _target_round_id(target)}:{key}",
             "resource_family": "completion_coordinator" if key == "account_completion" else "openai_interactive",
-            "data": {**_task_data(key, item), **queued_data, "config_snapshot": snapshot}})
+            "data": {**_task_data(key, item, context), **queued_data, "config_snapshot": snapshot}})
     submitted = conn.create_runtime_tasks(specs)
     for item, receipt in zip(eligible, submitted, strict=True):
         target_id = _target_round_id(item["target"])

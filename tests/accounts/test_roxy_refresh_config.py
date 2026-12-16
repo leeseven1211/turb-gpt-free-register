@@ -48,7 +48,7 @@ class RoxyRefreshConfigTests(unittest.TestCase):
         })
         self.assertEqual("browser_roxy", snapshot[DRIVER])
         self.assertTrue(snapshot[DEBUG])
-        self.assertEqual("v2", snapshot["OPENAI_PROTOCOL_VERSION"])
+        self.assertNotIn("OPENAI_PROTOCOL_VERSION", snapshot)
 
     def test_environment_overrides_update_account_module_without_legacy_driver(self):
         try:
@@ -58,7 +58,7 @@ class RoxyRefreshConfigTests(unittest.TestCase):
                 importlib.reload(account)
                 self.assertEqual("browser_roxy", getattr(account, DRIVER))
                 self.assertTrue(getattr(account, DEBUG))
-                self.assertEqual("legacy", account.ACCOUNT_TOKEN_REFRESH_DRIVER)
+                self.assertFalse(hasattr(account, "ACCOUNT_TOKEN_REFRESH_DRIVER"))
         finally:
             importlib.reload(account)
 

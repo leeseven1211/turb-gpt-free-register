@@ -133,10 +133,9 @@ def _report_roxy_password_evidence(reporter: TaskReporter, result: dict) -> None
 def _report_protocol_v2_refresh(
     reporter: TaskReporter, result: dict, *, diagnostics_for: Callable[[object], dict | None],
 ) -> None:
-    """投影 v2/v3 的真实认证步骤，避免把会话复用显示成密码或验证码成功。"""
-    auth_method = str(result.get("auth_method") or "protocol_v2")
+    """投影协议认证的真实步骤；函数名仅保留历史调用兼容。"""
+    auth_method = str(result.get("auth_method") or "protocol")
     session_reused = bool(result.get("session_reused")) or auth_method == "session_cookie"
-    protocol_label = "Protocol v3" if result.get("live_check_driver") == "protocol_v3" else "Protocol v2"
     password_status = str(result.get("password_auth_status") or "")
     diagnostics = diagnostics_for(result.get("auth_diagnostics")) or {}
     operation = diagnostics.get("operation")
@@ -158,7 +157,7 @@ def _report_protocol_v2_refresh(
     uses_mfa = "mfa" in auth_method or mfa_failed
     mfa_status = "success" if uses_mfa and result.get("ok") else "skipped" if not uses_mfa else "failed"
     email_status = "success" if uses_email and (result.get("ok") or mfa_failed) else "skipped" if not uses_email else "failed"
-    if result.get("live_check_driver") == "protocol_v3" or result.get("challenge_chain"):
+    if result.get("live_check_driver") in {"protocol", "protocol_v3", "rust"} or result.get("challenge_chain"):
         # 已确认挑战的成功回执不能被后续回调或 Session 失败覆盖。
         if result.get("mfa_status") in {"success", "failed", "skipped"}:
             mfa_status = result["mfa_status"]
@@ -166,6 +165,7 @@ def _report_protocol_v2_refresh(
             email_status = result["email_otp_status"]
 
     if session_reused:
+        mfa_status = email_status = "skipped"
         reporter.stage("login_password", "skipped", "已复用有效登录会话，本次无需密码认证")
     elif password_status == "rejected":
         reporter.stage(
@@ -178,8 +178,7 @@ def _report_protocol_v2_refresh(
     elif password_status == "verified":
         reporter.stage("login_password", "success", "账号密码验证通过")
     elif password_status == "skipped":
-        reporter.stage("login_password", "skipped", "本次认证未提交账号密码，按服务端挑战继续认证"
-                       if result.get("live_check_driver") == "protocol_v3" else "本次认证未提交账号密码，按邮箱验证码认证")
+        reporter.stage("login_password", "skipped", "本次认证未提交账号密码，按服务端挑战继续认证")
     elif auth_method == "legacy_email_otp":
         reporter.stage("login_password", "skipped", "账号没有保存密码，沿用邮箱认证")
     elif result.get("ok"):
@@ -193,7 +192,7 @@ def _report_protocol_v2_refresh(
         reporter.stage(
             "authenticate",
             "failed",
-            "Roxy 浏览器认证未完成" if is_roxy_fallback else f"{protocol_label} 认证未完成",
+            "Roxy 浏览器认证未完成" if is_roxy_fallback else "协议认证未完成",
             level="ERROR",
             detail={
                 "error": result.get("error"),
@@ -261,7 +260,7 @@ def _report_refresh_finished(
         )
         if result.get("ok"):
             reporter.stage("token", "success", "最新 AT 已获取并保存")
-    elif selected_refresh_driver in {"protocol_v2", "protocol_v3"}:
+    elif selected_refresh_driver in {"protocol", "rust", "protocol_v2", "protocol_v3"}:
         report_protocol_refresh(reporter, result)
     elif result.get("ok"):
         reporter.stage("authenticate", "success", "邮箱登录已完成")

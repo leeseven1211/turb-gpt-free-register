@@ -44,7 +44,7 @@ class AtNetworkRecoveryStorageTests(PostgresTestCase):
             if len(calls) == 1:
                 kwargs["on_remote_request_started"]()
                 result = {"ok": False, "status": "failed", "error": "email_otp_failed",
-                        "error_category": "email", "live_check_driver": "protocol_v2",
+                        "error_category": "email", "live_check_driver": "protocol",
                         "roxy_fallback_allowed": False,
                         "auth_diagnostics": {"operation": "email_otp_send", "failure_kind": "transport_error",
                                              "exception_type": "SSLError", "curl_error_code": 35}}
@@ -61,18 +61,18 @@ class AtNetworkRecoveryStorageTests(PostgresTestCase):
             calls.append(1)
             return dict(final_result)
 
-        values = {"ACCOUNT_AT_REFRESH_DRIVER": "protocol", "OPENAI_PROTOCOL_VERSION": "v2",
+        values = {"ACCOUNT_AT_REFRESH_DRIVER": "protocol",
                   "ACCOUNT_AT_REFRESH_COUNTRY": "JP", "ACCOUNT_AT_REFRESH_NETWORK_RETRIES": 1,
                   "ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS": 900, "LIVE_CHECK_ROXY_FALLBACK_ENABLED": no_mail_fallback,
                   "ACCOUNT_ACTION_PROXY_RETRY_DELAY": 0}
         snapshot = SimpleNamespace(revision=905, as_dict=lambda: values)
         with (
             patch.object(service, "get_config_snapshot", return_value=snapshot),
-            patch.object(service, "_resolve_refresh_driver", return_value="protocol_v2"),
+            patch.object(service, "_resolve_refresh_driver", return_value="protocol"),
             patch.object(service, "_append_log"),
             patch.object(task_gateway, "notify_dispatch"),
             patch("core.proxy.account_routes.acquire_account_proxy", side_effect=acquire),
-            patch("core.accounts.liveness.protocol.v2.refresh_access_token", side_effect=refresh),
+            patch("core.accounts.liveness.protocol.refresh.refresh_access_token", side_effect=refresh),
             patch("core.accounts.liveness.roxy.flow.available", return_value=True),
             patch("core.accounts.liveness.roxy.flow.refresh_access_token", side_effect=roxy_refresh),
             patch("core.accounts.liveness.protocol.legacy.check_account_liveness", side_effect=AssertionError("测试不得调用未替换的驱动")),
@@ -90,7 +90,7 @@ class AtNetworkRecoveryStorageTests(PostgresTestCase):
         account_id, run, events, routes, calls = self.scenario({
             "ok": True, "status": "live", "access_token": "fixture-new-at",
             "session": {"account": {"planType": "free"}}, "auth_method": "email_otp",
-            "live_check_driver": "protocol_v2", "roxy_fallback_allowed": False,
+            "live_check_driver": "protocol", "roxy_fallback_allowed": False,
         })
         self.assertEqual(2, len(calls))
         self.assertEqual("success", run["status"])
@@ -105,7 +105,7 @@ class AtNetworkRecoveryStorageTests(PostgresTestCase):
     def test_invalid_mailbox_marks_account_without_erasing_unknown_refresh_receipt(self):
         account_id, run, _, _, calls = self.scenario({
             "ok": False, "status": "failed", "error": "email_otp_failed", "error_category": "email",
-            "live_check_driver": "protocol_v2", "roxy_fallback_allowed": False,
+            "live_check_driver": "protocol", "roxy_fallback_allowed": False,
             "auth_diagnostics": {"operation": "email_otp", "failure_kind": "mailbox_error",
                                  "mailbox_error_code": "email_resource_invalid"},
         })

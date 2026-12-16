@@ -65,7 +65,7 @@ def prepare_reset_session(state):
         # 额外注入登录页的 auth_page 会让远端判成 invalid_auth_step。
         state.session = state.entry.PasswordResetAuthPageSession(state.session)
     if not state.replay_snapshot and state.cached.get("cookies"):
-        from core.accounts.liveness.protocol.v3 import _restore_cookies
+        from core.auth.protocol.session_state_steps import _restore_cookies
 
         _restore_cookies(state.session, state.cached)
     if callable(state.checkpoint):
@@ -79,7 +79,7 @@ def prepare_reset_session(state):
     initial_authorize_path = state.entry.urlparse(authorize_landing).path
     parsed_authorize = state.entry.urlparse(authorize_landing)
     if parsed_authorize.hostname == "auth.openai.com" and parsed_authorize.path.rstrip("/") == "/email-verification":
-        from core.accounts.liveness.protocol.v2 import _open_offered_password_login
+        from core.auth.protocol.auth_steps import _open_offered_password_login
 
         state.note("password_reset", "授权落在邮箱验证页，先进入已有密码登录入口")
         authorize_landing = _open_offered_password_login(state.session, authorize_landing)

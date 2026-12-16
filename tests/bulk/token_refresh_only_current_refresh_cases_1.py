@@ -60,7 +60,8 @@ class TokenRefreshResultTestsPart1:
                 patch("core.proxy.account_routes.proxy_configuration_status", return_value={"ok": True}) as proxy:
             settings = catalog.capture_settings("token_refresh")
         self.assertEqual(settings["config_revision"], "71")
-        self.assertEqual(settings["config_snapshot"]["refresh_protocol_version"], "v2")
+        self.assertEqual(settings["config_snapshot"]["refresh_driver"], "protocol")
+        self.assertNotIn("refresh_protocol_version", settings["config_snapshot"])
         self.assertEqual(settings["config_snapshot"]["refresh_at_country"], "JP")
         self.assertNotIn("private-key", str(settings))
         self.assertTrue(deployment.call_args.kwargs["force_refresh"])

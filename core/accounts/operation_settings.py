@@ -34,7 +34,6 @@ RUNTIME_CONFIG_ALLOWLIST = {
     "twofa_browser_fallback_enabled": "ACCOUNT_2FA_BROWSER_FALLBACK_ENABLED",
     "twofa_protocol_reauth_enabled": "ACCOUNT_2FA_PROTOCOL_REAUTH_ENABLED",
     "codex_driver": "ACCOUNT_CODEX_DRIVER",
-    "protocol_version": "OPENAI_PROTOCOL_VERSION",
 }
 
 
@@ -50,7 +49,9 @@ def runtime_config_snapshot() -> Any | None:
 
 def legacy_runtime_snapshot(settings: Mapping[str, Any]) -> dict[str, Any]:
     """配置快照提供者不可用时，保留既有执行设置的兼容快照。"""
-    result = dict(settings)
+    from core.accounts.liveness.settings import migrate_refresh_snapshot
+
+    result = migrate_refresh_snapshot(settings)
     result["config_snapshot_revision"] = "legacy"
     return result
 
@@ -82,7 +83,6 @@ def completion_settings_from_snapshot(
         "password_driver", "plan_check_driver", "password_proxy_mode",
         "twofa_proxy_mode", "plan_check_proxy_mode", "live_check_proxy_mode",
         "refresh_at_proxy_mode", "codex_proxy_mode", "twofa_driver", "codex_driver",
-        "protocol_version",
         "at_refresh_driver",
     ):
         if key in values and values[key] is not None:
@@ -112,8 +112,10 @@ def runtime_execution_settings(
         # 兼容回退仅保留调用方已加载的执行设置，不把未过滤对象作为执行设置。
         (operation_logger or logger).exception("读取账号操作 config snapshot 失败，使用当前执行设置")
         projected = dict(settings)
+    from core.accounts.liveness.settings import migrate_refresh_snapshot
+
     return snapshot, allowlist, completion_settings_from_snapshot(
-        projected, fallback=settings,
+        migrate_refresh_snapshot(projected), fallback=migrate_refresh_snapshot(settings),
     )
 
 
