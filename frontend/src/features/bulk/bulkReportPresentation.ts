@@ -1,4 +1,4 @@
-import type {BulkRecord} from './contracts';
+import type { BulkRecord } from './contracts';
 export const operationNames: Record<string, string> = {
   plan_check: '查套餐',
   token_refresh: '刷新 AT',
@@ -69,7 +69,7 @@ export function railWidth(value: unknown, max: number) {
 }
 export interface BusinessGroup {
   title: string;
-  items: {title: string; value: number; unit: '项' | '个'}[];
+  items: { title: string; value: number; unit: '项' | '个' }[];
 }
 const names: Record<string, string> = {
   'account.confirmed_no_offer': '本次确认无优惠',
@@ -123,7 +123,7 @@ const names: Record<string, string> = {
   'account.token_refresh.confirmed': 'AT 刷新成功',
   'account.token_refresh.failed': 'AT 刷新失败',
 };
-for (const [kind, name] of Object.entries({none: '无优惠', ...offerNames}))
+for (const [kind, name] of Object.entries({ none: '无优惠', ...offerNames }))
   names[`account.plus_offer.${kind}`] = `优惠 · ${name}`;
 for (const [kind, name] of Object.entries({
   unchanged: '优惠未变化',
@@ -145,7 +145,7 @@ for (const [step, name] of Object.entries({
 }
 
 export function businessGroups(value: unknown): BusinessGroup[] {
-  const metrics = {...object(value)};
+  const metrics = { ...object(value) };
   if (Object.hasOwn(metrics, 'account.token_refresh.unconfirmed')) {
     metrics['account.token_refresh.failed'] =
       (numeric(metrics['account.token_refresh.failed']) || 0) +
@@ -172,8 +172,8 @@ export function businessGroups(value: unknown): BusinessGroup[] {
                 : key.startsWith('step.')
                   ? '补全项目'
                   : '执行结果';
-        if (!groups.has(group)) groups.set(group, {title: group, items: []});
-        groups.get(group)!.items.push({title, value: item, unit: group === '国家查询项' ? '项' : '个'});
+        if (!groups.has(group)) groups.set(group, { title: group, items: [] });
+        groups.get(group)!.items.push({ title, value: item, unit: group === '国家查询项' ? '项' : '个' });
       } else if (item && typeof item === 'object') walk(object(item), title, depth + 1);
     }
   }

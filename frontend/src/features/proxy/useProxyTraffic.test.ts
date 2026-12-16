@@ -296,8 +296,14 @@ describe('single proxy read owner', () => {
     h.setRead(() => old.promise);
     h.owner.setVisible(true);
     await settle();
+    h.owner.openFilter.value = 'all';
+    expect(h.owner.documentVisible.value).toBe(true);
+    expect(h.owner.active.value).toBe(true);
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
+    expect(h.owner.documentVisible.value).toBe(false);
+    expect(h.owner.active.value).toBe(false);
+    expect(h.owner.openFilter.value).toBeNull();
     expect(h.requests[0]!.signal?.aborted).toBe(true);
     h.owner.updateFilters({ window: '7d' });
     old.resolve(page([{ id: 88 }]));
@@ -307,8 +313,16 @@ describe('single proxy read owner', () => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));
     await settle();
+    expect(h.owner.documentVisible.value).toBe(true);
+    expect(h.owner.active.value).toBe(true);
     expect(h.requests).toHaveLength(6);
     expect(h.owner.pages.current.items[0]?.id).toBe(3);
+
+    scopes.forEach((scope) => scope.stop());
+    scopes.length = 0;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(h.requests).toHaveLength(6);
   });
   it.each([
     { requestedPage: 4, total: 21, returnedOffset: 60, returnedLimit: 20, correctedPage: 2 },
@@ -318,11 +332,13 @@ describe('single proxy read owner', () => {
     h.owner.setVisible(true);
     await settle();
     h.requests.length = 0;
-    h.setRead((_view, q) => Promise.resolve(
-      q.page === example.requestedPage
-        ? page([], example.total, example.returnedOffset, example.returnedLimit)
-        : page([{ id: 22 }], example.total, (q.page - 1) * q.size, q.size),
-    ));
+    h.setRead((_view, q) =>
+      Promise.resolve(
+        q.page === example.requestedPage
+          ? page([], example.total, example.returnedOffset, example.returnedLimit)
+          : page([{ id: 22 }], example.total, (q.page - 1) * q.size, q.size),
+      ),
+    );
     h.owner.setPage('history', example.requestedPage);
     await settle();
     expect(h.requests.map((r) => r.query.page)).toEqual([example.requestedPage, example.correctedPage]);
@@ -466,7 +482,12 @@ describe('single proxy read owner', () => {
     await settle();
 
     expect(h.requests[0]?.signal?.aborted).toBe(true);
-    expect(h.requests.slice(1).map(({ view }) => view).sort()).toEqual(['history', 'traffic']);
+    expect(
+      h.requests
+        .slice(1)
+        .map(({ view }) => view)
+        .sort(),
+    ).toEqual(['history', 'traffic']);
     expect(h.owner.pages.history.items[0]?.id).toBe(2);
     expect(h.owner.pages.traffic.items[0]?.lease_id).toBe('traffic');
     expect(h.api.pool).toHaveBeenCalledTimes(1);

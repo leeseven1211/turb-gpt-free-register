@@ -8,14 +8,25 @@ export interface AccountDownloadDependencies {
 export function createAccountDownloads(deps: AccountDownloadDependencies) {
   function start(url: string, filename: string, delay: number, revoke?: () => void): void {
     let anchor: HTMLAnchorElement | undefined;
-    const release = () => {try {revoke?.();} finally {anchor?.remove();}};
+    const release = () => {
+      try {
+        revoke?.();
+      } finally {
+        anchor?.remove();
+      }
+    };
     try {
       anchor = deps.document.createElement('a');
-      anchor.href = url; anchor.download = filename;
+      anchor.href = url;
+      anchor.download = filename;
       if (!revoke) anchor.rel = 'noopener';
-      deps.document.body.appendChild(anchor); anchor.click();
+      deps.document.body.appendChild(anchor);
+      anchor.click();
       deps.schedule(release, delay);
-    } catch (error) {release(); throw error;}
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
   return {
     downloadBlob(blob: Blob, filename: string): void {
@@ -24,8 +35,17 @@ export function createAccountDownloads(deps: AccountDownloadDependencies) {
     },
     downloadUrl(url: string, filename: string): void {
       let parsed: URL;
-      try {parsed = new URL(url, deps.origin);} catch {throw new Error('下载地址必须为同源 HTTP 地址');}
-      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== new URL(deps.origin).origin || parsed.username || parsed.password) {
+      try {
+        parsed = new URL(url, deps.origin);
+      } catch {
+        throw new Error('下载地址必须为同源 HTTP 地址');
+      }
+      if (
+        !['http:', 'https:'].includes(parsed.protocol) ||
+        parsed.origin !== new URL(deps.origin).origin ||
+        parsed.username ||
+        parsed.password
+      ) {
         throw new Error('下载地址必须为同源 HTTP 地址');
       }
       start(url, filename, 1000);

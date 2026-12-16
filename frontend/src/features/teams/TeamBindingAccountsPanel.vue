@@ -38,9 +38,11 @@ const searchQuery = computed({
 <template>
   <!-- 第 1 步：选择管理母号 -->
   <section class="tm-field">
-    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+    <div
+      style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
+    >
       <span class="tm-field__label">1. 选择管理母号（包含已归档账号）</span>
-      <div class="tm-search-box" style="flex: 1 1 260px; max-width: 340px;">
+      <div class="tm-search-box" style="flex: 1 1 260px; max-width: 340px">
         <svg class="tm-search-box__icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
@@ -75,20 +77,24 @@ const searchQuery = computed({
       正在读取本地管理母号关联…
     </div>
     <div v-if="managerAssociationsError" class="tm-banner tm-banner--warning" role="alert">
-      <div class="tm-banner__copy">读取本地管理母号关联失败：{{ managerAssociationsError }}，暂未取得完整关联。</div>
-      <button type="button" class="tm-btn tm-btn--sm" @click="emit('fetchManagerAssociations')">重试关联读取</button>
+      <div class="tm-banner__copy">
+        读取本地管理母号关联失败：{{ managerAssociationsError }}，暂未取得完整关联。
+      </div>
+      <button type="button" class="tm-btn tm-btn--sm" @click="emit('fetchManagerAssociations')">
+        重试关联读取
+      </button>
     </div>
 
-    <div class="tm-candidate-list" style="max-height: 210px;" :aria-busy="accountsLoading">
+    <div class="tm-candidate-list" style="max-height: 210px" :aria-busy="accountsLoading">
       <div
         v-if="accountsLoading && !accounts.length"
-        style="padding: 18px; text-align: center; color: var(--ui-color-text-secondary);"
+        style="padding: 18px; text-align: center; color: var(--ui-color-text-secondary)"
       >
         正在搜索本地账号…
       </div>
       <div
         v-else-if="!accounts.length"
-        style="padding: 18px; text-align: center; color: var(--ui-color-text-secondary);"
+        style="padding: 18px; text-align: center; color: var(--ui-color-text-secondary)"
       >
         未找到匹配的本地账号，请调整搜索关键字。
       </div>
@@ -97,10 +103,10 @@ const searchQuery = computed({
         :key="acc.id"
         class="tm-candidate-row"
         :class="{ 'is-selected': selectedAccountId === acc.id }"
-        style="cursor: pointer;"
+        style="cursor: pointer"
         @click="emit('selectAccount', acc.id)"
       >
-        <div class="tm-candidate-row__left" style="min-width: 0; flex: 1;">
+        <div class="tm-candidate-row__left" style="min-width: 0; flex: 1">
           <input
             type="radio"
             name="tm_bind_manager_account"
@@ -108,10 +114,10 @@ const searchQuery = computed({
             :aria-label="`选择母号 ${acc.email}`"
             @change="emit('selectAccount', acc.id)"
           />
-          <div class="tm-cell-stack" style="min-width: 0;">
+          <div class="tm-cell-stack" style="min-width: 0">
             <div class="tm-cell-primary">
               <span>{{ acc.email }}</span>
-              <span class="tm-mono" style="color: var(--ui-color-text-muted);">#{{ acc.id }}</span>
+              <span class="tm-mono" style="color: var(--ui-color-text-muted)">#{{ acc.id }}</span>
               <span v-if="acc.archived" class="tm-badge tm-badge--neutral">已归档</span>
               <span class="tm-badge tm-badge--neutral">{{ acc.account_status }}</span>
               <span v-if="isCurrentManager(acc)" class="tm-badge tm-badge--active">当前母号</span>
@@ -119,17 +125,21 @@ const searchQuery = computed({
             <div
               v-if="localManagerTeamsByAccountId[acc.id]?.length"
               class="tm-cell-sub tm-local-manager-associations"
-              style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;"
+              style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"
             >
               <span>本地管理母号：</span>
-              <span v-for="managedTeam in localManagerTeamsByAccountId[acc.id]" :key="managedTeam.id" class="acc-team-pill">
+              <span
+                v-for="managedTeam in localManagerTeamsByAccountId[acc.id]"
+                :key="managedTeam.id"
+                class="acc-team-pill"
+              >
                 {{ managedTeam.display_name || managedTeam.name || managedTeam.workspace_id }}
               </span>
             </div>
             <div
               v-if="acc.team_memberships.length"
               class="tm-cell-sub"
-              style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;"
+              style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"
             >
               <span>已关联 Team：</span>
               <span
@@ -148,21 +158,18 @@ const searchQuery = computed({
           :disabled="isProbeRunning || submitting"
           @click.stop="emit('startProbe', acc.id)"
         >
-          {{
-            isProbeRunning && selectedAccountId === acc.id
-              ? '探测中…'
-              : '探测并核验工作区'
-          }}
+          {{ isProbeRunning && selectedAccountId === acc.id ? '探测中…' : '探测并核验工作区' }}
         </button>
       </div>
     </div>
 
     <div
       v-if="selectedAccount"
-      style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px;"
+      style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px"
     >
       <span class="tm-field__hint">
-        已选账号：<strong>{{ selectedAccount.email }}</strong>（#{{ selectedAccount.id }}）
+        已选账号：<strong>{{ selectedAccount.email }}</strong
+        >（#{{ selectedAccount.id }}）
       </span>
       <button
         type="button"

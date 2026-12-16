@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bytes, errorPresentation, recordDetails, trafficBytes, taskSummary } from './presentation';
-import { fixtureTraffic, fixtureLease } from './fixtures';
+import { fixtureTraffic, fixtureLease } from '../../../tests/support/proxy/fixtures';
 describe('public proxy projections', () => {
   it('distinguishes unknown/absent bytes from measured zero and preserves partial protocol semantics', () => {
     expect(bytes(0)).toBe('0 B');

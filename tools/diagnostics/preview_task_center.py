@@ -10,6 +10,8 @@ import json
 
 from flask import Flask, Response, jsonify, render_template, request
 
+from webui.assets import console_template_context
+
 if __package__:
     from .preview_task_center_samples import create_structured_sample
 else:  # 保持直接运行脚本。
@@ -67,8 +69,7 @@ def create_preview(*, task_count: int = 125, now: datetime | None = None, event_
 
     @app.get("/")
     def index():
-        bundle = ROOT / "webui/static/task-center/task-center.js"
-        return render_template("index.html", task_center_version=str(bundle.stat().st_mtime_ns))
+        return render_template("index.html", **console_template_context(app))
 
     @app.get("/api/operations")
     def listing():
@@ -215,6 +216,7 @@ def create_preview(*, task_count: int = 125, now: datetime | None = None, event_
 
     @app.get("/api/<path:unused>")
     def shell_data(unused):
+        if unused == "auth/session": return jsonify(ok=True, authenticated=True)
         if unused == "summary": return jsonify(accounts=task_count, outlook_total=0, outlook_available=0, email_supply={"sources": []})
         if unused == "capabilities": return jsonify(capabilities={}, deployment={})
         return jsonify(ok=True, items=[], total=0, fields=[], sections=[], accounts=[], jobs=[], sources=[], data={})

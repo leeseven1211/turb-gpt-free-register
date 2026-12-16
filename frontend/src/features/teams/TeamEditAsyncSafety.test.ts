@@ -6,23 +6,39 @@ import { TeamApiError, type TeamsApi } from '../../api/teams';
 import type { TeamDTO } from './contracts';
 
 const firstTeam: TeamDTO = {
-  id: '9007199254740993', revision: 4, workspace_id: 'workspace-first',
-  name: '远端甲组', display_name: '本地甲组', role: 'owner',
+  id: '9007199254740993',
+  revision: 4,
+  workspace_id: 'workspace-first',
+  name: '远端甲组',
+  display_name: '本地甲组',
+  role: 'owner',
   manager_account: { id: '71', email: 'first@example.test', archived: false },
-  purchased_seats: 10, planned_member_limit: 8, confirmed_member_count: 2,
-  pending_invite_count: 0, processing_count: 0, last_synced_at: null,
+  purchased_seats: 10,
+  planned_member_limit: 8,
+  confirmed_member_count: 2,
+  pending_invite_count: 0,
+  processing_count: 0,
+  last_synced_at: null,
   last_sync_status: 'never',
 };
 const secondTeam: TeamDTO = {
-  ...firstTeam, id: '9007199254740995', revision: 9, workspace_id: 'workspace-second',
-  name: '远端乙组', display_name: '本地乙组', planned_member_limit: 6,
+  ...firstTeam,
+  id: '9007199254740995',
+  revision: 9,
+  workspace_id: 'workspace-second',
+  name: '远端乙组',
+  display_name: '本地乙组',
+  planned_member_limit: 6,
 };
 type SaveResponse = Awaited<ReturnType<TeamsApi['updateTeam']>>;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
   return { promise, resolve, reject };
 }
 
@@ -58,25 +74,28 @@ function expectNoSaveEvents(wrapper: VueWrapper) {
 }
 
 describe('Team 编辑保存的弹窗会话归属', () => {
-  it.each(['关闭', '关闭后重新打开', '切换 Team', '卸载'] as const)('%s后旧成功回包不触发保存事件', async mode => {
-    const pending = deferred<SaveResponse>();
-    const wrapper = edit(vi.fn<TeamsApi['updateTeam']>(() => pending.promise));
-    await wrapper.get('form').trigger('submit');
-    if (mode === '切换 Team') await wrapper.setProps({ team: secondTeam });
-    else if (mode === '卸载') {
-      wrapper.unmount();
-      mounted.delete(wrapper);
-    } else {
-      await wrapper.setProps({ open: false });
-      if (mode === '关闭后重新打开') await wrapper.setProps({ open: true });
-    }
-    pending.resolve({ team: { ...firstTeam, revision: 5 } });
-    await flushPromises();
-    expectNoSaveEvents(wrapper);
-    if (mode === '切换 Team' || mode === '关闭后重新打开') {
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false);
-    }
-  });
+  it.each(['关闭', '关闭后重新打开', '切换 Team', '卸载'] as const)(
+    '%s后旧成功回包不触发保存事件',
+    async (mode) => {
+      const pending = deferred<SaveResponse>();
+      const wrapper = edit(vi.fn<TeamsApi['updateTeam']>(() => pending.promise));
+      await wrapper.get('form').trigger('submit');
+      if (mode === '切换 Team') await wrapper.setProps({ team: secondTeam });
+      else if (mode === '卸载') {
+        wrapper.unmount();
+        mounted.delete(wrapper);
+      } else {
+        await wrapper.setProps({ open: false });
+        if (mode === '关闭后重新打开') await wrapper.setProps({ open: true });
+      }
+      pending.resolve({ team: { ...firstTeam, revision: 5 } });
+      await flushPromises();
+      expectNoSaveEvents(wrapper);
+      if (mode === '切换 Team' || mode === '关闭后重新打开') {
+        expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false);
+      }
+    },
+  );
 
   it.each([
     { mode: '切换 Team', cause: new Error('甲组保存失败') },
@@ -97,17 +116,22 @@ describe('Team 编辑保存的弹窗会话归属', () => {
     expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false);
   });
 
-  it.each(['成功', '失败'] as const)('旧请求%s不能清除乙组新请求的 busy', async oldResult => {
-    const old = deferred<SaveResponse>(), current = deferred<SaveResponse>();
-    const updateTeam = vi.fn<TeamsApi['updateTeam']>()
-      .mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+  it.each(['成功', '失败'] as const)('旧请求%s不能清除乙组新请求的 busy', async (oldResult) => {
+    const old = deferred<SaveResponse>(),
+      current = deferred<SaveResponse>();
+    const updateTeam = vi
+      .fn<TeamsApi['updateTeam']>()
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(current.promise);
     const wrapper = edit(updateTeam);
     await wrapper.get('form').trigger('submit');
     await wrapper.setProps({ team: secondTeam });
     await wrapper.get('form').trigger('submit');
     expect(updateTeam).toHaveBeenCalledTimes(2);
     expect(updateTeam).toHaveBeenLastCalledWith('9007199254740995', {
-      expected_revision: 9, display_name: '本地乙组', planned_member_limit: 6,
+      expected_revision: 9,
+      display_name: '本地乙组',
+      planned_member_limit: 6,
     });
     if (oldResult === '成功') old.resolve({ team: { ...firstTeam, revision: 5 } });
     else old.reject(new TeamApiError('甲组修订已变更', 409, { code: 'team_revision_conflict' }));
@@ -168,7 +192,9 @@ describe('Team 编辑保存的弹窗会话归属', () => {
     pending.resolve({ team: savedTeam });
     await flushPromises();
     expect(updateTeam).toHaveBeenCalledWith('9007199254740993', {
-      expected_revision: 4, display_name: '本地甲组', planned_member_limit: 8,
+      expected_revision: 4,
+      display_name: '本地甲组',
+      planned_member_limit: 8,
     });
     expect(wrapper.emitted('updated')).toEqual([[savedTeam]]);
     expect(wrapper.emitted('close')).toHaveLength(1);

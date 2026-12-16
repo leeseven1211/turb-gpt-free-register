@@ -1,0 +1,237 @@
+.account-task-step-detail-content .account-task-stage-reason {
+  display: block;
+  max-height: none;
+  overflow: visible;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.account-task-step-time dl {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0 0 16px;
+}
+.account-task-step-time dt {
+  color: #667085;
+}
+.account-task-step-time dd {
+  margin: 0;
+}
+.account-task-attempt-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.account-task-attempt {
+  padding: 10px;
+  border: 1px solid #dfe7ef;
+  border-radius: 7px;
+  background: #f8fafc;
+}
+.account-task-attempt > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.account-task-attempt time,
+.account-task-attempt small {
+  color: #667085;
+  font-size: 11px;
+}
+.account-task-step-detail-content details {
+  margin-top: 8px;
+  color: #526071;
+  font-size: 12px;
+}
+.account-task-step-detail-content summary {
+  min-height: 28px;
+  cursor: pointer;
+}
+.account-task-step-detail-content pre {
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    11px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+}
+.account-task-step-child {
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid #dfe7ef;
+  border-radius: 7px;
+}
+.account-task-step-child h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.account-task-step-child.is-failed h4 {
+  color: #d64755;
+}
+.account-task-step-child.is-success h4 {
+  color: #168f73;
+}
+@media (max-width: 640px) {
+  .account-task-stage-progress {
+    height: 216px;
+    grid-template-rows: 20px 24px 98px 44px;
+  }
+  .account-task-stage-current small {
+    display: none;
+  }
+  .account-task-stage-step {
+    height: 98px;
+  }
+  .account-task-stage-reason {
+    display: none;
+  }
+  .account-task-stage-actions,
+  .account-task-stage-progress.is-dense .account-task-stage-actions {
+    padding: 0 4px;
+  }
+  .account-task-stage-actions button {
+    min-height: 44px;
+    font-size: 11px;
+  }
+  .account-task-stage-pager button {
+    min-height: 44px;
+    padding: 3px 9px;
+  }
+  .account-task-stage-pager > div {
+    gap: 6px;
+  }
+  .account-task-progress-filter {
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+  .account-task-progress-filter button {
+    min-height: 32px;
+  }
+  .account-task-step-detail-overlay {
+    padding: 8px;
+  }
+  .account-task-step-detail-header,
+  .account-task-step-detail-content {
+    padding: 12px;
+  }
+  .account-task-step-detail-tabs {
+    padding: 0 6px;
+    gap: 0;
+  }
+  .account-task-step-detail-tabs button {
+    flex: 1;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+}
+@media (max-height: 680px) and (min-width: 641px) {
+  .account-task-stage-progress {
+    height: 174px;
+    grid-template-rows: 20px 22px 78px 24px;
+  }
+  .account-task-stage-step {
+    height: 78px;
+  }
+  .account-task-stage-select {
+    padding-top: 4px;
+  }
+  .account-task-stage-reason {
+    display: none;
+  }
+  .account-task-stage-actions button {
+    min-height: 24px;
+  }
+  .account-task-stage-pager button {
+    min-height: 24px;
+  }
+}
+.account-task-detail-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  color: #667085;
+  font-size: 11px;
+}
+.account-task-detail-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-task-run-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.account-task-run-picker select {
+  min-width: 150px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 26px 0 9px;
+  font-size: 11.5px;
+}
+.account-task-detail-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 8px;
+  border-bottom: 1px solid #dce3ed;
+}
+.account-task-detail-tabs button {
+  min-height: 31px;
+  margin: 0 0 -1px;
+  padding: 0 11px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #778195;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.account-task-detail-tabs button.is-active {
+  color: var(--ui-color-brand-hover, #4f51be);
+  border-bottom-color: var(--ui-color-brand, #5b5ce2);
+}
+.account-task-detail-content {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px 16px;
+  border-radius: 7px;
+  background: #0c1322;
+  color: #cbd5e1;
+}
+.account-task-events {
+  display: grid;
+  gap: 6px;
+  white-space: normal;
+}
+.account-task-event {
+  padding: 8px 10px;
+  border-left: 3px solid #596579;
+  border-radius: 5px;
+  background: #111a2c;
+}
+.account-task-event.is-error {
+  border-left-color: #f56c6c;
+}
+.account-task-event.is-success {
+  border-left-color: #36bf9d;
+}
+.account-task-event.is-warning {
+  border-left-color: #e5a84b;
+}

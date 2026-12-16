@@ -1,239 +1,221 @@
-import type {AccountActionContext} from './useAccounts';
-import type {AccountActionDependencies} from './actions';
-import {accountRequestKeyHeader, createAccountOperationReceipts} from './operationReceipts';
-import {openAccountOperationTasks} from './taskNavigation';
-import type {AccountTaskOpen} from './taskNavigation';
-import type {TaskId} from '../../api/taskIds';
+import type { AccountActionContext } from './useAccounts';
+import type { AccountActionDependencies } from './actions';
+import { confirmDialog } from '../../shared/dialogService';
+import { accountRequestKeyHeader, createAccountOperationReceipts } from './operationReceipts';
+import { openAccountOperationTasks } from './taskNavigation';
+import { actionErrorMessage, parseAccountResponseRecord, parseStrictAccountIds } from './accountActionShared';
+import {
+  contextForQueuedReads,
+  hasAcceptedQueuedTask,
+  isQueuedActionSupported,
+  queuedActions,
+  queuedOperationTypes,
+  queuedQueueReasons,
+  queuedReceiptLabels,
+  queuedResponseCount,
+  queuedResponseRows,
+  queuedTargetFor,
+  tokenRefreshSettings,
+  type AccountQueuedDependencies,
+  type QueuedActionSpec,
+} from './queuedActionSupport';
 
-export interface AccountQueuedDependencies {
-  refresh(context: AccountActionContext): Promise<unknown>;
-  pollStatuses(context: AccountActionContext): Promise<boolean>;
-  refreshSummary(): void | Promise<unknown>;
-  operationWorkers(): number;
-  configuredLiveCheckDriver(): string | null;
-  /** Inject the shared GET /api/config cache with its existing 30,000 ms TTL. */
-  readConfig(): Promise<unknown>;
-  fallbackConfig(): unknown;
-  openLiveLog(email: string): void | Promise<unknown>;
-  openAccountTaskLog(taskId: TaskId, runId: TaskId | null): void | Promise<unknown>;
-  openTasks(options: AccountTaskOpen): void | Promise<unknown>;
-  openReceiptTask?(taskId: TaskId, runId: TaskId | null): void | Promise<unknown>;
-  isOwnerActive(): boolean;
-  updateBusyLabel?(descriptor: string, trigger: HTMLElement | null, label: string): void;
-}
-type Kind = 'plan' | 'live' | 'token';
-interface Action {kind: Kind; single: boolean; error: string}
-const actions: Readonly<Record<string, Action>> = {
-  'plan-check': {kind: 'plan', single: true, error: ''},
-  checkSelectedPlans: {kind: 'plan', single: false, error: '批量查询失败: '},
-  'account-live-check': {kind: 'live', single: true, error: '查活失败: '},
-  checkSelectedLive: {kind: 'live', single: false, error: '查活失败: '},
-  'account-refresh-token': {kind: 'token', single: true, error: '刷新AT失败: '},
-  refreshSelectedToken: {kind: 'token', single: false, error: '刷新AT失败: '},
-};
-const operationTypes: Readonly<Record<Kind, string>> = {
-  plan: 'plan_check', live: 'live_check', token: 'token_refresh',
-};
-const receiptLabels = {plan: '查套餐', live: '查活', token: '刷新 AT'};
-const isSupported = (name: string) => Object.prototype.hasOwnProperty.call(actions, name);
-const message = (cause: unknown) => cause instanceof Error ? cause.message : '请求失败，请稍后重试。';
-function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('服务端响应格式无效');
-  const result = value as Record<string, unknown>;
-  if (result.ok === false) throw new Error(typeof result.error === 'string' ? result.error : '请求失败');
-  return result;
-}
-function rows(value: unknown): Record<string, unknown>[] {
-  if (value == null) return [];
-  if (!Array.isArray(value)) throw new Error('服务端响应格式无效');
-  return value.map(item => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('服务端响应格式无效');
-    return item as Record<string, unknown>;
-  });
-}
-function count(value: unknown): number {
-  const result = Number(value || 0);
-  if (!Number.isSafeInteger(result) || result < 0) throw new Error('服务端响应格式无效');
-  return result;
-}
-function idsOf(context: AccountActionContext): number[] {
-  if (!Array.isArray(context?.accountIds)) throw new Error('账号动作上下文不可用，请刷新后重试');
-  return [...new Set(context.accountIds.map(id => {
-    if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) throw new Error('账号 ID 无效');
-    return Number(id);
-  }))];
-}
-function frozenCopy<T>(value: T): T {
-  if (Array.isArray(value)) return Object.freeze(value.map(frozenCopy)) as T;
-  if (value && typeof value === 'object') return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, frozenCopy(item)]))) as T;
-  return value;
-}
-function contextForReads(context: AccountActionContext, ids: number[]): AccountActionContext {
-  // List callbacks need the captured scope; they never need credential or display data.
-  return frozenCopy({accountIds: ids.map(String), expectedEmails: {...context.expectedEmails},
-    querySnapshot: context.querySnapshot, archived: context.archived, rowHints: []});
-}
-function queueReasons(result: Record<string, unknown>): string {
-  const reasons = [...rows(result.skipped), ...rows(result.failed)].map(item => String(item.reason || item.error || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
-  if (!reasons.length) return '';
-  const details = reasons.slice(0, 3).map(reason => reason.length > 80 ? `${reason.slice(0, 80)}…` : reason);
-  return `；${details.join('；')}${reasons.length > 3 ? `；另有 ${reasons.length - 3} 条原因` : ''}`;
-}
-function targetFor(context: AccountActionContext, id: number): string {
-  const row = context.rowHints.find(item => String(item.id) === String(id));
-  const target = String(row?.email || context.expectedEmails[String(id)] || '').trim();
-  return target || String(id);
-}
-function listLength(value: unknown): number {
-  return Array.isArray(value) ? value.length : 0;
-}
-function hasAcceptedTask(result: Record<string, unknown>, single: boolean): boolean {
-  const queued = listLength(result.started) + listLength(result.queued) + listLength(result.reused);
-  const counted = count(result.started_count) + count(result.queued_count) + count(result.reused_count);
-  if (queued > 0 || counted > 0) return true;
-  return single && (result.accepted === true || result.started === true);
-}
-function tokenSettings(raw: unknown): {description: string; debugDescription: string} {
-  const fields = Array.isArray(raw) ? raw.filter(item => item && typeof item === 'object') as Record<string, unknown>[] : [];
-  const field = (key: string) => fields.find(item => item.key === key);
-  const driverField = field('ACCOUNT_AT_REFRESH_DRIVER');
-  const rawDriver = String(driverField?.value || 'protocol').trim().toLowerCase();
-  const driver = rawDriver === 'browser_roxy'
-    ? 'browser_roxy'
-    : ['rust', 'sentinel_rs', 'sentinel-rs'].includes(rawDriver) ? 'rust' : 'protocol';
-  const debug = field('ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED')?.value;
-  const debugEnabled = debug === true || String(debug).trim().toLowerCase() === 'true';
-  const requestedVersion = String(field('OPENAI_PROTOCOL_VERSION')?.value || 'v1').trim().toLowerCase();
-  const version = ['v2', 'v3'].includes(requestedVersion) ? requestedVersion : 'v1';
-  const label = driverField
-    ? driver === 'browser_roxy' ? 'Roxy 指纹浏览器'
-      : driver === 'rust' ? 'Rust sentinel-rs' : `协议刷新（${version}）`
-    : '已保存的刷新驱动';
-  const description = (driver === 'protocol' && version === 'v3') || driver === 'rust'
-    ? `使用${label}先复用该账号有效的登录会话；会话失效或尚未保存时，按实际挑战完成密码、2FA 或邮箱验证，核对账号身份并保存最新 accessToken。`
-    : `使用${label}重新登录，按实际挑战完成密码、2FA 或邮箱验证，并保存最新 accessToken。`;
-  return {description, debugDescription: debugEnabled ? 'Roxy 刷新调试已开启：实际使用 Roxy 时将显示浏览器并全程抓包；失败保留窗口，可从任务日志查看现场并下载 HAR。' : ''};
-}
+export type { AccountQueuedDependencies } from './queuedActionSupport';
 
 export function createQueuedAccountActions(base: AccountActionDependencies, deps: AccountQueuedDependencies) {
+  const confirmAction = base.confirm ?? confirmDialog;
   const pending = new Set<string>();
   const receipts = createAccountOperationReceipts(base, deps.openReceiptTask ?? deps.openAccountTaskLog);
-  let visible = true, disposed = false, readGeneration = 0;
-  const keyFor = (name: string, ids: readonly (string | number)[]) => actions[name]?.single ? JSON.stringify([name, ...ids.map(String)]) : name;
-  const active = (generation: number) => !disposed && visible && generation === readGeneration && deps.isOwnerActive();
+  let visible = true,
+    disposed = false,
+    readGeneration = 0;
+  const keyFor = (name: string, ids: readonly (string | number)[]) =>
+    queuedActions[name]?.single ? JSON.stringify([name, ...ids.map(String)]) : name;
+  const active = (generation: number) =>
+    !disposed && visible && generation === readGeneration && deps.isOwnerActive();
+
   function stopReads() {
     ++readGeneration;
   }
 
-  async function updateAfterAccepted(update: () => unknown, current: () => boolean = () => true): Promise<void> {
-    try {if (current()) await update();} catch (cause) {if (current()) base.notify(`请求已处理，但页面更新失败: ${message(cause)}`);}
+  async function updateAfterAccepted(
+    update: () => unknown,
+    current: () => boolean = () => true,
+  ): Promise<void> {
+    try {
+      if (current()) await update();
+    } catch (cause) {
+      if (current()) base.notify(`请求已处理，但页面更新失败: ${actionErrorMessage(cause)}`);
+    }
   }
-  async function invoke(name: string, supplied: AccountActionContext, trigger: HTMLElement | null = null): Promise<void> {
-    if (!isSupported(name)) throw new Error(`未支持的账号动作：${name}`);
+
+  function openAcceptedTasks(
+    action: QueuedActionSpec,
+    singleTarget: string,
+    result: Record<string, unknown>,
+    current: () => boolean,
+  ) {
+    if (!hasAcceptedQueuedTask(result, action.single)) return;
+    void updateAfterAccepted(
+      () =>
+        openAccountOperationTasks(
+          { openTasks: deps.openTasks, openTask: deps.openAccountTaskLog },
+          {
+            single: action.single,
+            type: queuedOperationTypes[action.kind],
+            target: singleTarget || undefined,
+            result,
+          },
+        ),
+      current,
+    );
+  }
+
+  async function invoke(
+    name: string,
+    supplied: AccountActionContext,
+    trigger: HTMLElement | null = null,
+  ): Promise<void> {
+    if (!isQueuedActionSupported(name)) throw new Error(`未支持的账号动作：${name}`);
     if (disposed || !visible || base.canInvoke?.(name, trigger) === false) return;
-    const action = actions[name]!;
+    const action = queuedActions[name]!;
     let key: string | undefined, restore: (() => void) | undefined;
     const generation = readGeneration;
     const current = () => active(generation);
     try {
-      const ids = idsOf(supplied);
-      if (!ids.length) {base.notify('请先选择账号'); return;}
+      const ids = parseStrictAccountIds(supplied).map(Number);
+      if (!ids.length) {
+        base.notify('请先选择账号');
+        return;
+      }
       if (action.single && ids.length !== 1) throw new Error('此操作只能选择一个账号');
-      const singleTarget = ids.length === 1 ? targetFor(supplied, ids[0]!) : '';
+      const singleTarget = ids.length === 1 ? queuedTargetFor(supplied, ids[0]!) : '';
       key = keyFor(name, ids);
-      if (pending.has(key)) {key = undefined; return;}
+      if (pending.has(key)) {
+        key = undefined;
+        return;
+      }
       pending.add(key);
-      const context = contextForReads(supplied, ids);
-      const busy = (label: string) => {restore = base.beginBusy?.(name, trigger, label) || undefined;};
+      const context = contextForQueuedReads(supplied, ids);
+      const busy = (label: string) => {
+        restore = base.beginBusy?.(name, trigger, label) || undefined;
+      };
       const post = async (path: string, body?: object, requestKey?: string) => {
         const headers: Record<string, string> = {};
-        const options: RequestInit = {method: 'POST'};
+        const options: RequestInit = { method: 'POST' };
         if (requestKey) headers[accountRequestKeyHeader] = requestKey;
         if (body !== undefined) {
           headers['Content-Type'] = 'application/json';
           options.body = JSON.stringify(body);
         }
         if (requestKey || body !== undefined) options.headers = headers;
-        const result = object(await base.request(path, options));
+        const result = parseAccountResponseRecord(await base.request(path, options));
         if (requestKey && result.ok !== true) throw new Error('服务端响应格式无效');
         return result;
       };
-      const submit = (kind: keyof typeof receiptLabels, path: string, body?: object) =>
-        receipts.submit(receiptLabels[kind], ids.length, requestKey => post(path, body, requestKey));
+      const submit = (kind: keyof typeof queuedReceiptLabels, path: string, body?: object) =>
+        receipts.submit(queuedReceiptLabels[kind], ids.length, (requestKey) => post(path, body, requestKey));
+
       if (action.kind === 'plan') {
         busy('查询中…');
         let result: Record<string, unknown> | undefined;
-        try {result = await submit('plan', action.single ? '/api/accounts/check-plan' : '/api/accounts/check-plan-bulk', action.single ? {account_id: ids[0]} : {account_ids: ids});}
-        catch (cause) {
-          base.notify(action.error + message(cause));
+        try {
+          result = await submit(
+            'plan',
+            action.single ? '/api/accounts/check-plan' : '/api/accounts/check-plan-bulk',
+            action.single ? { account_id: ids[0] } : { account_ids: ids },
+          );
+        } catch (cause) {
+          base.notify(action.error + actionErrorMessage(cause));
           if (action.single && current()) {
-            void deps.pollStatuses(context).catch(readError => {
-              if (current()) base.notify(`套餐状态读取失败: ${message(readError)}`);
+            void deps.pollStatuses(context).catch((readError) => {
+              if (current()) base.notify(`套餐状态读取失败: ${actionErrorMessage(readError)}`);
             });
           }
           return;
         }
         if (!result) return;
-        const planFailed = count(result.failed_count);
-        base.notify(action.single ? String(result.message || '套餐查询已加入后台队列')
-          : `已入队 ${count(result.started_count)} 个，查询中跳过 ${count(result.busy_count)} 个${planFailed ? `，入队失败 ${planFailed} 个` : ''}${rows(result.skipped).length ? `，跳过 ${rows(result.skipped).length} 个` : ''}${queueReasons(result)}`);
-        if (hasAcceptedTask(result, action.single)) {
-          void updateAfterAccepted(() => openAccountOperationTasks(
-            {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
-            {single: action.single, type: operationTypes[action.kind], target: singleTarget || undefined, result},
-          ), current);
-        }
+        const planFailed = queuedResponseCount(result.failed_count);
+        base.notify(
+          action.single
+            ? String(result.message || '套餐查询已加入后台队列')
+            : `已入队 ${queuedResponseCount(result.started_count)} 个，查询中跳过 ${queuedResponseCount(result.busy_count)} 个${planFailed ? `，入队失败 ${planFailed} 个` : ''}${queuedResponseRows(result.skipped).length ? `，跳过 ${queuedResponseRows(result.skipped).length} 个` : ''}${queuedQueueReasons(result)}`,
+        );
+        openAcceptedTasks(action, singleTarget, result, current);
         void updateAfterAccepted(() => deps.pollStatuses(context), current);
       } else if (action.kind === 'live') {
         const workers = deps.operationWorkers();
-        const note = action.single ? '确定查活这个账号吗？\n\n只在线验证现有 accessToken，不会发送邮箱验证码，也不会刷新 AT。'
+        const note = action.single
+          ? '确定查活这个账号吗？\n\n只在线验证现有 accessToken，不会发送邮箱验证码，也不会刷新 AT。'
           : `确定查活选中的 ${ids.length} 个账号吗？\n\n只在线验证现有 accessToken，不会发送邮箱验证码，也不会刷新 AT。\n\n并发线程数：${workers}`;
-        if (!await base.confirm(note)) return;
+        if (!(await confirmAction(note))) return;
         busy('查活中…');
-        const result = await submit('live', '/api/accounts/check-live-bulk', {account_ids: ids, driver: deps.configuredLiveCheckDriver()});
+        const result = await submit('live', '/api/accounts/check-live-bulk', {
+          account_ids: ids,
+          driver: deps.configuredLiveCheckDriver(),
+        });
         if (!result) return;
-        const skipped = rows(result.skipped).length;
-        const liveFailed = count(result.failed_count);
-        base.notify(`查活已入队 ${count(result.started_count)} 个，忙碌 ${count(result.busy_count)} 个${liveFailed ? `，失败 ${liveFailed}` : ''}${skipped ? `，跳过 ${skipped}` : ''}（配置驱动：${deps.configuredLiveCheckDriver() || '默认'}，实际驱动：${result.live_check_driver || '未知'}）${queueReasons(result)}`);
-        if (hasAcceptedTask(result, action.single)) {
-          void updateAfterAccepted(() => openAccountOperationTasks(
-            {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
-            {single: action.single, type: operationTypes[action.kind], target: singleTarget || undefined, result},
-          ), current);
-        }
+        const skipped = queuedResponseRows(result.skipped).length;
+        const liveFailed = queuedResponseCount(result.failed_count);
+        base.notify(
+          `查活已入队 ${queuedResponseCount(result.started_count)} 个，忙碌 ${queuedResponseCount(result.busy_count)} 个${liveFailed ? `，失败 ${liveFailed}` : ''}${skipped ? `，跳过 ${skipped}` : ''}（配置驱动：${deps.configuredLiveCheckDriver() || '默认'}，实际驱动：${result.live_check_driver || '未知'}）${queuedQueueReasons(result)}`,
+        );
+        openAcceptedTasks(action, singleTarget, result, current);
         void updateAfterAccepted(() => deps.refresh(context), current);
         void updateAfterAccepted(() => deps.refreshSummary(), current);
       } else if (action.kind === 'token') {
         const workers = deps.operationWorkers();
         let config = deps.fallbackConfig();
-        const hasRefreshDriver = Array.isArray(config)
-          && config.some(field => field?.key === 'ACCOUNT_AT_REFRESH_DRIVER');
+        const hasRefreshDriver =
+          Array.isArray(config) && config.some((field) => field?.key === 'ACCOUNT_AT_REFRESH_DRIVER');
         busy(hasRefreshDriver ? '刷新 AT…' : '读取配置…');
         if (!hasRefreshDriver) {
-          try {config = await deps.readConfig();} catch {config = deps.fallbackConfig();}
+          try {
+            config = await deps.readConfig();
+          } catch {
+            config = deps.fallbackConfig();
+          }
         }
-        const settings = tokenSettings(config), scope = ids.length === 1 ? '这个账号' : `选中的 ${ids.length} 个账号`;
-        if (!await base.confirm(`确定刷新${scope}的 AT 吗？\n\n${settings.description}${settings.debugDescription ? `\n\n${settings.debugDescription}` : ''}${ids.length > 1 ? `\n\n并发线程数：${workers}` : ''}`)) return;
+        const settings = tokenRefreshSettings(config),
+          scope = ids.length === 1 ? '这个账号' : `选中的 ${ids.length} 个账号`;
+        if (
+          !(await confirmAction(
+            `确定刷新${scope}的 AT 吗？\n\n${settings.description}${settings.debugDescription ? `\n\n${settings.debugDescription}` : ''}${ids.length > 1 ? `\n\n并发线程数：${workers}` : ''}`,
+          ))
+        )
+          return;
         deps.updateBusyLabel?.(name, trigger, '刷新中…');
-        const result = await submit('token', '/api/accounts/refresh-token-bulk', {account_ids: ids});
+        const result = await submit('token', '/api/accounts/refresh-token-bulk', { account_ids: ids });
         if (!result) return;
-        const skipped = rows(result.skipped).length;
-        const tokenFailed = count(result.failed_count);
-        base.notify(`刷新AT已入队 ${count(result.started_count)} 个，忙碌 ${count(result.busy_count)} 个${tokenFailed ? `，失败 ${tokenFailed}` : ''}${skipped ? `，跳过 ${skipped}` : ''}${queueReasons(result)}`);
-        if (hasAcceptedTask(result, action.single)) {
-          void updateAfterAccepted(() => openAccountOperationTasks(
-            {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
-            {single: action.single, type: operationTypes[action.kind], target: singleTarget || undefined, result},
-          ), current);
-        }
+        const skipped = queuedResponseRows(result.skipped).length;
+        const tokenFailed = queuedResponseCount(result.failed_count);
+        base.notify(
+          `刷新AT已入队 ${queuedResponseCount(result.started_count)} 个，忙碌 ${queuedResponseCount(result.busy_count)} 个${tokenFailed ? `，失败 ${tokenFailed}` : ''}${skipped ? `，跳过 ${skipped}` : ''}${queuedQueueReasons(result)}`,
+        );
+        openAcceptedTasks(action, singleTarget, result, current);
         void updateAfterAccepted(() => deps.refresh(context), current);
         void updateAfterAccepted(() => deps.refreshSummary(), current);
       }
-    } catch (cause) {base.notify(action.error + message(cause));}
-    finally {if (key) pending.delete(key); restore?.();}
+    } catch (cause) {
+      base.notify(action.error + actionErrorMessage(cause));
+    } finally {
+      if (key) pending.delete(key);
+      restore?.();
+    }
   }
-  return {isSupported, invoke, receipts: receipts.view, isPending: (name: string, context: AccountActionContext) => pending.has(keyFor(name, context.accountIds)),
-    setVisible(value: boolean) {visible = value; if (!value) stopReads();},
-    dispose() {disposed = true; stopReads();},
+
+  return {
+    isSupported: isQueuedActionSupported,
+    invoke,
+    receipts: receipts.view,
+    isPending: (name: string, context: AccountActionContext) => pending.has(keyFor(name, context.accountIds)),
+    setVisible(value: boolean) {
+      visible = value;
+      if (!value) stopReads();
+    },
+    dispose() {
+      disposed = true;
+      stopReads();
+    },
   };
 }

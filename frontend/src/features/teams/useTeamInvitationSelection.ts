@@ -5,11 +5,17 @@ import { isInviteOnlyInvitation } from './statusLabels';
 export function useTeamInvitationSelection(items: Ref<TeamInvitationDTO[]>) {
   const selectedIds = ref<Set<TeamDecimalId>>(new Set());
   const selectedInviteOnlyIds = ref<Set<TeamDecimalId>>(new Set());
-  const pageSelected = computed(() => items.value.length > 0 && items.value.every(row => selectedIds.value.has(row.id)));
-  const pageIndeterminate = computed(() => !pageSelected.value && items.value.some(row => selectedIds.value.has(row.id)));
-  const showBulkContinue = computed(() => selectedIds.value.size
-    ? selectedInviteOnlyIds.value.size === 0
-    : items.value.some(row => !isInviteOnlyInvitation(row)));
+  const pageSelected = computed(
+    () => items.value.length > 0 && items.value.every((row) => selectedIds.value.has(row.id)),
+  );
+  const pageIndeterminate = computed(
+    () => !pageSelected.value && items.value.some((row) => selectedIds.value.has(row.id)),
+  );
+  const showBulkContinue = computed(() =>
+    selectedIds.value.size
+      ? selectedInviteOnlyIds.value.size === 0
+      : items.value.some((row) => !isInviteOnlyInvitation(row)),
+  );
   const bulkRetryLabel = computed(() => {
     const count = selectedIds.value.size;
     const inviteOnlyCount = selectedInviteOnlyIds.value.size;
@@ -53,6 +59,15 @@ export function useTeamInvitationSelection(items: Ref<TeamInvitationDTO[]>) {
     selectedInviteOnlyIds.value = new Set();
   }
 
-  return { selectedIds, selectedInviteOnlyIds, pageSelected, pageIndeterminate,
-    showBulkContinue, bulkRetryLabel, toggleSelectAllPage, toggleSelectRow, clearSelection };
+  return {
+    selectedIds,
+    selectedInviteOnlyIds,
+    pageSelected,
+    pageIndeterminate,
+    showBulkContinue,
+    bulkRetryLabel,
+    toggleSelectAllPage,
+    toggleSelectRow,
+    clearSelection,
+  };
 }

@@ -3,7 +3,13 @@ import type { TeamDTO, TeamDecimalId } from './contracts';
 import type { TeamBindingProps, TeamBindingState } from './teamBindingState';
 
 export function useTeamManagerAssociations(props: TeamBindingProps, state: TeamBindingState) {
-  const { isActiveDialog, dialogSession, localManagerTeamsByAccountId, managerAssociationsLoading, managerAssociationsError } = state;
+  const {
+    isActiveDialog,
+    dialogSession,
+    localManagerTeamsByAccountId,
+    managerAssociationsLoading,
+    managerAssociationsError,
+  } = state;
   let managerAssociationsController: AbortController | null = null;
   let managerAssociationsLoaded = false;
 
@@ -20,13 +26,20 @@ export function useTeamManagerAssociations(props: TeamBindingProps, state: TeamB
     managerAssociationsController = controller;
     managerAssociationsLoading.value = true;
     managerAssociationsError.value = '';
-    const current = () => session === dialogSession.value && managerAssociationsController === controller &&
-      isActiveDialog.value && !controller.signal.aborted;
+    const current = () =>
+      session === dialogSession.value &&
+      managerAssociationsController === controller &&
+      isActiveDialog.value &&
+      !controller.signal.aborted;
     try {
       const teamsById = new Map<TeamDecimalId, TeamDTO>();
       let page = 1;
       while (true) {
-        const response = await readUnfilteredTeamWorkspacePage(props.api, { page, pageSize: 100 }, controller.signal);
+        const response = await readUnfilteredTeamWorkspacePage(
+          props.api,
+          { page, pageSize: 100 },
+          controller.signal,
+        );
         if (!current()) return;
         for (const team of response.items) teamsById.set(team.id, team);
         if (page * response.pageSize >= response.total) break;

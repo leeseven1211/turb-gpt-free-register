@@ -59,8 +59,8 @@ const showPastePanel = computed({
 
 <template>
   <!-- 搜索与快捷过滤胶囊 -->
-  <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-    <div class="tm-search-box" style="flex: 1 1 260px; max-width: 340px;">
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap">
+    <div class="tm-search-box" style="flex: 1 1 260px; max-width: 340px">
       <svg class="tm-search-box__icon" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="11" cy="11" r="7" />
         <path d="m20 20-3.5-3.5" />
@@ -86,11 +86,7 @@ const showPastePanel = computed({
       </button>
     </div>
 
-    <button
-      type="button"
-      class="tm-btn tm-btn--sm"
-      @click="showPastePanel = !showPastePanel"
-    >
+    <button type="button" class="tm-btn tm-btn--sm" @click="showPastePanel = !showPastePanel">
       {{ showPastePanel ? '收起批量粘贴解析' : '批量粘贴邮箱或账号 ID' }}
     </button>
   </div>

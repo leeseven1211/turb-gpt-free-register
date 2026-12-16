@@ -1,6 +1,8 @@
-import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef } from 'vue';
+import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { isAbort } from '../../api/client';
 import { createProxyApi, isProxyPageOutOfRange } from '../../api/proxy';
+import { useAbortableRequest } from '../../shared/useAbortableRequest';
+import { useVisibilityGate } from '../../shared/useVisibilityGate';
 import { proxyRecordViews as views, useProxyRecordPages } from './useProxyRecordPages';
 import type {
   ProxyDetailSnapshot,
@@ -26,21 +28,18 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
   const loading = ref(false),
     error = ref(''),
     openFilter = ref<string | null>(null);
-  const documentVisible = ref(!document.hidden),
+  const documentVisible = useVisibilityGate(() => true),
     active = computed(() => visible.value && documentVisible.value);
-  let generation = 0,
-    scheduled = 0,
-    disposed = false,
-    controller: AbortController | null = null;
+  const request = useAbortableRequest();
+  let scheduled = 0,
+    disposed = false;
   let debounce: ReturnType<typeof setTimeout> | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   let running: { key: string; promise: Promise<void> } | null = null;
   let fullRefreshPending = false;
-  const canRead = () => !disposed && visible.value && !document.hidden;
+  const canRead = () => !disposed && active.value;
   function invalidate() {
-    generation++;
     scheduled++;
-    controller?.abort();
-    controller = null;
+    request.cancel();
     clearTimeout(debounce);
     clearTimeout(timer);
     debounce = timer = undefined;
@@ -97,14 +96,12 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
     }
     invalidate();
     if (full) fullRefreshPending = true;
-    const ticket = generation,
-      readController = new AbortController();
-    controller = readController;
+    const current = request.start();
     if (!quiet) loading.value = true;
     const task = (async () => {
       try {
         const inventory = readInventory
-          ? api.pool(readController.signal).catch((cause) => {
+          ? api.pool(current.signal).catch((cause) => {
               if (isAbort(cause)) throw cause;
               return null;
             })
@@ -113,13 +110,13 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
           Promise.all(
             names.map(async (name) => ({
               name,
-              ...(await readPage(name, queries[name], readController.signal)),
+              ...(await readPage(name, queries[name], current.signal)),
             })),
           ),
-          full ? api.summary(readController.signal) : null,
+          full ? api.summary(current.signal) : null,
           inventory,
         ]);
-        if (ticket !== generation || !canRead()) return;
+        if (!current.isCurrent() || !canRead()) return;
         results.forEach((result) => records.apply(result.name, result));
         if (full) {
           if (metrics) summary.value = metrics;
@@ -130,7 +127,7 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
         loaded.value = true;
         deps.onReady?.();
       } catch (cause) {
-        if (ticket !== generation || !canRead() || isAbort(cause)) return;
+        if (!current.isCurrent() || !canRead() || isAbort(cause)) return;
         if (!quiet) {
           names.forEach((name) => {
             pages[name].items = [];
@@ -144,9 +141,9 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
         }
         error.value = cause instanceof Error ? cause.message : String(cause);
       } finally {
-        if (ticket === generation) {
+        if (current.isCurrent()) {
+          current.finish();
           loading.value = false;
-          controller = null;
           running = null;
           schedulePoll();
         }
@@ -161,15 +158,14 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
     if (options.restoreFocus !== false && opener?.isConnected)
       void nextTick(() => opener.focus({ preventScroll: true }));
   }
+  function closeOnHide() {
+    invalidate();
+    openFilter.value = null;
+    closeDetail({ restoreFocus: false });
+  }
   function setVisible(value: boolean) {
     if (disposed || visible.value === value) return;
     visible.value = value;
-    if (value) queue(null, 0, true);
-    else {
-      invalidate();
-      openFilter.value = null;
-      closeDetail({ restoreFocus: false });
-    }
   }
   function setView(value: ProxyModuleView) {
     if (disposed || !['pool', 'records'].includes(value) || view.value === value) return;
@@ -230,21 +226,20 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
     if (disposed || !canRead()) return;
     detail.value = { view: name, row: JSON.parse(JSON.stringify(row)) as ProxyRow, opener };
   }
-  function visibilityChanged() {
-    documentVisible.value = !document.hidden;
-    if (document.hidden) {
-      invalidate();
-      openFilter.value = null;
-      closeDetail({ restoreFocus: false });
-    } else if (visible.value) queue(null, 0, true);
-  }
-  document.addEventListener('visibilitychange', visibilityChanged);
+  watch(
+    active,
+    (isActive) => {
+      if (disposed) return;
+      if (isActive) queue(null, 0, true);
+      else closeOnHide();
+    },
+    { flush: 'sync' },
+  );
   function dispose() {
     if (disposed) return;
     disposed = true;
     invalidate();
     closeDetail({ restoreFocus: false });
-    document.removeEventListener('visibilitychange', visibilityChanged);
   }
   onScopeDispose(dispose);
   if (deps.visible) setVisible(true);

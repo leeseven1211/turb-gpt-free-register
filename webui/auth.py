@@ -12,6 +12,8 @@ from typing import Any
 
 from flask import jsonify, redirect, render_template, request, session, url_for
 
+from webui.assets import console_template_context
+
 logger = logging.getLogger(__name__)
 
 AUTH_ENV_KEYS = ("WEBUI_AUTH_CODE", "AUTH_CODE", "WEB_AUTH_CODE")
@@ -103,22 +105,46 @@ def _unauthorized_response():
     return redirect(url_for("auth_login", next=next_url))
 
 
+def _normalize_next_url(raw: Any) -> str:
+    value = str(raw or "/").strip() or "/"
+    if not value.startswith("/") or value.startswith("//"):
+        return "/"
+    return value
+
+
 def register_auth_routes(app: Any) -> None:
     @app.before_request
     def _require_auth_code():
         endpoint = request.endpoint or ""
-        if endpoint in {"auth_login", "auth_logout", "static", "favicon"} | _PUBLIC_ENDPOINTS:
+        if endpoint in {"auth_login", "auth_logout", "auth_session", "auth_api_login", "static", "favicon"} | _PUBLIC_ENDPOINTS:
             return None
         if request_is_authorized():
             return None
         return _unauthorized_response()
 
+    @app.get("/api/auth/session", endpoint="auth_session")
+    def _auth_session():
+        return jsonify({"ok": True, "authenticated": request_is_authorized()})
+
+    @app.post("/api/auth/login", endpoint="auth_api_login")
+    def _auth_api_login():
+        payload = request.get_json(silent=True)
+        if isinstance(payload, dict):
+            code = str(payload.get("auth_code") or "").strip()
+            remember = bool(payload.get("remember"))
+        else:
+            code = (request.form.get("auth_code") or "").strip()
+            remember = (request.form.get("remember") or "").strip().lower() in ("1", "true", "on", "yes")
+        if code_is_valid(code):
+            session.permanent = remember
+            session[_SESSION_KEY] = True
+            return jsonify({"ok": True, "authenticated": True})
+        return jsonify({"ok": False, "error": "授权码错误"}), 401
+
     @app.route("/login", methods=["GET", "POST"], endpoint="auth_login")
     def _auth_login():
         error = ""
-        next_url = request.values.get("next") or "/"
-        if not str(next_url).startswith("/") or str(next_url).startswith("//"):
-            next_url = "/"
+        next_url = _normalize_next_url(request.values.get("next") or "/")
         if request.method == "POST":
             code = (request.form.get("auth_code") or "").strip()
             remember = (request.form.get("remember") or "").strip().lower() in ("1", "true", "on", "yes")
@@ -127,7 +153,14 @@ def register_auth_routes(app: Any) -> None:
                 session[_SESSION_KEY] = True
                 return redirect(next_url)
             error = "授权码错误"
-        return render_template("login.html", error=error, next_url=next_url, login_url=url_for("auth_login"))
+        return render_template(
+            "index.html",
+            **console_template_context(app),
+            auth_mode="login",
+            error=error,
+            next_url=next_url,
+            login_url=url_for("auth_login"),
+        )
 
     @app.post("/logout", endpoint="auth_logout")
     def _auth_logout():

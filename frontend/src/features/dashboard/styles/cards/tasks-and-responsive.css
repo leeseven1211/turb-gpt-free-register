@@ -1,0 +1,148 @@
+.ov-queue-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ov-queue-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid #eef1f6;
+  border-radius: 9px;
+  background: #f7f9fc;
+  font-size: 11.5px;
+  color: #647086;
+}
+.ov-queue-pill span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-queue-pill strong {
+  color: #172033;
+  font-size: 12.5px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+.ov-queue-pill.is-active {
+  border-color: #d6d8fb;
+  background: #f3f4ff;
+  color: #4f51be;
+}
+.ov-queue-pill.is-active strong {
+  color: #4f51be;
+}
+.ov-queue-pill.is-warn {
+  border-color: #f3dcba;
+  background: #fff9ef;
+  color: #9c5b10;
+}
+.ov-queue-pill.is-warn strong {
+  color: #b46a12;
+}
+.ov-queue-pill.is-danger {
+  border-color: #f3cdd1;
+  background: #fff5f6;
+  color: #a5323c;
+}
+.ov-queue-pill.is-danger strong {
+  color: #c0392b;
+}
+
+.ov-task-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ov-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ov-subhead span {
+  color: #566175;
+  font-size: 12px;
+  font-weight: 680;
+}
+.ov-subhead small {
+  color: #7c86a2;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-stack {
+  display: flex;
+  height: 9px;
+  border-radius: 999px;
+  background: #eef1f6;
+  overflow: hidden;
+}
+.ov-stack--empty {
+  background: repeating-linear-gradient(-45deg, #eef1f6, #eef1f6 6px, #f6f8fb 6px, #f6f8fb 12px);
+}
+.ov-stack i {
+  display: block;
+  height: 100%;
+}
+.ov-stack i + i {
+  box-shadow: inset 1px 0 rgba(255, 255, 255, 0.65);
+}
+.ov-stack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  color: #566175;
+  font-size: 11.5px;
+}
+.ov-stack-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.ov-stack-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+.ov-stack-empty-text {
+  color: #7c86a2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-card,
+  .ov-link svg,
+  .ov-bar i {
+    transition: none;
+  }
+}
+@media (max-width: 1180px) {
+  .ov-card--email,
+  .ov-card--accounts,
+  .ov-card--codex,
+  .ov-card--plans,
+  .ov-card--proxy,
+  .ov-card--jobs {
+    grid-column: span 6;
+  }
+}
+@media (max-width: 620px) {
+  .ov-card--email,
+  .ov-card--accounts,
+  .ov-card--codex,
+  .ov-card--plans,
+  .ov-card--proxy,
+  .ov-card--jobs {
+    grid-column: 1 / -1;
+  }
+  .ov-card {
+    padding: 16px;
+  }
+  .ov-figure strong {
+    font-size: 28px;
+  }
+}

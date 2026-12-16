@@ -2,7 +2,8 @@ export const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 export const display = (value: unknown, fallback = '—') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
-export const objects = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : []);
+export const objects = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.map(record) : [];
 
 export const waitReason = (value: unknown) => {
   const item = record(value);

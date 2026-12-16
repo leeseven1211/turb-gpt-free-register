@@ -35,10 +35,7 @@ const plannedLimitInput = computed({
   >
     <span class="tm-field__label">4. 本地显示与席位上限设置（可选）</span>
 
-    <div
-      v-if="selectedWorkspace.purchased_seats === null"
-      class="tm-banner tm-banner--warning"
-    >
+    <div v-if="selectedWorkspace.purchased_seats === null" class="tm-banner tm-banner--warning">
       <div class="tm-banner__copy">
         远端未返回已购席位数（未返回），强烈建议现在设置「本地计划人数上限」（含管理母号），否则后续拉人前必须先补设。
       </div>
@@ -66,9 +63,7 @@ const plannedLimitInput = computed({
           placeholder="正整数（含母号），留空不设上限"
           :disabled="submitting"
         />
-        <span class="tm-field__hint">
-          默认策略仅使用已购剩余席位；同时设置时取两者较小值。
-        </span>
+        <span class="tm-field__hint"> 默认策略仅使用已购剩余席位；同时设置时取两者较小值。 </span>
       </label>
     </div>
   </section>

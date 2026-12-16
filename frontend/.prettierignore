@@ -1,0 +1,9 @@
+node_modules
+package-lock.json
+*.md
+index.html
+src/api/*-schema.d.ts
+src/api/schema.d.ts
+src/generated/**
+tests/support/config/schemaNavigation.fixture.json
+../webui/static/**

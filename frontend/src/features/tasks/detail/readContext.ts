@@ -1,5 +1,5 @@
-import type {Ref} from 'vue';
-import type {TaskId} from '../../../api/tasks';
+import type { Ref } from 'vue';
+import type { TaskId } from '../../../api/tasks';
 
 /** 详情 owner 提供同一 Task/Run 会话及取消边界，各读取窗口持有自己的请求状态。 */
 export interface DetailReadContext {

@@ -1,6 +1,10 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import type { TeamsApi } from '../../api/teams';
-import { readTeamWorkspacePage, type TeamWorkspaceFacets, type TeamWorkspaceQuery } from '../../api/teams/workspaceQueries';
+import {
+  readTeamWorkspacePage,
+  type TeamWorkspaceFacets,
+  type TeamWorkspaceQuery,
+} from '../../api/teams/workspaceQueries';
 import type { TeamDTO, TeamDecimalId } from './contracts';
 import { isTeamActivelyRunning, teamRoleLabel, teamSyncLabel } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
@@ -37,8 +41,12 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     activeController = null;
   }
   const pagination = useTeamPagination(query, fetchList, invalidateRead);
-  const pageSelected = computed(() => items.value.length > 0 && items.value.every(row => selectedIds.value.has(row.id)));
-  const pageIndeterminate = computed(() => !pageSelected.value && items.value.some(row => selectedIds.value.has(row.id)));
+  const pageSelected = computed(
+    () => items.value.length > 0 && items.value.every((row) => selectedIds.value.has(row.id)),
+  );
+  const pageIndeterminate = computed(
+    () => !pageSelected.value && items.value.some((row) => selectedIds.value.has(row.id)),
+  );
 
   function toggleSelectAllPage(checked: boolean): void {
     const next = new Set(selectedIds.value);
@@ -66,7 +74,11 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
       chips.push({ key: 'q', label: `关键词：${query.filters.q}`, removeLabel: '清除关键词筛选' });
     }
     if (query.filters.role) {
-      chips.push({ key: 'role', label: `母号角色：${teamRoleLabel(query.filters.role)}`, removeLabel: '清除母号角色筛选' });
+      chips.push({
+        key: 'role',
+        label: `母号角色：${teamRoleLabel(query.filters.role)}`,
+        removeLabel: '清除母号角色筛选',
+      });
     }
     if (query.filters.lastSyncStatus) {
       chips.push({
@@ -109,7 +121,13 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   }
 
   const {
-    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
+    searchDraft,
+    setSearchDraft,
+    resetSearchDraft,
+    submitSearch,
+    flushPendingSearch,
+    compositionStart,
+    compositionEnd,
   } = useTeamSearch(() => query.filters.q, commitSearch);
 
   function clearSearch(): void {
@@ -161,7 +179,8 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     const isCurrent = () => !controller.signal.aborted && seq === requestSeq;
     try {
       const result = await pagination.readPage(
-        page => readTeamWorkspacePage(props.api, { ...requestQuery, page }, includeFacets, controller.signal),
+        (page) =>
+          readTeamWorkspacePage(props.api, { ...requestQuery, page }, includeFacets, controller.signal),
         isCurrent,
         {
           silent: options.silent,
@@ -197,8 +216,8 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   }
 
   function removeDeleted(teamId: TeamDecimalId): void {
-    selectedIds.value = new Set([...selectedIds.value].filter(id => id !== teamId));
-    items.value = items.value.filter(team => team.id !== teamId);
+    selectedIds.value = new Set([...selectedIds.value].filter((id) => id !== teamId));
+    items.value = items.value.filter((team) => team.id !== teamId);
     total.value = Math.max(0, total.value - 1);
   }
 
@@ -210,28 +229,57 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     intervalMs: 3000,
   });
 
-  onMounted(() => { void fetchList(); });
+  onMounted(() => {
+    void fetchList();
+  });
 
-  watch(visible, active => {
-    if (active) {
-      pagination.scheduleRead(flushPendingSearch);
-    } else {
-      pagination.cancel();
-      invalidateRead();
-      loading.value = false;
-      events.onHidden();
-    }
-  }, { flush: 'sync' });
+  watch(
+    visible,
+    (active) => {
+      if (active) {
+        pagination.scheduleRead(flushPendingSearch);
+      } else {
+        pagination.cancel();
+        invalidateRead();
+        loading.value = false;
+        events.onHidden();
+      }
+    },
+    { flush: 'sync' },
+  );
 
   onBeforeUnmount(() => {
     invalidateRead();
   });
 
   return {
-    setSearchDraft, submitSearch, compositionStart, compositionEnd,
-    query, searchDraft, loading, error, items, total, facets, selectedIds, pageSelected, pageIndeterminate,
-    activeFilterChips, isFiltered, toggleSelectAllPage, toggleSelectRow, clearSelection, removeFilter,
-    clearAllFilters, clearSearch, applyRoleFilter, applySyncStatusFilter, handlePageChange, handleSizeChange,
-    fetchList, removeDeleted,
+    setSearchDraft,
+    submitSearch,
+    compositionStart,
+    compositionEnd,
+    query,
+    searchDraft,
+    loading,
+    error,
+    items,
+    total,
+    facets,
+    selectedIds,
+    pageSelected,
+    pageIndeterminate,
+    activeFilterChips,
+    isFiltered,
+    toggleSelectAllPage,
+    toggleSelectRow,
+    clearSelection,
+    removeFilter,
+    clearAllFilters,
+    clearSearch,
+    applyRoleFilter,
+    applySyncStatusFilter,
+    handlePageChange,
+    handleSizeChange,
+    fetchList,
+    removeDeleted,
   };
 }

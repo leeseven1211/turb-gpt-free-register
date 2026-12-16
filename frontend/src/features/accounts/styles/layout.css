@@ -1,0 +1,90 @@
+/* 矮窗口允许整个面板延伸，给工具栏、表格和分页都保留可操作空间。 */
+#tab-accounts:not([data-module-view='tasks']) #accountsPanelV2,
+#accounts-list-root,
+.ac-root {
+  min-height: min-content;
+}
+#accounts-list-root {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ac-root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ui-color-text);
+  background: var(--ui-color-surface);
+}
+.ac-root > .list-pagination {
+  border-top: 1px solid var(--ui-color-border);
+}
+.ac-toolbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface, #fff);
+  flex: 0 0 auto;
+}
+.ac-toolbar-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  order: 3;
+  flex: 1 0 100%;
+}
+.ac-toolbar-utilities {
+  display: contents;
+}
+.ac-toolbar-filters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-inline-start: auto;
+  max-width: 100%;
+}
+.ac-toolbar-filters .tc-column-filter-trigger {
+  flex: none;
+  white-space: nowrap;
+}
+.ac-toolbar .accounts-command-deck {
+  position: static;
+  order: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.ac-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.ac-import-entry {
+  flex: 0 0 auto;
+}
+.ac-button--primary {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-brand);
+  color: var(--ui-color-on-brand, #fff);
+}
+.ac-button--primary:hover:not(:disabled) {
+  border-color: var(--ui-color-brand-hover);
+  background: var(--ui-color-brand-hover);
+  color: #fff;
+}

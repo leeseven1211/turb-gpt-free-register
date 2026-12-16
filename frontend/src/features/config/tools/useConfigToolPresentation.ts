@@ -1,7 +1,7 @@
-import {computed, onBeforeUnmount, watch} from 'vue';
-import type {ConfigDraftOwner, ConfigOption} from '../contracts';
-import type {ConfigActions, PollingAction} from '../configActions';
-import {display, objects, record} from './configToolPresentation';
+import { computed, onBeforeUnmount, watch } from 'vue';
+import type { ConfigDraftOwner, ConfigOption } from '../contracts';
+import type { ConfigActions, PollingAction } from '../configActions';
+import { display, objects, record } from './configToolPresentation';
 
 type ConfigTool = 'roxy' | 'proxy' | 'butler' | 'sentinel' | 'sub2api' | 'c2a' | 'concurrency';
 
@@ -17,11 +17,12 @@ export function useConfigToolPresentation(props: ConfigToolContext) {
   const busy = computed(() => state.value.loading || state.value.posting);
 
   const workspaceSelection = computed(
-    () => `${props.owner.readField('ROXY_WORKSPACE_ID') || ''}::${props.owner.readField('ROXY_PROJECT_ID') || ''}`,
+    () =>
+      `${props.owner.readField('ROXY_WORKSPACE_ID') || ''}::${props.owner.readField('ROXY_PROJECT_ID') || ''}`,
   );
 
   const roxyWorkspaceOptions = computed<ConfigOption[]>(() =>
-    props.actions.roxyWorkspaces.value.map(item => ({
+    props.actions.roxyWorkspaces.value.map((item) => ({
       value: `${item.id}::${item.projectId}`,
       label: item.label,
     })),
@@ -34,7 +35,7 @@ export function useConfigToolPresentation(props: ConfigToolContext) {
   function selectWorkspaceValues(values: string[]) {
     const next = values[0] || '';
     const selected = props.actions.roxyWorkspaces.value.find(
-      item => `${item.id}::${item.projectId}` === next,
+      (item) => `${item.id}::${item.projectId}` === next,
     );
     if (!selected) return;
     props.owner.setField('ROXY_WORKSPACE_ID', selected.id);
@@ -49,14 +50,16 @@ export function useConfigToolPresentation(props: ConfigToolContext) {
   }
 
   const selectedWorkspace = computed(() =>
-    props.actions.roxyWorkspaces.value.some(item => `${item.id}::${item.projectId}` === workspaceSelection.value),
+    props.actions.roxyWorkspaces.value.some(
+      (item) => `${item.id}::${item.projectId}` === workspaceSelection.value,
+    ),
   );
 
   const roxyBlockedField = computed(() =>
     props.tool === 'roxy'
       ? ['ROXY_WORKSPACE_ID', 'ROXY_PROJECT_ID']
-          .map(key => props.owner.field(key))
-          .find(field => field?.readonly || field?.editable === false)
+          .map((key) => props.owner.field(key))
+          .find((field) => field?.readonly || field?.editable === false)
       : undefined,
   );
   const unavailable = computed(() =>
@@ -71,7 +74,7 @@ export function useConfigToolPresentation(props: ConfigToolContext) {
       observing = tool === 'sentinel' || tool === 'concurrency' ? tool : undefined;
       if (observing) props.actions.setVisible(observing, active);
     },
-    {immediate: true},
+    { immediate: true },
   );
   onBeforeUnmount(() => {
     if (observing) props.actions.setVisible(observing, false);
@@ -90,15 +93,21 @@ export function useConfigToolPresentation(props: ConfigToolContext) {
       })[display(state.value.snapshot?.comparison)] || '暂无法比较',
   );
   const staticStatus = (value: unknown) =>
-    value === 'static_markers_present' ? '通过（未运行验证）' : value === 'needs_adaptation' ? '需要适配' : '尚未检查';
+    value === 'static_markers_present'
+      ? '通过（未运行验证）'
+      : value === 'needs_adaptation'
+        ? '需要适配'
+        : '尚未检查';
   const checkedAt = computed(() => {
     const seconds = Number(state.value.snapshot?.last_checked_at);
-    return seconds > 0 && Number.isFinite(seconds) ? new Date(seconds * 1000).toLocaleString('zh-CN', {hour12: false}) : '尚未检查';
+    return seconds > 0 && Number.isFinite(seconds)
+      ? new Date(seconds * 1000).toLocaleString('zh-CN', { hour12: false })
+      : '尚未检查';
   });
 
   const concurrencyTypes = computed(() => objects(state.value.snapshot?.types));
   const details = computed(() =>
-    objects(state.value.snapshot?.batches).map(item => ({
+    objects(state.value.snapshot?.batches).map((item) => ({
       label: display(item.label || item.key || item.id || item.batch_id, '当前'),
       occupied: item.occupied ?? item.active ?? 0,
       limit: item.limit ?? '—',
@@ -116,8 +125,8 @@ export function useConfigToolPresentation(props: ConfigToolContext) {
     selectWorkspaceValues,
     saveWorkspace,
     // 按视图传递计算引用，分支渲染时才读取对应值。
-    roxy: {workspaceSelection, roxyWorkspaceOptions, roxyEmptyLabel, selectedWorkspace, unavailable},
-    sentinel: {candidate, builtin, comparison, staticStatus, checkedAt},
-    concurrency: {concurrencyTypes, details, preview, globalLimit, isTypeLimitedByGlobal},
+    roxy: { workspaceSelection, roxyWorkspaceOptions, roxyEmptyLabel, selectedWorkspace, unavailable },
+    sentinel: { candidate, builtin, comparison, staticStatus, checkedAt },
+    concurrency: { concurrencyTypes, details, preview, globalLimit, isTypeLimitedByGlobal },
   };
 }

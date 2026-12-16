@@ -1,0 +1,106 @@
+.cx-root {
+  font: 13px/1.5 var(--ui-font-sans);
+  color: var(--ui-color-text);
+  min-width: 0;
+}
+.cx-root *,
+.cx-row-menu *,
+.cx-filter-fields * {
+  box-sizing: border-box;
+}
+.cx-root button,
+.cx-row-menu button,
+.cx-filter-fields button {
+  font: inherit;
+  cursor: pointer;
+}
+.cx-root :is(button, input, select):focus-visible,
+.cx-row-menu :is(button, input, summary):focus-visible,
+.cx-filter-fields :is(button, input, select):focus-visible {
+  outline: 2px solid var(--ui-color-brand);
+  outline-offset: 2px;
+}
+.cx-root button:disabled,
+.cx-row-menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cx-workspace {
+  container: cx-workspace / inline-size;
+}
+.cx-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-color-text-secondary);
+  white-space: nowrap;
+}
+.cx-selected {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--ui-color-brand-soft, #eef2ff);
+  color: var(--ui-color-brand, #4f46e5);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* 保留旧 toolbar ID 供宿主定位，但不继承旧页的 nowrap/整行按钮布局。 */
+#codexToolbarV2.cx-toolbar {
+  gap: 8px 12px;
+  padding: 8px 14px;
+}
+#codexToolbarV2.cx-toolbar :is(.ui-button, .ui-link, .tc-column-filter-trigger, input, select) {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+#codexToolbarV2.cx-toolbar .ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  font-weight: 500;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+#codexToolbarV2.cx-toolbar .ui-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+#codexToolbarV2.cx-toolbar .ui-link:hover:not(:disabled) {
+  background: var(--ui-color-surface-subtle, #f1f5f9);
+}
+#codexToolbarV2.cx-toolbar #btnRefreshCodexV2 {
+  width: auto;
+  min-height: 32px;
+  height: 32px;
+}
+.cx-danger {
+  color: var(--ui-color-danger);
+}
+.cx-row-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.cx-row-actions .ui-link {
+  white-space: nowrap;
+}
+.cx-account-id {
+  font-family: var(--ui-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+}
+.cx-account-id .list-cell-primary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,23 +1,60 @@
-import type {RegistrationId} from '../../api/registration';
-import type {RegistrationState} from './contracts';
+import type {
+  RegistrationCompareResponse,
+  RegistrationDebugResponse,
+  RegistrationDiagnosticsResponse,
+  RegistrationId,
+  RegistrationJob,
+} from '../../api/registration';
+import type { RegistrationState } from './contracts';
 
-export const queuedStatuses=['pending','queued','waiting'];
-export const runningStatuses=['running','stopping'];
-export const activeStatuses=[...queuedStatuses,...runningStatuses];
-export const terminalStatuses=['success','partial_success','failed','stopped','cancelled','interrupted','request_unknown','manual_reconcile','attention_required','password_confirmation_pending','unsupported','deactivated'];
-export const batchRetryStatuses=['failed','partial_success','interrupted','request_unknown','manual_reconcile','attention_required'];
-export const message=(error:unknown)=>error instanceof Error?error.message:'请求失败';
-export const batchString=(value:unknown)=>value==null?'':String(value).trim();
-export const emptyDetail=()=>({id:null as RegistrationId|null,job:null as any,log:'',debug:null as any,diagnostics:null as any,loading:false,error:'',comparison:null as any,compareError:'',comparing:false});
+export const queuedStatuses = ['pending', 'queued', 'waiting'];
+export const runningStatuses = ['running', 'stopping'];
+export const activeStatuses = [...queuedStatuses, ...runningStatuses];
+export const terminalStatuses = [
+  'success',
+  'partial_success',
+  'failed',
+  'stopped',
+  'cancelled',
+  'interrupted',
+  'request_unknown',
+  'manual_reconcile',
+  'attention_required',
+  'password_confirmation_pending',
+  'unsupported',
+  'deactivated',
+];
+export const batchRetryStatuses = [
+  'failed',
+  'partial_success',
+  'interrupted',
+  'request_unknown',
+  'manual_reconcile',
+  'attention_required',
+];
+export const message = (error: unknown) => (error instanceof Error ? error.message : '请求失败');
+export const batchString = (value: unknown) => (value == null ? '' : String(value).trim());
+export const emptyDetail = () => ({
+  id: null as RegistrationId | null,
+  job: null as RegistrationJob | null,
+  log: '',
+  debug: null as RegistrationDebugResponse | null,
+  diagnostics: null as RegistrationDiagnosticsResponse | null,
+  loading: false,
+  error: '',
+  comparison: null as RegistrationCompareResponse | null,
+  compareError: '',
+  comparing: false,
+});
 
 export type BatchAction = 'stopBatch' | 'cancelBatch' | 'retryBatch';
 
 export type RegistrationOwnerState = RegistrationState & {
   batchId: string;
   batchRefreshGeneration: number;
-  statusCounts: Record<string,number>;
+  statusCounts: Record<string, number>;
   creating: boolean;
-  pendingActions: Record<string,boolean>;
+  pendingActions: Record<string, boolean>;
   detail: ReturnType<typeof emptyDetail>;
   metaError: string;
 };

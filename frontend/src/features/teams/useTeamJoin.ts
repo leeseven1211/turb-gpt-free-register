@@ -7,10 +7,29 @@ import { useTeamJoinSubmit } from './useTeamJoinSubmit';
 
 export function useTeamJoin(props: TeamJoinProps, emit: TeamJoinEmit) {
   const state = createTeamJoinState(props);
-  const { stage, availableTeams, teamsLoading, teamsError, selectedTeamId, selectedTeam,
-    preview, previewLoading, previewError, inlineLimitInput, savingLimit, limitError,
-    submitting, submitError, submitNotice, receipt, receiptItems, receiptLoading, receiptError,
-    isActiveDialog, dialogEpoch } = state;
+  const {
+    stage,
+    availableTeams,
+    teamsLoading,
+    teamsError,
+    selectedTeamId,
+    selectedTeam,
+    preview,
+    previewLoading,
+    previewError,
+    inlineLimitInput,
+    savingLimit,
+    limitError,
+    submitting,
+    submitError,
+    submitNotice,
+    receipt,
+    receiptItems,
+    receiptLoading,
+    receiptError,
+    isActiveDialog,
+    dialogEpoch,
+  } = state;
   const previewQuery = useTeamJoinPreview(props, state);
   const { runPreview, selectAndLoadTeam, loadTeamOptions, abortTeam, abortPreview } = previewQuery;
   const { loadReceiptPage, abortReceipt } = useTeamJoinReceipt(props, state);
@@ -88,16 +107,19 @@ export function useTeamJoin(props: TeamJoinProps, emit: TeamJoinEmit) {
     { immediate: true },
   );
 
-  watch(() => props.visible, (visible) => {
-    if (!visible) {
-      abortAll();
-      return;
-    }
-    if (!props.open) return;
-    if (stage.value === 'receipt' && receipt.value) return;
-    if (!selectedTeam.value) void initModal();
-    else if (!preview.value) void runPreview(selectedTeam.value.id);
-  });
+  watch(
+    () => props.visible,
+    (visible) => {
+      if (!visible) {
+        abortAll();
+        return;
+      }
+      if (!props.open) return;
+      if (stage.value === 'receipt' && receipt.value) return;
+      if (!selectedTeam.value) void initModal();
+      else if (!preview.value) void runPreview(selectedTeam.value.id);
+    },
+  );
 
   onBeforeUnmount(() => {
     dialogEpoch.value++;

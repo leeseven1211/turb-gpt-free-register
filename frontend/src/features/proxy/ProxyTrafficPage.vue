@@ -80,89 +80,99 @@ defineExpose({
         </div>
       </div>
       <div class="ui-list pt-records-sheet">
-      <div class="ui-list-toolbar pt-toolbar">
-        <div class="pt-view-tabs" role="tablist" aria-label="代理与流量视图" @keydown="keyboard">
-          <button
-            v-for="name in views"
-            :key="name"
-            type="button"
-            role="tab"
-            :data-proxy-view="name"
-            :aria-selected="recordView === name"
-            :aria-controls="`proxy-panel-${name}`"
-            :tabindex="recordView === name ? 0 : -1"
-            :class="{ 'is-active': recordView === name }"
-            @click="owner.setRecordView(name)"
-          >
-            {{ labels[name] }} <span>{{ error ? '—' : pages[name].total }}</span>
-          </button>
+        <div class="ui-list-toolbar pt-toolbar">
+          <div class="pt-view-tabs" role="tablist" aria-label="代理与流量视图" @keydown="keyboard">
+            <button
+              v-for="name in views"
+              :key="name"
+              type="button"
+              role="tab"
+              :data-proxy-view="name"
+              :aria-selected="recordView === name"
+              :aria-controls="`proxy-panel-${name}`"
+              :tabindex="recordView === name ? 0 : -1"
+              :class="{ 'is-active': recordView === name }"
+              @click="owner.setRecordView(name)"
+            >
+              {{ labels[name] }} <span>{{ error ? '—' : pages[name].total }}</span>
+            </button>
+          </div>
+          <div class="ui-list-toolbar__main pt-toolbar-main">
+            <span class="ui-list-count pt-count" role="status">{{
+              error ? '数据暂不可用' : `${current.total.toLocaleString()} 条记录`
+            }}</span><ListFilterSummary :items="applied" @remove="owner.removeFilter" />
+          </div>
+          <div class="ui-list-toolbar__actions pt-toolbar-actions">
+            <span class="pt-mobile-filter">
+              <ProxyFilters
+                :view="recordView"
+                :filters="filters"
+                :state="current.state"
+                :summary="summary"
+                :open="active && openFilter === 'all'"
+                @change="(key, value) => change(recordView, key, value)"
+                @update:open="openFilter = $event ? 'all' : null"
+              />
+            </span>
+            <button v-if="applied.length" type="button" class="ui-link" @click="owner.resetFilters">
+              清除筛选
+            </button>
+            <button type="button" class="ui-link" aria-label="恢复当前列表列宽" @click="resetColumns">
+              恢复列宽
+            </button>
+            <button
+              type="button"
+              class="ui-button pt-refresh-btn ui-refresh-button"
+              :disabled="loading"
+              @click="owner.load()"
+            >
+              {{ loading ? '刷新中…' : '刷新' }}
+            </button>
+          </div>
         </div>
-        <div class="ui-list-toolbar__main pt-toolbar-main">
-          <span class="ui-list-count pt-count" role="status">{{
-            error ? '数据暂不可用' : `${current.total.toLocaleString()} 条记录`
-          }}</span
-          ><ListFilterSummary :items="applied" @remove="owner.removeFilter" />
-        </div>
-        <div class="ui-list-toolbar__actions pt-toolbar-actions">
-          <span class="pt-mobile-filter">
-            <ProxyFilters
-              :view="recordView"
-              :filters="filters"
-              :state="current.state"
-              :summary="summary"
-              :open="active && openFilter === 'all'"
-              @change="(key, value) => change(recordView, key, value)"
-              @update:open="openFilter = $event ? 'all' : null"
-            />
-          </span>
-          <button v-if="applied.length" type="button" class="ui-link" @click="owner.resetFilters">清除筛选</button>
-          <button type="button" class="ui-link" aria-label="恢复当前列表列宽" @click="resetColumns">恢复列宽</button>
-          <button type="button" class="ui-button pt-refresh-btn ui-refresh-button" :disabled="loading" @click="owner.load()">{{ loading ? '刷新中…' : '刷新' }}</button>
-        </div>
-      </div>
-      <section
-        v-for="name in views"
-        v-show="recordView === name"
-        :id="`proxy-panel-${name}`"
-        :key="name"
-        role="tabpanel"
-        :aria-label="labels[name]"
-        :aria-hidden="recordView !== name"
-        :data-proxy-panel="name"
-        class="pt-panel"
-      >
-        <ProxyRecordsTable
-          :ref="
-            (value) => {
-              if (value) tables[name] = value as InstanceType<typeof ProxyRecordsTable>;
-            }
-          "
-          :view="name"
-          :items="pages[name].items"
-          :filters="filters"
-          :state="pages[name].state"
-          :summary="summary"
-          :loading="loading"
-          :error="error"
-          :visible="active && view === 'records' && recordView === name"
-          :open-filter="openFilter"
-          :scroll-revision="owner.scrollRevision[name]"
-          :facet-label="deps.facetLabel"
-          @filter="(key, value) => change(name, key, value)"
-          @update:open-filter="openFilter = $event"
-          @detail="owner.openDetail"
-          @retry="owner.load()"
-        /><ListPagination
-          :page="pages[name].page"
-          :size="pages[name].size"
-          :total="pages[name].total"
-          :busy="loading"
-          :page-sizes="[20, 50, 100]"
-          :label="`${labels[name]}分页`"
-          @update:page="owner.setPage(name, $event)"
-          @update:size="owner.setSize(name, $event)"
-        />
-      </section>
+        <section
+          v-for="name in views"
+          v-show="recordView === name"
+          :id="`proxy-panel-${name}`"
+          :key="name"
+          role="tabpanel"
+          :aria-label="labels[name]"
+          :aria-hidden="recordView !== name"
+          :data-proxy-panel="name"
+          class="pt-panel"
+        >
+          <ProxyRecordsTable
+            :ref="
+              (value) => {
+                if (value) tables[name] = value as InstanceType<typeof ProxyRecordsTable>;
+              }
+            "
+            :view="name"
+            :items="pages[name].items"
+            :filters="filters"
+            :state="pages[name].state"
+            :summary="summary"
+            :loading="loading"
+            :error="error"
+            :visible="active && view === 'records' && recordView === name"
+            :open-filter="openFilter"
+            :scroll-revision="owner.scrollRevision[name]"
+            :facet-label="deps.facetLabel"
+            @filter="(key, value) => change(name, key, value)"
+            @update:open-filter="openFilter = $event"
+            @detail="owner.openDetail"
+            @retry="owner.load()"
+          /><ListPagination
+            :page="pages[name].page"
+            :size="pages[name].size"
+            :total="pages[name].total"
+            :busy="loading"
+            :page-sizes="[20, 50, 100]"
+            :label="`${labels[name]}分页`"
+            @update:page="owner.setPage(name, $event)"
+            @update:size="owner.setSize(name, $event)"
+          />
+        </section>
       </div>
     </div>
     <ProxyDetail :snapshot="detail" :facet-label="deps.facetLabel" @close="owner.closeDetail()" />

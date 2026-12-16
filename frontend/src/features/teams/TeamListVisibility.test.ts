@@ -9,21 +9,41 @@ import type { TeamDTO, TeamInvitationDTO, TeamsHostCallbacks } from './contracts
 
 const surfaces = [
   { component: TeamsListView, label: '搜索工作区', method: 'list', filters: {} },
-  { component: TeamMembersTab, label: '搜索工作区成员', method: 'listMembers', filters: { membership_state: 'joined', linked: 'all' } },
+  {
+    component: TeamMembersTab,
+    label: '搜索工作区成员',
+    method: 'listMembers',
+    filters: { membership_state: 'joined', linked: 'all' },
+  },
   { component: TeamInvitationsTab, label: '搜索邀请记录', method: 'listInvitations', filters: {} },
 ] as const;
-type Surface = typeof surfaces[number];
+type Surface = (typeof surfaces)[number];
 const teamId = '9007199254740993';
 const wrappers: VueWrapper[] = [];
 const callbacks: TeamsHostCallbacks = {
-  notify: vi.fn(), formatDateTime: value => value || '—', openTask: vi.fn(),
-  openTasksForTeam: vi.fn(), openAccountDetail: vi.fn(), openAccountsCandidateMode: vi.fn(), onNavigation: vi.fn(),
+  notify: vi.fn(),
+  formatDateTime: (value) => value || '—',
+  openTask: vi.fn(),
+  openTasksForTeam: vi.fn(),
+  openAccountDetail: vi.fn(),
+  openAccountsCandidateMode: vi.fn(),
+  onNavigation: vi.fn(),
 };
 const runningTeam: TeamDTO = {
-  id: teamId, revision: 1, workspace_id: 'visibility-workspace', name: '正在同步的工作区', display_name: null,
-  role: 'owner', manager_account: { id: '1', email: 'owner@example.test', archived: false },
-  purchased_seats: 10, planned_member_limit: null, confirmed_member_count: 0, pending_invite_count: 0,
-  processing_count: 0, last_synced_at: null, last_sync_status: 'running',
+  id: teamId,
+  revision: 1,
+  workspace_id: 'visibility-workspace',
+  name: '正在同步的工作区',
+  display_name: null,
+  role: 'owner',
+  manager_account: { id: '1', email: 'owner@example.test', archived: false },
+  purchased_seats: 10,
+  planned_member_limit: null,
+  confirmed_member_count: 0,
+  pending_invite_count: 0,
+  processing_count: 0,
+  last_synced_at: null,
+  last_sync_status: 'running',
 };
 
 function setDocumentHidden(value: boolean): void {
@@ -34,7 +54,10 @@ function setDocumentHidden(value: boolean): void {
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: Error) => void;
-  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
   return { promise, resolve, reject };
 }
 
@@ -42,26 +65,43 @@ function listResult(total: number, items: (TeamDTO | TeamInvitationDTO)[] = [], 
   return { items, total, page, page_size: size, revision: 'visibility:1' };
 }
 
-async function view(surface: Surface, options: { items?: (TeamDTO | TeamInvitationDTO)[]; joinRequestId?: string } = {}) {
+async function view(
+  surface: Surface,
+  options: { items?: (TeamDTO | TeamInvitationDTO)[]; joinRequestId?: string } = {},
+) {
   const read = vi.fn((query: { page: number; page_size: number }, _signal?: AbortSignal, _teamId?: string) =>
-    Promise.resolve(listResult(60, options.items, query.page, query.page_size)));
+    Promise.resolve(listResult(60, options.items, query.page, query.page_size)),
+  );
   const receiptRead = vi.fn().mockResolvedValue({ request: { status: 'preparing' } });
   const continueInvitation = vi.fn();
-  const teamRead = (id: string, query: { page: number; page_size: number }, signal: AbortSignal) => read(query, signal, id);
+  const teamRead = (id: string, query: { page: number; page_size: number }, signal: AbortSignal) =>
+    read(query, signal, id);
   const api = {
-    list: read, listMembers: teamRead, listInvitations: teamRead, getJoinRequest: receiptRead, continueInvitation,
+    list: read,
+    listMembers: teamRead,
+    listInvitations: teamRead,
+    getJoinRequest: receiptRead,
+    continueInvitation,
   } as unknown as TeamsApi;
   const wrapper = mount(surface.component, {
     attachTo: document.body,
     props: {
-      api, callbacks, visible: true,
+      api,
+      callbacks,
+      visible: true,
       ...(surface.method === 'list' ? {} : { teamId }),
       ...(options.joinRequestId ? { joinRequestId: options.joinRequestId } : {}),
     },
   });
   wrappers.push(wrapper);
   await flushPromises();
-  return { wrapper, search: wrapper.get<HTMLInputElement>(`input[aria-label="${surface.label}"]`), read, receiptRead, continueInvitation };
+  return {
+    wrapper,
+    search: wrapper.get<HTMLInputElement>(`input[aria-label="${surface.label}"]`),
+    read,
+    receiptRead,
+    continueInvitation,
+  };
 }
 
 let originalHidden: PropertyDescriptor | undefined;
@@ -115,35 +155,38 @@ for (const surface of surfaces) {
       expect(read.mock.calls.map(([query]) => query)).toEqual([homepage, { ...homepage, q: '最终词' }]);
     });
 
-    it.each(['成功', '失败'] as const)('隐藏时取消当前读取，迟到的旧%s不会覆盖恢复后的加载状态', async outcome => {
-      const { wrapper, read } = await view(surface);
-      const previous = deferred<ReturnType<typeof listResult>>();
-      const current = deferred<ReturnType<typeof listResult>>();
-      read.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise);
-      const pending = wrapper.vm.refresh();
-      const signal = read.mock.calls.at(-1)?.[1];
-      setDocumentHidden(true);
-      expect(signal?.aborted).toBe(true);
-      await flushPromises();
-      const pagination = wrapper.get('.list-pagination');
-      expect(pagination.attributes('aria-busy')).toBe('false');
+    it.each(['成功', '失败'] as const)(
+      '隐藏时取消当前读取，迟到的旧%s不会覆盖恢复后的加载状态',
+      async (outcome) => {
+        const { wrapper, read } = await view(surface);
+        const previous = deferred<ReturnType<typeof listResult>>();
+        const current = deferred<ReturnType<typeof listResult>>();
+        read.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise);
+        const pending = wrapper.vm.refresh();
+        const signal = read.mock.calls.at(-1)?.[1];
+        setDocumentHidden(true);
+        expect(signal?.aborted).toBe(true);
+        await flushPromises();
+        const pagination = wrapper.get('.list-pagination');
+        expect(pagination.attributes('aria-busy')).toBe('false');
 
-      setDocumentHidden(false);
-      await flushPromises();
-      expect(read).toHaveBeenCalledTimes(3);
-      expect(pagination.attributes('aria-busy')).toBe('true');
-      if (outcome === '成功') previous.resolve(listResult(99));
-      else previous.reject(new Error('旧读取失败'));
-      await pending;
-      await flushPromises();
-      expect(wrapper.text()).not.toContain('旧读取失败');
-      expect(pagination.text()).not.toContain('共 99 条');
-      expect(pagination.attributes('aria-busy')).toBe('true');
-      current.resolve(listResult(71));
-      await flushPromises();
-      expect(pagination.text()).toContain('共 71 条');
-      expect(pagination.attributes('aria-busy')).toBe('false');
-    });
+        setDocumentHidden(false);
+        await flushPromises();
+        expect(read).toHaveBeenCalledTimes(3);
+        expect(pagination.attributes('aria-busy')).toBe('true');
+        if (outcome === '成功') previous.resolve(listResult(99));
+        else previous.reject(new Error('旧读取失败'));
+        await pending;
+        await flushPromises();
+        expect(wrapper.text()).not.toContain('旧读取失败');
+        expect(pagination.text()).not.toContain('共 99 条');
+        expect(pagination.attributes('aria-busy')).toBe('true');
+        current.resolve(listResult(71));
+        await flushPromises();
+        expect(pagination.text()).toContain('共 71 条');
+        expect(pagination.attributes('aria-busy')).toBe('false');
+      },
+    );
   });
 }
 
@@ -188,14 +231,29 @@ it('邀请隐藏时暂停列表和受理追踪，恢复后保留原批次并只�
 
   setDocumentHidden(false);
   await flushPromises();
-  expect(read.mock.calls.at(-1)?.[0]).toEqual({ page: 1, page_size: 20, include_facets: '1', join_request_id: requestId });
-  expect(receiptRead).toHaveBeenLastCalledWith(teamId, requestId, { page: 1, page_size: 1 }, expect.any(AbortSignal));
+  expect(read.mock.calls.at(-1)?.[0]).toEqual({
+    page: 1,
+    page_size: 20,
+    include_facets: '1',
+    join_request_id: requestId,
+  });
+  expect(receiptRead).toHaveBeenLastCalledWith(
+    teamId,
+    requestId,
+    { page: 1, page_size: 1 },
+    expect.any(AbortSignal),
+  );
   expect(read).toHaveBeenCalledTimes(3);
   expect(receiptRead).toHaveBeenCalledTimes(3);
   inflight.resolve({ request: { status: 'success' } });
   await refresh;
   await vi.advanceTimersByTimeAsync(3000);
-  expect(read.mock.calls.at(-1)?.[0]).toEqual({ page: 1, page_size: 20, include_facets: '0', join_request_id: requestId });
+  expect(read.mock.calls.at(-1)?.[0]).toEqual({
+    page: 1,
+    page_size: 20,
+    include_facets: '0',
+    join_request_id: requestId,
+  });
   expect(read).toHaveBeenCalledTimes(4);
   expect(receiptRead).toHaveBeenCalledTimes(4);
 });
@@ -224,28 +282,44 @@ it('隐藏时切换 Team 和批次，恢复读取新 Team 的批次并丢弃原 
     '9007199254740995',
   );
   expect(receiptRead).toHaveBeenCalledTimes(3);
-  expect(receiptRead).toHaveBeenLastCalledWith('9007199254740995', '52', { page: 1, page_size: 1 }, expect.any(AbortSignal));
+  expect(receiptRead).toHaveBeenLastCalledWith(
+    '9007199254740995',
+    '52',
+    { page: 1, page_size: 1 },
+    expect.any(AbortSignal),
+  );
   expect(search.element.value).toBe('已提交');
 });
 
 it('浏览器隐藏时保留同 Team 已受理邀请，从恢复后的普通读继续追踪且不重发写入', async () => {
   const row: TeamInvitationDTO = {
-    id: '9007199254740998', team_id: teamId, remote_invitation_id: null,
+    id: '9007199254740998',
+    team_id: teamId,
+    remote_invitation_id: null,
     account: { id: '2', email: 'member@example.test', archived: false },
-    email_snapshot: 'member@example.test', invitation_state: 'pending', membership_state: 'unconfirmed',
-    last_verified_at: null, updated_at: '2026-12-12T00:00:00Z',
+    email_snapshot: 'member@example.test',
+    invitation_state: 'pending',
+    membership_state: 'unconfirmed',
+    last_verified_at: null,
+    updated_at: '2026-12-12T00:00:00Z',
     latest_execution: {
-      task_id: null, run_id: null, status: 'none', stage: null, waiting_reason_code: null, error_info: null,
+      task_id: null,
+      run_id: null,
+      status: 'none',
+      stage: null,
+      waiting_reason_code: null,
+      error_info: null,
     },
     actions: {
-      continue: { enabled: true, reason_code: null }, retry: { enabled: true, reason_code: null },
+      continue: { enabled: true, reason_code: null },
+      retry: { enabled: true, reason_code: null },
       view_task: { enabled: false, reason_code: null },
     },
   };
   const { wrapper, read, receiptRead, continueInvitation } = await view(surfaces[2], { items: [row] });
   const accepted = deferred<{ id: string; reused: boolean }>();
   continueInvitation.mockReturnValueOnce(accepted.promise);
-  const action = wrapper.findAll('tbody button').find(button => button.text() === '继续加入');
+  const action = wrapper.findAll('tbody button').find((button) => button.text() === '继续加入');
   expect(action).toBeDefined();
   await action?.trigger('click');
   expect(continueInvitation).toHaveBeenCalledWith(teamId, row.id);
@@ -260,5 +334,10 @@ it('浏览器隐藏时保留同 Team 已受理邀请，从恢复后的普通读�
   expect(continueInvitation).toHaveBeenCalledOnce();
   expect(read).toHaveBeenCalledTimes(2);
   expect(read.mock.calls.at(-1)?.[0]).toEqual({ page: 1, page_size: 20, include_facets: '1' });
-  expect(receiptRead).toHaveBeenCalledExactlyOnceWith(teamId, '57', { page: 1, page_size: 1 }, expect.any(AbortSignal));
+  expect(receiptRead).toHaveBeenCalledExactlyOnceWith(
+    teamId,
+    '57',
+    { page: 1, page_size: 1 },
+    expect.any(AbortSignal),
+  );
 });

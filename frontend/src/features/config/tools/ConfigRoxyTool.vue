@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type {ConfigActionState} from '../configActions';
+import type { ConfigActionState } from '../configActions';
 import ConfigChoicePicker from '../ConfigChoicePicker.vue';
-import type {useConfigToolPresentation} from './useConfigToolPresentation';
+import type { useConfigToolPresentation } from './useConfigToolPresentation';
 
 const props = defineProps<{
   busy: boolean;
@@ -15,7 +15,8 @@ const emit = defineEmits<{
   save: [];
 }>();
 
-const {workspaceSelection, roxyWorkspaceOptions, roxyEmptyLabel, selectedWorkspace, unavailable} = props.presentation;
+const { workspaceSelection, roxyWorkspaceOptions, roxyEmptyLabel, selectedWorkspace, unavailable } =
+  props.presentation;
 </script>
 
 <template>

@@ -10,10 +10,17 @@ describe('Team 可见性轮询', () => {
     vi.useFakeTimers();
     const visible = ref(true);
     let finishFirst: () => void = () => {};
-    const first = new Promise<void>(resolve => { finishFirst = resolve; });
-    const onPoll = vi.fn().mockImplementationOnce(() => first).mockResolvedValue(undefined);
+    const first = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const onPoll = vi
+      .fn()
+      .mockImplementationOnce(() => first)
+      .mockResolvedValue(undefined);
     const scope = effectScope();
-    scope.run(() => useTeamPolling({ visible: () => visible.value, shouldPoll: () => true, onPoll, intervalMs: 500 }));
+    scope.run(() =>
+      useTeamPolling({ visible: () => visible.value, shouldPoll: () => true, onPoll, intervalMs: 500 }),
+    );
     await vi.advanceTimersByTimeAsync(500);
     expect(onPoll).toHaveBeenCalledTimes(1);
     visible.value = false;
@@ -36,12 +43,23 @@ it('列表恢复先等待下一轮，旧轮收尾不重排已启动的计时', a
   vi.useFakeTimers();
   const visible = ref(true);
   let finishFirst!: () => void;
-  const first = new Promise<void>(resolve => { finishFirst = resolve; });
-  const onPoll = vi.fn().mockImplementationOnce(() => first).mockResolvedValue(undefined);
+  const first = new Promise<void>((resolve) => {
+    finishFirst = resolve;
+  });
+  const onPoll = vi
+    .fn()
+    .mockImplementationOnce(() => first)
+    .mockResolvedValue(undefined);
   const scope = effectScope();
-  scope.run(() => useTeamPolling({
-    visible: () => visible.value, shouldPoll: () => true, onPoll, onResume: false, intervalMs: 500,
-  }));
+  scope.run(() =>
+    useTeamPolling({
+      visible: () => visible.value,
+      shouldPoll: () => true,
+      onPoll,
+      onResume: false,
+      intervalMs: 500,
+    }),
+  );
   try {
     await vi.advanceTimersByTimeAsync(500);
     expect(onPoll).toHaveBeenCalledTimes(1);

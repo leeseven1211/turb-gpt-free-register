@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from webui.assets import page_asset_version
+from webui.assets import console_template_context, page_asset_version
 
 
 class ConfigPageAssetLinkTests(unittest.TestCase):
@@ -16,27 +16,36 @@ class ConfigPageAssetLinkTests(unittest.TestCase):
         from html.parser import HTMLParser
         from urllib.parse import parse_qs, urlsplit
 
-        class ConfigMountParser(HTMLParser):
-            attributes = None
+        class ConsoleLinkParser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.links = []
+                self.scripts = []
 
             def handle_starttag(self, tag, attributes):
                 values = dict(attributes)
-                if values.get("id") == "config-page-root":
-                    self.attributes = values
+                if tag == "link" and values.get("href"):
+                    self.links.append((values.get("rel", ""), values["href"]))
+                if tag == "script" and values.get("src"):
+                    self.scripts.append(values["src"])
 
         root = Path(__file__).resolve().parents[2] / "webui"
         app = Flask(__name__, template_folder=str(root / "templates"), static_folder=str(root / "static"))
         with app.test_request_context("/"):
-            rendered = render_template("index.html", asset_version="synthetic-content-version")
-        parser = ConfigMountParser()
+            ctx = {**console_template_context(app), "asset_version": "synthetic-content-version"}
+            rendered = render_template("index.html", **ctx)
+        parser = ConsoleLinkParser()
         parser.feed(rendered)
-        self.assertIsNotNone(parser.attributes)
-        for key, suffix in (("data-module-url", "/task-center/config.js"),
-                            ("data-style-url", "/task-center/task-center.css")):
-            with self.subTest(asset=key):
-                url = urlsplit(parser.attributes[key])
-                self.assertTrue(url.path.endswith(suffix))
-                self.assertEqual(parse_qs(url.query).get("v"), ["synthetic-content-version"])
+        non_console_links = [
+            href for rel, href in parser.links
+            if rel in {"stylesheet", "icon"} and not urlsplit(href).path.startswith("/static/console/")
+        ]
+        self.assertTrue(non_console_links)
+        for href in non_console_links:
+            with self.subTest(asset=href):
+                self.assertEqual(parse_qs(urlsplit(href).query).get("v"), ["synthetic-content-version"])
+        self.assertEqual(len(parser.scripts), 1)
+        self.assertTrue(urlsplit(parser.scripts[0]).path.startswith("/static/console/assets/"))
 
 
 class PageAssetVersionTests(unittest.TestCase):
@@ -201,16 +210,41 @@ class PageAssetVersionTests(unittest.TestCase):
         app = create_app(auth_code="asset-cache-test")
         client = app.test_client()
         version = page_asset_version(app)
+        console_assets = console_template_context(app)["console_assets"]
+        entry_js = console_assets["entry_js"]
+        entry_css = console_assets["entry_css"][0]
+        self.assertTrue(entry_js.startswith("console/assets/"))
+        self.assertTrue(entry_css.startswith("console/assets/"))
 
-        versioned = client.get(f"/static/task-center/accounts.js?v={version}")
+        for hashed_asset in (entry_js, entry_css):
+            hashed = client.get(f"/static/{hashed_asset}")
+            self.assertEqual(hashed.status_code, 200, hashed_asset)
+            self.assertEqual(hashed.headers.get("Cache-Control"), "public, max-age=604800, immutable")
+            hashed.close()
+
+        versioned = client.get(f"/static/favicon.svg?v={version}")
         self.assertEqual(versioned.status_code, 200)
         self.assertEqual(versioned.headers.get("Cache-Control"), "public, max-age=604800, immutable")
         versioned.close()
 
-        unversioned = client.get("/static/js/shared/common.js")
+        unversioned = client.get("/static/favicon.svg")
         self.assertEqual(unversioned.status_code, 200)
         self.assertEqual(unversioned.headers.get("Cache-Control"), "public, max-age=300")
         unversioned.close()
+
+    def test_console_manifest_and_chunks_invalidate_cached_page(self):
+        console_assets = self.static / "console" / "assets"
+        console_assets.mkdir(parents=True)
+        manifest = self.static / "console" / "manifest.json"
+        chunk = console_assets / "entry-abc12345.js"
+        manifest.write_text('{"index.html":{"file":"assets/entry-abc12345.js","isEntry":true}}', encoding="utf-8")
+        chunk.write_bytes(b"entry-one")
+        previous = self.version()
+        manifest.write_text('{"index.html":{"file":"assets/entry-abc12346.js","isEntry":true}}', encoding="utf-8")
+        after_manifest = self.version()
+        self.assertNotEqual(after_manifest, previous)
+        chunk.write_bytes(b"entry-two")
+        self.assertNotEqual(self.version(), after_manifest)
 
 
 if __name__ == "__main__":

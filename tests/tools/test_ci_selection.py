@@ -56,16 +56,19 @@ def test_sales_component_selects_current_frontend_domain(tmp_path):
     }
 
 
-@pytest.mark.parametrize("path", ["frontend/src/main.ts", "webui/static/task-center/task-center.js"])
-def test_task_entry_and_bundle_use_verified_vite_name(tmp_path, path):
-    root, _ = repository(tmp_path)
-    write(root, "frontend/src/features/tasks/TaskCenter.test.ts", "test('task', () => {});\n")
-    base = commit(root, "task fixture")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "frontend/src/app/main.ts",
+        "webui/static/console/manifest.json",
+        "webui/static/console/assets/index-12345678.js",
+    ],
+)
+def test_unified_console_entry_and_manifest_bundles_expand_full_suite(tmp_path, path):
+    root, base = repository(tmp_path)
     write(root, path, "entry change\n")
     commit(root)
-    result = select(root, base)
-    assert result["mode"] == "targeted"
-    assert "src/features/tasks" in result["frontend_targets"]
+    assert_full(root, select(root, base))
 
 
 @pytest.mark.parametrize("path", ["frontend/src/api/client.ts", "contracts/api.json"])

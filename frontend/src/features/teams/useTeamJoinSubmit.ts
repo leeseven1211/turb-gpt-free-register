@@ -10,8 +10,23 @@ interface TeamJoinSubmitReads {
   loadReceiptPage: (nextPage: number) => Promise<void>;
 }
 
-export function useTeamJoinSubmit(props: TeamJoinProps, state: TeamJoinState, emit: TeamJoinEmit, reads: TeamJoinSubmitReads) {
-  const { canConfirmJoin, selectedTeam, preview, dialogEpoch, submitting, submitError, submitNotice, receipt, stage } = state;
+export function useTeamJoinSubmit(
+  props: TeamJoinProps,
+  state: TeamJoinState,
+  emit: TeamJoinEmit,
+  reads: TeamJoinSubmitReads,
+) {
+  const {
+    canConfirmJoin,
+    selectedTeam,
+    preview,
+    dialogEpoch,
+    submitting,
+    submitError,
+    submitNotice,
+    receipt,
+    stage,
+  } = state;
   const { buildTargetPayload, runPreview, selectAndLoadTeam, loadReceiptPage } = reads;
 
   async function confirmJoin() {

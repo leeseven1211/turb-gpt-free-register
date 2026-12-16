@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from tests.tools.release_fixtures import _commit_fixture_paths, _dashboard_source, _git_source
-from tools.release import ReleaseError, check_release, prepare_release
+from tools.release import TASK_CENTER_ENTRYPOINTS, ReleaseError, check_release, prepare_release
 
 
 def test_release_keeps_dashboard_sources_and_assets_without_frontend_private_files(tmp_path):
@@ -155,3 +155,85 @@ def test_prepare_release_keeps_frontend_accounts_source_closure(tmp_path):
         "frontend/src/features/accounts/.env",
     ):
         assert not (release / relative).exists()
+
+
+def _console_spa_source(source, *, omit=None):
+    manifest = {
+        "index.html": {
+            "file": "assets/main-deadbeef.js",
+            "css": ["assets/main-deadbeef.css"],
+            "isEntry": True,
+        },
+        "src/features/accounts/AccountsPageShell.vue": {
+            "file": "assets/accounts-12345678.js",
+        },
+    }
+    files = {
+        "frontend/package.json": '{"name": "turb-console", "private": true}\n',
+        "frontend/package-lock.json": '{"name": "turb-console", "lockfileVersion": 3, "packages": {}}\n',
+        "frontend/index.html": '<!doctype html><script type="module" src="/src/app/main.ts"></script>\n',
+        "frontend/src/app/main.ts": "console.log('spa');\n",
+        "webui/static/console/manifest.json": json.dumps(manifest) + "\n",
+        "webui/static/console/assets/main-deadbeef.js": "console.log('entry');\n",
+        "webui/static/console/assets/main-deadbeef.css": "body {}\n",
+        "webui/static/console/assets/accounts-12345678.js": "export default {};\n",
+    }
+    for relative, content in files.items():
+        if relative == omit:
+            continue
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return [name for name in files if name != omit]
+
+
+def test_prepare_release_accepts_unified_console_spa_and_manifest_closure(tmp_path):
+    source = _git_source(tmp_path)
+    files = _console_spa_source(source)
+    _commit_fixture_paths(source, files)
+
+    release = prepare_release(source, tmp_path / "releases", "console-spa")
+    assert check_release(release)["ok"] is True
+    for relative in files:
+        assert (release / relative).is_file()
+
+
+@pytest.mark.parametrize("missing", [
+    "frontend/index.html",
+    "frontend/src/app/main.ts",
+    "webui/static/console/manifest.json",
+    "webui/static/console/assets/main-deadbeef.js",
+    "webui/static/console/assets/main-deadbeef.css",
+    "webui/static/console/assets/accounts-12345678.js",
+])
+def test_prepare_console_rejects_missing_manifest_or_referenced_chunk(tmp_path, missing):
+    source = _git_source(tmp_path)
+    files = _console_spa_source(source, omit=missing)
+    _commit_fixture_paths(source, files)
+
+    with pytest.raises(ReleaseError, match=missing.replace(".", r"\.")):
+        prepare_release(source, tmp_path / "releases", "console-missing")
+
+
+def test_check_release_accepts_legacy_task_center_release_containing_frontend_index_html(tmp_path):
+    """含 legacy task-center 产物与 frontend/index.html 的旧发布包不得被误判为 console SPA。"""
+    source = _git_source(tmp_path)
+    files = {
+        "worker.py": "print('worker')\n",
+        "frontend/package.json": '{"name": "turb-console", "private": true}\n',
+        "frontend/package-lock.json": '{"name": "turb-console", "lockfileVersion": 3, "packages": {}}\n',
+        "frontend/index.html": '<!doctype html><div id="task-center-root"></div>\n',
+        "webui/static/task-center/task-center.css": "body {}\n",
+    }
+    for page in TASK_CENTER_ENTRYPOINTS:
+        source_name = "main" if page == "task-center" else page
+        files[f"frontend/src/{source_name}.ts"] = f"export const page = '{page}';\n"
+        files[f"webui/static/task-center/{page}.js"] = f"console.log('{page}');\n"
+    for relative, content in files.items():
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    _commit_fixture_paths(source, list(files))
+
+    release = prepare_release(source, tmp_path / "releases", "legacy-task-center")
+    assert check_release(release)["ok"] is True

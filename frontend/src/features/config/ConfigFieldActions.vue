@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import {computed} from 'vue';
-import type {ConfigActions, ConfigActionName} from './configActions';
+import { computed } from 'vue';
+import type { ConfigActions, ConfigActionName } from './configActions';
 
-const props = defineProps<{actions: ConfigActions; fieldKey: string}>();
-const mapping: Record<string, {name: ConfigActionName; label: string; accessibleLabel: string; loadingLabel?: string; feedback?: boolean; run: () => Promise<void>}> = {
+const props = defineProps<{ actions: ConfigActions; fieldKey: string }>();
+const mapping: Record<
+  string,
+  {
+    name: ConfigActionName;
+    label: string;
+    accessibleLabel: string;
+    loadingLabel?: string;
+    feedback?: boolean;
+    run: () => Promise<void>;
+  }
+> = {
   SALES_LIANDONG_TOKEN: {
     name: 'liandongBrowserToken',
     label: '从浏览器获取',
@@ -23,7 +33,9 @@ const state = computed(() => (action.value ? props.actions.states[action.value.n
       type="button"
       class="btn"
       :aria-label="action.accessibleLabel"
-      :aria-describedby="action.feedback && state.text ? `config-field-action-${fieldKey}-feedback` : undefined"
+      :aria-describedby="
+        action.feedback && state.text ? `config-field-action-${fieldKey}-feedback` : undefined
+      "
       :disabled="state.loading || state.posting"
       :data-config-field-action="fieldKey"
       @click="action.run()"
@@ -36,7 +48,9 @@ const state = computed(() => (action.value ? props.actions.states[action.value.n
       class="config-field-action-feedback"
       :class="state.error ? 'config-vue-error' : 'hint'"
       :role="state.error ? 'alert' : 'status'"
-    >{{ state.text }}</p>
+    >
+      {{ state.text }}
+    </p>
   </div>
 </template>
 

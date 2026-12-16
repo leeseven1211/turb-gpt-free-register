@@ -1,0 +1,240 @@
+.account-task-stage-progress.is-compact .account-task-stage-label {
+  display: block;
+  max-height: 28px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.account-task-stage-progress.is-compact .account-task-stage-reason {
+  display: none;
+}
+.account-task-stage-progress.is-dense .account-task-stage-track {
+  gap: 12px;
+}
+.account-task-stage-progress.is-dense .account-task-stage-select {
+  padding: 6px 5px 2px;
+  font-size: 11.5px;
+}
+.account-task-stage-progress.is-dense .account-task-stage-node {
+  top: 6px;
+  left: 5px;
+  width: 16px;
+  height: 16px;
+  font-size: 11px;
+}
+.account-task-stage-progress.is-dense .account-task-stage-label {
+  max-height: 26px;
+  text-indent: 21px;
+  line-height: 13px;
+}
+.account-task-stage-progress.is-dense .account-task-stage-state {
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+.account-task-stage-progress.is-dense .account-task-stage-actions {
+  gap: 0;
+  padding: 2px;
+}
+.account-task-stage-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #6d7888;
+  font-size: 11.5px;
+}
+.account-task-stage-pager > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-task-stage-pager button {
+  min-height: 28px;
+  padding: 2px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #3f4d5f;
+  font: inherit;
+  cursor: pointer;
+}
+.account-task-stage-pager button:disabled {
+  color: #a0a9b6;
+  background: #f3f5f8;
+  cursor: default;
+}
+.account-task-stage-progress button:focus-visible,
+.account-task-step-detail-dialog button:focus-visible,
+.account-task-step-detail-content:focus-visible {
+  outline: 2px solid var(--ui-color-brand, #5b5ce2);
+  outline-offset: -2px;
+}
+.account-task-stage-step.is-success {
+  color: #168f73;
+}
+.account-task-stage-step.is-success .account-task-stage-node {
+  border-color: #25bd96;
+  background: #25bd96;
+  color: #fff;
+}
+.account-task-stage-step.is-running {
+  color: var(--ui-color-brand, #5b5ce2);
+}
+.account-task-stage-step.is-running .account-task-stage-node {
+  border-color: var(--ui-color-brand, #5b5ce2);
+  box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.14);
+}
+.account-task-stage-step.is-failed {
+  color: #d64755;
+}
+.account-task-stage-step.is-failed .account-task-stage-node {
+  border-color: #e35d6a;
+  background: #e35d6a;
+  color: #fff;
+}
+.account-task-stage-step.is-unconfirmed,
+.account-task-stage-step.is-request_unknown,
+.account-task-stage-step.is-attention_required {
+  color: #9a6500;
+}
+.account-task-stage-step.is-unconfirmed .account-task-stage-node,
+.account-task-stage-step.is-request_unknown .account-task-stage-node,
+.account-task-stage-step.is-attention_required .account-task-stage-node {
+  border-color: #d89b2b;
+  background: #fff4d6;
+}
+.account-task-stage-step.is-not_executed,
+.account-task-stage-step.is-record_incomplete,
+.account-task-stage-step.is-skipped,
+.account-task-stage-step.is-stopped,
+.account-task-stage-step.is-deferred,
+.account-task-stage-step.is-pending {
+  color: #7f8998;
+}
+.account-task-stage-step.is-not_executed .account-task-stage-node,
+.account-task-stage-step.is-record_incomplete .account-task-stage-node {
+  border-style: dashed;
+  background: #f1f4f8;
+}
+.account-task-progress-failure {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #efb3a7;
+  border-radius: 6px;
+  background: #fff6f3;
+  color: #743d34;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.account-task-progress-failure strong {
+  color: #8b2e24;
+}
+.account-task-progress-flag {
+  font-weight: 700;
+}
+.account-task-progress-failure details summary {
+  cursor: pointer;
+  color: #8b2e24;
+}
+.account-task-progress-failure pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.account-task-progress-filter {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: #5f6b7a;
+  font-size: 11px;
+}
+.account-task-progress-filter button {
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #3f4d5f;
+  font: inherit;
+  cursor: pointer;
+}
+.account-task-stage-evidence {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  color: #526071;
+  font-size: 12px;
+}
+.account-task-step-detail-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.42);
+}
+.account-task-step-detail-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  height: min(640px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  border: 1px solid #dce3ed;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 18px 60px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+.account-task-step-detail-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e7edf5;
+}
+.account-task-step-detail-header .btn {
+  min-height: 36px;
+}
+.account-task-step-detail-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid #dce3ed;
+}
+.account-task-step-detail-tabs button {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #687586;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.account-task-step-detail-tabs button.is-active {
+  color: var(--ui-color-brand-hover, #4f51be);
+  border-bottom-color: var(--ui-color-brand, #5b5ce2);
+}
+.account-task-step-detail-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  color: #344054;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.account-task-step-detail-content p {
+  margin: 0 0 10px;
+}

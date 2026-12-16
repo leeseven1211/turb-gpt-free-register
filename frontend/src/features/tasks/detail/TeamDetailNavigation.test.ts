@@ -13,30 +13,92 @@ const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, '
 const close = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
 
 beforeEach(() => {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value(this: HTMLDialogElement) { this.open = false; this.dispatchEvent(new Event('close')); } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.open = true;
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    },
+  });
   tasks.clear();
-  tasks.set(mainId, { id: mainId, task_type: 'team_member_remove', source_system: 'team_management', status: 'success',
-    last_run_id: '9007199254741009', runs: [{ id: mainRun, status: 'success', run_no: 1 },
-      { id: '9007199254741009', status: 'success', run_no: 2 }] });
-  tasks.set(childId, { id: childId, task_type: 'team_member_remove', source_system: 'team_management', status: 'success',
-    parent_task_id: mainId, last_run_id: childRun, runs: [{ id: childRun, status: 'success', run_no: 1,
-      data: { coordinator_task_id: mainId, coordinator_run_id: mainRun } }] });
-  vi.spyOn(tasksApi, 'detail').mockImplementation(async id => ({ ok: true, task: tasks.get(String(id))! }));
-  vi.spyOn(tasksApi, 'progress').mockImplementation(async (id, run) => ({ ok: true, progress: {
-    task_id: id, run_id: run, revision: String(run), main_steps: [], outcome: { status: 'success',
-      is_coordinator: String(id) === mainId, child_tasks: String(id) === mainId
-        ? [{ task_id: childId, run_id: childRun, task_type: 'team_member_remove', status: 'success', available: true }] : [] },
-  } }));
+  tasks.set(mainId, {
+    id: mainId,
+    task_type: 'team_member_remove',
+    source_system: 'team_management',
+    status: 'success',
+    last_run_id: '9007199254741009',
+    runs: [
+      { id: mainRun, status: 'success', run_no: 1 },
+      { id: '9007199254741009', status: 'success', run_no: 2 },
+    ],
+  });
+  tasks.set(childId, {
+    id: childId,
+    task_type: 'team_member_remove',
+    source_system: 'team_management',
+    status: 'success',
+    parent_task_id: mainId,
+    last_run_id: childRun,
+    runs: [
+      {
+        id: childRun,
+        status: 'success',
+        run_no: 1,
+        data: { coordinator_task_id: mainId, coordinator_run_id: mainRun },
+      },
+    ],
+  });
+  vi.spyOn(tasksApi, 'detail').mockImplementation(async (id) => ({ ok: true, task: tasks.get(String(id))! }));
+  vi.spyOn(tasksApi, 'progress').mockImplementation(async (id, run) => ({
+    ok: true,
+    progress: {
+      task_id: id,
+      run_id: run,
+      revision: String(run),
+      main_steps: [],
+      outcome: {
+        status: 'success',
+        is_coordinator: String(id) === mainId,
+        child_tasks:
+          String(id) === mainId
+            ? [
+                {
+                  task_id: childId,
+                  run_id: childRun,
+                  task_type: 'team_member_remove',
+                  status: 'success',
+                  available: true,
+                },
+              ]
+            : [],
+      },
+    },
+  }));
   vi.spyOn(tasksApi, 'events').mockResolvedValue({ ok: true, items: [], next_after_id: 0, has_more: false });
-  vi.spyOn(tasksApi, 'logs').mockResolvedValue({ ok: true, items: [], next_cursor: 0, available: false, has_more: false, run_terminal: true });
+  vi.spyOn(tasksApi, 'logs').mockResolvedValue({
+    ok: true,
+    items: [],
+    next_cursor: 0,
+    available: false,
+    has_more: false,
+    run_terminal: true,
+  });
 });
 
 afterEach(() => {
-  wrappers.splice(0).forEach(wrapper => wrapper.unmount());
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   vi.restoreAllMocks();
   document.body.replaceChildren();
-  for (const [key, descriptor] of [['showModal', showModal], ['close', close]] as const) {
+  for (const [key, descriptor] of [
+    ['showModal', showModal],
+    ['close', close],
+  ] as const) {
     if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, key, descriptor);
     else Reflect.deleteProperty(HTMLDialogElement.prototype, key);
   }
@@ -58,7 +120,7 @@ describe('Team 主任务和子任务详情导航', () => {
     await flushPromises();
     expect(tasksApi.progress).toHaveBeenLastCalledWith(childId, childRun, expect.any(AbortSignal));
     const back = document.querySelector<HTMLButtonElement>('.tc-detail-navigation button')!;
-    expect(back.textContent).toBe(`返回主任务 #${mainId}`);
+    expect(back.textContent?.trim()).toBe(`返回主任务 #${mainId}`);
     back.click();
     await flushPromises();
     expect(tasksApi.progress).toHaveBeenLastCalledWith(mainId, mainRun, expect.any(AbortSignal));
@@ -75,17 +137,43 @@ describe('Team 主任务和子任务详情导航', () => {
   });
 
   it('沿两层子任务查看详情后仍能返回进入时的主运行', async () => {
-    const nestedId = '9007199254741011', nestedRun = '9007199254741013';
+    const nestedId = '9007199254741011',
+      nestedRun = '9007199254741013';
     tasks.get(childId)!.task_type = 'team_join';
-    tasks.set(nestedId, { id: nestedId, task_type: 'team_accept', source_system: 'team_management', status: 'success',
-      parent_task_id: childId, last_run_id: nestedRun, runs: [{ id: nestedRun, status: 'success', run_no: 1 }] });
-    vi.mocked(tasksApi.progress).mockImplementation(async (id, run) => ({ ok: true, progress: {
-      task_id: id, run_id: run, revision: String(run), main_steps: [], outcome: { status: 'success',
-        is_coordinator: String(id) !== nestedId, child_tasks: String(id) === nestedId ? [] : [{
-          task_id: String(id) === mainId ? childId : nestedId, run_id: String(id) === mainId ? childRun : nestedRun,
-          task_type: String(id) === mainId ? 'team_join' : 'team_accept', status: 'success', available: true,
-        }] },
-    } }));
+    tasks.set(nestedId, {
+      id: nestedId,
+      task_type: 'team_accept',
+      source_system: 'team_management',
+      status: 'success',
+      parent_task_id: childId,
+      last_run_id: nestedRun,
+      runs: [{ id: nestedRun, status: 'success', run_no: 1 }],
+    });
+    vi.mocked(tasksApi.progress).mockImplementation(async (id, run) => ({
+      ok: true,
+      progress: {
+        task_id: id,
+        run_id: run,
+        revision: String(run),
+        main_steps: [],
+        outcome: {
+          status: 'success',
+          is_coordinator: String(id) !== nestedId,
+          child_tasks:
+            String(id) === nestedId
+              ? []
+              : [
+                  {
+                    task_id: String(id) === mainId ? childId : nestedId,
+                    run_id: String(id) === mainId ? childRun : nestedRun,
+                    task_type: String(id) === mainId ? 'team_join' : 'team_accept',
+                    status: 'success',
+                    available: true,
+                  },
+                ],
+        },
+      },
+    }));
     await open(mainId, mainRun);
     document.querySelector<HTMLButtonElement>('.tc-team-child-task button')!.click();
     await flushPromises();
@@ -117,7 +205,10 @@ describe('Team 主任务和子任务详情导航', () => {
   });
 
   it('错误的协调任务引用不用于返回另一个任务的运行', async () => {
-    tasks.get(childId)!.runs![0]!.data = { coordinator_task_id: '9007199254740999', coordinator_run_id: mainRun };
+    tasks.get(childId)!.runs![0]!.data = {
+      coordinator_task_id: '9007199254740999',
+      coordinator_run_id: mainRun,
+    };
     await open(childId, childRun);
     expect(document.querySelector<HTMLButtonElement>('.tc-detail-navigation button')!.disabled).toBe(true);
   });

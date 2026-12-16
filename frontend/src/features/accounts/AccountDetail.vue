@@ -1,13 +1,23 @@
 <script setup lang="ts">
-import {computed, nextTick, onBeforeUnmount, onUnmounted, ref} from 'vue';
-import type {AccountDetailReadApi} from '../../api/accountDetail';
-import type {AccountViewRow} from './useAccounts';
-import {useAccountDetail, type AccountDetailCallbacks, type AccountDetailPresentation, type PlanDetailsConsumer} from './useAccountDetail';
+import { computed, nextTick, onBeforeUnmount, onUnmounted, ref } from 'vue';
+import type { AccountDetailReadApi } from '../../api/accountDetail';
+import type { AccountViewRow } from './useAccounts';
+import {
+  useAccountDetail,
+  type AccountDetailCallbacks,
+  type AccountDetailPresentation,
+  type PlanDetailsConsumer,
+} from './useAccountDetail';
+import AccountDetailSections from './AccountDetailSections.vue';
 import AccountEmailCopyButton from './AccountEmailCopyButton.vue';
-import {actionFromTarget} from './presentation';
+import { actionFromTarget } from './presentation';
 
-const props = defineProps<{api: AccountDetailReadApi; presentation: AccountDetailPresentation; callbacks: AccountDetailCallbacks}>();
-const emit = defineEmits<{copyImport:[id:string,trigger:HTMLElement]}>();
+const props = defineProps<{
+  api: AccountDetailReadApi;
+  presentation: AccountDetailPresentation;
+  callbacks: AccountDetailCallbacks;
+}>();
+const emit = defineEmits<{ copyImport: [id: string, trigger: HTMLElement] }>();
 const closeButton = ref<HTMLButtonElement>();
 const detailBody = ref<HTMLElement>();
 let unmounting = false;
@@ -15,17 +25,17 @@ let pendingFocus: HTMLElement | null = null;
 function restorePendingFocus() {
   const trigger = pendingFocus;
   pendingFocus = null;
-  if (trigger?.isConnected) trigger.focus({preventScroll: true});
+  if (trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
 const owner = useAccountDetail(props.api, {
-  notify: message => props.callbacks.notify(message),
+  notify: (message) => props.callbacks.notify(message),
   opened(generation) {
     pendingFocus = null;
     void nextTick(() => {
       if (unmounting || owner.generation.value !== generation || !owner.isOpen.value) return;
       props.callbacks.syncModalScrollLock();
       if (detailBody.value) detailBody.value.scrollTop = 0;
-      closeButton.value?.focus({preventScroll: true});
+      closeButton.value?.focus({ preventScroll: true });
     });
   },
   closed(restoreFocus, trigger, generation) {
@@ -37,17 +47,27 @@ const owner = useAccountDetail(props.api, {
     });
   },
 });
-const {account, accountId, isOpen} = owner;
-const title = computed(() => account.value ? account.value.email || `账号 #${account.value.id}` : '账号详情');
-const subtitle = computed(() => account.value
-  ? `账号 #${account.value.id} · ${props.presentation.sourceLabel(account.value.email_source) || '未知来源'}` : '');
-const body = computed(() => account.value ? props.presentation.renderBody(account.value) : '');
+const { account, accountId, isOpen } = owner;
+const title = computed(() =>
+  account.value ? account.value.email || `账号 #${account.value.id}` : '账号详情',
+);
+const subtitle = computed(() =>
+  account.value
+    ? `账号 #${account.value.id} · ${props.presentation.sourceLabel(account.value.email_source) || '未知来源'}`
+    : '',
+);
+const sections = computed(() => (account.value ? props.presentation.buildSections(account.value) : []));
 
 function open(id: string, row: AccountViewRow, lease: PlanDetailsConsumer, trigger: HTMLElement | null) {
-  const active = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const active =
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
   return owner.open(id, row, lease, trigger || active);
 }
-function close(restoreFocus = true) { owner.close(restoreFocus); }
+function close(restoreFocus = true) {
+  owner.close(restoreFocus);
+}
 function onBodyClick(event: MouseEvent) {
   const found = actionFromTarget(event.target);
   if (isOpen.value && found?.action === 'account-copy-secret:manual_import_line') {
@@ -65,27 +85,67 @@ function cycleFocus(event: KeyboardEvent) {
     first?.focus();
   }
 }
-onBeforeUnmount(() => { unmounting = true; owner.close(); });
-onUnmounted(() => { props.callbacks.syncModalScrollLock(); restorePendingFocus(); });
-defineExpose({open, close});
+onBeforeUnmount(() => {
+  unmounting = true;
+  owner.close();
+});
+onUnmounted(() => {
+  props.callbacks.syncModalScrollLock();
+  restorePendingFocus();
+});
+defineExpose({ open, close });
 </script>
 <template>
   <Teleport to="#accountDetailHost">
-    <div id="accountDetailBackdrop" class="account-detail-backdrop" :class="{hidden: !isOpen}"
-      :aria-hidden="!isOpen" @click.self="close()">
-      <section id="accountDetailDrawer" class="account-detail-dialog" :class="{hidden: !isOpen}"
-        :data-account-id="isOpen ? accountId : undefined" role="dialog" aria-modal="true" aria-labelledby="accountDetailTitle"
-        @keydown.esc.stop.prevent="close()" @keydown.tab="cycleFocus">
+    <div
+      id="accountDetailBackdrop"
+      class="account-detail-backdrop"
+      :class="{ hidden: !isOpen }"
+      :aria-hidden="!isOpen"
+      @click.self="close()"
+    >
+      <section
+        id="accountDetailDrawer"
+        class="account-detail-dialog"
+        :class="{ hidden: !isOpen }"
+        :data-account-id="isOpen ? accountId : undefined"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="accountDetailTitle"
+        @keydown.esc.stop.prevent="close()"
+        @keydown.tab="cycleFocus"
+      >
         <header class="account-detail-head">
           <div class="account-detail-heading">
             <div class="data-panel-kicker">账号详情</div>
-            <div class="account-detail-email"><h2 id="accountDetailTitle">{{ title }}</h2><AccountEmailCopyButton :email="account?.email"/></div>
+            <div class="account-detail-email">
+              <h2 id="accountDetailTitle">{{ title }}</h2>
+              <AccountEmailCopyButton :email="account?.email" />
+            </div>
             <p id="accountDetailSubtitle">{{ subtitle }}</p>
           </div>
-          <button id="btnCloseAccountDetail" ref="closeButton" type="button" class="account-detail-close" aria-label="关闭账号详情" @click="close()">×</button>
+          <button
+            id="btnCloseAccountDetail"
+            ref="closeButton"
+            type="button"
+            class="account-detail-close"
+            aria-label="关闭账号详情"
+            @click="close()"
+          >
+            ×
+          </button>
         </header>
-        <div id="accountDetailBody" ref="detailBody" class="account-detail-body" tabindex="0" role="region"
-          aria-label="账号详细信息" @click="onBodyClick" v-html="body"></div>
+        <div
+          id="accountDetailBody"
+          ref="detailBody"
+          class="account-detail-body"
+          tabindex="0"
+          role="region"
+          aria-label="账号详细信息"
+          @click="onBodyClick"
+        >
+          <AccountDetailSections :sections="sections" />
+        </div>
       </section>
     </div>
   </Teleport>
@@ -98,7 +158,9 @@ defineExpose({open, close});
   background: var(--ui-color-surface, #ffffff);
   gap: 12px;
 }
-#accountDetailDrawer .account-detail-heading { min-width: 0; }
+#accountDetailDrawer .account-detail-heading {
+  min-width: 0;
+}
 #accountDetailDrawer .account-detail-email {
   display: flex;
   align-items: center;
@@ -137,7 +199,10 @@ defineExpose({open, close});
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 #accountDetailDrawer .account-detail-close:hover {
   border-color: var(--ui-color-brand, #4f46e5);

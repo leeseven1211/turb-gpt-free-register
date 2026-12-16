@@ -1,0 +1,201 @@
+.accounts-table-v2-wrap {
+  overflow: auto;
+  padding: 0;
+}
+.accounts-table-v2 {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 14px;
+  min-width: 1280px;
+}
+.accounts-table-v2 th,
+.accounts-table-v2 td {
+  padding: 12px 12px;
+  border-bottom: 1px solid #ebeef5;
+  text-align: left;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #606266;
+  box-sizing: border-box;
+}
+.accounts-table-v2 thead th {
+  background: #f5f7fa;
+  color: #808093;
+  font-size: 14px;
+  font-weight: 600;
+  height: 44px;
+  border-bottom: 1px solid #ebeef5;
+  line-height: 1;
+}
+.accounts-table-v2 thead th:first-child {
+  padding-left: 16px;
+}
+.accounts-table-v2 thead th:last-child {
+  padding-right: 16px;
+}
+.accounts-table-v2 .col-check {
+  width: 48px;
+  padding-left: 16px;
+  padding-right: 8px;
+  text-align: left;
+  vertical-align: middle;
+}
+.accounts-table-v2 .col-id {
+  width: 72px;
+}
+.accounts-table-v2 .col-email {
+  width: 240px;
+}
+.accounts-table-v2 .col-source {
+  width: 90px;
+}
+.accounts-table-v2 .col-registration-driver {
+  width: 104px;
+}
+.accounts-table-v2 .col-token {
+  width: 100px;
+}
+.accounts-table-v2 .col-account-status {
+  width: 104px;
+}
+.accounts-table-v2 .col-plan {
+  width: 120px;
+}
+.accounts-table-v2 .col-quota {
+  width: 146px;
+}
+.accounts-table-v2 .col-trial {
+  width: 220px;
+}
+.accounts-table-v2 .col-small {
+  width: 72px;
+}
+.accounts-table-v2 .col-status {
+  width: 100px;
+}
+.accounts-table-v2 .col-time {
+  width: 170px;
+}
+.accounts-table-v2 .col-actions {
+  width: 160px;
+}
+.accounts-table-v2 input[type='checkbox'] {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  min-height: 16px !important;
+  max-width: 16px !important;
+  max-height: 16px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  box-sizing: border-box;
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+}
+.accounts-table-v2 input[type='checkbox']:hover:not(:disabled) {
+  border-color: var(--ui-color-brand, #5b5ce2);
+}
+.accounts-table-v2 input[type='checkbox']:checked {
+  background: var(--ui-color-brand, #5b5ce2);
+  border-color: var(--ui-color-brand, #5b5ce2);
+}
+.accounts-table-v2 input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.accounts-table-v2 input[type='checkbox']:disabled {
+  background: #fff;
+  border-color: #dcdfe6;
+  cursor: not-allowed;
+  opacity: 1;
+}
+.accounts-table-v2 tbody td {
+  height: 56px;
+}
+.accounts-table-v2 tbody td:first-child {
+  padding-left: 16px;
+}
+.accounts-table-v2 tbody td:last-child {
+  padding-right: 16px;
+}
+.accounts-table-v2 .col-email,
+.accounts-table-v2 .col-plan,
+.accounts-table-v2 .col-quota,
+.accounts-table-v2 .col-trial,
+.accounts-table-v2 .col-actions {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.accounts-table-v2 .quota-cell {
+  line-height: 1.45;
+  font-size: 12px;
+}
+.accounts-table-v2 .quota-cell-line {
+  white-space: nowrap;
+}
+.accounts-hover-tooltip {
+  position: fixed;
+  z-index: 5000;
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  background: #1f2937;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.24);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+.accounts-hover-tooltip.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+.accounts-hover-tooltip.is-promotion {
+  max-height: min(480px, calc(100dvh - 16px));
+  box-sizing: border-box;
+  white-space: pre-line;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.accounts-hover-tooltip.is-task-step {
+  max-width: min(380px, calc(100vw - 24px));
+  max-height: min(480px, calc(100dvh - 16px));
+  box-sizing: border-box;
+  white-space: pre-line;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .accounts-hover-tooltip {
+    transition: none;
+  }
+}

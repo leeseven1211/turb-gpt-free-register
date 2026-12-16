@@ -59,7 +59,7 @@
     {
       "id": "account_page_operations",
       "name": "账号页与邮箱变更",
-      "entrypoints": ["webui/routes/accounts.py", "webui/static/js/pages/accounts/page.js", "frontend/src/features/accounts/EmailChange.vue", "core/accounts/email_change/service.py"],
+      "entrypoints": ["webui/routes/accounts.py", "frontend/src/app/panels/AccountsPanel.vue", "frontend/src/features/accounts/AccountsPageShell.vue", "frontend/src/features/accounts/EmailChange.vue", "core/accounts/email_change/service.py"],
       "shared_components": ["core/accounts/operation_coordinator.py", "core/accounts/operation_settings.py", "core/accounts/completion.py", "core/accounts/operation_results.py", "core/accounts/setup_execution.py", "core/accounts/completion_execution.py", "core/accounts/completion_dependencies.py", "core/accounts/operation_handlers.py", "core/storage/accounts/__init__.py", "core/storage/db_legacy.py", "core/storage/operations/store.py", "core/operations/task_gateway.py"],
       "config_keys": ["GLOBAL_TASK_WORKERS", "ACCOUNT_EMAIL_CHANGE_ENABLED"],
       "tests": ["tests/accounts/test_operation_settings.py", "tests/accounts/test_completion_execution_boundaries.py", "tests/accounts/test_completion_dispatch.py", "tests/accounts/test_completion_continuation.py", "tests/architecture/test_account_execution_boundaries.py", "tests/webui/test_webui_runtime.py", "tests/bulk/test_catalog_settings.py", "tests/accounts/test_account_search_api.py", "tests/accounts/test_account_multi_filters.py", "frontend/src/features/accounts/AccountFilters.test.ts", "frontend/src/features/accounts/queryAdapter.test.ts", "frontend/src/features/accounts/EmailChange.test.ts", "tests/accounts/test_email_change_service.py", "tests/accounts/test_email_change_auth_guard.py"],
@@ -68,7 +68,7 @@
     {
       "id": "account_task_center",
       "name": "账号任务中心",
-      "entrypoints": ["webui/routes/operations.py", "webui/static/js/pages/operations/page.js", "frontend/src/features/tasks/TaskCenter.vue"],
+      "entrypoints": ["webui/routes/operations.py", "frontend/src/app/ConsoleShell.vue", "frontend/src/app/panels/TaskCenterPanel.vue", "frontend/src/features/tasks/TaskCenter.vue"],
       "shared_components": ["core/operations/query_service.py", "core/operations/action_service.py", "core/operations/reconciliation.py", "contracts/task-center.openapi.json", "frontend/src/api/tasks.ts", "core/storage/operations/store.py", "core/storage/operations/projection.py", "core/storage/operations/runtime.py", "core/storage/operations/recovery.py", "core/storage/operations/common.py", "core/storage/operations/schema.py", "core/operations/task_gateway.py", "core/operation_task_store.py", "core/account_task_store.py", "core/storage/operations/legacy_task_store.py"],
       "config_keys": ["GLOBAL_TASK_WORKERS"],
       "tests": ["tests/operations/test_task_center_queries.py", "tests/operations/test_task_center_actions.py", "tests/runtime/test_runtime_reconciliation.py", "tests/operations/test_operation_runtime_store.py", "tests/operations/test_operation_task_store.py", "tests/architecture/test_task_execution_ownership.py", "tests/architecture/test_task_center_boundaries.py", "frontend/src/features/tasks/TaskCenter.test.ts", "frontend/src/features/tasks/detail/detail.test.ts", "tests/operations/test_account_tasks.py", "tests/webui/test_route_contract.py"],

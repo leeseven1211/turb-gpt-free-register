@@ -27,17 +27,50 @@ const refreshTeam = () => emit('refresh-team');
 const list = useTeamInvitationsList(props, {
   clearJoinRequest: () => emit('clear-join-request'),
   refreshTeam,
-  closeFilters: () => { openFilter.value = null; },
+  closeFilters: () => {
+    openFilter.value = null;
+  },
 });
 const {
-  query, searchDraft, loading, bulkBusy, error, items, total, facets, selectedIds, actingIds,
-  pageSelected, pageIndeterminate, showBulkContinue, bulkRetryLabel, activeFilterChips, isFiltered,
-  toggleSelectAllPage, toggleSelectRow, clearSelection, fetchInvitations, removeFilter, clearAllFilters,
-  clearSearch, applyBusinessFilter, applyExecutionFilter, handlePageChange, handleSizeChange,
-  submitSearch, setSearchDraft, compositionStart, compositionEnd, clearBusinessFilters, clearExecutionFilters,
+  query,
+  searchDraft,
+  loading,
+  bulkBusy,
+  error,
+  items,
+  total,
+  facets,
+  selectedIds,
+  actingIds,
+  pageSelected,
+  pageIndeterminate,
+  showBulkContinue,
+  bulkRetryLabel,
+  activeFilterChips,
+  isFiltered,
+  toggleSelectAllPage,
+  toggleSelectRow,
+  clearSelection,
+  fetchInvitations,
+  removeFilter,
+  clearAllFilters,
+  clearSearch,
+  applyBusinessFilter,
+  applyExecutionFilter,
+  handlePageChange,
+  handleSizeChange,
+  submitSearch,
+  setSearchDraft,
+  compositionStart,
+  compositionEnd,
+  clearBusinessFilters,
+  clearExecutionFilters,
 } = list;
-const { handleContinueRow, handleRetryRow, handleBulkContinue, handleBulkRetry } =
-  useTeamInvitationActions(props, list, refreshTeam);
+const { handleContinueRow, handleRetryRow, handleBulkContinue, handleBulkRetry } = useTeamInvitationActions(
+  props,
+  list,
+  refreshTeam,
+);
 
 defineExpose({ refresh: () => fetchInvitations() });
 </script>
@@ -109,21 +142,37 @@ defineExpose({ refresh: () => fetchInvitations() });
 
     <div v-if="selectedIds.size" class="ui-list-bulkbar">
       <span class="ui-list-bulkbar__count">已跨页选中 {{ selectedIds.size }} 条邀请记录</span>
-      <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" @click="clearSelection">
-        清空选择
-      </button>
+      <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" @click="clearSelection">清空选择</button>
     </div>
 
-    <TeamInvitationsTable :items="items" :filters="query.filters" :facets="facets" :selected-ids="selectedIds"
-      :acting-ids="actingIds" :loading="loading" :error="error" :is-filtered="isFiltered" :visible="visible"
-      :open-filter="openFilter" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate"
-      :format-date-time="value => callbacks.formatDateTime(value)"
-      @select-page="toggleSelectAllPage" @select="toggleSelectRow" @filter="openFilter = $event"
-      @business="applyBusinessFilter" @execution="applyExecutionFilter"
-      @clear-business="clearBusinessFilters" @clear-execution="clearExecutionFilters"
-      @clear-filters="clearAllFilters" @refresh="void fetchInvitations()" @continue="void handleContinueRow($event)"
-      @retry="void handleRetryRow($event)" @task="(id, runId) => callbacks.openTask(id, runId)"
-      @account="id => callbacks.openAccountDetail(id)" />
+    <TeamInvitationsTable
+      :items="items"
+      :filters="query.filters"
+      :facets="facets"
+      :selected-ids="selectedIds"
+      :acting-ids="actingIds"
+      :loading="loading"
+      :error="error"
+      :is-filtered="isFiltered"
+      :visible="visible"
+      :open-filter="openFilter"
+      :page-selected="pageSelected"
+      :page-indeterminate="pageIndeterminate"
+      :format-date-time="(value) => callbacks.formatDateTime(value)"
+      @select-page="toggleSelectAllPage"
+      @select="toggleSelectRow"
+      @filter="openFilter = $event"
+      @business="applyBusinessFilter"
+      @execution="applyExecutionFilter"
+      @clear-business="clearBusinessFilters"
+      @clear-execution="clearExecutionFilters"
+      @clear-filters="clearAllFilters"
+      @refresh="void fetchInvitations()"
+      @continue="void handleContinueRow($event)"
+      @retry="void handleRetryRow($event)"
+      @task="(id, runId) => callbacks.openTask(id, runId)"
+      @account="(id) => callbacks.openAccountDetail(id)"
+    />
 
     <ListPagination
       :page="query.page"

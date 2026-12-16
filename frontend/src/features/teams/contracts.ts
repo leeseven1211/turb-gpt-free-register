@@ -1,8 +1,5 @@
 /** Team 领域展示与宿主契约，HTTP 类型和解析由 API 层拥有。 */
-import type { components } from '../../api/teams-schema';
 import type { TeamDecimalId, TeamDTO, TeamMemberDTO } from '../../api/teams/contracts';
-
-type Schemas = components['schemas'];
 
 // 保留原导入入口，已有页面与外部调用方可逐步迁移。
 export type {
@@ -71,12 +68,18 @@ export { teamDecimalId, optionalTeamDecimalId } from '../../api/teams/ids';
 export { parseTeamJson } from '../../api/teams/json';
 
 /** 供通用筛选控件展示的视图类型，各接口的 facets 仍使用各自生成类型。 */
-export interface TeamFacetOption { value: string; label?: string; count: number }
+export interface TeamFacetOption {
+  value: string;
+  label?: string;
+  count: number;
+}
 
 export type TeamFacets = Readonly<Record<string, readonly TeamFacetOption[] | undefined>>;
 
 /** 角色变更仅接受已核验加入且具有远端用户标识的成员。 */
-export function canChangeTeamMemberRole(member: Pick<TeamMemberDTO, 'membership_state' | 'remote_user_id'>): boolean {
+export function canChangeTeamMemberRole(
+  member: Pick<TeamMemberDTO, 'membership_state' | 'remote_user_id'>,
+): boolean {
   return member.membership_state === 'joined' && Boolean(member.remote_user_id);
 }
 
@@ -88,7 +91,8 @@ export function teamMemberLeaveReason(
   if (member.membership_state === 'left') return '成员已退出，可在任务中心查看结果或重试';
   if (member.membership_state !== 'joined') return '成员关系待确认，请先同步核验';
   if (!member.account) return '外部账号未关联本地账号，无法执行退出';
-  if (managerAccountId && member.account.id === managerAccountId) return '请先更换管理母号，再退出当前管理母号';
+  if (managerAccountId && member.account.id === managerAccountId)
+    return '请先更换管理母号，再退出当前管理母号';
   if (!member.remote_user_id) return '缺少远端用户标识，请先同步核验';
   return '';
 }
@@ -102,8 +106,10 @@ export function teamMemberRemoveReason(
 ): string {
   if (member.membership_state === 'left') return '成员已移出，可在任务中心查看结果';
   if (member.membership_state !== 'joined') return '成员关系待确认，请先同步核验';
-  if ((managerAccountId && member.account?.id === managerAccountId) ||
-    (managerEmail && member.email?.trim().toLowerCase() === managerEmail.trim().toLowerCase())) {
+  if (
+    (managerAccountId && member.account?.id === managerAccountId) ||
+    (managerEmail && member.email?.trim().toLowerCase() === managerEmail.trim().toLowerCase())
+  ) {
     return '请先更换管理母号，再移出当前管理母号';
   }
   if (!member.remote_user_id) return '缺少远端用户标识，请先同步核验';

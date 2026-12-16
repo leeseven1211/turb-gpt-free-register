@@ -1,16 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import type { TeamInvitationDTO } from './contracts';
 import {
-  CANDIDATE_ELIGIBILITY_BADGES, TEAM_ACTIVE_EXECUTION_STATUSES, TEAM_EXECUTION_LABELS,
-  TEAM_INVITATION_LABELS, TEAM_JOIN_STAGE_LABELS, TEAM_MEMBERSHIP_LABELS, TEAM_PROBE_STAGE_STEPS,
-  TEAM_REASON_LABELS, TEAM_SYNC_LABELS,
-  computeCapacityPercentage, formatInvitationBusinessFacts, formatInvitationExecutionFacts,
-  formatInvitationResultSummary, formatNullableCount, formatSeatLimitDisplay,
-  isTeamActivelyRunning, teamCapacityBasisLabel, teamDisplayName, teamEffectiveLimit,
-  teamExecutionLabel, teamExecutionTone, teamMembershipLabel, teamMembershipTone,
-  teamAvailabilityLabel, teamAvailabilityTone, teamAvailabilityReason, teamSyncFailureReason,
-  teamReasonLabel, teamRoleLabel, teamRoleTone, teamSyncLabel, teamSyncTone,
-  workspaceAvatarHue, workspaceInitials,
+  CANDIDATE_ELIGIBILITY_BADGES,
+  TEAM_ACTIVE_EXECUTION_STATUSES,
+  TEAM_EXECUTION_LABELS,
+  TEAM_INVITATION_LABELS,
+  TEAM_JOIN_STAGE_LABELS,
+  TEAM_MEMBERSHIP_LABELS,
+  TEAM_PROBE_STAGE_STEPS,
+  TEAM_REASON_LABELS,
+  TEAM_SYNC_LABELS,
+  computeCapacityPercentage,
+  formatInvitationBusinessFacts,
+  formatInvitationExecutionFacts,
+  formatInvitationResultSummary,
+  formatNullableCount,
+  formatSeatLimitDisplay,
+  isTeamActivelyRunning,
+  teamCapacityBasisLabel,
+  teamDisplayName,
+  teamEffectiveLimit,
+  teamExecutionLabel,
+  teamExecutionTone,
+  teamMembershipLabel,
+  teamMembershipTone,
+  teamAvailabilityLabel,
+  teamAvailabilityTone,
+  teamAvailabilityReason,
+  teamSyncFailureReason,
+  teamReasonLabel,
+  teamRoleLabel,
+  teamRoleTone,
+  teamSyncLabel,
+  teamSyncTone,
+  workspaceAvatarHue,
+  workspaceInitials,
 } from './statusLabels';
 
 describe('工作区可用性与同步原因', () => {
@@ -27,11 +51,17 @@ describe('工作区可用性与同步原因', () => {
   it('优先展示远端具体原因，同步错误保留自身原因', () => {
     const facts = {
       availability: {
-        status: 'deactivated' as const, reason_code: 'team_workspace_deactivated',
-        message: '远端已停用此工作区', checked_at: null, checked_by_account_id: null,
+        status: 'deactivated' as const,
+        reason_code: 'team_workspace_deactivated',
+        message: '远端已停用此工作区',
+        checked_at: null,
+        checked_by_account_id: null,
       },
       last_sync_error: {
-        code: 'network_timeout', message: '拉取成员名单时连接超时', stage: 'members', retryable: true,
+        code: 'network_timeout',
+        message: '拉取成员名单时连接超时',
+        stage: 'members',
+        retryable: true,
       },
     };
     expect(teamAvailabilityReason(facts)).toBe('远端已停用此工作区');
@@ -41,36 +71,90 @@ describe('工作区可用性与同步原因', () => {
   });
 });
 
-function execution(values: Partial<TeamInvitationDTO['latest_execution']> = {}): TeamInvitationDTO['latest_execution'] {
+function execution(
+  values: Partial<TeamInvitationDTO['latest_execution']> = {},
+): TeamInvitationDTO['latest_execution'] {
   return {
-    task_id: null, run_id: null, status: 'none', stage: null,
-    waiting_reason_code: null, error_info: null, ...values,
+    task_id: null,
+    run_id: null,
+    status: 'none',
+    stage: null,
+    waiting_reason_code: null,
+    error_info: null,
+    ...values,
   };
 }
 
 describe('Team 状态标签使用后端公开枚举', () => {
   it('覆盖全部业务事实、执行状态、阶段、等待原因和候选互斥分类', () => {
     expect(Object.keys(TEAM_SYNC_LABELS)).toEqual([
-      'never', 'queued', 'running', 'success', 'partial_success', 'failed', 'interrupted',
+      'never',
+      'queued',
+      'running',
+      'success',
+      'partial_success',
+      'failed',
+      'interrupted',
     ]);
     expect(Object.keys(TEAM_MEMBERSHIP_LABELS)).toEqual(['joined', 'left', 'unconfirmed']);
     expect(Object.keys(TEAM_INVITATION_LABELS)).toEqual([
-      'not_sent', 'pending', 'accepted', 'revoked', 'expired', 'unconfirmed',
+      'not_sent',
+      'pending',
+      'accepted',
+      'revoked',
+      'expired',
+      'unconfirmed',
     ]);
     expect(Object.keys(TEAM_EXECUTION_LABELS)).toEqual([
-      'none', 'queued', 'running', 'waiting', 'cancelling', 'settling', 'stopping',
-      'success', 'partial_success', 'failed', 'stopped', 'cancelled', 'interrupted', 'deactivated', 'unsupported',
+      'none',
+      'queued',
+      'running',
+      'waiting',
+      'cancelling',
+      'settling',
+      'stopping',
+      'success',
+      'partial_success',
+      'failed',
+      'stopped',
+      'cancelled',
+      'interrupted',
+      'deactivated',
+      'unsupported',
     ]);
     expect(Object.keys(TEAM_JOIN_STAGE_LABELS)).toEqual([
-      'queued', 'manager_verify', 'state_check', 'invite', 'member_auth', 'accept', 'member_verify', 'persist', 'complete',
+      'queued',
+      'manager_verify',
+      'state_check',
+      'invite',
+      'member_auth',
+      'accept',
+      'member_verify',
+      'persist',
+      'complete',
     ]);
-    expect(TEAM_PROBE_STAGE_STEPS.map(step => step.key)).toEqual([
-      'queued', 'manager_auth', 'workspace_discovery', 'permission_check',
+    expect(TEAM_PROBE_STAGE_STEPS.map((step) => step.key)).toEqual([
+      'queued',
+      'manager_auth',
+      'workspace_discovery',
+      'permission_check',
     ]);
     expect(Object.keys(CANDIDATE_ELIGIBILITY_BADGES)).toEqual([
-      'new', 'resume_invite', 'already_member', 'same_team_active', 'another_team', 'missing_auth', 'unavailable',
+      'new',
+      'resume_invite',
+      'already_member',
+      'same_team_active',
+      'another_team',
+      'missing_auth',
+      'unavailable',
     ]);
-    for (const code of ['waiting_account', 'waiting_child', 'waiting_sync', 'waiting_capacity', 'waiting_remote']) {
+    for (const code of [
+      'waiting_account',
+      'waiting_child',
+      'waiting_sync',
+      'waiting_capacity',
+      'waiting_remote',
+    ]) {
       expect(teamReasonLabel(code)).toMatch(/[\u3400-\u9fff]/);
       expect(teamReasonLabel(code)).not.toBe(code);
     }
@@ -120,17 +204,25 @@ describe('Team 未知数量与明确零值', () => {
     expect(teamEffectiveLimit({ purchased_seats: 8, planned_member_limit: null })).toBe(8);
     expect(teamEffectiveLimit({ purchased_seats: null, planned_member_limit: null })).toBeNull();
     expect(formatSeatLimitDisplay({ purchased_seats: 0, planned_member_limit: 5 })).toEqual({
-      primary: '已购 0 席 · 上限 5', secondary: '余量待预检', tone: 'neutral',
+      primary: '已购 0 席 · 上限 5',
+      secondary: '余量待预检',
+      tone: 'neutral',
     });
     expect(formatSeatLimitDisplay({ purchased_seats: null, planned_member_limit: null })).toEqual({
-      primary: '已购未返回', secondary: '需设本地上限', tone: 'warning',
+      primary: '已购未返回',
+      secondary: '需设本地上限',
+      tone: 'warning',
     });
-    expect(formatSeatLimitDisplay({ purchased_seats: 10, planned_member_limit: 8 }).secondary).toBe('余量待预检');
+    expect(formatSeatLimitDisplay({ purchased_seats: 10, planned_member_limit: 8 }).secondary).toBe(
+      '余量待预检',
+    );
     expect(teamCapacityBasisLabel('unavailable')).toBe('席位待确认');
   });
 
   it('Team 名称按本地备注、远端名称、workspace ID回退', () => {
-    expect(teamDisplayName({ display_name: '本地备注', name: '远端名称', workspace_id: 'ws-1' })).toBe('本地备注');
+    expect(teamDisplayName({ display_name: '本地备注', name: '远端名称', workspace_id: 'ws-1' })).toBe(
+      '本地备注',
+    );
     expect(teamDisplayName({ display_name: null, name: '远端名称', workspace_id: 'ws-1' })).toBe('远端名称');
     expect(teamDisplayName({ display_name: null, name: null, workspace_id: 'ws-1' })).toBe('ws-1');
   });
@@ -138,65 +230,123 @@ describe('Team 未知数量与明确零值', () => {
 
 describe('邀请业务事实与执行结果分别展示', () => {
   it('pending与unconfirmed分别保留，joined不因执行失败回退', () => {
-    expect(formatInvitationBusinessFacts({ invitation_state: 'pending', membership_state: 'unconfirmed' })).toEqual({
-      primary: '待接受邀请', secondary: '成员：待确认', tone: 'active',
+    expect(
+      formatInvitationBusinessFacts({ invitation_state: 'pending', membership_state: 'unconfirmed' }),
+    ).toEqual({
+      primary: '待接受邀请',
+      secondary: '成员：待确认',
+      tone: 'active',
     });
-    expect(formatInvitationBusinessFacts({ invitation_state: 'accepted', membership_state: 'joined' })).toEqual({
-      primary: '邀请已接受', secondary: '成员：已加入', tone: 'success',
+    expect(
+      formatInvitationBusinessFacts({ invitation_state: 'accepted', membership_state: 'joined' }),
+    ).toEqual({
+      primary: '邀请已接受',
+      secondary: '成员：已加入',
+      tone: 'success',
     });
     expect(formatInvitationBusinessFacts({ invitation_state: 'revoked', membership_state: 'left' })).toEqual({
-      primary: '邀请已撤回', secondary: '成员：已退出', tone: 'danger',
+      primary: '邀请已撤回',
+      secondary: '成员：已退出',
+      tone: 'danger',
     });
   });
 
   it('读取嵌套latest_execution，等待原因不混为失败', () => {
-    expect(formatInvitationExecutionFacts({ latest_execution: execution({
-      status: 'waiting', stage: 'member_auth', waiting_reason_code: 'waiting_account',
-    }) })).toEqual({ primary: '等待中', secondary: '认证成员账号 · 等待账号空闲', tone: 'active' });
-    expect(formatInvitationResultSummary({
-      membership_state: 'unconfirmed', invitation_state: 'pending',
-      latest_execution: execution({ status: 'waiting', waiting_reason_code: 'waiting_capacity' }),
-    })).toEqual({ label: '等待可用名额', secondary: '等待处理', detail: '', tone: 'warning' });
+    expect(
+      formatInvitationExecutionFacts({
+        latest_execution: execution({
+          status: 'waiting',
+          stage: 'member_auth',
+          waiting_reason_code: 'waiting_account',
+        }),
+      }),
+    ).toEqual({ primary: '等待中', secondary: '认证成员账号 · 等待账号空闲', tone: 'active' });
+    expect(
+      formatInvitationResultSummary({
+        membership_state: 'unconfirmed',
+        invitation_state: 'pending',
+        latest_execution: execution({ status: 'waiting', waiting_reason_code: 'waiting_capacity' }),
+      }),
+    ).toEqual({ label: '等待可用名额', secondary: '等待处理', detail: '', tone: 'warning' });
   });
 
   it('joined与本地保存失败同时展示，保留具体错误证据', () => {
-    expect(formatInvitationResultSummary({
-      membership_state: 'joined', invitation_state: 'accepted',
-      latest_execution: execution({ status: 'partial_success', stage: 'persist', error_info: {
-        code: 'team_save_failed', message: '加密上下文未完成本地保存', stage: 'persist', retryable: true,
-      } }),
-    })).toEqual({ label: '本地保存失败', secondary: 'team_save_failed', detail: '加密上下文未完成本地保存', tone: 'danger' });
-    expect(formatInvitationResultSummary({
-      membership_state: 'joined', invitation_state: 'accepted', latest_execution: execution({ status: 'success' }),
-    }).label).toBe('已确认入组');
-    expect(formatInvitationResultSummary({
-      membership_state: 'unconfirmed', invitation_state: 'pending', latest_execution: execution(),
-    })).toEqual({ label: '待接受邀请', secondary: '可继续加入', detail: '', tone: 'warning' });
+    expect(
+      formatInvitationResultSummary({
+        membership_state: 'joined',
+        invitation_state: 'accepted',
+        latest_execution: execution({
+          status: 'partial_success',
+          stage: 'persist',
+          error_info: {
+            code: 'team_save_failed',
+            message: '加密上下文未完成本地保存',
+            stage: 'persist',
+            retryable: true,
+          },
+        }),
+      }),
+    ).toEqual({
+      label: '本地保存失败',
+      secondary: 'team_save_failed',
+      detail: '加密上下文未完成本地保存',
+      tone: 'danger',
+    });
+    expect(
+      formatInvitationResultSummary({
+        membership_state: 'joined',
+        invitation_state: 'accepted',
+        latest_execution: execution({ status: 'success' }),
+      }).label,
+    ).toBe('已确认入组');
+    expect(
+      formatInvitationResultSummary({
+        membership_state: 'unconfirmed',
+        invitation_state: 'pending',
+        latest_execution: execution(),
+      }),
+    ).toEqual({ label: '待接受邀请', secondary: '可继续加入', detail: '', tone: 'warning' });
   });
 
   it.each([
     { account: null },
     { invite_only: true, account: { id: '41', email: 'friend@example.test', archived: false } },
-  ])('仅发送邀请的目标等待对方接受，不提示自动加入', target => {
-    expect(formatInvitationResultSummary({
-      ...target, membership_state: 'unconfirmed', invitation_state: 'pending',
-      latest_execution: execution({ status: 'success' }),
-    })).toEqual({ label: '等待对方接受', secondary: '由对方自行接受邀请', detail: '', tone: 'warning' });
+  ])('仅发送邀请的目标等待对方接受，不提示自动加入', (target) => {
+    expect(
+      formatInvitationResultSummary({
+        ...target,
+        membership_state: 'unconfirmed',
+        invitation_state: 'pending',
+        latest_execution: execution({ status: 'success' }),
+      }),
+    ).toEqual({ label: '等待对方接受', secondary: '由对方自行接受邀请', detail: '', tone: 'warning' });
   });
 
   it('外部账号活跃执行展示发送邀请，保留队列与等待原因', () => {
-    expect(formatInvitationResultSummary({
-      account: null, membership_state: 'unconfirmed', invitation_state: 'not_sent',
-      latest_execution: execution({ status: 'running', stage: 'invite' }),
-    }).label).toBe('正在发送邀请');
-    expect(formatInvitationExecutionFacts({
-      account: null, latest_execution: execution({ status: 'queued', stage: 'queued' }),
-    })).toEqual({ primary: '排队发送邀请', secondary: '排队等待', tone: 'active' });
-    expect(formatInvitationExecutionFacts({
-      invite_only: true, latest_execution: execution({
-        status: 'waiting', stage: 'invite', waiting_reason_code: 'waiting_capacity',
+    expect(
+      formatInvitationResultSummary({
+        account: null,
+        membership_state: 'unconfirmed',
+        invitation_state: 'not_sent',
+        latest_execution: execution({ status: 'running', stage: 'invite' }),
+      }).label,
+    ).toBe('正在发送邀请');
+    expect(
+      formatInvitationExecutionFacts({
+        account: null,
+        latest_execution: execution({ status: 'queued', stage: 'queued' }),
       }),
-    })).toEqual({ primary: '等待发送邀请', secondary: '发送邀请 · 等待可用名额', tone: 'active' });
+    ).toEqual({ primary: '排队发送邀请', secondary: '排队等待', tone: 'active' });
+    expect(
+      formatInvitationExecutionFacts({
+        invite_only: true,
+        latest_execution: execution({
+          status: 'waiting',
+          stage: 'invite',
+          waiting_reason_code: 'waiting_capacity',
+        }),
+      }),
+    ).toEqual({ primary: '等待发送邀请', secondary: '发送邀请 · 等待可用名额', tone: 'active' });
   });
 });
 

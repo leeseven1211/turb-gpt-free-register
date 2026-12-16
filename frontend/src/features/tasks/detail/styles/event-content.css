@@ -1,4 +1,3 @@
-
 /* 正文阅读画布与卡片列表 --------------------------------------------------- */
 .tc-detail-content {
   min-height: 100px;
@@ -37,7 +36,10 @@
   border-radius: 8px;
   background: #ffffff;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
-  transition: border-color 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .tc-event:hover {
@@ -103,13 +105,13 @@
   font-family: var(--ui-font-mono);
 }
 
-.tc-event-level[data-level="ERROR"] {
+.tc-event-level[data-level='ERROR'] {
   background: #fee2e2;
   color: #b91c1c;
 }
 
-.tc-event-level[data-level="WARN"],
-.tc-event-level[data-level="WARNING"] {
+.tc-event-level[data-level='WARN'],
+.tc-event-level[data-level='WARNING'] {
   background: #fef3c7;
   color: #92400e;
 }
@@ -125,19 +127,19 @@
   color: #3730a3;
 }
 
-.tc-event-state[data-state="success"],
-.tc-event-state[data-state="recovered"] {
+.tc-event-state[data-state='success'],
+.tc-event-state[data-state='recovered'] {
   background: #dcfce7;
   color: #065f46;
 }
 
-.tc-event-state[data-state="failed"] {
+.tc-event-state[data-state='failed'] {
   background: #fee2e2;
   color: #991b1b;
 }
 
-.tc-event-state[data-state="skipped"],
-.tc-event-state[data-state="info"] {
+.tc-event-state[data-state='skipped'],
+.tc-event-state[data-state='info'] {
   background: #f1f5f9;
   color: #475569;
 }

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import {computed, nextTick, ref, watch} from 'vue';
-import type {ConfigDraftOwner} from './contracts';
-import {orderedMenus, projectedFields, menuFor, navigationCategory, searchText} from './navigation';
+import { computed, nextTick, ref, watch } from 'vue';
+import type { ConfigDraftOwner } from './contracts';
+import { orderedMenus, projectedFields, menuFor, navigationCategory, searchText } from './navigation';
 
-const props = defineProps<{owner: ConfigDraftOwner; active: string; query: string}>();
-const emit = defineEmits<{select: [name: string]; search: [query: string]}>();
+const props = defineProps<{ owner: ConfigDraftOwner; active: string; query: string }>();
+const emit = defineEmits<{ select: [name: string]; search: [query: string] }>();
 const expanded = ref(false);
 const toggle = ref<HTMLButtonElement>();
 const searchQuery = computed(() => props.query.trim().toLowerCase());
@@ -43,12 +43,12 @@ const dirtyCountByMenu = computed(() => {
 const groups = computed(() => {
   const query = searchQuery.value;
   const schemaFields = props.owner.fields.value;
-  const items = menuList.value.flatMap(name => {
+  const items = menuList.value.flatMap((name) => {
     const fields = fieldsByMenu.value.get(name) || [];
     if (
       query &&
       !name.toLowerCase().includes(query) &&
-      !fields.some(field => searchText(field, schemaFields).includes(query))
+      !fields.some((field) => searchText(field, schemaFields).includes(query))
     ) {
       return [];
     }
@@ -61,22 +61,22 @@ const groups = computed(() => {
     ];
   });
   return ['业务流程', '资源与服务', '系统']
-    .map(name => ({
+    .map((name) => ({
       name,
-      items: items.filter(item => item.category === name),
+      items: items.filter((item) => item.category === name),
     }))
-    .filter(group => group.items.length);
+    .filter((group) => group.items.length);
 });
 
 function select(name: string) {
   expanded.value = false;
   emit('select', name);
   void nextTick(() => {
-    if (toggle.value?.getClientRects().length) toggle.value.focus({preventScroll: true});
+    if (toggle.value?.getClientRects().length) toggle.value.focus({ preventScroll: true });
   });
 }
 
-watch(searchQuery, query => {
+watch(searchQuery, (query) => {
   expanded.value = Boolean(query);
 });
 </script>
@@ -112,7 +112,7 @@ watch(searchQuery, query => {
       </button>
     </div>
 
-    <div id="config-vue-menu" class="config-vue-menu" :class="{'is-expanded': expanded}">
+    <div id="config-vue-menu" class="config-vue-menu" :class="{ 'is-expanded': expanded }">
       <div v-for="group in groups" :key="group.name" class="config-vue-nav-group">
         <p>{{ group.name }}</p>
         <button
@@ -127,7 +127,9 @@ watch(searchQuery, query => {
           <small v-if="item.dirty" class="config-vue-pending">{{ item.dirty }} 待保存</small>
         </button>
       </div>
-      <p v-if="searchQuery && !groups.length" class="hint config-vue-no-match" role="status">未找到匹配配置</p>
+      <p v-if="searchQuery && !groups.length" class="hint config-vue-no-match" role="status">
+        未找到匹配配置
+      </p>
     </div>
   </nav>
 </template>

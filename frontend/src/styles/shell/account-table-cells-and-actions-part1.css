@@ -1,0 +1,238 @@
+.accounts-table-v2 .acc-v2-email {
+  font-weight: 700;
+  color: #303133;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accounts-table-v2 .acc-v2-sub {
+  margin-top: 2px;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accounts-table-v2 .acc-v2-muted {
+  color: #c0c4cc;
+}
+.accounts-table-v2 .account-email-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.accounts-table-v2 .account-email-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.accounts-table-v2 .pill.account-email-invalid-badge {
+  flex: 0 0 auto;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+.account-email-status-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #606266;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.account-email-status-filter select {
+  width: auto;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 6px;
+  font: inherit;
+}
+.accounts-table-v2 .pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  box-sizing: border-box;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.accounts-table-v2 .account-promotion-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.accounts-table-v2 .account-promotion-cell--plans {
+  flex-direction: row;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+.accounts-table-v2 .account-promotion-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 24px;
+  min-width: 29px;
+  padding: 0 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  box-sizing: border-box;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: help;
+}
+.accounts-table-v2 .account-promotion-tag.is-free {
+  color: #18776b;
+  background: #ecfdf5;
+  border-color: #a7e3cf;
+}
+.accounts-table-v2 .account-promotion-tag.is-discount {
+  color: #2563eb;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.accounts-table-v2 .account-promotion-tag.is-muted {
+  color: #64748b;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+.accounts-table-v2 .account-promotion-tag:focus-visible {
+  outline: 2px solid var(--ui-color-brand, #5b5ce2);
+  outline-offset: 2px;
+}
+.accounts-table-v2 .account-promotion-cell--countries {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.accounts-table-v2 .account-promotion-cell .pill {
+  max-width: 100%;
+  min-width: 0;
+}
+.accounts-table-v2 .account-promotion-country-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  gap: 2px;
+  color: #606266;
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: help;
+}
+.accounts-table-v2 .account-promotion-cell .account-promotion-country-row:focus-visible {
+  outline: 2px solid var(--ui-color-brand, #5b5ce2);
+  outline-offset: 2px;
+}
+.accounts-table-v2 .account-promotion-country-row.is-success {
+  color: #18776b;
+}
+.accounts-table-v2 .account-promotion-country-row.is-warning {
+  color: #9b5900;
+}
+.accounts-table-v2 .account-promotion-country-row.is-danger {
+  color: #c23b3b;
+}
+.accounts-table-v2 .account-promotion-country-row .account-promotion-label {
+  color: #606266;
+  text-overflow: ellipsis;
+}
+.accounts-table-v2 .account-promotion-country {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 3px;
+  color: currentColor;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.accounts-table-v2 .account-promotion-stale {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.accounts-table-v2 .account-promotion-country-row.is-stale {
+  opacity: 0.86;
+}
+.accounts-table-v2 .account-promotion-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accounts-table-v2 .pill.status-used {
+  color: #9e9ea8;
+  background: #fafafa;
+  border-color: #ebebef;
+}
+.accounts-table-v2 .pill.status-success {
+  color: #2bb8a6;
+  background: #e7fcf8;
+  border-color: #9ee0d6;
+}
+.accounts-table-v2 .pill.status-failed {
+  color: #f56c6c;
+  background: #fef0f0;
+  border-color: #fbc4c4;
+}
+.accounts-table-v2 .pill.status-running {
+  color: #fa8c16;
+  background: #fff7e6;
+  border-color: #ffd591;
+}
+.accounts-table-v2 .acc-v2-token-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid #9ee0d6;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  color: #2bb8a6;
+  background: #e7fcf8;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.accounts-table-v2 .acc-v2-token-copy:hover:not(:disabled) {
+  background: #2bb8a6;
+  border-color: #2bb8a6;
+  color: #fff;
+}
+.accounts-table-v2 .acc-v2-token-copy:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.accounts-table-v2 .acc-v2-codex {
+  font-size: 13px;
+  font-weight: 500;
+}
+.accounts-table-v2 .acc-v2-codex.is-ok {
+  color: var(--ui-color-brand, #5b5ce2);
+}
+.accounts-table-v2 .acc-v2-codex.is-skip {
+  color: #8b8cf8;
+}

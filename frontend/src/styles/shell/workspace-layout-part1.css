@@ -1,0 +1,239 @@
+/* ---- 邮箱池 ---- */
+
+/* ---- 邮箱池导入弹窗 ---- */
+
+/* ---- 新版配置布局（追加在概览下方） ---- */
+.config-section-v2-subhelp {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #909399;
+  line-height: 1.5;
+}
+
+/* ---- 配置页概览 ---- */
+
+/* ================================================================
+       Turb Console · 2026 workspace shell
+       只覆盖视觉与布局，业务 DOM id / API 交互保持不变。
+       ================================================================ */
+body {
+  min-height: 0;
+  padding-left: var(--sidebar-width);
+  background: radial-gradient(circle at 72% -10%, rgba(91, 92, 226, 0.08), transparent 30rem), var(--bg);
+  color: var(--text);
+  letter-spacing: -0.006em;
+}
+button,
+input,
+textarea,
+select {
+  letter-spacing: inherit;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid rgba(91, 92, 226, 0.22);
+  outline-offset: 2px;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: #a7a8f4;
+  box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.09);
+  outline: none;
+}
+.app-sidebar {
+  width: var(--sidebar-width);
+  padding: 12px;
+  background: #111321;
+  border: 0;
+  color: #fff;
+  box-shadow: 14px 0 40px rgba(17, 19, 33, 0.09);
+}
+.sidebar-brand {
+  height: 64px;
+  padding: 0 10px 12px;
+  gap: 11px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sidebar-brand-icon {
+  width: 34px;
+  height: 36px;
+}
+.sidebar-brand-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.sidebar-brand-title {
+  color: #fff;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.sidebar-brand-subtitle {
+  color: #8c95ad;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.sidebar-nav {
+  padding: 16px 2px;
+  gap: 4px;
+}
+.sidebar-nav-group-label {
+  padding: 0 12px 6px;
+  color: #717a92;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.sidebar-nav-group-label:not(:first-child) {
+  margin-top: 18px;
+}
+.app-sidebar .sidebar-nav button,
+.app-sidebar .sidebar-nav button.sidebar-item {
+  position: relative;
+  min-height: 40px;
+  padding: 8px 12px;
+  gap: 11px;
+  border-radius: 9px;
+  color: #9da5b8;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  box-shadow: none;
+}
+.app-sidebar .sidebar-nav button:not(.active):not(.is-active):focus:not(:focus-visible) {
+  color: #9da5b8;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.app-sidebar .sidebar-nav button:hover,
+.app-sidebar .sidebar-nav button:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+.app-sidebar .sidebar-nav button:focus-visible {
+  outline: 2px solid var(--sidebar-accent, #8b8cf8);
+  outline-offset: -2px;
+}
+.app-sidebar .sidebar-nav button.active {
+  color: #fff;
+  background: linear-gradient(100deg, rgba(91, 92, 226, 0.34), rgba(91, 92, 226, 0.14));
+  box-shadow: inset 0 0 0 1px rgba(151, 152, 255, 0.15);
+}
+.app-sidebar .sidebar-nav button.active::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 999px;
+  background: #8b8cf8;
+  box-shadow: 0 0 14px rgba(139, 140, 248, 0.75);
+}
+.app-sidebar .sidebar-nav .sidebar-module:has(.sidebar-subnav) > button.sidebar-item.active {
+  color: #ffffff;
+  background: transparent;
+  box-shadow: none;
+}
+.app-sidebar .sidebar-nav .sidebar-module:has(.sidebar-subnav) > button.sidebar-item.active:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.app-sidebar .sidebar-nav .sidebar-module:has(.sidebar-subnav) > button.sidebar-item.active::before {
+  display: none;
+}
+.app-sidebar
+  .sidebar-nav
+  .sidebar-module:has(.sidebar-subnav)
+  > button.sidebar-item.active
+  .sidebar-item-icon {
+  color: #8b8cf8;
+}
+.sidebar-item-icon {
+  width: 18px;
+  height: 18px;
+}
+.sidebar-item-meta {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #b8c0d2;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.sidebar-item.active .sidebar-item-meta {
+  color: #dedeff;
+  background: rgba(139, 140, 248, 0.2);
+}
+.sidebar-module {
+  display: grid;
+  gap: 2px;
+}
+.sidebar-subnav {
+  display: none;
+  position: relative;
+  gap: 3px;
+  margin: 2px 0 6px 19px;
+  padding: 2px 0 2px 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+.sidebar-module.is-open .sidebar-subnav {
+  display: grid;
+}
+.app-sidebar .sidebar-nav .sidebar-subnav button {
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #848da3;
+  font-size: 12px;
+  font-weight: 600;
+  background: transparent;
+  box-shadow: none;
+}
+.app-sidebar .sidebar-nav .sidebar-subnav button:not(.is-active):focus:not(:focus-visible) {
+  color: #848da3;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.app-sidebar .sidebar-nav .sidebar-subnav button:hover,
+.app-sidebar .sidebar-nav .sidebar-subnav button:focus-visible {
+  color: #e2e5f0;
+  background: rgba(255, 255, 255, 0.05);
+}
+.app-sidebar .sidebar-nav .sidebar-subnav button.is-active {
+  color: #fff;
+  background: linear-gradient(100deg, rgba(91, 92, 226, 0.34), rgba(91, 92, 226, 0.14));
+  box-shadow: inset 0 0 0 1px rgba(151, 152, 255, 0.15);
+}
+.app-sidebar .sidebar-nav .sidebar-subnav button.is-active:hover {
+  color: #fff;
+  background: linear-gradient(100deg, rgba(91, 92, 226, 0.38), rgba(91, 92, 226, 0.18));
+}
+.sidebar-footer {
+  padding: 12px 2px 2px;
+  border-color: rgba(255, 255, 255, 0.08);
+  gap: 1px;
+}
+.sidebar-footer a,
+.sidebar-logout button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #7f879d;
+  font-size: 12px;
+}
+.sidebar-footer a:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.055);
+}

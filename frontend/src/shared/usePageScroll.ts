@@ -1,4 +1,4 @@
-import {ref, watch} from 'vue';
+import { ref, watch } from 'vue';
 
 // 只在当前列表换页时回顶。不能观察 items 或加载状态，静默刷新也会改变它们。
 export function usePageScroll(pageKey?: () => string) {
@@ -15,12 +15,12 @@ export function usePageScroll(pageKey?: () => string) {
       if (outer && outer.scrollHeight > outer.clientHeight) {
         outer.scrollTop = 0;
       } else if (viewport.getBoundingClientRect().top < 0) {
-        viewport.scrollIntoView?.({block: 'start', inline: 'nearest'});
+        viewport.scrollIntoView?.({ block: 'start', inline: 'nearest' });
       }
     }
   }
-  if (pageKey) watch(pageKey, toStart, {flush: 'post'});
-  return {pager, toStart};
+  if (pageKey) watch(pageKey, toStart, { flush: 'post' });
+  return { pager, toStart };
 }
 
 function siblingViewport(pager: HTMLElement): HTMLElement | undefined {

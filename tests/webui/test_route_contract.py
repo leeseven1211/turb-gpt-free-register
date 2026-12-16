@@ -9,7 +9,7 @@ from webui.app import create_app
 
 
 class FlaskRouteContractTests(unittest.TestCase):
-    EXPECTED_ROUTE_COUNT = 221
+    EXPECTED_ROUTE_COUNT = 223
     ROUTE_FIXTURE = Path(__file__).with_name("fixtures") / "public-route-map.tsv"
 
     def test_public_route_map_matches_refactor_baseline(self):

@@ -1,4 +1,3 @@
-
 /* ---------- 按钮规范 ---------- */
 .tm-btn {
   display: inline-flex;
@@ -15,7 +14,11 @@
   font-weight: 550;
   line-height: 1.2;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .tm-btn:hover:not(:disabled) {
@@ -139,7 +142,9 @@
   background: var(--ui-color-surface);
   color: var(--ui-color-text);
   font-size: 12px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .tm-search-box input:focus {

@@ -52,17 +52,28 @@
   background: var(--ui-color-surface, #ffffff);
   vertical-align: middle;
   overflow-wrap: anywhere;
-  transition: background .12s ease;
+  transition: background 0.12s ease;
 }
 
-.ui-table tbody tr:last-child td { border-bottom: 0; }
-.ui-table tbody tr:hover > td { background: var(--ui-color-surface-subtle, #f8f9fb); }
-.ui-table tbody tr.is-selected > td { background: var(--ui-color-brand-soft, #f1f1ff); }
-.ui-table tbody tr.is-selected:hover > td { background: #e8e9fe; }
+.ui-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.ui-table tbody tr:hover > td {
+  background: var(--ui-color-surface-subtle, #f8f9fb);
+}
+.ui-table tbody tr.is-selected > td {
+  background: var(--ui-color-brand-soft, #f1f1ff);
+}
+.ui-table tbody tr.is-selected:hover > td {
+  background: #e8e9fe;
+}
 
-.ui-table :is(th, td).ui-col-check { width: 44px; padding-inline: 14px 0; }
+.ui-table :is(th, td).ui-col-check {
+  width: 44px;
+  padding-inline: 14px 0;
+}
 
-.ui-table input[type="checkbox"] {
+.ui-table input[type='checkbox'] {
   display: block;
   width: 16px;
   height: 16px;
@@ -72,7 +83,10 @@
   accent-color: var(--ui-color-brand);
   cursor: pointer;
 }
-.ui-table .ui-time { color: var(--ui-color-text-secondary); font-size: 12px; }
+.ui-table .ui-time {
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+}
 
 /* 右侧固定操作列在桌面和平板横向滚动时保持吸边可达（手机端切换卡片后释放）。 */
 @media (min-width: 681px) {
@@ -131,7 +145,7 @@
 }
 
 .ui-table__resize::after {
-  content: "";
+  content: '';
   position: absolute;
   top: 30%;
   left: 4px;
@@ -140,7 +154,9 @@
 }
 
 .ui-table__resize:hover::after,
-.ui-table__resize:focus-visible::after { border-color: var(--ui-color-brand); }
+.ui-table__resize:focus-visible::after {
+  border-color: var(--ui-color-brand);
+}
 
 /* Empty / loading / error row. */
 .ui-table .ui-table__state-row td,
@@ -162,9 +178,21 @@
   white-space: normal;
 }
 
-.ui-table-state strong { color: var(--ui-color-text); font-size: 14px; font-weight: 680; }
-.ui-table-state p { max-width: 460px; margin: 0; color: var(--ui-color-text-muted); font-size: 12.5px; line-height: 1.55; }
-.ui-table-state.is-error strong { color: var(--ui-color-danger); }
+.ui-table-state strong {
+  color: var(--ui-color-text);
+  font-size: 14px;
+  font-weight: 680;
+}
+.ui-table-state p {
+  max-width: 460px;
+  margin: 0;
+  color: var(--ui-color-text-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.ui-table-state.is-error strong {
+  color: var(--ui-color-danger);
+}
 
 .ui-spinner {
   width: 20px;
@@ -172,10 +200,14 @@
   border: 2px solid var(--ui-color-border);
   border-top-color: var(--ui-color-brand);
   border-radius: 50%;
-  animation: ui-spin .7s linear infinite;
+  animation: ui-spin 0.7s linear infinite;
 }
 
-@keyframes ui-spin { to { transform: rotate(360deg); } }
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 /* Status badge: one shape for every status in every list. */
 .ui-badge {
@@ -198,7 +230,23 @@
   vertical-align: middle;
 }
 
-.ui-badge--success { background: var(--ui-color-success-soft); border-color: var(--ui-color-success-border); color: var(--ui-color-success); }
-.ui-badge--danger { background: var(--ui-color-danger-soft); border-color: var(--ui-color-danger-border); color: var(--ui-color-danger); }
-.ui-badge--warning { background: var(--ui-color-warning-soft); border-color: var(--ui-color-warning-border); color: var(--ui-color-warning); }
-.ui-badge--active { background: var(--ui-color-brand-soft); border-color: var(--a-200, #cfd0fa); color: var(--ui-color-brand); }
+.ui-badge--success {
+  background: var(--ui-color-success-soft);
+  border-color: var(--ui-color-success-border);
+  color: var(--ui-color-success);
+}
+.ui-badge--danger {
+  background: var(--ui-color-danger-soft);
+  border-color: var(--ui-color-danger-border);
+  color: var(--ui-color-danger);
+}
+.ui-badge--warning {
+  background: var(--ui-color-warning-soft);
+  border-color: var(--ui-color-warning-border);
+  color: var(--ui-color-warning);
+}
+.ui-badge--active {
+  background: var(--ui-color-brand-soft);
+  border-color: var(--a-200, #cfd0fa);
+  color: var(--ui-color-brand);
+}

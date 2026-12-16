@@ -65,13 +65,11 @@ describe('proxy GET contracts', () => {
     const item = String.raw`{"\u0069d":9007199254740993,"total_bytes":9007199254740993,"lease_id":${JSON.stringify(label)}}`;
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(`{"ok":true,"items":[${item}],"count":1,"total":1,"limit":20,"offset":0}`, {
-            headers: { 'content-type': 'application/json' },
-          }),
-        ),
+      vi.fn().mockResolvedValue(
+        new Response(`{"ok":true,"items":[${item}],"count":1,"total":1,"limit":20,"offset":0}`, {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
     );
     const result = await createProxyApi().page('history', {
       page: 1,
@@ -106,17 +104,15 @@ describe('proxy GET contracts', () => {
   it('tolerates malformed optional inventory lists without rendering arbitrary payload fields', async () => {
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          Response.json({
-            ok: true,
-            policy: { max_size: 20 },
-            counts: { ready: 2 },
-            items: 'invalid',
-            country_pools: null,
-          }),
-        ),
+      vi.fn().mockResolvedValue(
+        Response.json({
+          ok: true,
+          policy: { max_size: 20 },
+          counts: { ready: 2 },
+          items: 'invalid',
+          country_pools: null,
+        }),
+      ),
     );
     expect(await createProxyApi().pool()).toMatchObject({ items: [], country_pools: [] });
   });
