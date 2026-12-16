@@ -1,4 +1,4 @@
-import { t as e } from "./client-B5R_MNgP.js";
+import { t as e } from "./client-CRe32H5F.js";
 // src/api/teams/json.ts
 var t = /* @__PURE__ */ new Set([
 	"id",

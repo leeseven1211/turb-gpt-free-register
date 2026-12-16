@@ -1,161 +1,36 @@
 import { request as defaultRequest } from './client';
+import type { components } from './sales-schema';
 
-export type SalesStatus = 'for_sale' | 'listed' | 'sold';
-export type SalesSyncStatus = 'idle' | 'pending' | 'running' | 'success' | 'failed' | 'paused' | 'unknown';
-export interface SalesItem {
-  id: number;
-  source_id: string;
-  account_id: number;
-  email: string;
-  plan: string;
-  status: SalesStatus;
-  shop_id: number | null;
-  product_id: number | null;
-  shop_name: string;
-  product_name: string;
-  external_inventory_id: string;
-  order_ref: string;
-  order_amount: number | null;
-  currency: string;
-  channel: string;
-  price: number | null;
-  product_price?: number | null;
-  sold_at: string | null;
-  paid_at: string | null;
-  note: string;
-  listed_at: string | null;
-  archived: boolean;
-  archive_pending: boolean;
-  sync_status: SalesSyncStatus;
-  error_code: string;
-  error_message: string;
-  created_at: string;
-  updated_at: string;
-}
-export interface SalesListResponse {
-  ok: true;
-  items: SalesItem[];
-  total: number;
-  page: number;
-  page_size: number;
-  counts: { all: number; for_sale: number; listed: number; sold: number };
-}
-export interface SalesSource {
-  id: string;
-  name: string;
-  kind: 'local' | 'remote';
-  base_url: string;
-  auth_env: string;
-  enabled: boolean;
-  created_at?: string | null;
-  updated_at?: string | null;
-  auth_configured?: boolean;
-}
-export interface SalesShop {
-  id: number;
-  name: string;
-  platform: string;
-  base_url: string;
-  token_env: string;
-  external_shop_id: string;
-  enabled: boolean;
-  owner_id: string;
-  sync_interval: number;
-  last_synced_at: string | null;
-  error_code: string;
-  error_message: string;
-  created_at?: string | null;
-  updated_at?: string | null;
-  archived_at?: string | null;
-  token_configured?: boolean;
-}
-export interface SalesProduct {
-  id: number;
-  shop_id: number;
-  external_product_id: string;
-  goods_key: string;
-  name: string;
-  status: string;
-  price: number | null;
-}
-export interface SalesEvent {
-  id: number;
-  item_id: number;
-  event: string;
-  changes: Record<string, unknown>;
-  created_at: string;
-}
-export interface SalesReceipt {
-  id: number;
-  status: string;
-  error_code?: string;
-  message?: string;
-}
-export interface SalesBatchResponse {
-  ok: true;
-  items: SalesReceipt[];
-  total: number;
-  success_count: number;
-  failed_count: number;
-}
-export interface SalesReleaseResponse extends SalesBatchResponse {
-  released_count: number;
-}
-export interface SalesAcceptedResponse {
-  ok: true;
-  accepted: true;
-  task_id: string;
-  run_id: string;
-  status: string;
-}
+export type SalesStatus = components['schemas']['SalesStatus'];
+export type SalesSyncStatus = components['schemas']['SalesSyncStatus'];
+export type SalesItem = components['schemas']['SalesItem'];
+export type SalesListResponse = components['schemas']['SalesListResponse'];
+export type SalesSource = components['schemas']['SalesSource'];
+export type SalesShop = components['schemas']['SalesShop'];
+export type SalesProduct = components['schemas']['SalesProduct'];
+export type SalesEvent = components['schemas']['SalesEvent'];
+export type SalesReceipt = components['schemas']['SalesReceipt'];
+export type SalesBatchResponse = components['schemas']['SalesBatchResponse'];
+export type SalesReleaseResponse = components['schemas']['SalesReleaseResponse'];
+export type SalesAcceptedResponse = components['schemas']['SalesAcceptedResponse'];
 export interface SalesApi {
   list(params: SalesListParams): Promise<SalesListResponse>;
-  sources(): Promise<{ ok: true; sources: SalesSource[] }>;
-  shops(): Promise<{ ok: true; shops: SalesShop[] }>;
-  products(shopId: number): Promise<{ ok: true; products: SalesProduct[] }>;
-  addItems(body: { source_id: string; account_ids: number[] }): Promise<SalesBatchResponse>;
-  changeStatus(body: {
-    item_ids: number[];
-    status: SalesStatus;
-    channel?: string;
-    price?: number | null;
-    currency?: string;
-    sold_at?: string;
-    note?: string;
-  }): Promise<SalesBatchResponse>;
-  releaseItems(body: { item_ids: number[] }): Promise<SalesReleaseResponse>;
-  listItems(body: {
-    shop_id: number;
-    product_id: number;
-    item_ids: number[];
-    request_key: string;
-  }): Promise<SalesAcceptedResponse>;
-  checkShop(shopId: number): Promise<{
-    ok: true;
-    shop: SalesShop;
-    capabilities: Record<string, unknown>;
-    product_count: number;
-    external_shop_id: string;
-  }>;
+  sources(): Promise<components['schemas']['SalesSourcesResponse']>;
+  shops(): Promise<components['schemas']['SalesShopsResponse']>;
+  products(shopId: number): Promise<components['schemas']['SalesProductsResponse']>;
+  addItems(body: components['schemas']['SalesAddRequest']): Promise<SalesBatchResponse>;
+  changeStatus(body: components['schemas']['SalesStatusChangeRequest']): Promise<SalesBatchResponse>;
+  releaseItems(body: components['schemas']['SalesReleaseRequest']): Promise<SalesReleaseResponse>;
+  listItems(body: components['schemas']['SalesListSubmitRequest']): Promise<SalesAcceptedResponse>;
+  checkShop(shopId: number): Promise<components['schemas']['SalesCheckShopResponse']>;
   syncShop(shopId: number, requestKey?: string): Promise<SalesAcceptedResponse>;
-  jobs(): Promise<{ ok: true; jobs: SalesJob[] }>;
-  events(itemId: number): Promise<{ ok: true; events: SalesEvent[] }>;
-  saveSource(body: Partial<SalesSource>): Promise<{ ok: true; source: SalesSource }>;
-  saveShop(body: Partial<SalesShop>): Promise<{ ok: true; shop: SalesShop }>;
-  deleteShop(shopId: number): Promise<{ ok: true; shop_id: number; deleted: boolean; archived: boolean }>;
+  jobs(): Promise<components['schemas']['SalesJobsResponse']>;
+  events(itemId: number): Promise<components['schemas']['SalesEventsResponse']>;
+  saveSource(body: Partial<SalesSource>): Promise<components['schemas']['SalesSourceSaveResponse']>;
+  saveShop(body: Partial<SalesShop>): Promise<components['schemas']['SalesShopSaveResponse']>;
+  deleteShop(shopId: number): Promise<components['schemas']['SalesShopDeleteResponse']>;
 }
-export interface SalesJob {
-  id: number | string;
-  task_id?: string;
-  run_id?: string;
-  status: string;
-  action: string;
-  shop_id?: number | null;
-  product_id?: number | null;
-  result_summary?: unknown;
-  error_code?: string;
-  error_message?: string;
-}
+export type SalesJob = components['schemas']['SalesJob'];
 export interface SalesListParams {
   page: number;
   page_size: number;

@@ -4,16 +4,41 @@ import type {
   OperationTask,
   TaskDiagnostic,
 } from '../../api/tasks';
-import catalog from '../../generated/task-diagnostic-labels.json';
+import { ensureDiagnosticLabels, getDiagnosticLabels } from '../../shared/diagnosticLabels';
 
-export const diagnosticCategoryLabels: Record<string, string> = catalog.categoryLabels;
-const diagnosticReasonLabels: Record<string, string> = catalog.reasonLabels;
-const operationLabels: Record<string, string> = catalog.operationLabels;
+function loadedCatalog() {
+  const catalog = getDiagnosticLabels();
+  if (!catalog) void ensureDiagnosticLabels().catch(() => {});
+  return catalog;
+}
+
+export const diagnosticCategoryLabels: Record<string, string> = new Proxy({} as Record<string, string>, {
+  get(_target, prop) {
+    if (typeof prop !== 'string') return undefined;
+    const labels = loadedCatalog()?.categoryLabels;
+    return labels && Object.hasOwn(labels, prop) ? labels[prop] : undefined;
+  },
+  ownKeys() {
+    return Reflect.ownKeys(loadedCatalog()?.categoryLabels ?? {});
+  },
+  getOwnPropertyDescriptor(_target, prop) {
+    if (typeof prop !== 'string') return undefined;
+    const labels = loadedCatalog()?.categoryLabels;
+    if (!labels || !Object.hasOwn(labels, prop)) return undefined;
+    return { configurable: true, enumerable: true, value: labels[prop] };
+  },
+});
+
 export function reasonLabel(code: string): string {
-  return diagnosticReasonLabels[code] || catalog.fallback;
+  const catalog = loadedCatalog();
+  const labels = catalog?.reasonLabels;
+  return (
+    (labels && Object.hasOwn(labels, code) ? labels[code] : undefined) || catalog?.fallback || '失败诊断缺失'
+  );
 }
 export function operationLabel(operation: string): string {
-  return operationLabels[operation] || '';
+  const labels = loadedCatalog()?.operationLabels;
+  return (labels && Object.hasOwn(labels, operation) ? labels[operation] : undefined) || '';
 }
 export function diagnosticLocation(
   location: DiagnosticLocation | null | undefined,

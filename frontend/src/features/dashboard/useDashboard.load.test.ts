@@ -134,7 +134,7 @@ describe('useDashboard independent response timing', () => {
     capabilities.resolve({ features: { register: { enabled: false } } });
     await pending;
     expect(owner.error.value).toBe('总览读取超时');
-    expect(owner.caps.value.features.register.enabled).toBe(false);
+    expect(owner.caps.value.features?.register?.enabled).toBe(false);
     expect(owner.updatedAt.value).toBeNull();
     expect(onReady).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
@@ -154,7 +154,7 @@ describe('useDashboard independent response timing', () => {
     const pending = owner.load();
     dashboard.resolve({ accounts: { active: 10 } });
     await flushPromises();
-    expect(owner.data.value.accounts.active).toBe(10);
+    expect(owner.data.value?.accounts?.active).toBe(10);
     capabilities.reject(new Error('能力读取失败'));
     await pending;
     expect(owner.error.value).toBe('');
@@ -180,7 +180,7 @@ describe('useDashboard independent response timing', () => {
       );
       const pending = owner.load();
       await flushPromises();
-      expect(owner.data.value.accounts.active).toBe(10);
+      expect(owner.data.value?.accounts?.active).toBe(10);
       if (mode === 'route-hidden') owner.setVisible(false);
       else if (mode === 'document-hidden') {
         Object.defineProperty(document, 'hidden', { configurable: true, value: true });
@@ -232,8 +232,8 @@ describe('useDashboard independent response timing', () => {
     nextDash.resolve({ accounts: { active: 20 } });
     nextCaps.resolve({ features: { register: { enabled: true } } });
     await newLoad;
-    expect(owner.data.value.accounts.active).toBe(20);
-    expect(owner.caps.value.features.register.enabled).toBe(true);
+    expect(owner.data.value?.accounts?.active).toBe(20);
+    expect(owner.caps.value.features?.register?.enabled).toBe(true);
     expect(onCapabilities).toHaveBeenCalledOnce();
     expect(owner.loading.value).toBe(false);
   });

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import type { BulkDetailDependencies, BulkNavigation } from './contracts';
+import { ensureDiagnosticLabels } from '../../shared/diagnosticLabels';
 import { label, number, operationKey } from './bulkDetailPresentation';
 import { useBulkDetail } from './useBulkDetail';
 import CursorPagination from '../../components/CursorPagination.vue';
@@ -49,6 +50,7 @@ const batchName = computed(() => String(detail.value?.name || detail.value?.titl
 const targetTable = ref<InstanceType<typeof BulkTargets> | null>(null),
   retryChoice = ref('failed');
 const ownerVisible = ref(props.visible ?? props.navigation.view === 'detail');
+if (ownerVisible.value) void ensureDiagnosticLabels().catch(() => {});
 const reportDialogOpen = computed(
   () => reportOpen.value && ownerVisible.value && activeNav.value.view === 'detail',
 );
@@ -121,6 +123,7 @@ async function closeReport() {
 }
 function setVisible(visible: boolean) {
   ownerVisible.value = visible;
+  if (visible) void ensureDiagnosticLabels().catch(() => {});
   state.setVisible(visible);
   if (!visible) {
     targetTable.value?.close();

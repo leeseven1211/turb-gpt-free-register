@@ -74,7 +74,9 @@ function logBackdrop(event: MouseEvent) {
         {{ detail.error }}
       </p>
       <DiagnosticPanel
-        v-if="['ready', 'stale'].includes(detail.job?.diagnostic_state)"
+        v-if="
+          detail.job && (detail.job.diagnostic_state === 'ready' || detail.job.diagnostic_state === 'stale')
+        "
         :diagnostic="detail.job.diagnostic"
         :state="detail.job.diagnostic_state"
         :revision="detail.job.diagnostic_revision"

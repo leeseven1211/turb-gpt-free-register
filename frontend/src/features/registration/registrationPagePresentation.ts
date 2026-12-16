@@ -87,9 +87,13 @@ const DANGER_STATUSES = [
   'password_confirmation_pending',
 ];
 
-export function formatStatusTone(job: any): StatusTone {
+export function formatStatusTone(job: unknown): StatusTone {
+  const row =
+    job && typeof job === 'object'
+      ? (job as { debug_state?: unknown; display_status?: unknown; status?: unknown })
+      : null;
   const raw = String(
-    job?.debug_state === 'paused' ? 'debug_paused' : job?.display_status || job?.status || '',
+    row?.debug_state === 'paused' ? 'debug_paused' : row?.display_status || row?.status || '',
   );
   if (raw === 'success') return 'success';
   if (['partial_success', 'debug_paused', 'stopping'].includes(raw)) return 'warning';

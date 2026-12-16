@@ -57,6 +57,7 @@ export default tseslint.config(
     files: ['src/**/*.{ts,vue}'],
     ignores: ['src/**/*.test.ts'],
     rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
       'no-restricted-globals': [
         'error',
         { name: 'confirm', message: '请使用 shared/dialogService 的 confirmDialog' },

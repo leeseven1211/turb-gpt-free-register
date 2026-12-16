@@ -1,4 +1,10 @@
-import type { RegistrationId } from '../../api/registration';
+import type {
+  RegistrationCompareResponse,
+  RegistrationDebugResponse,
+  RegistrationDiagnosticsResponse,
+  RegistrationId,
+  RegistrationJob,
+} from '../../api/registration';
 import type { RegistrationState } from './contracts';
 
 export const queuedStatuses = ['pending', 'queued', 'waiting'];
@@ -30,13 +36,13 @@ export const message = (error: unknown) => (error instanceof Error ? error.messa
 export const batchString = (value: unknown) => (value == null ? '' : String(value).trim());
 export const emptyDetail = () => ({
   id: null as RegistrationId | null,
-  job: null as any,
+  job: null as RegistrationJob | null,
   log: '',
-  debug: null as any,
-  diagnostics: null as any,
+  debug: null as RegistrationDebugResponse | null,
+  diagnostics: null as RegistrationDiagnosticsResponse | null,
   loading: false,
   error: '',
-  comparison: null as any,
+  comparison: null as RegistrationCompareResponse | null,
   compareError: '',
   comparing: false,
 });

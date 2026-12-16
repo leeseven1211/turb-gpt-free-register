@@ -1,6 +1,8 @@
 import type {
+  CapabilitiesResponse,
   DailyRegistrationQuery,
   DashboardApi,
+  DashboardResponse,
   PendingCapabilities,
   RecentDataDays,
 } from '../../api/dashboard';
@@ -10,7 +12,7 @@ export interface DashboardDeps {
   notify?(message: string): void;
   onNavigate?(tab: string): void;
   onConfig?(group: string): void;
-  onCapabilities?(value: any): void;
+  onCapabilities?(value: CapabilitiesResponse): void;
   onReady?(): void;
 }
 export interface DashboardMountDependencies extends DashboardDeps {
@@ -30,7 +32,7 @@ export interface DashboardCard {
   id: string;
   region: DashboardRegion;
   label: string;
-  available: (data: any) => boolean;
+  available: (data: DashboardResponse | null) => boolean;
 }
 export interface DashboardPreferences {
   order: Record<DashboardRegion, string[]>;

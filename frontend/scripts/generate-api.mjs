@@ -7,6 +7,12 @@ for (const [contract, output] of [
   ['accounts', 'accounts-schema'],
   ['bulk-mutations', 'bulk-mutations-schema'],
   ['teams', 'teams-schema'],
+  ['dashboard', 'dashboard-schema'],
+  ['registration', 'registration-schema'],
+  ['config', 'config-schema'],
+  ['email', 'email-schema'],
+  ['proxy', 'proxy-schema'],
+  ['sales', 'sales-schema'],
 ]) {
   const source = new URL(`../../contracts/${contract}.openapi.json`, import.meta.url);
   const destination = new URL(`../src/api/${output}.d.ts`, import.meta.url);

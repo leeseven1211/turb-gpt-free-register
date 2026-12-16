@@ -34,6 +34,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    setupFiles: ['./tests/support/shared/vitestSetup.ts'],
     include: ['src/**/*.test.ts'],
     restoreMocks: true,
   },

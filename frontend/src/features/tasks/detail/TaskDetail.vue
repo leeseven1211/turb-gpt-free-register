@@ -4,6 +4,7 @@ import { admissionText, formatDateTime } from '../presentation';
 import { object, type DetailTab } from './model';
 import { sameTaskId, type TaskId } from '../../../api/taskIds';
 import { useVisibilityGate } from '../../../shared/useVisibilityGate';
+import { ensureDiagnosticLabels } from '../../../shared/diagnosticLabels';
 import { useTaskDetail } from './useTaskDetail';
 import { useTaskDetailScroll } from './useTaskDetailScroll';
 import TaskDetailHeader from './TaskDetailHeader.vue';
@@ -98,6 +99,7 @@ function close() {
   finishClose();
 }
 async function open(id: TaskId, desiredRun?: TaskId | null, filter?: string | null) {
+  void ensureDiagnosticLabels().catch(() => {});
   if (!opened.value)
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   resetNewItems();

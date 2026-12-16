@@ -4,7 +4,7 @@ import { t as N } from "./ChoiceSurface-qEdZMeq6.js";
 import { n as P } from "./time-DOD6oyhP.js";
 import { t as F } from "./toast-T1KNFB7d.js";
 import { t as I } from "./useVisibilityGate-DALiip42.js";
-import { r as ee } from "./client-B5R_MNgP.js";
+import { r as ee } from "./client-CRe32H5F.js";
 import { a as te, n as ne, r as re } from "./taskIds-BlchWwUp.js";
 // src/features/config/navigationDefinitions.ts
 var L = {

@@ -201,7 +201,9 @@ jobs:
           git diff --exit-code -- "${pages[@]}"
           test -z "$(git ls-files --others --exclude-standard -- "${pages[@]}")"
       - name: 核对生成契约与源码一致
-        run: git diff --exit-code -- frontend/src/api/schema.d.ts frontend/src/api/codex-schema.d.ts frontend/src/generated/task-error-labels.json
+        run: |
+          git diff --exit-code -- frontend/src/api/schema.d.ts frontend/src/api/*-schema.d.ts frontend/src/generated/task-error-labels.json frontend/src/generated/task-diagnostic-labels.json frontend/src/generated/account-filter-metadata.json
+          test -z "$(git ls-files --others --exclude-standard -- frontend/src/api/*-schema.d.ts frontend/src/generated/)"
 
   test:
     needs: [plan, checks, postgres-extended, frontend]

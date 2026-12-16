@@ -1,7 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { computed } from 'vue';
+import { afterEach, describe, expect, it } from 'vitest';
 import catalog from '../generated/task-error-labels.json';
 import diagnostic from '../generated/task-diagnostic-labels.json';
+import {
+  ensureDiagnosticLabels,
+  resetDiagnosticLabelsForTests,
+  seedDiagnosticLabelsForTests,
+} from './diagnosticLabels';
 import { shortErrorLabel } from './errorLabels';
+
+afterEach(() => {
+  seedDiagnosticLabelsForTests(diagnostic);
+});
 
 describe('同源错误短语适配', () => {
   it('五个结构化字段共用诊断原因和别名，保留各自的精确短语', () => {
@@ -37,5 +47,19 @@ describe('同源错误短语适配', () => {
     }
     expect(shortErrorLabel({ summary: '401 deactivated' })).toBe(catalog.fallback);
     expect(shortErrorLabel({ code: '__proto__' })).toBe(catalog.fallback);
+  });
+
+  it('词表未加载时安全回退基础目录，并在异步加载完成后响应式更新', async () => {
+    resetDiagnosticLabelsForTests();
+    const candidate = Object.entries(diagnostic.reasonLabels).find(
+      ([code, expected]) => shortErrorLabel({ cause_code: code }) !== expected,
+    );
+    expect(candidate).toBeDefined();
+    const [code, expected] = candidate!;
+    const label = computed(() => shortErrorLabel({ cause_code: code }));
+    expect(label.value).not.toBe(expected);
+
+    await ensureDiagnosticLabels();
+    expect(label.value).toBe(expected);
   });
 });

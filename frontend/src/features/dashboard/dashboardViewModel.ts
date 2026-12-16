@@ -1,8 +1,19 @@
+import type {
+  CapabilitiesResponse,
+  DashboardEmailSource,
+  DashboardProxyLease,
+  DashboardResponse,
+} from '../../api/dashboard';
 import { proxyLabel } from './useDashboard';
+
+type DashboardAccountsCardData = NonNullable<DashboardResponse['accounts']>;
+type DashboardCodexCardData = NonNullable<DashboardResponse['codex']>;
+type DashboardProxyCardData = NonNullable<DashboardResponse['proxy']>;
+type DashboardJobsCardData = NonNullable<DashboardResponse['jobs']> & { total: number };
 
 export interface DashboardViewModel {
   emailCard: {
-    emailSources: any[];
+    emailSources: DashboardEmailSource[];
     emailIdle: number;
     emailNumber: string;
     emailTotal: number;
@@ -12,22 +23,22 @@ export interface DashboardViewModel {
     emailChip: string;
   };
   inventoryCards: {
-    accounts: any;
-    codex: any;
+    accounts: DashboardAccountsCardData;
+    codex: DashboardCodexCardData;
     codexTone: string;
     plans: Array<{ key: string; label: string; count: number }>;
     planMax: number;
     planTotal: number;
-    proxy: any;
-    leases: any[];
+    proxy: DashboardProxyCardData;
+    leases: DashboardProxyLease[];
     remainingLeases: number;
     registrationProxyDisabled: boolean;
   };
   jobsCard: {
-    jobs: any;
+    jobs: DashboardJobsCardData;
     registrationDisabled: boolean;
-    jobCounts: Record<string, any>;
-    todayCounts: Record<string, any>;
+    jobCounts: Record<string, number>;
+    todayCounts: Record<string, number>;
     todayTotal: number;
     cumulative: Array<{ key: string; label: string; value: number; color: string }>;
   };
@@ -43,9 +54,9 @@ export interface DashboardViewModel {
   alerts: Array<{ tone: string; text: string; tab: string; label: string }>;
 }
 
-export const fmt = (value: any) => new Intl.NumberFormat('zh-CN').format(Number(value || 0));
-export const num = (value: any) => Number(value || 0);
-export const pct = (part: any, total: any) => {
+export const fmt = (value: unknown) => new Intl.NumberFormat('zh-CN').format(Number(value || 0));
+export const num = (value: unknown) => Number(value || 0);
+export const pct = (part: unknown, total: unknown) => {
   const all = num(total);
   return all > 0 ? Math.max(0, Math.min(100, Math.round((num(part) / all) * 100))) : 0;
 };
@@ -64,18 +75,19 @@ const planLabels: Record<string, string> = {
 };
 
 /** 只投影已有总览快照，不读取接口或持有页面状态。 */
-export function dashboardViewModel(data: any, caps: any): DashboardViewModel {
-  const accounts = data?.accounts || {};
+export function dashboardViewModel(
+  data: DashboardResponse | null | undefined,
+  caps: CapabilitiesResponse | null | undefined,
+): DashboardViewModel {
+  const accounts: DashboardAccountsCardData = data?.accounts || {};
   const email = data?.email?.supply || {};
-  const sources = Array.isArray(email?.sources)
+  const sources: DashboardEmailSource[] = Array.isArray(email?.sources)
     ? email.sources
     : Array.isArray(data?.email?.sources)
       ? data.email.sources
       : [];
-  const emailSourcesAll = sources.filter((source: any) => source?.kind === 'local_pool');
-  const emailSources = emailSourcesAll.filter(
-    (source: any) => num(source.total) > 0 || num(source.available) > 0,
-  );
+  const emailSourcesAll = sources.filter((source) => source?.kind === 'local_pool');
+  const emailSources = emailSourcesAll.filter((source) => num(source.total) > 0 || num(source.available) > 0);
   const emailIdle = Math.max(0, emailSourcesAll.length - emailSources.length);
   const emailAvailable = email?.status === 'error' ? '读取失败' : num(email?.available);
   const emailNumber = email?.status === 'error' ? '—' : fmt(emailAvailable);
@@ -107,7 +119,7 @@ export function dashboardViewModel(data: any, caps: any): DashboardViewModel {
   const planMax = Math.max(1, ...plans.map((plan) => plan.count));
   const planTotal = plans.reduce((total, plan) => total + plan.count, 0);
 
-  const jobs = data?.jobs || {};
+  const jobs: DashboardJobsCardData = { ...(data?.jobs || {}), total: num(data?.jobs?.total) };
   const registrationDisabled = caps?.features?.register?.enabled === false;
   const jobCounts = { ...(jobs?.counts || {}) };
   const todayCounts = { ...(jobs?.today_counts || {}) };
@@ -126,8 +138,8 @@ export function dashboardViewModel(data: any, caps: any): DashboardViewModel {
   ].filter((item) => item.value > 0);
   const jobTone = activeJobs > 0 ? 'active' : num(todayCounts.failed) > 0 ? 'warn' : 'idle';
 
-  const proxy = data?.proxy || {};
-  const leases: any[] = Array.isArray(proxy.leases) ? proxy.leases.slice(0, 3) : [];
+  const proxy: DashboardProxyCardData = data?.proxy || {};
+  const leases: DashboardProxyLease[] = Array.isArray(proxy.leases) ? proxy.leases.slice(0, 3) : [];
   const remainingLeases = Math.max(0, num(proxy.active_leases) - leases.length);
   const registrationProxyDisabled = caps?.proxy?.registration?.enabled === false;
   const proxyTone = num(proxy.active_leases) > 0 ? 'ok' : 'idle';

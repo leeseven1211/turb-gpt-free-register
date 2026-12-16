@@ -27,7 +27,7 @@ export function apiFixture(): RegistrationApi {
     progress: vi.fn(async (id) => ({ ok: true, job: { id } })),
     create: vi.fn(async () => ({ submitted: 1, jobs: [{ id: '9007199254740993', batch_id: 'b-1' }] })),
     action: vi.fn(async () => ({ ok: true, message: '已受理' })),
-    log: vi.fn(async () => ({ job: { status: 'running' }, log: 'x' })),
+    log: vi.fn(async () => ({ job: { id: 1, status: 'running' }, log: 'x' })),
     debug: vi.fn(async () => ({ enabled: false })),
     diagnostics: vi.fn(async () => ({ enabled: false })),
     compare: vi.fn(async () => ({ baseline_job_id: '1', difference_count: 0, differences: [] })),

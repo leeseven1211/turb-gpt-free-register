@@ -1,6 +1,6 @@
-import { r as e, t } from "./client-B5R_MNgP.js";
+import { r as e, t } from "./client-CRe32H5F.js";
 import { a as n, r } from "./taskIds-BlchWwUp.js";
-import { a as i, n as a } from "./bulkMutations-3wwPI3-H.js";
+import { a as i, n as a } from "./bulkMutations-2DN7GvDH.js";
 // src/api/tasks.ts
 var o = (t, n = {}) => e(t, n, r);
 function s() {

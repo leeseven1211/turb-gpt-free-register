@@ -1,11 +1,11 @@
 import { C as e, F as t, L as n, S as r, U as i, _ as a, d as o, g as s, h as c, ht as l, m as u, nt as d, t as f, ut as p, v as m, x as h, z as g } from "./_plugin-vue_export-helper-BjR0h-zT.js";
 import { n as _ } from "./time-DOD6oyhP.js";
-import { n as v, t as y } from "./errorLabels-DFP5AAjD.js";
-import { n as b, t as ee } from "./taskIds-BlchWwUp.js";
-import { n as x } from "./tasks-CZxXcv3L.js";
+import { n as v, r as y, t as b } from "./errorLabels-ByRHv-Dk.js";
+import { n as x, t as S } from "./taskIds-BlchWwUp.js";
+import { n as ee } from "./tasks-Okq28lnZ.js";
 import { t as te } from "./useAbortableRequest-D161P9N1.js";
 // src/features/tasks/taskLabels.ts
-var S = {
+var C = {
 	status: {
 		queued: "排队中",
 		pending: "排队中",
@@ -255,11 +255,11 @@ var S = {
 		"4+": "4 次及以上"
 	}
 };
-Object.defineProperties(S.task_type, { bulk_terminate: {
+Object.defineProperties(C.task_type, { bulk_terminate: {
 	value: "批量任务终止",
 	configurable: !0
 } });
-var C = {
+var w = {
 	team_probe: "Team 工作区探测",
 	team_reverify: "Team 管理权限复核",
 	team_sync: "Team 同步",
@@ -272,12 +272,12 @@ var C = {
 	team_member_leave: "Team 成员退出",
 	team_member_remove: "Team 移出成员"
 };
-function w(e, t) {
+function T(e, t) {
 	let n = String(t || "");
-	return e === "task_type" ? Object.hasOwn(C, n) ? C[n] : Object.hasOwn(S.task_type, n) ? S.task_type[n] : n || "—" : S[e]?.[n] || n || "—";
+	return e === "task_type" ? Object.hasOwn(w, n) ? w[n] : Object.hasOwn(C.task_type, n) ? C.task_type[n] : n || "—" : C[e]?.[n] || n || "—";
 }
 // src/features/tasks/taskPresentationUtils.ts
-function T(e) {
+function E(e) {
 	if (e == null || !Number.isFinite(Number(e))) return "—";
 	let t = Math.max(0, Number(e));
 	if (t < 1e3) return `${Math.round(t)} 毫秒`;
@@ -285,11 +285,11 @@ function T(e) {
 	let n = Math.floor(t / 1e3);
 	return n < 3600 ? `${Math.floor(n / 60)} 分 ${n % 60} 秒` : `${Math.floor(n / 3600)} 小时 ${Math.floor(n % 3600 / 60)} 分`;
 }
-function E(e, t = "") {
+function D(e, t = "") {
 	let n = String(e?.summary || t || "错误原因未记录"), r = String(e?.cause_summary || "").trim();
 	return r && !n.includes(r) ? `${n} · ${r}` : n;
 }
-function D(e) {
+function O(e) {
 	return [
 		"queued",
 		"running",
@@ -299,9 +299,9 @@ function D(e) {
 		"waiting"
 	].includes(String(e.status));
 }
-function O(e) {
-	let t = A(e.result_summary), n = e.status === "deactivated" || ["deactivated", "account_deactivated"].includes(String(e.target_status)) || ["status", "requested_status"].some((e) => t[e] === "deactivated");
-	return !D(e) && !n && !!e.next_actions?.length;
+function k(e) {
+	let t = j(e.result_summary), n = e.status === "deactivated" || ["deactivated", "account_deactivated"].includes(String(e.target_status)) || ["status", "requested_status"].some((e) => t[e] === "deactivated");
+	return !O(e) && !n && !!e.next_actions?.length;
 }
 var ne = /* @__PURE__ */ new Set([
 	"account_setup_retry",
@@ -311,17 +311,17 @@ var ne = /* @__PURE__ */ new Set([
 	"twofa_setup",
 	"twofa_change"
 ]);
-function k(e) {
+function A(e) {
 	return e.source_system === "native_operations" || e.source_system === "webui_runtime" && ne.has(String(e.task_type));
 }
 function re(e) {
-	return k(e) && D(e) && e.status !== "queued";
+	return A(e) && O(e) && e.status !== "queued";
 }
 function ie(e) {
-	return k(e) && D(e);
+	return A(e) && O(e);
 }
 function ae(e, t) {
-	return t === "retry" ? O(e) : t === "cancel" ? e.status === "queued" : t === "delete" ? !D(e) : re(e);
+	return t === "retry" ? k(e) : t === "cancel" ? e.status === "queued" : t === "delete" ? !O(e) : re(e);
 }
 function oe(e) {
 	let t = String(e);
@@ -346,11 +346,11 @@ function oe(e) {
 		"settling"
 	].includes(t) ? "warning" : "neutral";
 }
-function A(e) {
+function j(e) {
 	return e && typeof e == "object" && !Array.isArray(e) ? e : {};
 }
-var j = (e) => Array.isArray(e) ? e.map(A) : [];
-function M(e) {
+var M = (e) => Array.isArray(e) ? e.map(j) : [];
+function N(e) {
 	let t = e.admission_wait_reasons?.length ? e.admission_wait_reasons : e.admission_wait_reason ? [{ code: e.admission_wait_reason }] : [], n = {
 		executor_capacity: "等待执行承载空位",
 		resource_capacity: "等待业务资源空位",
@@ -367,24 +367,48 @@ function M(e) {
 		permit_owner_lost: "执行许可归属已变化"
 	};
 	return t.map((e) => {
-		let t = n[String(e.code)], r = A(e).occupied, i = A(e).limit;
+		let t = n[String(e.code)], r = j(e).occupied, i = j(e).limit;
 		return t ? t + (r != null && i != null ? `（${r}/${i}）` : "") : `调度等待原因未登记（${e.code || "缺少原因代码"}）`;
 	}).join("；");
 }
 // src/features/tasks/diagnostic.ts
-var N = v.categoryLabels, se = v.reasonLabels, ce = v.operationLabels;
-function P(e) {
-	return se[e] || v.fallback;
+function P() {
+	let e = y();
+	return e || v().catch(() => {}), e;
 }
-function F(e) {
-	return ce[e] || "";
+var F = new Proxy({}, {
+	get(e, t) {
+		if (typeof t != "string") return;
+		let n = P()?.categoryLabels;
+		return n && Object.hasOwn(n, t) ? n[t] : void 0;
+	},
+	ownKeys() {
+		return Reflect.ownKeys(P()?.categoryLabels ?? {});
+	},
+	getOwnPropertyDescriptor(e, t) {
+		if (typeof t != "string") return;
+		let n = P()?.categoryLabels;
+		if (n && Object.hasOwn(n, t)) return {
+			configurable: !0,
+			enumerable: !0,
+			value: n[t]
+		};
+	}
+});
+function I(e) {
+	let t = P(), n = t?.reasonLabels;
+	return (n && Object.hasOwn(n, e) ? n[e] : void 0) || t?.fallback || "失败诊断缺失";
 }
-function I(e, t) {
+function se(e) {
+	let t = P()?.operationLabels;
+	return (t && Object.hasOwn(t, e) ? t[e] : void 0) || "";
+}
+function L(e, t) {
 	if (!e) return "";
-	let n = e.step_id ? t(e.step_id) : "", r = e.operation ? F(e.operation) : "", i = e.stage ? t(e.stage) : "";
+	let n = e.step_id ? t(e.step_id) : "", r = e.operation ? se(e.operation) : "", i = e.stage ? t(e.stage) : "";
 	return [n || i, r || (i === n ? "" : i)].filter((e, t, n) => e && n.indexOf(e) === t).join(" · ");
 }
-function L(e) {
+function ce(e) {
 	return [
 		{
 			axis: "提交",
@@ -425,7 +449,7 @@ function L(e) {
 	];
 }
 function R(e) {
-	return [...new Set(e.actions.flatMap((e) => L(e).filter((e) => ![
+	return [...new Set(e.actions.flatMap((e) => ce(e).filter((e) => ![
 		"不适用",
 		"提交情况未记录",
 		"响应情况未记录",
@@ -450,11 +474,11 @@ function le(e) {
 	if (e.diagnostic_state !== "ready" || !e.diagnostic) return null;
 	let t = e.diagnostic;
 	return t.primary ? {
-		label: P(t.primary.reason_code),
-		secondary: [N[t.primary.category], ...R(t)].filter(Boolean).join(" · "),
+		label: I(t.primary.reason_code),
+		secondary: [F[t.primary.category], ...R(t)].filter(Boolean).join(" · "),
 		tone: t.primary.category === "diagnostics" ? "warning" : "danger"
 	} : t.issues.length ? {
-		label: P(t.issues[0].reason_code),
+		label: I(t.issues[0].reason_code),
 		secondary: "存在独立步骤问题",
 		tone: "warning"
 	} : [
@@ -499,7 +523,7 @@ function B(e) {
 		"plus",
 		"team"
 	].flatMap((t) => {
-		let n = j(e.account_promotions).filter((e) => String(e.plan).toLowerCase() === t);
+		let n = M(e.account_promotions).filter((e) => String(e.plan).toLowerCase() === t);
 		return n.length ? n.map((e) => ({
 			...e,
 			plan: t
@@ -571,7 +595,7 @@ function H(e, t) {
 function U(e) {
 	if (Array.isArray(e.plan_check_countries) && !e.plan_check_countries.length) return [];
 	let t = /* @__PURE__ */ new Map();
-	for (let n of j(e.account_promotions)) {
+	for (let n of M(e.account_promotions)) {
 		let e = String(n.country || "").trim().toUpperCase();
 		e && (t.has(e) || t.set(e, []), t.get(e).push({
 			...n,
@@ -609,10 +633,10 @@ function W(e) {
 }
 // src/features/tasks/planCheckPresentation.ts
 function fe(e, t, n = !1) {
-	let r = e.current_plan_type ? `${n ? "" : "套餐 "}${e.current_plan_type} · ` : "", i = Array.isArray(e.plan_check_countries) && !e.plan_check_countries.length, a = i ? [] : j(e.plan_check_country_results).filter((e) => e.country);
+	let r = e.current_plan_type ? `${n ? "" : "套餐 "}${e.current_plan_type} · ` : "", i = Array.isArray(e.plan_check_countries) && !e.plan_check_countries.length, a = i ? [] : M(e.plan_check_country_results).filter((e) => e.country);
 	if (a.length) {
 		let e = a.filter((e) => e.status === "success").length, i = a.filter((e) => ["failed", "cancelled"].includes(String(e.status))).length, o = a.some((e) => ["queued", "running"].includes(String(e.status))) || ["queued", "running"].includes(t), s = i === a.length ? "全部失败" : ["failed", "cancelled"].includes(t) && o ? t === "cancelled" ? "已取消" : "查询中断" : i && e ? "部分失败" : o ? "查询中" : "", c = a.map((e) => {
-			let n = A(e.result), r = !!Object.keys(n).length && !!e.last_success_at, i = ["queued", "running"].includes(String(e.status)), a = ["failed", "cancelled"].includes(t), o = e.status === "success" ? B(n).map((e) => ({
+			let n = j(e.result), r = !!Object.keys(n).length && !!e.last_success_at, i = ["queued", "running"].includes(String(e.status)), a = ["failed", "cancelled"].includes(t), o = e.status === "success" ? B(n).map((e) => ({
 				...e,
 				stale: ["queued", "running"].includes(t)
 			})) : i && !a ? [{ kind: "pending" }] : r ? B(n).map((e) => ({
@@ -628,7 +652,7 @@ function fe(e, t, n = !1) {
 	}
 	let o = Number(e.country_total_count || (Array.isArray(e.plan_check_countries) ? e.plan_check_countries.length : 0));
 	if (!i && o > 0) {
-		let i = Array.isArray(e.failed_countries) ? e.failed_countries.map((e) => String(typeof e == "object" ? A(e).country || "" : e || "").trim().toUpperCase()).filter(Boolean) : [], a = Number(e.country_success_count || 0), s = i.length >= o && !a ? "全部失败" : i.length && a ? "部分失败" : ["queued", "running"].includes(t) ? "查询中" : "", c = U(e), l = c.length ? n ? H(c.flatMap((e) => e.items), !0) : c.map((e) => `${e.country} ${H(e.items, !0)}`).join(" · ") : Array.isArray(e.account_promotions) ? H(B(e), n) : "", u = [
+		let i = Array.isArray(e.failed_countries) ? e.failed_countries.map((e) => String(typeof e == "object" ? j(e).country || "" : e || "").trim().toUpperCase()).filter(Boolean) : [], a = Number(e.country_success_count || 0), s = i.length >= o && !a ? "全部失败" : i.length && a ? "部分失败" : ["queued", "running"].includes(t) ? "查询中" : "", c = U(e), l = c.length ? n ? H(c.flatMap((e) => e.items), !0) : c.map((e) => `${e.country} ${H(e.items, !0)}`).join(" · ") : Array.isArray(e.account_promotions) ? H(B(e), n) : "", u = [
 			s,
 			!n && i.length ? `失败国家：${i.join("、")}` : "",
 			l
@@ -642,31 +666,31 @@ function fe(e, t, n = !1) {
 	return r + H(B(e), n);
 }
 function pe(e, t) {
-	let n = A(e.result_summary), r = [t, ...j(n.country_failures).map((e) => `${e.country}：${e.summary || "诊断记录不完整"}`)], i = Array.isArray(n.plan_check_countries) && !n.plan_check_countries.length ? [] : j(n.plan_check_country_results).filter((e) => e.country);
+	let n = j(e.result_summary), r = [t, ...M(n.country_failures).map((e) => `${e.country}：${e.summary || "诊断记录不完整"}`)], i = Array.isArray(n.plan_check_countries) && !n.plan_check_countries.length ? [] : M(n.plan_check_country_results).filter((e) => e.country);
 	if (!i.length) {
 		let e = U(n);
 		e.length ? r.push(...e.map((e) => [`${e.country}${e.items.some((e) => e.stale) ? "（历史）" : ""}`, ...e.items.map(W)].join("\n"))) : r.push(...B(n).map(W));
 	}
 	for (let t of i) {
-		let n = A(t.result), i = Object.keys(n).length > 0 && !!t.last_success_at, a = t.status !== "success" && i || ["queued", "running"].includes(String(e.status)), o = [`${String(t.country).toUpperCase()}${a ? "（历史）" : ""}`];
+		let n = j(t.result), i = Object.keys(n).length > 0 && !!t.last_success_at, a = t.status !== "success" && i || ["queued", "running"].includes(String(e.status)), o = [`${String(t.country).toUpperCase()}${a ? "（历史）" : ""}`];
 		t.status === "success" || i ? o.push(...B(n).map((e) => W({
 			...e,
 			country: t.country
-		}))) : o.push(w("status", t.status)), (t.error || t.http_status) && o.push(`本次查询${t.status === "cancelled" ? "取消" : "失败"}: ${t.error || `HTTP ${t.http_status}`}`), t.checked_at && o.push(`查询于 ${_(t.checked_at)}`), i && a && o.push(`显示上次成功快照；上次成功查询: ${_(t.last_success_at)}`), r.push(o.join("\n"));
+		}))) : o.push(T("status", t.status)), (t.error || t.http_status) && o.push(`本次查询${t.status === "cancelled" ? "取消" : "失败"}: ${t.error || `HTTP ${t.http_status}`}`), t.checked_at && o.push(`查询于 ${_(t.checked_at)}`), i && a && o.push(`显示上次成功快照；上次成功查询: ${_(t.last_success_at)}`), r.push(o.join("\n"));
 	}
 	return r.filter(Boolean).join("\n");
 }
 // src/features/tasks/taskResultPresentation.ts
 function me(e, t = !1) {
 	let n = String(e.status || "");
-	if (n === "queued") return M(e) ? M(e) : "等待执行";
+	if (n === "queued") return N(e) ? N(e) : "等待执行";
 	if (n === "running") return "执行中";
-	let r = A(e.result_summary);
-	if (e.error_message) return E(e.error_info, e.error_message);
-	if (e.task_type === "registration" || e.task_type === "registration_resume") return w("target_status", e.target_status) || "注册执行已结束";
+	let r = j(e.result_summary);
+	if (e.error_message) return D(e.error_info, e.error_message);
+	if (e.task_type === "registration" || e.task_type === "registration_resume") return T("target_status", e.target_status) || "注册执行已结束";
 	if (e.task_type === "plan_check") return fe(r, n, t);
 	if (e.task_type === "live_check" || e.task_type === "token_refresh") return r.ok ? "账号正常" : e.task_type === "token_refresh" ? "AT 刷新失败" : "查活失败";
-	if (e.task_type === "email_change") return r.email_change_confirmed ? A(r.post_change_live_check).accepted ? "邮箱已换绑 · AT 刷新已排队" : "邮箱已换绑 · AT 刷新待处理" : r.message || r.status || "邮箱换绑未完成";
+	if (e.task_type === "email_change") return r.email_change_confirmed ? j(r.post_change_live_check).accepted ? "邮箱已换绑 · AT 刷新已排队" : "邮箱已换绑 · AT 刷新待处理" : r.message || r.status || "邮箱换绑未完成";
 	if ([
 		"account_setup_retry",
 		"password_setup",
@@ -678,7 +702,7 @@ function me(e, t = !1) {
 	].includes(e.task_type)) return r.ok ? r.message || "账号配置操作已完成" : r.message || "账号配置操作失败";
 	if (e.task_type === "codex_retry") {
 		if (r.ok) {
-			let e = A(r.sub2api_sync).status;
+			let e = j(r.sub2api_sync).status;
 			return e === "success" ? "授权成功 · sub2api 已启用" : e === "failed" ? "授权成功 · sub2api 同步失败" : e === "cancelled" ? "授权成功 · sub2api 同步已停止" : r.credential_confirmed ? "授权成功 · 凭证已确认" : "授权成功";
 		}
 		return ["attention_required", "request_unknown"].includes(String(r.status)) ? "授权失败 · 未取得有效凭据" : r.message || r.status || "补跑失败";
@@ -687,16 +711,16 @@ function me(e, t = !1) {
 	if (e.task_type === "c2a_session_reimport") return r.ok ? r.message || "C2A AT 已从本地重新导入" : r.error_code || r.message || "C2A 重新导入失败，请查看任务日志";
 	if (e.task_type === "sub2api_manual_upload") return r.ok ? "手动上传 Sub2API 已完成" : r.error_code || r.message || "手动上传失败，请查看任务日志";
 	if (e.task_type === "c2a_scan") {
-		if (n !== "success") return E(e.error_info, r.error_code || r.message || "C2A 异常扫描未完成，请查看任务日志");
+		if (n !== "success") return D(e.error_info, r.error_code || r.message || "C2A 异常扫描未完成，请查看任务日志");
 		let t = r.continuation_only ? ["C2A 修复接续检查已完成"] : ["C2A 异常扫描已完成", `异常 ${r.remote_errors ?? 0} 条`];
 		t.push(`刷新入队 ${r.refresh_queued ?? 0}`, `同步入队 ${r.sync_queued ?? 0}`);
-		let i = (Array.isArray(r.reasons) ? j(r.reasons) : Object.entries(A(r.reasons)).map(([e, t]) => ({
+		let i = (Array.isArray(r.reasons) ? M(r.reasons) : Object.entries(j(r.reasons)).map(([e, t]) => ({
 			code: e,
 			count: t
 		}))).flatMap(({ code: e, count: t }) => {
 			if (typeof e != "string" || !/^[a-z0-9_.-]{1,100}$/i.test(e) || !Number.isSafeInteger(t) || Number(t) <= 0) return [];
-			let n = y({ cause_code: e });
-			return [`${n === y() ? e : n} ${t}`];
+			let n = b({ cause_code: e });
+			return [`${n === b() ? e : n} ${t}`];
 		});
 		return i.length && t.push(i.join("、")), t.join(" · ");
 	}
@@ -706,20 +730,20 @@ function G(e, t = !1) {
 	return String(me(e, t));
 }
 function he(e) {
-	if (D(e)) return "";
+	if (O(e)) return "";
 	if (e.diagnostic_state === "stale") return "失败位置待重新核对";
 	if (e.diagnostic_state === "ready") {
-		let t = I(e.diagnostic?.primary?.location, (e) => w("stage", e));
+		let t = L(e.diagnostic?.primary?.location, (e) => T("stage", e));
 		return t ? `停止于 ${t}` : e.status === "success" ? "" : "失败位置未记录";
 	}
-	let t = A(e.result_summary), n = A(t.auth_diagnostics), r = String(e.failure_stage || t.failure_stage || ""), i = n.operation === "password_email_fallback" ? n.cause_operation : n.operation, a = ["token_refresh", "live_check"].includes(e.task_type) && e.status !== "success" && ["login_password", "email_otp"].includes(r) && ["mfa_verify", "mfa_issue_challenge"].includes(String(i)), o = e.error_info?.stage, s = a ? "mfa_challenge" : o && ![
+	let t = j(e.result_summary), n = j(t.auth_diagnostics), r = String(e.failure_stage || t.failure_stage || ""), i = n.operation === "password_email_fallback" ? n.cause_operation : n.operation, a = ["token_refresh", "live_check"].includes(e.task_type) && e.status !== "success" && ["login_password", "email_otp"].includes(r) && ["mfa_verify", "mfa_issue_challenge"].includes(String(i)), o = e.error_info?.stage, s = a ? "mfa_challenge" : o && ![
 		"unknown",
 		"complete",
 		"result",
 		"event",
 		"queued"
 	].includes(o) ? o : r;
-	return s ? `失败于 ${s === r && e.failure_stage_label ? e.failure_stage_label : w("stage", s.replace(/_result$/, ""))}` : "";
+	return s ? `失败于 ${s === r && e.failure_stage_label ? e.failure_stage_label : T("stage", s.replace(/_result$/, ""))}` : "";
 }
 function ge(e) {
 	return e.task_type === "plan_check" ? pe(e, G(e)) : G(e);
@@ -782,7 +806,7 @@ function be(e, t) {
 	return [...e, ...t.filter((e) => !n.has(String(e.id)))];
 }
 function xe(e) {
-	return [...e].sort((e, t) => (Date.parse(e.created_at || "") || 0) - (Date.parse(t.created_at || "") || 0) || ee(e.id, t.id));
+	return [...e].sort((e, t) => (Date.parse(e.created_at || "") || 0) - (Date.parse(t.created_at || "") || 0) || S(e.id, t.id));
 }
 function Se(e) {
 	let t = Object.entries(K(e)).filter(([e, t]) => e !== "step_state" && t != null && t !== "" && (!Array.isArray(t) || t.length > 0) && (typeof t != "object" || Array.isArray(t) || Object.keys(K(t)).length > 0));
@@ -913,7 +937,7 @@ var Me = { class: "tc-step-relations" }, Ne = /*#__PURE__*/ f(/* @__PURE__ */ e(
 	setup(e) {
 		let r = e, i = u(() => Ae(r.step, r.siblings));
 		return (r, s) => (t(), m("dl", Me, [(t(!0), m(o, null, n(i.value, (e) => (t(), m("div", { key: e.label }, [c("dt", null, l(e.label), 1), c("dd", null, l(e.value), 1)]))), 128)), (t(!0), m(o, null, n(e.step.execution?.waits_for || [], (e, n) => (t(), m("div", { key: `${e.task_id}:${e.run_id}:${n}` }, [s[1] ||= c("dt", null, "关联子任务", -1), c("dd", null, [e.task_id ? (t(), m(o, { key: 0 }, [
-			h(l(p(w)("task_type", e.task_type)) + " #" + l(e.task_id), 1),
+			h(l(p(T)("task_type", e.task_type)) + " #" + l(e.task_id), 1),
 			e.run_id ? (t(), m(o, { key: 0 }, [h(" · 运行 #" + l(e.run_id), 1)], 64)) : a("", !0),
 			e.status ? (t(), m(o, { key: 1 }, [h(" · " + l(p(X)(e.status)), 1)], 64)) : a("", !0)
 		], 64)) : (t(), m(o, { key: 1 }, [s[0] ||= h("子任务关联标识未记录", -1), e.status ? (t(), m(o, { key: 0 }, [h(" · " + l(p(X)(e.status)), 1)], 64)) : a("", !0)], 64))])]))), 128))]));
@@ -948,7 +972,7 @@ var Me = { class: "tc-step-relations" }, Ne = /*#__PURE__*/ f(/* @__PURE__ */ e(
 					c("div", null, [s[0] ||= c("dt", null, "状态", -1), c("dd", null, l(p(Oe)(e.step)), 1)]),
 					c("div", null, [s[1] ||= c("dt", null, "开始", -1), c("dd", null, l(p(_)(e.step.started_at)), 1)]),
 					c("div", null, [s[2] ||= c("dt", null, "结束", -1), c("dd", null, l(p(_)(e.step.completed_at)), 1)]),
-					c("div", null, [s[3] ||= c("dt", null, "耗时", -1), c("dd", null, l(p(T)(p(Ee)(e.step))), 1)]),
+					c("div", null, [s[3] ||= c("dt", null, "耗时", -1), c("dd", null, l(p(E)(p(Ee)(e.step))), 1)]),
 					e.step.raw_stages?.length ? (t(), m("div", Le, [s[4] ||= c("dt", null, "原始阶段", -1), c("dd", null, l(e.step.raw_stages.join("、")), 1)])) : a("", !0)
 				]),
 				r(Ne, {
@@ -984,7 +1008,7 @@ function Je(e) {
 		let i = o.start();
 		n.value = !0, r.value = "";
 		try {
-			let n = await x.diagnosticItems(e(), t, qe, i.signal);
+			let n = await ee.diagnosticItems(e(), t, qe, i.signal);
 			i.isCurrent() && (a.value = n);
 		} catch (e) {
 			i.isCurrent() && !i.signal.aborted && (r.value = e instanceof Error ? e.message : "明细读取失败");
@@ -1020,14 +1044,14 @@ var Ye = {
 	emits: ["child"],
 	setup(e, { emit: r }) {
 		let i = e, s = r, { loading: u, error: d, page: f, setOpen: g, retry: _, previous: v, next: y } = Je(() => i.detailRef);
-		function ee(e) {
-			let t = b(e.task_id);
-			t && s("child", t, b(e.run_id));
+		function b(e) {
+			let t = x(e.task_id);
+			t && s("child", t, x(e.run_id));
 		}
-		function x(e) {
+		function S(e) {
 			g(e.target.open);
 		}
-		return (e, r) => (t(), m("details", { onToggle: x }, [
+		return (e, r) => (t(), m("details", { onToggle: S }, [
 			r[4] ||= c("summary", null, "查看完整逐项结果", -1),
 			p(d) ? (t(), m("p", Ye, [h(l(p(d)) + " ", 1), c("button", {
 				type: "button",
@@ -1041,10 +1065,10 @@ var Ye = {
 						key: 0,
 						type: "button",
 						class: "ui-link",
-						onClick: (t) => ee(e)
+						onClick: (t) => b(e)
 					}, [h(" 任务 #" + l(e.task_id), 1), e.run_id ? (t(), m(o, { key: 0 }, [h(" · 运行 #" + l(e.run_id), 1)], 64)) : a("", !0)], 8, Ze)) : (t(), m("span", Qe, "项目 " + l(e.key || e.member_id || p(f).offset + n + 1), 1)),
-					h(" · " + l(p(w)("status", e.status || e.execution_status)) + " ", 1),
-					e.reason_code || e.error_code ? (t(), m(o, { key: 2 }, [h(" · " + l(p(P)(String(e.reason_code || e.error_code))), 1)], 64)) : a("", !0),
+					h(" · " + l(p(T)("status", e.status || e.execution_status)) + " ", 1),
+					e.reason_code || e.error_code ? (t(), m(o, { key: 2 }, [h(" · " + l(p(I)(String(e.reason_code || e.error_code))), 1)], 64)) : a("", !0),
 					c("details", null, [r[3] ||= c("summary", null, "原始明细", -1), c("pre", null, l(JSON.stringify(e, null, 2)), 1)])
 				]))), 128))]),
 				c("button", {
@@ -1085,7 +1109,7 @@ var Ye = {
 	},
 	emits: ["child"],
 	setup(e, { emit: r }) {
-		let i = e, d = r, f = u(() => I(i.diagnostic?.primary?.location, (e) => w("stage", e))), g = {
+		let i = e, d = r, f = u(() => L(i.diagnostic?.primary?.location, (e) => T("stage", e))), g = {
 			historical: "历史原因",
 			child: "子任务原因",
 			recovered: "已恢复的问题",
@@ -1117,21 +1141,21 @@ var Ye = {
 			].includes(e.kind) ? e : null;
 		});
 		return (r, i) => (t(), m("section", nt, [e.state === "stale" ? (t(), m(o, { key: 0 }, [i[1] ||= c("strong", null, "诊断已过期", -1), i[2] ||= c("p", null, "来源或证据已变化，失败位置与具体原因需要重新核对。", -1)], 64)) : e.diagnostic ? (t(), m(o, { key: 1 }, [
-			e.diagnostic.primary ? (t(), m("p", rt, [c("strong", null, l(p(P)(e.diagnostic.primary.reason_code)), 1), c("span", null, " · " + l(p(N)[e.diagnostic.primary.category]), 1)])) : a("", !0),
+			e.diagnostic.primary ? (t(), m("p", rt, [c("strong", null, l(p(I)(e.diagnostic.primary.reason_code)), 1), c("span", null, " · " + l(p(F)[e.diagnostic.primary.category]), 1)])) : a("", !0),
 			e.diagnostic.primary ? (t(), m("p", it, "停止位置：" + l(f.value || "失败位置未记录"), 1)) : a("", !0),
-			e.diagnostic.last_success ? (t(), m("p", at, " 已确认完成：" + l(p(I)(e.diagnostic.last_success, (e) => p(w)("stage", e))), 1)) : a("", !0),
-			e.diagnostic.last_observed_stage ? (t(), m("p", ot, " 最后观测进度：" + l(p(w)("stage", e.diagnostic.last_observed_stage)), 1)) : a("", !0),
+			e.diagnostic.last_success ? (t(), m("p", at, " 已确认完成：" + l(p(L)(e.diagnostic.last_success, (e) => p(T)("stage", e))), 1)) : a("", !0),
+			e.diagnostic.last_observed_stage ? (t(), m("p", ot, " 最后观测进度：" + l(p(T)("stage", e.diagnostic.last_observed_stage)), 1)) : a("", !0),
 			(t(!0), m(o, null, n(e.diagnostic.actions, (e, r) => (t(), m("div", {
 				key: r,
 				class: "tc-diagnostic-action"
-			}, [c("strong", null, l(p(F)(e.operation) || `动作 ${r + 1}`), 1), c("dl", null, [(t(!0), m(o, null, n(p(L)(e), (e) => (t(), m(o, { key: e.axis }, [c("dt", null, l(e.axis), 1), c("dd", null, l(e.text), 1)], 64))), 128))])]))), 128)),
+			}, [c("strong", null, l(p(se)(e.operation) || `动作 ${r + 1}`), 1), c("dl", null, [(t(!0), m(o, null, n(p(ce)(e), (e) => (t(), m(o, { key: e.axis }, [c("dt", null, l(e.axis), 1), c("dd", null, l(e.text), 1)], 64))), 128))])]))), 128)),
 			e.diagnostic.issues.length ? (t(), m("ul", st, [(t(!0), m(o, null, n(e.diagnostic.issues, (e, n) => (t(), m("li", { key: n }, [
-				h(l(p(P)(e.reason_code)) + " · " + l(p(N)[e.category]), 1),
-				e.location ? (t(), m(o, { key: 0 }, [h(" · " + l(p(I)(e.location, (e) => p(w)("stage", e))), 1)], 64)) : a("", !0),
+				h(l(p(I)(e.reason_code)) + " · " + l(p(F)[e.category]), 1),
+				e.location ? (t(), m(o, { key: 0 }, [h(" · " + l(p(L)(e.location, (e) => p(T)("stage", e))), 1)], 64)) : a("", !0),
 				e.evidence.country ? (t(), m(o, { key: 1 }, [h(" · " + l(e.evidence.country), 1)], 64)) : a("", !0)
 			]))), 128))])) : a("", !0),
 			e.diagnostic.related_causes.length ? (t(), m("ul", ct, [(t(!0), m(o, null, n(e.diagnostic.related_causes, (e, n) => (t(), m("li", { key: n }, [
-				h(l(g[e.relation]) + "：" + l(p(P)(e.reason_code)) + " ", 1),
+				h(l(g[e.relation]) + "：" + l(p(I)(e.reason_code)) + " ", 1),
 				e.task_id ? (t(), m("button", {
 					key: 0,
 					type: "button",
@@ -1143,7 +1167,7 @@ var Ye = {
 			e.diagnostic.aggregate ? (t(), m("div", dt, [
 				c("strong", null, l(_[e.diagnostic.aggregate.observed_outcome || ""] || "逐项结果"), 1),
 				y.value.length ? (t(), m("p", ft, l(y.value.map(([e, t]) => `${v[e] || e} ${t}`).join(" · ")), 1)) : (t(), m("p", pt, "未记录逐项数量统计")),
-				c("ul", null, [(t(!0), m(o, null, n(e.diagnostic.aggregate.reason_groups, (e) => (t(), m("li", { key: e.reason_code }, [h(l(p(P)(e.reason_code)) + "：" + l(e.count) + " ", 1), (t(!0), m(o, null, n(e.samples, (e, n) => (t(), m(o, { key: n }, [e.task_id ? (t(), m("button", {
+				c("ul", null, [(t(!0), m(o, null, n(e.diagnostic.aggregate.reason_groups, (e) => (t(), m("li", { key: e.reason_code }, [h(l(p(I)(e.reason_code)) + "：" + l(e.count) + " ", 1), (t(!0), m(o, null, n(e.samples, (e, n) => (t(), m(o, { key: n }, [e.task_id ? (t(), m("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
@@ -1161,4 +1185,4 @@ var Ye = {
 		], 64)) : a("", !0), e.raw ? (t(), m("details", vt, [i[4] ||= c("summary", null, "原始记录", -1), c("pre", null, l(e.raw), 1)])) : a("", !0)]));
 	}
 }), [["__scopeId", "data-v-5371eee2"]]);
-export { P as A, w as B, Y as C, ge as D, he as E, E as F, C as H, T as I, D as L, O as M, ie as N, R as O, ae as P, A as R, Q as S, q as T, S as V, xe as _, ke as a, Ee as b, $ as c, Te as d, we as f, K as g, be as h, je as i, M as j, le as k, De as l, Se as m, Ke as n, Ae as o, ye as p, Ne as r, Oe as s, yt as t, Ce as u, X as v, J as w, Z as x, _e as y, oe as z };
+export { I as A, T as B, Y as C, ge as D, he as E, D as F, w as H, E as I, O as L, k as M, ie as N, R as O, ae as P, j as R, Q as S, q as T, C as V, xe as _, ke as a, Ee as b, $ as c, Te as d, we as f, K as g, be as h, je as i, N as j, le as k, De as l, Se as m, Ke as n, Ae as o, ye as p, Ne as r, Oe as s, yt as t, Ce as u, X as v, J as w, Z as x, _e as y, oe as z };

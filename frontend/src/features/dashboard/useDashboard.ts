@@ -1,12 +1,29 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { DailyRegistrationQuery, DashboardApi, RecentDataDays } from '../../api/dashboard';
+import type {
+  CapabilitiesResponse,
+  DailyRegistrationQuery,
+  DashboardApi,
+  DashboardResponse,
+  RecentDataDays,
+} from '../../api/dashboard';
 import { useAbortableRequest } from '../../shared/useAbortableRequest';
 import { useVisibilityGate } from '../../shared/useVisibilityGate';
-import type { DashboardDeps } from './contracts';
+import type { DailyRegistrationData, DashboardDeps } from './contracts';
 
 export const DASHBOARD_POLL_MS = 20000;
 
-export function proxyLabel(platform: any) {
+function readErrorDetails(cause: unknown, fallback: string) {
+  if (cause && typeof cause === 'object') {
+    const record = cause as { name?: unknown; message?: unknown };
+    return {
+      name: String(record.name || ''),
+      message: typeof record.message === 'string' && record.message ? record.message : fallback,
+    };
+  }
+  return { name: '', message: fallback };
+}
+
+export function proxyLabel(platform: unknown) {
   const value = String(platform || '').trim();
   return (
     (
@@ -26,9 +43,9 @@ export function proxyLabel(platform: any) {
 }
 
 export function useDashboard(api: DashboardApi, deps: DashboardDeps = {}) {
-  const data = ref<any>(null);
-  const caps = ref<any>({});
-  const daily = ref<any>(null);
+  const data = ref<DashboardResponse | null>(null);
+  const caps = ref<CapabilitiesResponse>({});
+  const daily = ref<DailyRegistrationData | null>(null);
   const dailyLoading = ref(false);
   const dailyError = ref('');
   const dailyUpdatedAt = ref<string | null>(null);
@@ -73,8 +90,10 @@ export function useDashboard(api: DashboardApi, deps: DashboardDeps = {}) {
       try {
         const result = await api.registrationDaily?.(selected, req.signal);
         if (!isCurrent()) return;
-        if (!result || result.ok === false) throw new Error(result?.message || '每日注册统计读取失败');
-        daily.value = result;
+        if (!result || result.ok === false) {
+          throw new Error(typeof result?.message === 'string' ? result.message : '每日注册统计读取失败');
+        }
+        daily.value = result as DailyRegistrationData;
         dailyDisplayedRange.value = {
           from: typeof result.date_from === 'string' ? result.date_from : undefined,
           to: typeof result.date_to === 'string' ? result.date_to : undefined,
@@ -83,9 +102,10 @@ export function useDashboard(api: DashboardApi, deps: DashboardDeps = {}) {
         dailyDisplayedQueryKey.value = key;
         dailyUpdatedAt.value =
           typeof result.updated_at === 'string' ? result.updated_at : new Date().toISOString();
-      } catch (cause: any) {
-        if (!disposed && req.isCurrent() && !String(cause?.name || '').includes('Abort')) {
-          dailyError.value = cause?.message || '每日注册统计读取失败';
+      } catch (cause: unknown) {
+        const info = readErrorDetails(cause, '每日注册统计读取失败');
+        if (!disposed && req.isCurrent() && !info.name.includes('Abort')) {
+          dailyError.value = info.message;
         }
       } finally {
         req.finish();
@@ -149,9 +169,10 @@ export function useDashboard(api: DashboardApi, deps: DashboardDeps = {}) {
         error.value = '';
         updatedAt.value = Date.now();
         deps.onReady?.();
-      } catch (e: any) {
-        if (isCurrent() && !String(e?.name || '').includes('Abort')) {
-          error.value = e?.message || '总览加载失败';
+      } catch (e: unknown) {
+        const info = readErrorDetails(e, '总览加载失败');
+        if (isCurrent() && !info.name.includes('Abort')) {
+          error.value = info.message;
         }
       } finally {
         if (req.isCurrent()) {

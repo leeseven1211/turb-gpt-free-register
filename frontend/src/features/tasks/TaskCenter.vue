@@ -9,6 +9,7 @@ import ListPagination from '../../components/ListPagination.vue';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
 import { notifyToast, type NotifyFn } from '../../shared/toast';
+import { ensureDiagnosticLabels } from '../../shared/diagnosticLabels';
 import { useTaskList } from './useTaskList';
 import { useTaskActions } from './useTaskActions';
 import '../../styles/task-center.css';
@@ -81,11 +82,13 @@ async function open(
     list.applyFilters(options.filters);
   }
   if (options.taskId) {
+    void ensureDiagnosticLabels().catch(() => {});
     await nextTick();
     openDetail(options.taskId, options.runId, options.stepId);
   }
 }
 function setVisible(value: boolean) {
+  if (value) void ensureDiagnosticLabels().catch(() => {});
   if (!value) openFilter.value = null;
   list.setVisible(value);
 }

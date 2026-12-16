@@ -1,0 +1,537 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Turb 账号贩卖区 API",
+    "version": "1.0.0",
+    "description": "账号池入池、状态/释放变更、店铺与商品管理、批量上架/同步任务及条目事件记录契约。"
+  },
+  "paths": {
+    "/api/sales/items": {
+      "get": {
+        "operationId": "listSalesItems",
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "page_size", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["", "all", "for_sale", "listed", "sold"] } },
+          { "name": "shop_id", "in": "query", "schema": { "type": "integer" } },
+          { "name": "source_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesListResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/items/add": {
+      "post": {
+        "operationId": "addSalesItems",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesAddRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesBatchResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/items/status": {
+      "post": {
+        "operationId": "changeSalesItemStatus",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesStatusChangeRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesBatchResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/items/release": {
+      "post": {
+        "operationId": "releaseSalesItems",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesReleaseRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesReleaseResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/items/{item_id}/events": {
+      "get": {
+        "operationId": "listSalesItemEvents",
+        "parameters": [{ "name": "item_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesEventsResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/sources": {
+      "get": {
+        "operationId": "listSalesSources",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesSourcesResponse" } } }
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveSalesSource",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesSource" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesSourceSaveResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/shops": {
+      "get": {
+        "operationId": "listSalesShops",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesShopsResponse" } } }
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveSalesShop",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesShop" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesShopSaveResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/shops/{shop_id}": {
+      "delete": {
+        "operationId": "deleteSalesShop",
+        "parameters": [{ "name": "shop_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesShopDeleteResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/shops/{shop_id}/products": {
+      "get": {
+        "operationId": "listSalesShopProducts",
+        "parameters": [{ "name": "shop_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesProductsResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/shops/{shop_id}/check": {
+      "post": {
+        "operationId": "checkSalesShop",
+        "parameters": [{ "name": "shop_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesCheckShopResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/shops/{shop_id}/sync": {
+      "post": {
+        "operationId": "syncSalesShop",
+        "parameters": [{ "name": "shop_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "202": {
+            "description": "已受理",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesAcceptedResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/list": {
+      "post": {
+        "operationId": "listSalesItemsToShop",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesListSubmitRequest" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "已受理",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesAcceptedResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/jobs": {
+      "get": {
+        "operationId": "listSalesJobs",
+        "parameters": [{ "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SalesJobsResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sales/browser-token": {
+      "post": {
+        "operationId": "createSalesBrowserToken",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "ok": { "type": "boolean" } },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SalesStatus": { "type": "string", "enum": ["for_sale", "listed", "sold"] },
+      "SalesSyncStatus": {
+        "type": "string",
+        "enum": ["idle", "pending", "running", "success", "failed", "paused", "unknown"]
+      },
+      "SalesItem": {
+        "type": "object",
+        "required": [
+          "id", "source_id", "account_id", "email", "plan", "status", "shop_id", "product_id",
+          "shop_name", "product_name", "external_inventory_id", "order_ref", "order_amount",
+          "currency", "channel", "price", "sold_at", "paid_at", "note", "listed_at",
+          "archived", "archive_pending", "sync_status", "error_code", "error_message",
+          "created_at", "updated_at"
+        ],
+        "properties": {
+          "id": { "type": "integer" },
+          "source_id": { "type": "string" },
+          "account_id": { "type": "integer" },
+          "email": { "type": "string" },
+          "plan": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/SalesStatus" },
+          "shop_id": { "type": ["integer", "null"] },
+          "product_id": { "type": ["integer", "null"] },
+          "shop_name": { "type": "string" },
+          "product_name": { "type": "string" },
+          "external_inventory_id": { "type": "string" },
+          "order_ref": { "type": "string" },
+          "order_amount": { "type": ["number", "null"] },
+          "currency": { "type": "string" },
+          "channel": { "type": "string" },
+          "price": { "type": ["number", "null"] },
+          "product_price": { "type": ["number", "null"] },
+          "sold_at": { "type": ["string", "null"] },
+          "paid_at": { "type": ["string", "null"] },
+          "note": { "type": "string" },
+          "listed_at": { "type": ["string", "null"] },
+          "archived": { "type": "boolean" },
+          "archive_pending": { "type": "boolean" },
+          "sync_status": { "$ref": "#/components/schemas/SalesSyncStatus" },
+          "error_code": { "type": "string" },
+          "error_message": { "type": "string" },
+          "created_at": { "type": "string" },
+          "updated_at": { "type": "string" }
+        }
+      },
+      "SalesCounts": {
+        "type": "object",
+        "required": ["all", "for_sale", "listed", "sold"],
+        "properties": {
+          "all": { "type": "integer" },
+          "for_sale": { "type": "integer" },
+          "listed": { "type": "integer" },
+          "sold": { "type": "integer" }
+        }
+      },
+      "SalesListResponse": {
+        "type": "object",
+        "required": ["ok", "items", "total", "page", "page_size", "counts"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SalesItem" } },
+          "total": { "type": "integer" },
+          "page": { "type": "integer" },
+          "page_size": { "type": "integer" },
+          "counts": { "$ref": "#/components/schemas/SalesCounts" }
+        }
+      },
+      "SalesSource": {
+        "type": "object",
+        "required": ["id", "name", "kind", "base_url", "auth_env", "enabled"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": { "type": "string", "enum": ["local", "remote"] },
+          "base_url": { "type": "string" },
+          "auth_env": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "created_at": { "type": ["string", "null"] },
+          "updated_at": { "type": ["string", "null"] },
+          "auth_configured": { "type": "boolean" }
+        }
+      },
+      "SalesShop": {
+        "type": "object",
+        "required": [
+          "id", "name", "platform", "base_url", "token_env", "external_shop_id",
+          "enabled", "owner_id", "sync_interval", "last_synced_at", "error_code", "error_message"
+        ],
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "platform": { "type": "string" },
+          "base_url": { "type": "string" },
+          "token_env": { "type": "string" },
+          "external_shop_id": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "owner_id": { "type": "string" },
+          "sync_interval": { "type": "integer" },
+          "last_synced_at": { "type": ["string", "null"] },
+          "error_code": { "type": "string" },
+          "error_message": { "type": "string" },
+          "created_at": { "type": ["string", "null"] },
+          "updated_at": { "type": ["string", "null"] },
+          "archived_at": { "type": ["string", "null"] },
+          "token_configured": { "type": "boolean" }
+        }
+      },
+      "SalesProduct": {
+        "type": "object",
+        "required": ["id", "shop_id", "external_product_id", "goods_key", "name", "status", "price"],
+        "properties": {
+          "id": { "type": "integer" },
+          "shop_id": { "type": "integer" },
+          "external_product_id": { "type": "string" },
+          "goods_key": { "type": "string" },
+          "name": { "type": "string" },
+          "status": { "type": "string" },
+          "price": { "type": ["number", "null"] }
+        }
+      },
+      "SalesEvent": {
+        "type": "object",
+        "required": ["id", "item_id", "event", "changes", "created_at"],
+        "properties": {
+          "id": { "type": "integer" },
+          "item_id": { "type": "integer" },
+          "event": { "type": "string" },
+          "changes": { "type": "object", "additionalProperties": true },
+          "created_at": { "type": "string" }
+        }
+      },
+      "SalesReceipt": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "integer" },
+          "status": { "type": "string" },
+          "error_code": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      },
+      "SalesBatchResponse": {
+        "type": "object",
+        "required": ["ok", "items", "total", "success_count", "failed_count"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SalesReceipt" } },
+          "total": { "type": "integer" },
+          "success_count": { "type": "integer" },
+          "failed_count": { "type": "integer" }
+        }
+      },
+      "SalesReleaseResponse": {
+        "allOf": [
+          { "$ref": "#/components/schemas/SalesBatchResponse" },
+          {
+            "type": "object",
+            "required": ["released_count"],
+            "properties": { "released_count": { "type": "integer" } }
+          }
+        ]
+      },
+      "SalesAcceptedResponse": {
+        "type": "object",
+        "required": ["ok", "accepted", "task_id", "run_id", "status"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "accepted": { "type": "boolean", "const": true },
+          "task_id": { "type": "string" },
+          "run_id": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      },
+      "SalesJob": {
+        "type": "object",
+        "required": ["id", "status", "action"],
+        "properties": {
+          "id": { "type": ["integer", "string"] },
+          "task_id": { "type": "string" },
+          "run_id": { "type": "string" },
+          "status": { "type": "string" },
+          "action": { "type": "string" },
+          "shop_id": { "type": ["integer", "null"] },
+          "product_id": { "type": ["integer", "null"] },
+          "result_summary": {},
+          "error_code": { "type": "string" },
+          "error_message": { "type": "string" }
+        }
+      },
+      "SalesAddRequest": {
+        "type": "object",
+        "required": ["source_id", "account_ids"],
+        "properties": {
+          "source_id": { "type": "string" },
+          "account_ids": { "type": "array", "items": { "type": "integer" } }
+        }
+      },
+      "SalesStatusChangeRequest": {
+        "type": "object",
+        "required": ["item_ids", "status"],
+        "properties": {
+          "item_ids": { "type": "array", "items": { "type": "integer" } },
+          "status": { "$ref": "#/components/schemas/SalesStatus" },
+          "channel": { "type": "string" },
+          "price": { "type": ["number", "null"] },
+          "currency": { "type": "string" },
+          "sold_at": { "type": "string" },
+          "note": { "type": "string" }
+        }
+      },
+      "SalesReleaseRequest": {
+        "type": "object",
+        "required": ["item_ids"],
+        "properties": {
+          "item_ids": { "type": "array", "items": { "type": "integer" } }
+        }
+      },
+      "SalesListSubmitRequest": {
+        "type": "object",
+        "required": ["shop_id", "product_id", "item_ids", "request_key"],
+        "properties": {
+          "shop_id": { "type": "integer" },
+          "product_id": { "type": "integer" },
+          "item_ids": { "type": "array", "items": { "type": "integer" } },
+          "request_key": { "type": "string" }
+        }
+      },
+      "SalesSourcesResponse": {
+        "type": "object",
+        "required": ["ok", "sources"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "sources": { "type": "array", "items": { "$ref": "#/components/schemas/SalesSource" } }
+        }
+      },
+      "SalesSourceSaveResponse": {
+        "type": "object",
+        "required": ["ok", "source"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "source": { "$ref": "#/components/schemas/SalesSource" }
+        }
+      },
+      "SalesShopsResponse": {
+        "type": "object",
+        "required": ["ok", "shops"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "shops": { "type": "array", "items": { "$ref": "#/components/schemas/SalesShop" } },
+          "executor_id": { "type": "string" }
+        }
+      },
+      "SalesShopSaveResponse": {
+        "type": "object",
+        "required": ["ok", "shop"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "shop": { "$ref": "#/components/schemas/SalesShop" }
+        }
+      },
+      "SalesShopDeleteResponse": {
+        "type": "object",
+        "required": ["ok", "shop_id", "deleted", "archived"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "shop_id": { "type": "integer" },
+          "deleted": { "type": "boolean" },
+          "archived": { "type": "boolean" }
+        }
+      },
+      "SalesProductsResponse": {
+        "type": "object",
+        "required": ["ok", "products"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "products": { "type": "array", "items": { "$ref": "#/components/schemas/SalesProduct" } }
+        }
+      },
+      "SalesCheckShopResponse": {
+        "type": "object",
+        "required": ["ok", "shop", "capabilities", "product_count", "external_shop_id"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "shop": { "$ref": "#/components/schemas/SalesShop" },
+          "capabilities": { "type": "object", "additionalProperties": true },
+          "product_count": { "type": "integer" },
+          "external_shop_id": { "type": "string" }
+        }
+      },
+      "SalesJobsResponse": {
+        "type": "object",
+        "required": ["ok", "jobs"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "jobs": { "type": "array", "items": { "$ref": "#/components/schemas/SalesJob" } }
+        }
+      },
+      "SalesEventsResponse": {
+        "type": "object",
+        "required": ["ok", "events"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/SalesEvent" } }
+        }
+      }
+    }
+  }
+}

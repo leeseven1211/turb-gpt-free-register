@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { ensureDiagnosticLabels } from '../../shared/diagnosticLabels';
 import type { TeamsApi } from '../../api/teams';
 import TeamBindModal from './TeamBindModal.vue';
 import TeamCandidatePickerModal from './TeamCandidatePickerModal.vue';
@@ -26,6 +27,13 @@ const props = withDefaults(
 );
 
 const visible = ref(props.initialVisible);
+watch(
+  visible,
+  (next) => {
+    if (next) void ensureDiagnosticLabels().catch(() => {});
+  },
+  { immediate: true },
+);
 const listRef = ref<InstanceType<typeof TeamsListView> | null>(null);
 const detailRef = ref<InstanceType<typeof TeamDetailView> | null>(null);
 

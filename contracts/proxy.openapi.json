@@ -1,0 +1,148 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Turb 代理租约、代理池与流量统计 API",
+    "version": "1.0.0",
+    "description": "只读返回代理租约页、浏览与协议流量摘要、总流量指标及脱敏后的独立代理池快照。"
+  },
+  "paths": {
+    "/api/proxy-traffic/current": {
+      "get": {
+        "operationId": "listCurrentProxyLeases",
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "window", "in": "query", "schema": { "type": "string", "enum": ["all", "1h", "24h", "7d"] } },
+          { "name": "purpose", "in": "query", "schema": { "type": "string" } },
+          { "name": "state", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProxyPageResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/proxy-traffic/history": {
+      "get": {
+        "operationId": "listHistoryProxyLeases",
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "window", "in": "query", "schema": { "type": "string", "enum": ["all", "1h", "24h", "7d"] } },
+          { "name": "purpose", "in": "query", "schema": { "type": "string" } },
+          { "name": "state", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProxyPageResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/proxy-traffic/traffic": {
+      "get": {
+        "operationId": "listProxyTraffic",
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "window", "in": "query", "schema": { "type": "string", "enum": ["all", "1h", "24h", "7d"] } },
+          { "name": "purpose", "in": "query", "schema": { "type": "string" } },
+          { "name": "state", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProxyPageResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/proxy-traffic/summary": {
+      "get": {
+        "operationId": "getProxyTrafficSummary",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProxySummary" } } }
+          }
+        }
+      }
+    },
+    "/api/proxy-pool": {
+      "get": {
+        "operationId": "getProxyPoolSnapshot",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProxyPoolSnapshot" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TaskId": { "type": ["string", "integer"] },
+      "ProxyRow": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/TaskId" }
+        },
+        "additionalProperties": true
+      },
+      "ProxyPageResponse": {
+        "type": "object",
+        "required": ["ok", "items", "count", "total", "limit", "offset"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "view": { "type": "string", "enum": ["current", "history", "traffic"] },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ProxyRow" } },
+          "count": { "type": "integer" },
+          "total": { "type": "integer" },
+          "limit": { "type": "integer" },
+          "offset": { "type": "integer" },
+          "has_more": { "type": "boolean" },
+          "aggregate": { "type": "object", "additionalProperties": { "type": "number" } }
+        }
+      },
+      "ProxySummary": {
+        "type": "object",
+        "required": ["total_bytes", "today_bytes"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "total_bytes": { "type": "number" },
+          "today_bytes": { "type": "number" },
+          "today_request_count": { "type": "integer" },
+          "today_browser_count": { "type": "integer" },
+          "today_protocol_count": { "type": "integer" },
+          "today_route_count": { "type": "integer" },
+          "purposes": { "type": "array", "items": { "type": "string" } },
+          "lease_states": { "type": "array", "items": { "type": "string" } },
+          "browser_states": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": true
+      },
+      "ProxyPoolSnapshot": {
+        "type": "object",
+        "required": ["policy", "counts"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "policy": { "type": "object", "additionalProperties": { "type": "number" } },
+          "counts": { "type": "object", "additionalProperties": { "type": "number" } },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ProxyRow" } },
+          "country_pools": { "type": "array", "items": { "$ref": "#/components/schemas/ProxyRow" } },
+          "waiting_local": { "type": "integer" },
+          "workers_local": { "type": "integer" },
+          "capacity_warning": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

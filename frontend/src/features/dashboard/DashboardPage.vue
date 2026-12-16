@@ -6,9 +6,10 @@ import DashboardEmailCard from './DashboardEmailCard.vue';
 import DashboardInventoryCards from './DashboardInventoryCards.vue';
 import DashboardJobsCard from './DashboardJobsCard.vue';
 import DailyRegistrationStats from './DailyRegistrationStats.vue';
+import type { DashboardApi } from '../../api/dashboard';
 import type { DashboardDeps, DailyRegistrationStatsState } from './contracts';
 
-const props = defineProps<{ api: any; deps: DashboardDeps }>();
+const props = defineProps<{ api: DashboardApi; deps: DashboardDeps }>();
 const owner = useDashboard(props.api, props.deps);
 const {
   data,

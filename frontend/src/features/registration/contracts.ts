@@ -1,7 +1,9 @@
 import type {
+  RegistrationActionResponse,
   RegistrationApi,
   RegistrationBatch,
   RegistrationBatchSummary,
+  RegistrationCreateResponse,
   RegistrationId,
   RegistrationJob,
   RegistrationMeta,
@@ -39,14 +41,14 @@ export interface RegistrationHandle {
     workers: number;
     email_source: string;
     debug_enabled: boolean;
-  }): Promise<Record<string, any>>;
-  action(path: string, payload?: unknown): Promise<Record<string, any>>;
+  }): Promise<RegistrationCreateResponse>;
+  action(path: string, payload?: unknown): Promise<RegistrationActionResponse>;
   runAction(
     kind: RegistrationAction,
     job?: RegistrationJob,
     ids?: RegistrationId[],
     debug?: boolean,
-  ): Promise<Record<string, any> | null>;
+  ): Promise<RegistrationActionResponse | null>;
   openLog(id: RegistrationId, stepId?: string | null): void;
   closeDetail(): void;
   destroy(): void;

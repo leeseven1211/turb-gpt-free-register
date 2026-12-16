@@ -1,5 +1,11 @@
 import { ApiError, request } from './client';
+import type { components } from './dashboard-schema';
 
+export type DashboardResponse = components['schemas']['DashboardResponse'];
+export type CapabilitiesResponse = components['schemas']['CapabilitiesResponse'];
+export type DailyRegistrationResponse = components['schemas']['DailyRegistrationData'];
+export type DashboardEmailSource = components['schemas']['DashboardEmailSource'];
+export type DashboardProxyLease = components['schemas']['DashboardProxyLease'];
 export type DashboardRequest = (path: string, options?: RequestInit) => Promise<unknown>;
 export type PendingCapabilities = () => Promise<unknown> | undefined;
 export type RecentDataDays = 3 | 7 | 30;
@@ -7,9 +13,12 @@ export type DailyRegistrationQuery =
   | { recentDataDays: RecentDataDays; from?: never; to?: never }
   | { from?: string; to?: string; recentDataDays?: never };
 export interface DashboardApi {
-  dashboard(signal?: AbortSignal): Promise<any>;
-  capabilities(signal?: AbortSignal): Promise<any>;
-  registrationDaily?(query?: DailyRegistrationQuery, signal?: AbortSignal): Promise<any>;
+  dashboard(signal?: AbortSignal): Promise<DashboardResponse>;
+  capabilities(signal?: AbortSignal): Promise<CapabilitiesResponse>;
+  registrationDaily?(
+    query?: DailyRegistrationQuery,
+    signal?: AbortSignal,
+  ): Promise<DailyRegistrationResponse>;
 }
 
 async function waitForSharedCapabilities(pending: Promise<unknown>, signal?: AbortSignal): Promise<unknown> {
@@ -52,7 +61,7 @@ export function createDashboardApi(
       if (result === null || typeof result !== 'object' || !('ok' in result) || result.ok !== true) {
         throw new ApiError('能力检查返回无效数据', 200);
       }
-      return result;
+      return result as CapabilitiesResponse;
     },
   };
 }

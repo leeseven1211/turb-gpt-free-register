@@ -514,6 +514,7 @@ describe('registration batch display', () => {
       props: {
         active: true,
         job: {
+          id: 1,
           progress: {
             main_steps: [
               {

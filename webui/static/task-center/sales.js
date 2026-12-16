@@ -1,7 +1,7 @@
 import { $ as e, A as t, C as n, F as r, K as i, L as a, M as o, R as s, S as c, U as l, _ as u, a as d, at as f, c as p, d as m, ft as h, g, h as _, ht as v, i as y, j as b, l as x, m as S, n as C, nt as w, o as T, q as E, s as D, ut as O, v as k, x as A } from "./_plugin-vue_export-helper-BjR0h-zT.js";
 import { t as j } from "./ListPagination-tUD_RcyW.js";
 import { n as M } from "./usePageScroll-LtKp46lw.js";
-import { r as N } from "./client-B5R_MNgP.js";
+import { r as N } from "./client-CRe32H5F.js";
 // src/features/sales/salesPresentation.ts
 function P(e) {
 	return e.error_code === "shop_auth_invalid" ? "商户授权已失效，请更新 Token 后检查连接，再重新同步。" : e.error_message || `同步失败（${e.error_code}）`;

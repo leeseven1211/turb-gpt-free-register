@@ -127,7 +127,7 @@ export function useRegistration(deps: RegistrationDeps) {
       const req = metaRequest.start();
       const promise = (async () => {
         try {
-          const value: any = await api.metadata(req.signal);
+          const value = await api.metadata(req.signal);
           if (!req.isCurrent() || !active.value) return;
           state.meta = { ...value, sources: Array.isArray(value.sources) ? value.sources : [] };
           state.metaError = '';

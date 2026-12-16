@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { confirmDialog } from '../../shared/dialogService';
+import { ensureDiagnosticLabels } from '../../shared/diagnosticLabels';
 import RegistrationBatchPanel from './RegistrationBatchPanel.vue';
 import RegistrationLogDialog from './RegistrationLogDialog.vue';
-import type { RegistrationDeps } from './contracts';
+import type { RegistrationJob } from '../../api/registration';
+import type { RegistrationAction, RegistrationDeps } from './contracts';
 import {
   buildInventoryMetrics,
   computeActiveJobCount,
@@ -96,26 +98,20 @@ async function start() {
     )
       return;
     const receipt = await owner.create(payload);
-    if (Number.isSafeInteger(receipt?.workers) && receipt.workers > 0) workers.value = receipt.workers;
+    if (
+      typeof receipt?.workers === 'number' &&
+      Number.isSafeInteger(receipt.workers) &&
+      receipt.workers > 0
+    ) {
+      workers.value = receipt.workers;
+    }
   } catch {
     /* 异常由 owner 统一通知并保留错误状态 */
   } finally {
     confirmingStart.value = false;
   }
 }
-async function action(
-  kind:
-    | 'cancelAll'
-    | 'stopBatch'
-    | 'cancelBatch'
-    | 'retryBatch'
-    | 'stop'
-    | 'delete'
-    | 'retry'
-    | 'deleteBulk'
-    | 'retryBulk',
-  job?: any,
-) {
+async function action(kind: RegistrationAction, job?: RegistrationJob) {
   try {
     await owner.executeAction(kind, job, [], debug.value);
   } catch {
@@ -162,6 +158,7 @@ watch(
 );
 onMounted(() => {
   void owner.ensureMeta();
+  void ensureDiagnosticLabels().catch(() => {});
 });
 </script>
 <template>

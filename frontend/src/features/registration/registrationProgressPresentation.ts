@@ -1,20 +1,30 @@
+import type { RegistrationJob } from '../../api/registration';
 import { phaseState, phaseSteps } from '../tasks/detail/flowPresentation';
 import { formatDateTime, formatDuration } from '../tasks/presentation';
 import { object, progressLabel, stepDuration, stepLabel, type Step } from '../tasks/detail/model';
 
-export function normalizeProgressSteps(job: any): Step[] {
-  const snapshot = [job?.progress, job?.progress_snapshot, job?.progress_v2].find((value) =>
-    Array.isArray(value?.main_steps),
-  );
-  const list =
-    snapshot?.main_steps ||
-    Object.entries(job?.progress_steps || {}).map(([id, value]: any) => ({ id, ...value }));
+type RawProgressStep = Record<string, unknown>;
+type StepAttempt = Record<string, unknown>;
+
+export function normalizeProgressSteps(
+  job?: Pick<RegistrationJob, 'progress' | 'progress_snapshot' | 'progress_v2' | 'progress_steps'> | null,
+): Step[] {
+  const snapshot = [job?.progress, job?.progress_snapshot, job?.progress_v2]
+    .map(object)
+    .find((value) => Array.isArray(value.main_steps));
+  const list: RawProgressStep[] = Array.isArray(snapshot?.main_steps)
+    ? snapshot.main_steps.map(object)
+    : Object.entries(object(job?.progress_steps)).map(([id, value]) => ({ id, ...object(value) }));
   return phaseSteps(
-    list.map((step: any, index: number) => ({
-      ...step,
-      id: String(step.id || step.step_id || step.key || `step-${index + 1}`),
-      label: step.label || step.name || step.id || step.step_id,
-    })),
+    list.map((step, index) => {
+      const id = String(step.id || step.step_id || step.key || `step-${index + 1}`);
+      return {
+        ...step,
+        id,
+        label: String(step.label || step.name || step.id || step.step_id || id),
+        state: String(step.state || 'pending'),
+      } as Step;
+    }),
   );
 }
 
@@ -54,13 +64,15 @@ export function formatPauseSummary(step: Step): string {
 }
 
 export function formatStepTooltip(step: Step, inline: boolean): string {
-  const attempts = step.attempts || [],
+  const attempts: StepAttempt[] = Array.isArray(step.attempts) ? step.attempts.map(object) : [],
     children = step.children || [],
-    stageLabel = (attempt: any) =>
-      attempt.raw_stage_label ||
-      children.find((child) => child.id === attempt.raw_stage)?.label ||
-      attempt.raw_stage ||
-      '阶段';
+    stageLabel = (attempt: StepAttempt) =>
+      String(
+        attempt.raw_stage_label ||
+          children.find((child) => child.id === attempt.raw_stage)?.label ||
+          attempt.raw_stage ||
+          '阶段',
+      );
   const observedStages = [...new Set(attempts.map(stageLabel))];
   return [
     `${stepLabel(step)} · ${phaseState(step)}`,
@@ -77,8 +89,8 @@ export function formatStepTooltip(step: Step, inline: boolean): string {
     ),
     attempts.length ? `阶段事件（${attempts.length} 条）` : '',
     ...attempts.map(
-      (attempt: any, index: number) =>
-        `${index + 1}. ${stageLabel(attempt)} · ${progressLabel(attempt.display_status || attempt.state)}${attempt.created_at ? ` · ${formatDateTime(attempt.created_at)}` : attempt.event_time_known === false ? ' · 发生时间未记录' : ''}${attempt.message ? `\n${attempt.message}` : ''}`,
+      (attempt: StepAttempt, index: number) =>
+        `${index + 1}. ${stageLabel(attempt)} · ${progressLabel(attempt.display_status || attempt.state)}${attempt.created_at ? ` · ${formatDateTime(attempt.created_at)}` : attempt.event_time_known === false ? ' · 发生时间未记录' : ''}${attempt.message ? `\n${String(attempt.message)}` : ''}`,
     ),
     inline ? '点击步骤查看阶段摘要' : '点击步骤查看对应日志',
   ]

@@ -1,7 +1,7 @@
 import { defineComponent, h } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DashboardApi } from '../../api/dashboard';
+import type { DailyRegistrationResponse, DashboardApi } from '../../api/dashboard';
 import { useDashboard } from './useDashboard';
 
 let wrapper: ReturnType<typeof mount> | undefined;
@@ -57,12 +57,16 @@ describe('useDashboard daily registration owner', () => {
   });
 
   it('相同实际日期的不同模式仍标记新范围，迟到响应不能覆盖当前选择', async () => {
-    const pending: Array<{ resolve: (value: unknown) => void; signal: AbortSignal | undefined }> = [];
+    const pending: Array<{
+      resolve: (value: DailyRegistrationResponse) => void;
+      signal: AbortSignal | undefined;
+    }> = [];
     const api: DashboardApi = {
       dashboard: async () => ({}),
       capabilities: async () => ({}),
       registrationDaily: vi.fn(
-        (_query, signal) => new Promise((resolve) => pending.push({ resolve, signal })),
+        (_query, signal) =>
+          new Promise<DailyRegistrationResponse>((resolve) => pending.push({ resolve, signal })),
       ),
     };
     let owner!: ReturnType<typeof useDashboard>;
@@ -105,19 +109,19 @@ describe('useDashboard daily registration owner', () => {
       marker: 'late',
     });
     await first;
-    expect(owner.daily.value.marker).toBe('custom');
+    expect(owner.daily.value?.marker).toBe('custom');
     expect(owner.dailyRequestedRange.value).toEqual({ from: '2026-11-20', to: '2026-11-26' });
   });
 
   it('keeps the selected range for an unparameterized retry and coalesces the same slow read', async () => {
     const calls: unknown[] = [];
-    let resolve!: (value: unknown) => void;
+    let resolve!: (value: DailyRegistrationResponse) => void;
     const api: DashboardApi = {
       dashboard: async () => ({}),
       capabilities: async () => ({}),
       registrationDaily: vi.fn((query) => {
         calls.push(query);
-        return new Promise((done) => {
+        return new Promise<DailyRegistrationResponse>((done) => {
           resolve = done;
         });
       }),
@@ -146,13 +150,16 @@ describe('useDashboard daily registration owner', () => {
   });
 
   it('marks a changed range stale until success and keeps the old scope usable on same-range failure', async () => {
-    let settle!: { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+    let settle!: {
+      resolve: (value: DailyRegistrationResponse) => void;
+      reject: (reason: unknown) => void;
+    };
     const api: DashboardApi = {
       dashboard: async () => ({}),
       capabilities: async () => ({}),
       registrationDaily: vi.fn(
         (_from, _to) =>
-          new Promise((resolve, reject) => {
+          new Promise<DailyRegistrationResponse>((resolve, reject) => {
             settle = { resolve, reject };
           }),
       ),

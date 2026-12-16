@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue';
 import StepRelations from '../tasks/detail/StepRelations.vue';
 import DiagnosticPanel from '../tasks/detail/DiagnosticPanel.vue';
-import type { TaskId } from '../../api/tasks';
+import type { RegistrationJob } from '../../api/registration';
+import type { TaskDiagnostic, TaskId } from '../../api/tasks';
 import { phaseMarkers, phaseState } from '../tasks/detail/flowPresentation';
 import { object, stepId, stepLabel, stepState, type Step } from '../tasks/detail/model';
 import RegistrationStepDialog from './RegistrationStepDialog.vue';
@@ -15,12 +16,30 @@ import {
   normalizeProgressSteps,
 } from './registrationProgressPresentation';
 
-const props = defineProps<{ job: any; active: boolean; inline?: boolean; focusFailure?: boolean }>();
+const props = defineProps<{
+  job: RegistrationJob;
+  active: boolean;
+  inline?: boolean;
+  focusFailure?: boolean;
+}>();
 const emit = defineEmits<{ log: [string]; child: [TaskId, TaskId | null] }>();
 
-const diagnosticRecord = computed(() =>
-  props.job?.progress?.diagnostic_state ? props.job.progress : props.job,
-);
+const diagnosticRecord = computed(() => {
+  const progress = object(props.job?.progress);
+  if (typeof progress.diagnostic_state === 'string') {
+    return {
+      diagnostic_state: progress.diagnostic_state as RegistrationJob['diagnostic_state'],
+      diagnostic: (progress.diagnostic ?? null) as TaskDiagnostic | null,
+      diagnostic_revision:
+        typeof progress.diagnostic_revision === 'number' ? progress.diagnostic_revision : undefined,
+    };
+  }
+  return {
+    diagnostic_state: props.job?.diagnostic_state,
+    diagnostic: props.job?.diagnostic ?? null,
+    diagnostic_revision: props.job?.diagnostic_revision,
+  };
+});
 const steps = computed<Step[]>(() => normalizeProgressSteps(props.job));
 const inspected = ref<Step>();
 const selectedId = ref<string>();
@@ -28,7 +47,7 @@ const selected = computed(() => {
   if (!props.inline) return undefined;
   if (selectedId.value) return steps.value.find((step) => stepId(step) === selectedId.value);
   if (!props.focusFailure) return undefined;
-  const recorded = String(object(props.job?.progress?.failure).step_id || '');
+  const recorded = String(object(object(props.job?.progress).failure).step_id || '');
   return (
     steps.value.find((step) => stepId(step) === recorded) ||
     steps.value.find((step) => stepState(step) === 'failed')
@@ -45,7 +64,7 @@ const tooltip = (step: Step) => formatStepTooltip(step, Boolean(props.inline));
 <template>
   <div class="registration-progress">
     <DiagnosticPanel
-      v-if="['ready', 'stale'].includes(diagnosticRecord?.diagnostic_state)"
+      v-if="diagnosticRecord.diagnostic_state === 'ready' || diagnosticRecord.diagnostic_state === 'stale'"
       :diagnostic="diagnosticRecord.diagnostic"
       :state="diagnosticRecord.diagnostic_state"
       :revision="diagnosticRecord.diagnostic_revision"
@@ -149,11 +168,11 @@ const tooltip = (step: Step) => formatStepTooltip(step, Boolean(props.inline));
         <p
           v-else-if="
             focusFailure &&
-            stepId(selected) === object(job.progress?.failure).step_id &&
-            object(job.progress?.failure).message
+            stepId(selected) === object(object(job.progress).failure).step_id &&
+            object(object(job.progress).failure).message
           "
         >
-          {{ object(job.progress?.failure).message }}
+          {{ object(object(job.progress).failure).message }}
         </p>
       </div>
       <div class="registration-batch-actions registration-stage-selected-actions">

@@ -2,7 +2,13 @@ import { computed, type ComputedRef } from 'vue';
 import { taskId } from '../../api/taskIds';
 import { confirmDialog } from '../../shared/dialogService';
 import type { ToastOptions } from '../../shared/toast';
-import type { RegistrationApi, RegistrationId, RegistrationJob } from '../../api/registration';
+import type {
+  RegistrationActionResponse,
+  RegistrationApi,
+  RegistrationCreateResponse,
+  RegistrationId,
+  RegistrationJob,
+} from '../../api/registration';
 import type { RegistrationAction, RegistrationDeps } from './contracts';
 import {
   batchRetryStatuses,
@@ -41,10 +47,13 @@ export function createRegistrationActions({
   closeDetail,
   refreshDetail,
 }: RegistrationActionContext) {
-  let createFlight: Promise<Record<string, any>> | undefined;
-  const actionFlights = new Map<string, Promise<Record<string, any>>>();
+  let createFlight: Promise<RegistrationCreateResponse> | undefined;
+  const actionFlights = new Map<string, Promise<RegistrationActionResponse>>();
 
-  function mutationReceipt(value: Record<string, any>, fallback = '已受理') {
+  function mutationReceipt(
+    value: RegistrationActionResponse | RegistrationCreateResponse,
+    fallback = '已受理',
+  ) {
     const detail =
       value.message ||
       value.warning ||
@@ -60,14 +69,18 @@ export function createRegistrationActions({
     const tone: ToastOptions['tone'] = value.ok === false ? 'error' : skipped ? 'warning' : 'success';
     notify(String(detail) + (skipped ? `，跳过 ${skipped} 个` : ''), { tone });
   }
-  function selectAcceptedBatch(receipt: Record<string, any>) {
+  function selectAcceptedBatch(receipt: {
+    jobs?: readonly Pick<RegistrationJob, 'batch_id'>[];
+    job?: Pick<RegistrationJob, 'batch_id'>;
+    batch_id?: RegistrationId | null;
+  }) {
     const id = batchString(receipt.jobs?.[0]?.batch_id || receipt.job?.batch_id || receipt.batch_id);
     if (id && id !== state.batchId) {
       state.batchId = id;
       state.batch = null;
     }
   }
-  function action(path: string, payload: unknown = {}): Promise<Record<string, any>> {
+  function action(path: string, payload: unknown = {}): Promise<RegistrationActionResponse> {
     const key = JSON.stringify([path, payload]);
     const current = actionFlights.get(key);
     if (current) return current;
@@ -86,7 +99,7 @@ export function createRegistrationActions({
             : receipt.deleted === true
               ? [path.split('/').at(-2)]
               : [];
-          if (deleted.some((id: RegistrationId) => String(id) === String(state.detail.id))) closeDetail();
+          if (deleted.some((id) => String(id) === String(state.detail.id))) closeDetail();
         }
         void load();
         if (state.detail.id !== null) void refreshDetail();
@@ -108,7 +121,7 @@ export function createRegistrationActions({
     workers: number;
     email_source: string;
     debug_enabled: boolean;
-  }): Promise<Record<string, any>> {
+  }): Promise<RegistrationCreateResponse> {
     if (createFlight) return createFlight;
     if (registrationUnavailable.value) {
       const reason = registrationUnavailable.value;

@@ -11,6 +11,9 @@ export class ApiError extends Error {
   }
 }
 
+const object = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
 export async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -26,23 +29,32 @@ export async function request<T>(
       response.status,
     );
   }
-  const payload: any = decode ? decode(await response.text()) : await response.json();
-  if (!response.ok || payload?.ok === false) {
-    const error = payload?.error;
+  const rawPayload: unknown = decode ? decode(await response.text()) : await response.json();
+  const body = object(rawPayload);
+  if (!response.ok || body?.ok === false) {
+    const error = body?.error;
+    const errorObj = object(error);
     const unavailableFeature =
-      response.status === 503 && payload?.ok === false && typeof payload.feature === 'string'
-        ? payload.feature
-        : '';
-    throw new ApiError(
+      response.status === 503 && body?.ok === false && typeof body.feature === 'string' ? body.feature : '';
+    const message =
       typeof error === 'string'
         ? error
-        : error?.message || payload?.message || `请求失败（HTTP ${response.status}）`,
-      response.status,
-      error?.code || payload?.error_code || payload?.code || '',
-      unavailableFeature,
-    );
+        : typeof errorObj?.message === 'string' && errorObj.message
+          ? errorObj.message
+          : typeof body?.message === 'string' && body.message
+            ? body.message
+            : `请求失败（HTTP ${response.status}）`;
+    const code =
+      typeof errorObj?.code === 'string' && errorObj.code
+        ? errorObj.code
+        : typeof body?.error_code === 'string' && body.error_code
+          ? body.error_code
+          : typeof body?.code === 'string'
+            ? body.code
+            : '';
+    throw new ApiError(message, response.status, code, unavailableFeature);
   }
-  return payload as T;
+  return rawPayload as T;
 }
 
 export function isAbort(error: unknown): boolean {
