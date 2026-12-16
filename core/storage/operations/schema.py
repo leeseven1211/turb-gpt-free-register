@@ -7,7 +7,7 @@ from core.storage import postgres as postgres_store, records as record_store
 from core.operations import task_gateway as account_task_store
 from core.storage.operations import common as _common
 
-from . import schema_execution_tables, schema_indexes, schema_task_tables
+from . import diagnostic_schema, schema_execution_tables, schema_indexes, schema_task_tables
 
 _LOCK = threading.RLock()
 
@@ -17,7 +17,7 @@ _FORCE_SCHEMA_CHECK = False
 # 修改统一任务表、索引或结算域结构时递增版本。
 _DIAGNOSTIC_PREDECESSOR = 4
 _DIAGNOSTIC_VERSION = 5
-_SCHEMA_VERSION = 6
+_SCHEMA_VERSION = 7
 # 列类型、可空性、默认值同时用于建表、窄迁移和核验。
 _DIAGNOSTIC_COLUMNS = {
     "diagnostic": ("jsonb", True, None),
@@ -157,28 +157,29 @@ def _ensure_operation_schema(domain_id: str) -> None:
     with _common._connect() as conn, conn.cursor() as cur:
         _require_diagnostic_columns(cur)
         if _migration_completed(cur, domain_id):
-            from core.storage.operations import diagnostic_schema
             diagnostic_schema.require(cur)
             if not _FORCE_SCHEMA_CHECK:
                 return
         record_store.lock_task_schema(conn, _common._schema_name())
         _require_diagnostic_columns(cur)
         if _migration_completed(cur, domain_id):
-            from core.storage.operations import diagnostic_schema
             diagnostic_schema.require(cur)
             if not _FORCE_SCHEMA_CHECK:
                 return
         if (_migration_completed(cur, domain_id, _DIAGNOSTIC_PREDECESSOR)
                 and not _migration_completed(cur, domain_id, _DIAGNOSTIC_VERSION)):
             raise RuntimeError("任务诊断 v5 未登记，请运行 tools/migrations/migrate_operation_diagnostics.py --apply")
-        if (_migration_completed(cur, domain_id, _DIAGNOSTIC_VERSION)
-                and not _migration_completed(cur, domain_id)):
-            raise RuntimeError("诊断修订 v6 未登记，请运行 tools/migrations/migrate_operation_diagnostic_revisions.py --apply")
+        if _migration_completed(cur, domain_id, _DIAGNOSTIC_VERSION):
+            if not _migration_completed(cur, domain_id, diagnostic_schema.VERSION):
+                raise RuntimeError("诊断修订 v6 未登记，请运行 tools/migrations/migrate_operation_diagnostic_revisions.py --apply")
+            diagnostic_schema.require(cur)
         _apply_operation_schema(cur)
         table = _common._table(_SCHEMA_MIGRATIONS)
         cur.execute(f"CREATE TABLE IF NOT EXISTS {table} (domain_id TEXT, version INTEGER, PRIMARY KEY (domain_id, version))")
         cur.executemany(f"INSERT INTO {table} (domain_id, version) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                        [(domain_id, _DIAGNOSTIC_PREDECESSOR), (domain_id, _DIAGNOSTIC_VERSION), (domain_id, _SCHEMA_VERSION)])
+                        [(domain_id, version) for version in (
+                            _DIAGNOSTIC_PREDECESSOR, _DIAGNOSTIC_VERSION, diagnostic_schema.VERSION, _SCHEMA_VERSION
+                        )])
 
 
 def init_operation_schema() -> None:

@@ -123,7 +123,7 @@ ACTIVE_RUN_STATUSES = ("queued", "running")
 
 _READY_KEY = ""
 _LAST_LEGACY_CHECKPOINT_MIGRATED = 0
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 _SCHEMA_MIGRATIONS = "registration_schema_migrations"
 _SENSITIVE_PARTS = ("password", "otp", "secret", "authorization", "cookie", "token")
 

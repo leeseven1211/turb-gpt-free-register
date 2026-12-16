@@ -246,7 +246,15 @@ def persist_core_account(
             execution_id=execution_id, event_uuid=None,
         )
         if job_id is not None:
+            from core.storage.registration.job_source_writes import queue_job
+
             Job = MODELS["registration_jobs"]
-            orm.change(cur, Job, {"account_id": int(account_id), "attempt_id": int(attempt_id)}, Job.id == int(job_id))
+            changed = orm.change(
+                cur, Job, {"account_id": int(account_id), "attempt_id": int(attempt_id)},
+                Job.id == int(job_id),
+                or_(Job.account_id.is_distinct_from(int(account_id)), Job.attempt_id.is_distinct_from(int(attempt_id))),
+            )
+            if changed:
+                queue_job(conn, int(job_id))
         saved = record_store.merge_row(record_store.ACCOUNTS, orm.first(cur, AccountIdentity, AccountIdentity.id == int(account_id)))
         return {"attempt": registration._attempt_from_cursor(cur, int(attempt_id)), "account": saved, "account_id": int(account_id)}

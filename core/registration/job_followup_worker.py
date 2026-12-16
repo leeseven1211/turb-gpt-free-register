@@ -187,8 +187,7 @@ def _run_twofa_retry_job(
         message = str(result.get("message") or "账号配置已交给原生任务执行")
         db.finish_job_progress(job_id, success=bool(result.get("ready")), detail=message)
         db.update_job(job_id, status=status, email=email, account_id=account_id,
-                      error=None if result.get("ready") else message, completed_at=_now_iso(),
-                      registration_account_task_id=result.get("operation_task_id"))
+                      error=None if result.get("ready") else message, completed_at=_now_iso())
         account_task_store.finish_task(
             account_task_id, status=status, message=message,
             result_summary={"operation_task_id": result.get("operation_task_id"), "run_id": result.get("run_id")},

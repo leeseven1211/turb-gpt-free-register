@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from contextlib import nullcontext
 from typing import Any
 from core.storage import records as record_store
 
@@ -12,7 +13,7 @@ from core.storage import registration
 from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
 from core.storage.orm.record_entities import MODELS
 from core.storage.registration import orm_facts as orm
-from sqlalchemy import BigInteger, DateTime, case, cast, extract, func
+from sqlalchemy import BigInteger, DateTime, case, cast, extract, func, select
 
 
 def start_run(
@@ -32,13 +33,39 @@ def start_run(
     historical: bool = False,
 ) -> dict:
     """Start one execution for an existing Attempt; retries add a Run only."""
+    return _start_run(
+        attempt_id, conn=None, job_id=job_id, action_type=action_type, execution_id=execution_id,
+        worker_pid=worker_pid, data=data, initial_status=initial_status, started_at=started_at,
+        completed_at=completed_at, error_code=error_code, error_message=error_message,
+        result_summary=result_summary, historical=historical,
+    )
+
+
+def _start_run(
+    attempt_id: int,
+    *,
+    conn,
+    job_id: int | None = None,
+    action_type: str = "registration",
+    execution_id: str | None = None,
+    worker_pid: int | None = None,
+    data: dict | None = None,
+    initial_status: str = "queued",
+    started_at: Any = None,
+    completed_at: Any = None,
+    error_code: str | None = None,
+    error_message: str | None = None,
+    result_summary: dict | None = None,
+    historical: bool = False,
+) -> dict:
+    """新 Job 借用来源事务，旧调用仍独立提交。"""
     status_value = str(initial_status or "queued").strip().lower()
     if status_value not in registration.RUN_STATUSES:
         raise ValueError(f"未知 RegistrationRun 初始状态: {initial_status!r}")
     if status_value in registration.TERMINAL_RUN_STATUSES and completed_at is None:
         completed_at = registration._now()
     registration.init()
-    with registration._connect() as conn, conn.cursor() as cur:
+    with (registration._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
         identity = orm.first(cur, Attempt, Attempt.id == int(attempt_id),
                              fields=[Attempt.id, Attempt.email, Attempt.email_snapshot], lock=True)
         if identity is None:
@@ -53,12 +80,14 @@ def start_run(
                     raise ValueError('local_email_deleted: 原邮箱已删除，不能继续注册')
         if job_id is not None:
             Job = MODELS["registration_jobs"]
-            job = orm.first(cur, Job, Job.id == int(job_id), fields=[Job.id, Job.attempt_id])
+            # 原同值 UPDATE 也会持有 Job 锁；读取时先加锁，避免省掉改写后与删除或换绑交错。
+            job = orm.first(cur, Job, Job.id == int(job_id), fields=[Job.id, Job.attempt_id], lock=True)
             if job is None:
                 raise LookupError(f"注册任务不存在: {job_id}")
             if job["attempt_id"] is not None and int(job["attempt_id"]) != int(attempt_id):
                 raise ValueError("registration_job 已关联其他 Attempt")
-            orm.change(cur, Job, {"attempt_id": int(attempt_id)}, Job.id == int(job_id))
+            if job["attempt_id"] is None:
+                orm.change(cur, Job, {"attempt_id": int(attempt_id)}, Job.id == int(job_id))
             existing_job_run = orm.first(cur, Run, Run.job_id == int(job_id))
             if existing_job_run:
                 if historical and status_value in registration.TERMINAL_RUN_STATUSES:
@@ -138,6 +167,30 @@ def get_run(run_id: int) -> dict | None:
 
 
 
+def _notify_run_change(cur, previous, updated):
+    """仅投递归属当前 Job 的有效变更。读取来源时不反向等待 Job 写锁。"""
+    from core.storage.registration.job_source_writes import queue_job
+
+    if previous.get("job_id") is None or all(
+        previous.get(key) == updated.get(key) for key in ("status", "result_summary")
+    ):
+        return
+    Job = MODELS["registration_jobs"]
+    current = select(Job.id, Job.execution_id, Attempt.active_execution_id).join(
+        Attempt, Attempt.id == Job.attempt_id,
+    ).where(Job.id == previous["job_id"], Job.attempt_id == previous["attempt_id"])
+    owners = orm.execute_rows(cur, current)
+    if not owners:
+        return
+    identities = {
+        value for value in (
+            previous.get("execution_id"), owners[0]["execution_id"], owners[0]["active_execution_id"],
+        ) if value
+    }
+    if len(identities) <= 1:
+        queue_job(cur.connection, previous["job_id"])
+
+
 def finish_run(
     run_id: int,
     *,
@@ -188,6 +241,7 @@ def finish_run(
             if execution_id:
                 orm.change(cur, Attempt, {'active_execution_id': None, 'updated_at': completed, 'heartbeat_at': completed},
                            Attempt.id == int(run['attempt_id']), Attempt.active_execution_id == execution_id)
+        _notify_run_change(cur, run, updated)
         if value in {"request_unknown", "manual_reconcile"}:
             registration._insert_event(
                 cur, attempt_id=int(run["attempt_id"]), run_id=int(run_id), job_id=run.get("job_id"),

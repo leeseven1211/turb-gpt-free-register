@@ -38,6 +38,8 @@ from core.storage.operations.projection_queue import (
     _fail_projection,
     _lock_existing_projection_queue,
     _projection_backoff,
+    _projection_claim_current,
+    _fence_projection_claim,
     claim_projection,
     enqueue_batch_projection,
 )
@@ -65,6 +67,16 @@ _PROJECTION_WRITE_RETRY_LIMIT = 3
 _PROJECTION_WRITE_RETRY_DELAY_SECONDS = 0.05
 
 
+class _ProjectionSuperseded(RuntimeError):
+    """领取已换代，本轮未提交的投影必须回滚。"""
+
+
+def _check_projection_claim(cur, claimed, *, final=False):
+    check = _fence_projection_claim if final else _projection_claim_current
+    if claimed.get("id") is not None and not check(cur, claimed):
+        raise _ProjectionSuperseded("投影领取已失效")
+
+
 def _run_projection_write_with_retry(write, *, operation_name: str = "projection"):
     """Retry only PostgreSQL deadlocks around one idempotent projection write."""
     from psycopg.errors import DeadlockDetected
@@ -88,11 +100,13 @@ def _run_projection_write_with_retry(write, *, operation_name: str = "projection
 
 def _project_claimed_batch(claimed: dict) -> None:
     batch_id = int(claimed["batch_id"])
+    from core.storage import postgres, registration
+
+    facts_ready = False
     if str(claimed.get("batch_source_system") or "") == "registration_batches":
         try:
-            from core.storage import registration
-
             registration.init()
+            facts_ready = _common._schema_name() == postgres.schema_name()
         except Exception:
             # A deployment may still be on the legacy schema; refresh counts
             # anyway and let the queue retry when the additive tables appear.
@@ -100,15 +114,34 @@ def _project_claimed_batch(claimed: dict) -> None:
     # 每段释放自己的写锁后才进入下一段，避免与同步的 Batch→Task→Run
     # 以及运行时的 Run→Task→Batch 锁顺序形成循环。各段均可幂等重放；
     # 只有全部完成后才确认队列，失败及段间新事件仍由持久队列恢复。
-    for project in (
+    projects = [
         _repair_terminal_run_projection,
         _repair_terminal_task_projection,
-        _project_registration_fact_events,
-    ):
+    ]
+    # 已启用来源待办的常规注册写入按事实主键消费，显式核对仍保留批次历史入口。
+    incremental = (
+        claimed.get("reason") == "registration_job_updated"
+        and facts_ready
+        and registration._READY_KEY == f"{postgres.database_url()}::{postgres.schema_name()}"
+    )
+    if incremental:
         with _common._connect() as conn, conn.cursor() as cur:
+            batch = orm.first(cur, Batch, Batch.id == batch_id, fields=[Batch.data])
+            incremental = bool(batch and (batch.get("data") or {}).get("registration_facts_reconciled_v3"))
+    if not incremental:
+        projects.append(_project_registration_fact_events)
+    for project in projects:
+        with _common._connect() as conn, conn.cursor() as cur:
+            _check_projection_claim(cur, claimed)
             project(cur, batch_id)
+            _check_projection_claim(cur, claimed, final=True)
     with _common._connect() as conn, conn.cursor() as cur:
+        _check_projection_claim(cur, claimed)
         _refresh_batches(cur, [batch_id])
+        if facts_ready and not incremental:
+            orm.change(cur, Batch, {"data": Batch.data.op("||")({"registration_facts_reconciled_v3": True})},
+                       Batch.id == batch_id)
+        _check_projection_claim(cur, claimed, final=True)
 
 
 def run_projection_once(*, worker_id: str | None = None) -> dict | None:
@@ -120,13 +153,14 @@ def run_projection_once(*, worker_id: str | None = None) -> dict | None:
     if not claimed:
         return None
     batch_id = int(claimed["batch_id"])
-    queue_id = int(claimed["id"])
     try:
         _project_claimed_batch(claimed)
+    except _ProjectionSuperseded:
+        return None
     except Exception as exc:
         logger.exception("统一任务中心批次投影失败：batch_id=%s", batch_id)
-        return _fail_projection(batch_id, queue_id, exc)
-    return _complete_projection(batch_id, queue_id)
+        return _fail_projection(claimed, exc)
+    return _complete_projection(claimed)
 
 
 def drain_projection_queue(*, limit: int = 100, worker_id: str | None = None) -> list[dict]:
@@ -140,10 +174,14 @@ def drain_projection_queue(*, limit: int = 100, worker_id: str | None = None) ->
 
 
 def _projection_worker_loop(interval_seconds: float) -> None:
+    from core.storage.operations.projection_replay import replay_once
+
     identifier = f"projection-{os.getpid()}-{threading.get_ident()}"
     while not _PROJECTION_STOP.is_set():
         try:
-            if run_projection_once(worker_id=identifier) is None:
+            # 每轮各处理一批，持续活跃的批次队列不能饿死来源补偿。
+            replayed = replay_once()
+            if run_projection_once(worker_id=identifier) is None and not replayed:
                 _PROJECTION_WAKE.wait(max(0.05, float(interval_seconds)))
                 _PROJECTION_WAKE.clear()
         except Exception:
@@ -219,47 +257,16 @@ def repair_stale_compatibility_projections(*, limit: int = 500) -> int:
 
 
 def sync_registration_job(job_id: int) -> None:
-    """同步一条注册执行。调用方可在每次旧表更新后调用，失败应显式暴露。"""
+    """同步一条注册执行，普通阶段使用受来源版本保护的局部事务。"""
+    from core.storage.operations import projection_registration_sync
+
     _schema.init_operation_schema()
     record_store.init()
-    job = record_store.get_row(record_store.JOBS, int(job_id))
-    if not job:
-        mark_registration_jobs_deleted([int(job_id)])
-        return
-    account = None
-    if job.get("account_id") is not None:
-        account = record_store.get_row(record_store.ACCOUNTS, int(job["account_id"]))
-    if account is None and job.get("email"):
-        rows = record_store.list_rows(
-            record_store.ACCOUNTS,
-            where="lower(email)=lower(%s)", params=(str(job["email"]),), order_by="id DESC", limit=1,
-        )
-        account = rows[0] if rows else None
-    accounts_by_id = {int(account["id"]): account} if account and account.get("id") is not None else {}
-    accounts_by_email = {
-        str(account.get("email") or "").strip().lower(): account
-    } if account else {}
-
-    def _write_once():
-        with _common._connect() as conn, conn.cursor() as cur:
-            legacy_batch_id = str(job.get("batch_id") or "").strip()
-            if legacy_batch_id:
-                existing_batch = orm.first(cur, Batch, Batch.source_system == 'registration_batches',
-                                           Batch.source_id == legacy_batch_id, fields=[Batch.id])
-                if existing_batch:
-                    _lock_existing_projection_queue(cur, int(existing_batch["id"]))
-            operation_task_id = _upsert_registration_job(cur, job, accounts_by_id, accounts_by_email)
-            projected = orm.first(cur, Task, Task.id == int(operation_task_id), fields=[Task.batch_id])
-            if projected and projected.get("batch_id"):
-                _enqueue_batch_projection_cur(
-                    cur,
-                    int(projected["batch_id"]),
-                    reason="registration_job_updated",
-                    source_system="registration_jobs",
-                    source_id=str(job_id),
-                )
-
-    _run_projection_write_with_retry(_write_once, operation_name=f"registration_job:{job_id}")
+    projection_registration_sync.sync_registration_job(
+        int(job_id), lock_queue=_lock_existing_projection_queue, upsert_job=_upsert_registration_job,
+        enqueue=_enqueue_batch_projection_cur, deleted=mark_registration_jobs_deleted,
+        retry=_run_projection_write_with_retry,
+    )
 
 
 def mark_registration_jobs_deleted(job_ids: Iterable[int]) -> None:

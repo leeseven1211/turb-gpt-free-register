@@ -27,7 +27,9 @@ def request_run_cancel(
     conn = cancel_connection(conn)
     if conn is None:
         _schema.init_operation_schema()
-    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
+    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id))
         entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == int(run_id)).with_for_update())
         run = entity_row
         if not run:
@@ -72,7 +74,9 @@ def request_run_cancel(
             updated = write_terminal_diagnostic_cur(
                 cur, run=updated, observation=control_observation(), legacy={},
             )
-            bulk_execution.release_cancelled_refresh(bulk_fact_work(conn), updated)
+            bulk_execution.release_cancelled_refresh(work, updated)
+        if managed and bulk_execution.cancellation_changed(run, status=target, reason=updated["cancel_reason"]):
+            bulk_execution.changed(work, managed)
         return _common._row(updated) or {}
 
 

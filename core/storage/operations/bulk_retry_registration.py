@@ -49,13 +49,18 @@ def _enqueue_projections(cur, parents: list[dict]) -> set[int]:
             FROM jsonb_to_recordset(%s::jsonb) s(batch_id BIGINT,source_id TEXT) ORDER BY s.batch_id
             ON CONFLICT(batch_id) DO UPDATE SET reason=EXCLUDED.reason,
                 source_system=EXCLUDED.source_system,source_id=EXCLUDED.source_id,
-                requested_at=EXCLUDED.requested_at,
+                requested_at=CASE WHEN queue.status='succeeded' THEN EXCLUDED.requested_at
+                                  ELSE LEAST(queue.requested_at,EXCLUDED.requested_at) END,
+                dirty_requested_at=CASE WHEN queue.status='running'
+                                       THEN LEAST(queue.dirty_requested_at,EXCLUDED.requested_at) END,
                 status=CASE WHEN queue.status='running' THEN 'running' ELSE 'queued' END,
                 dirty=CASE WHEN queue.status='running' THEN TRUE ELSE FALSE END,
-                available_at=CASE WHEN queue.status='running' THEN queue.available_at ELSE EXCLUDED.available_at END,
+                available_at=CASE WHEN queue.status='running' THEN queue.available_at
+                                  WHEN queue.status='queued' THEN LEAST(queue.available_at,EXCLUDED.available_at)
+                                  ELSE EXCLUDED.available_at END,
                 completed_at=CASE WHEN queue.status='running' THEN queue.completed_at ELSE NULL END,
                 last_error=CASE WHEN queue.status='running' THEN queue.last_error ELSE NULL END,
-                updated_at=now()""",
+                updated_at=now() WHERE queue.status<>'failed'""",
             (json.dumps(chunk),),
         )
     for chunk in _chunks(sorted(by_batch)):
@@ -77,13 +82,13 @@ def _enqueue_projections(cur, parents: list[dict]) -> set[int]:
             update(Batch)
             .values(
                 projection_status=case((Batch.projection_status == "running", "running"), else_="queued"),
-                projection_requested_at=func.now(),
+                projection_requested_at=_mapped.Queue.requested_at,
                 projection_next_retry_at=None,
                 projection_error=case(
                     (Batch.projection_status == "running", Batch.projection_error), else_=None
                 ),
             )
-            .where(Batch.id.in_(chunk)),
+            .where(Batch.id.in_(chunk), Batch.id == _mapped.Queue.batch_id, _mapped.Queue.status != "failed"),
         )
     return set(by_batch)
 

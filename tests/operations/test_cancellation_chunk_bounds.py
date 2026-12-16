@@ -79,17 +79,17 @@ class CancellationChunkBoundsTests(PostgresTestCase):
                     self.assertEqual(work.snapshot(runs, accounts, targets), before)
                     self.assertEqual(work.caller_note(note_id), "keep me")
 
-    def test_managed_targets_publish_once_even_when_all_run_cas_checks_are_skipped(self):
+    def test_managed_targets_do_not_publish_when_all_run_cas_checks_are_skipped(self):
         runs, _, targets = self.managed_runs(501)
         requests = self.requests(runs)
         for item in requests:
             item["expected_status"] = "running"
         with fixture.cancellation_scope() as work:
-            replies = work.cancel( requests)
+            replies = work.cancel(requests)
         self.assertTrue(all(row.get("cancel_skipped") and row["status"] == "queued" for row in replies.values()))
         _, revisions, outbox = fixture.managed_cancel_projection([], targets)
-        self.assertEqual(revisions, {(1, "not_started")})
-        self.assertEqual(outbox, sorted(targets))
+        self.assertEqual(revisions, {(0, "not_started")})
+        self.assertEqual(outbox, [])
         self.assertEqual(fixture.cancel_event_count(runs), 0)
 
     def test_idle_connection_retains_caller_rollback_authority_over_all_chunks(self):

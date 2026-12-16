@@ -6,9 +6,10 @@ import uuid
 from typing import Any, Iterable
 
 from core.operations import run_log as task_run_log
-from core.storage import records as record_store
+from core.storage import records as record_store, registration
 from core.storage.registration.job_legacy_callbacks import _registration_now, _sync_operation_job
 from core.storage.registration.job_progress import _JOB_PROGRESS_KEYS
+from core.storage.registration.job_source_writes import queue_job, transition_payload
 
 logger = logging.getLogger("core.storage.registration.jobs_repository")
 
@@ -20,6 +21,7 @@ def recover_interrupted_registration_jobs(
 ) -> int:
     """启动时把上个进程遗留的排队/运行任务收口为可重试中断状态。"""
     record_store.init()
+    registration.init()
     detail = "WebUI 进程重启导致任务中断；浏览器和接码资源将在启动恢复阶段回收，请重新执行任务"
     now = _registration_now()
     recovered_rows: list[dict] = []
@@ -48,7 +50,7 @@ def recover_interrupted_registration_jobs(
             where=" AND ".join(where_parts),
             params=where_params,
             order_by="id",
-            conn=conn,
+            conn=conn, include_version=True,
         )
         for row in rows:
             current = str(row.get("progress_stage") or "email")
@@ -81,16 +83,14 @@ def recover_interrupted_registration_jobs(
             }
             if row.get("proxy_status") in {"acquiring", "leased"}:
                 changes["proxy_status"] = "interrupted"
-            if not record_store.claim_row(
-                record_store.JOBS,
-                int(row["id"]),
-                changes=changes,
-                guard=f'"status" IN ({placeholders})',
-                guard_params=active_states,
-                conn=conn,
+            if not record_store.patch_row_if_version(
+                record_store.JOBS, int(row["id"]), changes,
+                expected_version=row["__record_version"], conn=conn,
             ):
-                # 另一个进程已经收口/领取了这行；不能把它的更新覆盖回旧状态。
+                # 来源已更新，本轮后续恢复 Run 时也必须跳过同一个 Job。
+                excluded_sources.append(str(row["id"]))
                 continue
+            queue_job(conn, row["id"], {"transitions": [transition_payload(current, item)]})
             recovered_row = dict(row)
             recovered_row.update(changes)
             recovered_rows.append(recovered_row)
@@ -126,8 +126,6 @@ def recover_interrupted_registration_jobs(
             fields={"evidence": "recovery", "step_state": "failed"}, created_at=now,
         )
     try:
-        from core.storage import registration
-
         registration.recover_interrupted_runs(
             excluded_account_ids=excluded_accounts,
             excluded_source_ids=excluded_sources,

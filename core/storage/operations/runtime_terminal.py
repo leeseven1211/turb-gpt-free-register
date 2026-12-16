@@ -56,7 +56,9 @@ def finish_run(
         500,
     ).strip() or "任务被终止"
     idempotent = False
-    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)) if _settlement_conn is None else nullcontext(None)):
+    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur:
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id)) if _settlement_conn is None else None
         entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.parent_task_id,
             Task.email_snapshot, Task.trigger).join(Task, Task.id == Run.task_id).where(
             Run.id == int(run_id)).with_for_update(of=Run))
@@ -235,6 +237,8 @@ def finish_run(
             registration_completion.reconcile_parent_registration_job_for_child(
                 cur, int(found["task_id"]), child_run_id=int(run_id),
             )
+        if managed and not idempotent:
+            bulk_execution.changed(work, managed)
     if _settlement_conn is not None:
         return result
     task_run_log.append(

@@ -107,13 +107,20 @@ def _insert_facts(cur, plans, attempts, run_state, history, projected, batch_ids
         FROM {source} WHERE batch_id IS NOT NULL GROUP BY batch_id ORDER BY batch_id
         ON CONFLICT (batch_id) DO UPDATE SET
             reason=EXCLUDED.reason,source_system=EXCLUDED.source_system,source_id=EXCLUDED.source_id,
-            requested_at=EXCLUDED.requested_at,status=CASE WHEN q.status='running' THEN 'running' ELSE 'queued' END,
-            dirty=q.status='running',available_at=CASE WHEN q.status='running' THEN q.available_at ELSE EXCLUDED.available_at END,
+            requested_at=CASE WHEN q.status='succeeded' THEN EXCLUDED.requested_at
+                              ELSE LEAST(q.requested_at,EXCLUDED.requested_at) END,
+            dirty_requested_at=CASE WHEN q.status='running' THEN LEAST(q.dirty_requested_at,EXCLUDED.requested_at) END,
+            status=CASE WHEN q.status='running' THEN 'running' ELSE 'queued' END,
+            dirty=q.status='running',
+            available_at=CASE WHEN q.status='running' THEN q.available_at
+                              WHEN q.status='queued' THEN LEAST(q.available_at,EXCLUDED.available_at)
+                              ELSE EXCLUDED.available_at END,
             completed_at=CASE WHEN q.status='running' THEN q.completed_at END,
             last_error=CASE WHEN q.status='running' THEN q.last_error END,updated_at=now()
-        RETURNING batch_id
+        WHERE q.status<>'failed'
+        RETURNING batch_id,requested_at
     ) UPDATE {batches} b SET projection_status=CASE WHEN b.projection_status='running' THEN 'running' ELSE 'queued' END,
-        projection_requested_at=now(),projection_next_retry_at=NULL,
+        projection_requested_at=dirty_batches.requested_at,projection_next_retry_at=NULL,
         projection_error=CASE WHEN b.projection_status='running' THEN b.projection_error END
       FROM dirty_batches WHERE b.id=dirty_batches.batch_id""", (payload,))
     result = _mapped.registration(

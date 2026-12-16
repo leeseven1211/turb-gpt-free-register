@@ -37,7 +37,7 @@ def _sync_operation_job(job_id: int) -> None:
         owner.logger.exception("同步统一任务中心失败：registration_job_id=%s", job_id)
 
 
-def _ensure_registration_attempt_job(row: dict) -> None:
+def _ensure_registration_attempt_job(row: dict, *, conn=None) -> None:
     """Create/link the durable Attempt before the compatibility projection.
 
     ``registration_jobs`` remains the legacy execution row, but every new job and
@@ -46,6 +46,13 @@ def _ensure_registration_attempt_job(row: dict) -> None:
     """
     from core.storage import registration
 
+    from core.storage.registration.run_repository import _start_run
+
+    if conn is None:
+        registration.init()
+        with owner.record_store.transaction() as active:
+            _ensure_registration_attempt_job(row, conn=active)
+        return
     job_data = row.get("data") if isinstance(row.get("data"), dict) else {}
     attempt_data = job_data
     snapshot = job_data.get("config_snapshot")
@@ -55,14 +62,13 @@ def _ensure_registration_attempt_job(row: dict) -> None:
         # 显式换国家只属于这次子任务；其 Run 保留完整快照，原 Attempt
         # 仍保存最初的注册配置，其他元数据继续按既有规则合并。
         attempt_data = {key: value for key, value in job_data.items() if key != "config_snapshot"}
-    attempt = registration.ensure_attempt_for_job(int(row["id"]), data=attempt_data)
+    attempt = registration.ensure_attempt_for_job(int(row["id"]), conn=conn, data=attempt_data)
     attempt_id = int(attempt["id"])
     row["attempt_id"] = attempt_id
-    owner.record_store.patch_row(owner.record_store.JOBS, int(row["id"]), {"attempt_id": attempt_id})
     # A legacy job is still one concrete execution.  Persist its Run #1 at the
     # same compatibility boundary; retries receive another Run under this Attempt.
-    registration.start_run(
-        attempt_id,
+    _start_run(
+        attempt_id, conn=conn,
         job_id=int(row["id"]),
         action_type=str(row.get("job_type") or "registration"),
         execution_id=row.get("execution_id"),

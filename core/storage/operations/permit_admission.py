@@ -194,9 +194,13 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
         entities.change(conn, insert(Permit).values(permit_id=permit_id, execution_key=execution_key, execution_id=execution_id,
             run_id=run_id, task_type=task_type, owner=json.loads(json.dumps(dict(owner))), policy_revision=revision,
             metadata_payload=json.loads(json.dumps(dict(metadata)))), permit_schema=target_schema)
-        for scope in scopes:
-            entities.change(conn, insert(Scope).values(permit_id=permit_id, scope_kind=scope["kind"], scope_key=scope["key"],
-                units=int(scope.get("units", 1)), limit_snapshot=int(scope["limit"])), permit_schema=target_schema)
+        if scopes:
+            granted = [
+                dict(permit_id=permit_id, scope_kind=scope["kind"], scope_key=scope["key"],
+                     units=int(scope.get("units", 1)), limit_snapshot=int(scope["limit"]))
+                for scope in scopes
+            ]
+            entities.change(conn, insert(Scope).values(granted), permit_schema=target_schema)
         entities.change(conn, update(Cursor).where(Cursor.id == 1).values(task_type=task_type,
             batches=Cursor.batches.op('||')({task_type: batch_key})), permit_schema=target_schema)
         entities.change(conn, delete(Request).where(Request.execution_key == execution_key), permit_schema=target_schema)

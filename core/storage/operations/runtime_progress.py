@@ -53,8 +53,10 @@ def append_runtime_event(
     clean_detail.setdefault("raw_stage", str(stage or "event"))
     if state_value is not None:
         clean_detail["step_state"] = state_value
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
-        entity_row = entities.first(conn, select(Run.task_id, Run.log_file, Run.source_system, Task.task_type).join(
+    with _common._connect() as conn:
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id))
+        entity_row = entities.first(conn, select(Run.task_id, Run.log_file, Run.source_system, Run.progress_stage, Task.task_type).join(
             Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
         found = entity_row
         if not found:
@@ -80,6 +82,9 @@ def append_runtime_event(
                     func.to_jsonb(bindparam('state', state_value, type_=Text)), True), heartbeat_at=func.now()))
             entities.change(conn, update(Task).where(Task.id == task_id).values(
                 current_stage=stage_value, updated_at=func.now()))
+            # 批量结果取当前阶段作为失败位置，步骤明细只用于任务进度与审计。
+            if managed and found["progress_stage"] != stage_value:
+                bulk_execution.changed(work, managed)
         else:
             entities.change(conn, update(Run).where(Run.id == int(run_id)).values(heartbeat_at=func.now()))
             entities.change(conn, update(Task).where(Task.id == task_id).values(updated_at=func.now()))
@@ -97,7 +102,9 @@ def append_runtime_event(
 def mark_run_settling(run_id: int) -> bool:
     """Callback 已交给远端后进入有界对账阶段；保留 cancel_requested_at。"""
     _schema.init_operation_schema()
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
+    with _common._connect() as conn:
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id))
         entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id),
             Run.status.in_(['running', 'cancelling'])).values(status='settling',
             settling_at=func.coalesce(Run.settling_at, func.now()), progress_stage='credential_confirm',
@@ -107,6 +114,7 @@ def mark_run_settling(run_id: int) -> bool:
             return False
         entities.change(conn, update(Task).where(Task.id == int(row["task_id"])).values(
             status='settling', current_stage='credential_confirm', updated_at=func.now()))
+        bulk_execution.changed(work, managed)
         return True
 
 

@@ -217,16 +217,21 @@ def request_stops(job_ids: list[int], *, active_job_ids: set[int], now_iso: str)
                         (batch_id,reason,source_system,status,requested_at,available_at)
                     SELECT id,'registration_job_updated','registration_jobs','queued',now(),now()
                     FROM {common._table('operation_batches')} WHERE id=ANY(%s) ORDER BY id
-                    ON CONFLICT (batch_id) DO UPDATE SET requested_at=now(),updated_at=now(),
+                    ON CONFLICT (batch_id) DO UPDATE SET updated_at=now(),
+                        requested_at=CASE WHEN queue.status='succeeded' THEN now() ELSE LEAST(queue.requested_at,now()) END,
+                        dirty_requested_at=CASE WHEN queue.status='running' THEN LEAST(queue.dirty_requested_at,now()) END,
                         status=CASE WHEN queue.status='running' THEN 'running' ELSE 'queued' END,
                         dirty=queue.status='running',
-                        available_at=CASE WHEN queue.status='running' THEN queue.available_at ELSE now() END,
+                        available_at=CASE WHEN queue.status='running' THEN queue.available_at
+                                          WHEN queue.status='queued' THEN LEAST(queue.available_at,now())
+                                          ELSE now() END,
                         completed_at=CASE WHEN queue.status='running' THEN queue.completed_at END,
                         last_error=CASE WHEN queue.status='running' THEN queue.last_error END
-                    RETURNING batch_id
+                    WHERE queue.status<>'failed'
+                    RETURNING batch_id,requested_at
                 ) UPDATE {common._table('operation_batches')} batch
                   SET projection_status=CASE WHEN batch.projection_status='running' THEN 'running' ELSE 'queued' END,
-                      projection_requested_at=now(),projection_next_retry_at=NULL,
+                      projection_requested_at=dirty.requested_at,projection_next_retry_at=NULL,
                       projection_error=CASE WHEN batch.projection_status='running' THEN batch.projection_error END
                   FROM dirty WHERE batch.id=dirty.batch_id""", (batches,))
         return by_id

@@ -6,9 +6,8 @@ import time
 import uuid
 
 from core.operations import run_log as task_run_log
-from core.storage import records as record_store
-from core.storage._common import job_lock
-from core.storage.registration.job_legacy_callbacks import _patch_job, _registration_now
+from core.storage.registration.job_legacy_callbacks import _registration_now
+from core.storage.registration.job_source_writes import mutate_job, transition_payload
 
 logger = logging.getLogger("core.storage.registration.jobs_repository")
 
@@ -55,9 +54,9 @@ def update_job_progress(
     log_event = None
     set_stage = False
     wait_started = time.perf_counter()
-    with job_lock(int(job_id)):
+    with mutate_job(job_id) as mutation:
         lock_acquired = time.perf_counter()
-        row = record_store.get_row(record_store.JOBS, int(job_id))
+        row = mutation.row
         if row is None:
             return
         log_file = row.get("log_file")
@@ -121,11 +120,12 @@ def update_job_progress(
                 transitions.append(audit_transition)
                 item["transitions"] = transitions
                 steps[stage] = item
-                _patch_job(job_id, {
+                mutation.changes = {
                     "progress_steps": steps,
                     "progress_updated_at": now,
                     "progress_contract_version": 2,
-                })
+                }
+                mutation.payload = transition_payload(stage, audit_transition)
                 log_event = {
                     "level": "INFO",
                     "message": detail or f"任务阶段：{stage} · {state}",
@@ -186,7 +186,8 @@ def update_job_progress(
                 }
                 if not row.get("route_attempt_no"):
                     changes["route_attempt_no"] = route_attempt_no
-                _patch_job(job_id, changes)
+                mutation.changes = changes
+                mutation.payload = transition_payload(stage, transitions[-1])
                 set_stage = True
                 log_event = {
                     "level": "ERROR" if state == "failed" else "INFO",

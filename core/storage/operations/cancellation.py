@@ -6,6 +6,7 @@ import uuid
 
 from psycopg.pq import TransactionStatus
 
+from core.bulk_operations import execution as bulk_execution
 from core.storage.orm.array_predicates import array_member
 from core.storage import records
 from core.storage.operations import bulk_retry_projection, bulk_runtime, common
@@ -129,9 +130,14 @@ def cancel_runs_many(conn, requests: list[dict]) -> dict[int, dict | None]:
             batch_ids = {row["batch_id"] for row in changed if row["batch_id"]}
             if batch_ids:
                 bulk_retry_projection.refresh_batches_many(cur, batch_ids)
-        if managed:
-            # 旧 fact_update 即使 CAS 跳过也发布链事实；这里保持相同边界并集合追加。
-            target_ids = sorted({row["target_round_id"] for row in managed})
+        if managed and changed:
+            reasons = {item["run_id"]: item["reason"] for item in candidates}
+            changed_ids = {
+                row["id"] for row in changed if bulk_execution.cancellation_changed(
+                    current[row["id"]], status=row["status"], reason=reasons[row["id"]],
+                )
+            }
+            target_ids = sorted({row["target_round_id"] for row in managed if row["run_id"] in changed_ids})
             for offset in range(0, len(target_ids), _CHUNK_SIZE):
                 bulk_runtime.record_managed_changes_many(conn, target_ids[offset:offset + _CHUNK_SIZE])
     replies = {

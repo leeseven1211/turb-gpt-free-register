@@ -1,8 +1,57 @@
-"""批量注册事件投影的合成集合、重复来源和迟到Run注入。"""
+"""注册事实投影的合成集合、重复来源、迟到 Run 和原始查询对照。"""
+from collections import Counter
+from contextlib import contextmanager
+
 from psycopg.rows import dict_row
 from core.storage import postgres as pg
-from core.storage.operations import projection
+from core.storage.operations import projection, projection_events
+from tests.storage_support.account_statement_capture import observe_statements
 from tests.storage_support.isolation import require_isolated
+
+
+@contextmanager
+def observe_fact_projection(*, fail_write=None):
+    schema = require_isolated()
+    counts = Counter()
+
+    def observe(statement):
+        sql = " ".join(statement.replace('"', '').split())
+        if f" FROM {schema}.registration_events " in sql or f" JOIN {schema}.registration_events " in sql:
+            counts["source_reads"] += 1
+        if sql.startswith(f"INSERT INTO {schema}.operation_events ") or sql.startswith(f"UPDATE {schema}.operation_events "):
+            counts["writes"] += 1
+            if counts["writes"] == fail_write:
+                raise RuntimeError("注入注册事实分块写入失败")
+        elif sql.startswith("SELECT ") and f" FROM {schema}.operation_events " in sql:
+            counts["reads"] += 1
+
+    with observe_statements(observe):
+        yield counts
+
+
+def project_fact_ids(ids):
+    require_isolated()
+    with pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        return projection_events.project_fact_ids(cur, ids)
+
+
+def legacy_batch_facts(batch_id):
+    """独立保留旧版的直接来源、仅 Run 和根来源优先级。"""
+    require_isolated()
+    with pg.connect(row_factory=dict_row) as conn:
+        rows = conn.execute(f"""
+            SELECT e.event_uuid
+            FROM {pg.qualified('registration_events')} e
+            LEFT JOIN {pg.qualified('registration_runs')} rr ON rr.id=e.run_id
+            LEFT JOIN {pg.qualified('registration_attempts')} a ON a.id=e.attempt_id
+            LEFT JOIN {pg.qualified('registration_jobs')} direct_job ON direct_job.id=COALESCE(e.job_id, rr.job_id)
+            LEFT JOIN {pg.qualified('registration_jobs')} root_job ON root_job.id=COALESCE(a.root_job_id, a.source_root_job_id)
+            WHERE COALESCE(direct_job.batch_id, root_job.batch_id)=(
+                SELECT source_id FROM {pg.qualified('operation_batches')} WHERE id=%s)
+            ORDER BY e.created_at,e.id
+        """, (batch_id,)).fetchall()
+        return [row['event_uuid'] for row in rows]
+
 
 def create_mapping_chunk(fixture, prefix, fixed_time):
     require_isolated()
@@ -40,9 +89,10 @@ def create_mapping_chunk(fixture, prefix, fixed_time):
 
 
 class DuplicateSourceCursor:
-    """Normal DB uniqueness stays enabled; simulate an old duplicate input export only."""
+    """保留真实唯一约束，仅在读取时模拟旧版重复导出。"""
     def __init__(self, cursor):
         self.cursor = cursor
+        self.connection = cursor.connection
         self.is_source = False
 
     def execute(self, query, params=None):
@@ -77,6 +127,8 @@ def project_with_late_run(batch, add_late_run):
     added = False
     with pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         class LateRunCursor:
+            connection = cur.connection
+
             def execute(self, query, params=None):
                 nonlocal added
                 value = cur.execute(query, params)
@@ -92,3 +144,20 @@ def project_with_late_run(batch, add_late_run):
                 return cur.fetchall()
 
         return projection._project_registration_fact_events(LateRunCursor(), batch)
+
+
+def fact_jobs(ids):
+    require_isolated()
+    with pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        return projection_events.fact_projection_jobs(cur, ids)
+
+
+def delete_source_fact_with_pending(event_uuid):
+    require_isolated()
+    from core.storage.registration import projection_pending
+
+    with pg.connect() as conn:
+        fact_id, = conn.execute(
+            f"DELETE FROM {pg.qualified('registration_events')} WHERE event_uuid=%s RETURNING id", (event_uuid,),
+        ).fetchone()
+        return projection_pending.enqueue(conn, 'fact', fact_id)

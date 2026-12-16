@@ -35,11 +35,12 @@ from core.storage.orm.runtime_access import columns as permit_columns, rows as p
 
 _SETTLEMENT_RECOVERY_LOCK = threading.RLock()
 _SETTLEMENT_RECOVERY_CURSOR: dict[str, str] = {}
+_ORPHAN_BATCH_SIZE = 64
 
 
 def recover_participating_executions(*, stale_after_seconds: int = 15 * 60, limit: int = 32) -> dict:
     """Bounded healthy-owner recovery barrier before any permit recovery scan."""
-    from core.storage.operations import permits, settlements
+    from core.storage.operations import permits, runtime_leases, settlements
 
     with _SETTLEMENT_RECOVERY_LOCK:
         _schema.init_operation_schema()
@@ -91,6 +92,8 @@ def recover_participating_executions(*, stale_after_seconds: int = 15 * 60, limi
                     row["permit_id"], row["execution_id"], reason="settlement_recovery_confirmed",
                     schema=domain.permit_schema, database_url=domain.database_url))
         result = permits.recover_execution_permits()
+        with _common.settlement_scope(domain):
+            runtime_leases._cleanup_expired_leases(limit=limit)
         return {**result, "released": result["released"] + released,
                 "recovered": recovered, "cleanup_done": cleanup_done}
 
@@ -121,24 +124,41 @@ def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> i
     account lease 的行才属于可恢复的孤儿执行。
     """
     _schema.init_operation_schema()
-    from core.storage.operations import permits
 
     settlement_recovery = recover_participating_executions(stale_after_seconds=stale_after_seconds)
     stale_seconds = max(1, min(7 * 24 * 60 * 60, int(stale_after_seconds or 0)))
+    total, after = settlement_recovery["recovered"], 0
+    while True:
+        candidates, recovered = _recover_orphan_batch(stale_seconds, after=after)
+        total += recovered
+        if len(candidates) < _ORPHAN_BATCH_SIZE:
+            return total
+        after = int(candidates[-1]["id"])
+
+
+def _recover_orphan_batch(stale_seconds: int, *, after: int) -> tuple[list[dict], int]:
+    """逐批释放准入锁，投影与执行状态同事务，重启按未收口的事实继续。"""
+    from core.storage.operations import permits
+
     with _common._connect() as conn, conn.cursor() as cur:
         permits.admission_lock(conn)
-        managed_targets = recovery_runs.lock_managed_orphans(conn, cur, stale_seconds)
-        recovered = recovery_runs.interrupt_orphaned_runs_cur(cur, stale_seconds)
+        candidates = recovery_runs.orphan_candidates(conn, stale_seconds, after=after, limit=_ORPHAN_BATCH_SIZE)
+        if not candidates:
+            return [], 0
+        managed_targets = recovery_runs.lock_managed_orphans(conn, candidates)
+        recovered = recovery_runs.interrupt_orphaned_runs_cur(cur, stale_seconds, [int(row["id"]) for row in candidates])
         run_ids = [int(row["id"]) for row in recovered]
         task_ids, ready_dependencies = recovery_projection.project_orphaned_tasks_cur(cur, recovered, run_ids)
         recovery_runs.release_orphaned_leases_cur(cur, run_ids)
         recovery_projection.project_orphaned_codex_accounts_cur(cur, recovered)
         _projection._refresh_batches(cur, [row.get("batch_id") for row in recovered])
-        for managed in managed_targets.values():
-            bulk_execution.changed(bulk_fact_work(conn), managed, event_kind="recovered")
+        recovered_ids = set(run_ids)
+        for managed, owned_ids in managed_targets.values():
+            if not recovered_ids.isdisjoint(owned_ids):
+                bulk_execution.changed(bulk_fact_work(conn), managed, event_kind="recovered")
     if ready_dependencies:
         from core.operations import task_gateway
 
         for dependency in ready_dependencies:
             task_gateway.notify_dependency_ready(dependency)
-    return len(task_ids) + settlement_recovery["recovered"]
+    return candidates, len(task_ids)

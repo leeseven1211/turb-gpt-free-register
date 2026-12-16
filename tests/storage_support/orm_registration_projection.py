@@ -13,5 +13,5 @@ def create_batch_for_task(task_id):
         return batch_id
 
 
-def complete(batch_id, queue_id):
-    return projection._complete_projection(batch_id, queue_id)
+def complete(claimed):
+    return projection._complete_projection(claimed)
