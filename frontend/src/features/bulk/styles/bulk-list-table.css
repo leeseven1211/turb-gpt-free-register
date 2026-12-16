@@ -13,12 +13,37 @@
 }
 
 .bl-table {
-  min-width: 900px;
+  min-width: 980px;
 }
 
+.bl-table th:nth-child(1),
 .bl-col-name {
-  width: 25%;
-  max-width: 340px;
+  width: 22%;
+  max-width: 320px;
+}
+
+.bl-table th:nth-child(2) {
+  width: 10%;
+}
+
+.bl-table th:nth-child(3) {
+  width: 9%;
+}
+
+.bl-table th:nth-child(4) {
+  width: 14%;
+}
+
+.bl-table th:nth-child(5) {
+  width: 20%;
+}
+
+.bl-table th:nth-child(6) {
+  width: 14%;
+}
+
+.bl-table th:nth-child(7) {
+  width: 11%;
 }
 
 .bl-name {
@@ -86,8 +111,8 @@
 
 .bl-results {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 4px 5px;
 }
 
 .bl-result {
