@@ -5,10 +5,38 @@ from __future__ import annotations
 import uuid
 
 from core.storage import registration
-from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationEvent as Event
-from core.storage.registration import orm_facts as orm
-from sqlalchemy import case, func, or_
+from core.storage.orm.record_entities import MODELS
+from core.storage.orm.registration_entities import (
+    RegistrationFact as Attempt, RegistrationEvent as Event, RegistrationRun as Run,
+)
+from core.storage.registration import orm_facts as orm, projection_pending
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
+
+_PROJECTED_FIELDS = ('checkpoint', 'remote_identity_state', 'remote_account_state', 'local_account_state', 'target_status')
+
+
+def _project_changed_attempt(cur, before, *, job_id, run_id):
+    """重复事件也可能推进目标状态，同一事务通知当前来源，避免重放旧 Job。"""
+    attempt_id = int(before['id'])
+    current = registration._attempt_from_cursor(cur, attempt_id) or {}
+    if not current or all(current.get(key) == before.get(key) for key in _PROJECTED_FIELDS):
+        return current
+    job = MODELS['registration_jobs']
+    direct = [int(value) for value in (job_id, current.get('root_job_id'), current.get('source_root_job_id'))
+              if value is not None]
+    fallback = [job.id.in_(direct)]
+    if run_id is not None:
+        fallback.append(job.id == select(Run.job_id).where(
+            Run.id == int(run_id), Run.attempt_id == attempt_id,
+        ).scalar_subquery())
+    owner = orm.first(
+        cur, job, or_(job.attempt_id == attempt_id, job.attempt_id.is_(None) & or_(*fallback)),
+        fields=[job.id], order=(job.id.desc(),), limit=1,
+    )
+    if owner:
+        projection_pending.enqueue(cur.connection, 'job', owner['id'])
+    return current
 
 
 def _validate_checkpoint(checkpoint: str) -> str:
@@ -53,9 +81,19 @@ def _insert_event(
         execution_id=str(execution_id or '').strip() or None, checkpoint=checkpoint,
         event_type=str(event_type or 'checkpoint'), level=str(level or 'INFO').upper(),
         message=str(message or '')[:2000] or None, detail=registration._decode(registration._json(detail or {})),
-    ).on_conflict_do_nothing(index_elements=[Event.event_uuid])
+    ).on_conflict_do_nothing(index_elements=[Event.event_uuid]).returning(Event.id)
     with orm.orm_session(cur.connection) as session:
-        session.execute(statement)
+        event_id = session.scalar(statement)
+        if event_id is None:
+            return
+        if job_id is None:
+            # 独立执行没有旧任务投影。Run 或根任务的目标映射可以在事实之后建立。
+            owner = func.coalesce(Attempt.root_job_id, Attempt.source_root_job_id)
+            if run_id is not None:
+                owner = func.coalesce(select(Run.job_id).where(Run.id == int(run_id)).scalar_subquery(), owner)
+            if session.scalar(select(owner).where(Attempt.id == int(attempt_id))) is None:
+                return
+        projection_pending.enqueue(session, 'fact', event_id)
 
 
 
@@ -130,7 +168,7 @@ def advance_checkpoint(
             event_type=event_type, level=level, message=message, detail=detail,
             execution_id=execution_id, event_uuid=event_uuid,
         )
-        return registration._attempt_from_cursor(cur, int(attempt_id)) or {}
+        return _project_changed_attempt(cur, current, job_id=job_id, run_id=run_id)
 
 
 
@@ -151,7 +189,8 @@ def mark_request_unknown(
         raise ValueError("target 必须是 identity 或 account")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        row = orm.first(cur, Attempt, Attempt.id == int(attempt_id), fields=[Attempt.checkpoint], lock=True)
+        fields = [Attempt.id, *(getattr(Attempt, key) for key in _PROJECTED_FIELDS)]
+        row = orm.first(cur, Attempt, Attempt.id == int(attempt_id), fields=fields, lock=True)
         if row is None:
             raise LookupError(f"注册 Attempt 不存在: {attempt_id}")
         checkpoint = str(row["checkpoint"] or "created")
@@ -179,7 +218,7 @@ def mark_request_unknown(
             event_type="request_unknown", level="WARNING", message=message or "远端请求结果未知",
             detail={**(detail or {}), "target": target}, execution_id=execution_id, event_uuid=None,
         )
-        return registration._attempt_from_cursor(cur, int(attempt_id)) or {}
+        return _project_changed_attempt(cur, row, job_id=job_id, run_id=run_id)
 
 
 

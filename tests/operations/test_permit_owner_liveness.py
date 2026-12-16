@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from core.storage.operations import permits
+from tests.storage_support.permit_offline_database import _Database
+from tests.storage_support.settlement_orm_boundary import compiled_boundary
 
 
 class CurrentProcessOwnerChecks(unittest.TestCase):
@@ -119,37 +122,22 @@ class CurrentProcessOwnerChecks(unittest.TestCase):
 
     def test_exact_local_exit_overrides_live_owner_without_releasing_new_execution(self):
         owner = self.cached_owner()
-        rows = [{'permit_id': 'p', 'execution_id': 'old', 'owner': owner},
-                {'permit_id': 'p', 'execution_id': 'new', 'owner': owner},
-                {'permit_id': 'other', 'execution_id': 'old', 'owner': owner}]
-        writes = []
-
-        class Cursor:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def execute(self, query, params=None):
-                if str(query).lstrip().startswith('UPDATE'):
-                    writes.append(params)
-
-            def fetchall(self):
-                return rows
-
-        class Connection(Cursor):
-            def cursor(self, **_):
-                return Cursor()
-
+        heartbeat = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        database = _Database([
+            dict(permit_id=key, execution_id=generation, owner=owner,
+                 heartbeat_at=heartbeat, verification_state='unverified')
+            for key, generation in [('p', 'old'), ('p', 'new'), ('other', 'old')]
+        ])
         permits.mark_execution_exited('p', 'old')
         with ExitStack() as stack:
+            stack.enter_context(compiled_boundary())
             stack.enter_context(patch.object(permits, 'ensure_tables'))
-            stack.enter_context(patch.object(permits.postgres, 'connect', return_value=Connection()))
-            stack.enter_context(patch.object(permits.postgres, 'qualified', side_effect=lambda name: name))
+            stack.enter_context(patch.object(permits.postgres, 'connect', return_value=database))
             stack.enter_context(patch.object(permits, '_process_start', return_value='current-start'))
             release = stack.enter_context(patch.object(permits, 'release', return_value=True))
             result = permits.recover_execution_permits()
         self.assertEqual({'released': 1, 'alive': 2, 'unverified': 0}, result)
         release.assert_called_once_with('p', 'old', reason='owner_exit_confirmed')
-        self.assertEqual([('alive', 'p', 'new'), ('alive', 'other', 'old')], writes)
+        self.assertEqual(1, len(database.writes))
+        self.assertEqual(('p', 'new', heartbeat, owner, 'unverified', 'alive',
+                          'other', 'old', heartbeat, owner, 'unverified', 'alive'), database.writes[0][1])

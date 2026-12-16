@@ -13,8 +13,8 @@ from core.storage.orm.record_entities import AccountIdentity, MODELS
 from core.storage.orm.legacy_task_entities import LegacyTask, LegacyEvent, LegacyBatch
 from core.storage.operations import schema as _schema
 from core.storage.operations.projection_account import _upsert_account_batch, _upsert_account_task
+from core.storage.operations.projection_account_events import _upsert_account_events
 from core.storage.operations.projection_batches import _refresh_batches
-from core.storage.operations.projection_events import _upsert_account_event
 from core.storage.operations.projection_registration_job import _upsert_registration_job
 
 
@@ -42,8 +42,7 @@ def reconcile_all() -> dict[str, int]:
             for row in account_tasks
         }
         account_events = orm.rows(cur, LegacyEvent, order=(LegacyEvent.id,))
-        for event in account_events:
-            _upsert_account_event(cur, event, task_map)
+        _upsert_account_events(cur, account_events, task_map)
         _refresh_batches(cur)
         return {
             "registration_jobs": len(jobs),

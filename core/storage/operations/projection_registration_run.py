@@ -6,7 +6,8 @@ from core.storage import postgres as postgres_store
 from core.storage import records as record_store
 from core.storage.operations import common as _common
 from core.storage.operations import projection_orm as orm
-from core.storage.orm.operation_entities import OperationRun as Run, OperationEvent as Event, OperationTask as Task
+from core.storage.operations.projection_event_writer import write_events
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
 from sqlalchemy import case, func, or_
 from core.storage.orm.record_entities import MODELS
 from core.storage.registration import orm_facts
@@ -14,9 +15,12 @@ from core.storage.operations.projection_registration_attempt import _next_regist
 
 
 def _upsert_registration_progress_events(
-    cur, *, job_id: int, task_id: int, run_id: int, task_type: str, progress_steps: dict, updated_at,
+    cur, *, job_id: int, task_id: int, run_id: int, task_type: str,
+    progress_steps: dict | list[tuple[str, dict]], updated_at,
 ) -> None:
-    for raw_stage, current_step in progress_steps.items():
+    pending = []
+    steps = progress_steps.items() if isinstance(progress_steps, dict) else progress_steps
+    for raw_stage, current_step in steps:
         current_step = current_step if isinstance(current_step, dict) else {}
         transitions = [dict(item) for item in current_step.get("transitions") or [] if isinstance(item, dict)]
         if not transitions or current_step.get("transition_id") not in {item.get("transition_id") for item in transitions}:
@@ -33,7 +37,7 @@ def _upsert_registration_progress_events(
             event_source_system = "registration_progress_events" if transition_id else "registration_progress"
             event_source_id = f"{job_id}:stage:{raw_stage}" + (f":{transition_id}" if transition_id else "")
             occurred_at = _common._registration_progress_occurrence(step, state_value)
-            orm.upsert(cur, Event, {
+            pending.append({
                 'event_uuid': transition_id or _common._uuid('event', f'registration_progress:{event_source_id}'),
                 'task_id': task_id, 'run_id': run_id, 'source_system': event_source_system, 'source_id': event_source_id,
                 'created_at': occurred_at or _common._legacy_registration_timestamp(step.get('started_at')) or updated_at or _common._now(),
@@ -46,22 +50,18 @@ def _upsert_registration_progress_events(
                     'evidence': step.get('evidence') or 'legacy_derived', 'route_attempt_no': step.get('route_attempt_no'),
                     'step_instance_id': step.get('step_instance_id') or step.get('transition_id'),
                 })),
-            }, lambda excluded: {
-                **{key: getattr(excluded, key) for key in ('task_id', 'run_id', 'level', 'stage', 'event_type',
-                    'error_category', 'error_code', 'message', 'detail')},
-                'created_at': case((excluded.detail['event_time_known'].astext == 'true', excluded.created_at), else_=Event.created_at),
-            }, returning=False)
+            })
+    write_events(cur, pending)
 
 
 def _refresh_registration_task_latest_run(
-    cur, *, job: dict, job_id: int, account: dict | None, state: dict, task_id: int, task_table: str,
+    cur, *, job: dict, job_id: int, account: dict | None, state: dict, task_id: int, expected_run_id: int | None,
     task_type: str, status: str,
-) -> None:
-    # A retry shares the logical task with its parent.  An older sync callback
-    # may arrive after the newer attempt has started, so selecting by run_no
-    # alone can temporarily put the task back into a historical terminal state.
-    # Prefer any active run first, then fall back to the newest terminal run.
+) -> bool:
+    # 历史注册来源的迟到活动状态不能重新占据当前 Task。其他类型的
+    # 原生 Run 沿用原来的活动优先规则。
     latest = orm.first(cur, Run, Run.task_id == task_id,
+        or_(Run.source_system.is_distinct_from("registration_jobs"), Run.source_id == str(job_id)),
         fields=[Run.id, Run.run_no, Run.source_id, Run.status, Run.progress_stage, Run.data,
                 Run.error_category, Run.error_code, Run.error_message, Run.completed_at],
         order=(case((Run.status.in_(['queued', 'running', 'cancelling', 'settling']), 0), else_=1),
@@ -91,19 +91,21 @@ def _refresh_registration_task_latest_run(
     values['updated_at'] = case(
         (or_(*(getattr(Task, key).is_distinct_from(value) for key, value in values.items())), func.now()),
         else_=Task.updated_at)
-    orm.change(cur, Task, values, Task.id == task_id)
+    if not orm.change(cur, Task, values, Task.id == task_id, Task.last_run_id.is_not_distinct_from(expected_run_id)):
+        return False
     if task_type == "registration_resume" and (_common._decode(latest.get("data")) or {}).get("completion_handoff"):
         from core.storage.operations import registration_completion
 
         registration_completion.reconcile(cur, int(latest["id"]), enqueue_projection=False)
+    return True
 
 
-def _project_cancelled_registration_jobs(ids: list[int], *, completed_at: str, error_message: str) -> None:
-    """更新已有兼容投影，保持 Job/RegistrationRun 为实际取消来源。"""
+def _project_cancelled_registration_jobs(ids: list[int], *, completed_at: str, error_message: str) -> bool:
+    """仅在每条当前任务均已收口、涉及的批次均已入队后确认投影。"""
     from core.storage.operations import projection, schema
 
     schema.init_operation_schema()
-    source_ids = [str(job_id) for job_id in ids]
+    source_ids = sorted({str(job_id) for job_id in ids})
     task_table = _common._table("operation_tasks")
     run_table = _common._table("operation_runs")
 
@@ -139,13 +141,21 @@ def _project_cancelled_registration_jobs(ids: list[int], *, completed_at: str, e
                 """,
                 (source_ids, completed_at, error_message, source_ids, completed_at, error_message),
             )
-            return sorted({int(row["batch_id"]) for row in cur.fetchall() if row["batch_id"] is not None})
+            rows = cur.fetchall()
+            return len(rows), sorted({int(row["batch_id"]) for row in rows if row["batch_id"] is not None})
 
     try:
-        batch_ids = projection._run_projection_write_with_retry(write, operation_name="cancel_pending_jobs_many")
+        applied, batch_ids = projection._run_projection_write_with_retry(write, operation_name="cancel_pending_jobs_many")
+        # 每个来源至多对应一条 Run，且一个 Task 只有一个当前 Run。
+        # 缺投影或旧 Run 只能部分收口，保留整批待办交给完整同步补齐。
+        complete = applied == len(source_ids)
         for batch_id in batch_ids:
-            projection.enqueue_batch_projection(
+            queued = projection.enqueue_batch_projection(
                 batch_id, reason="registration_jobs_cancelled", source_system="registration_jobs",
             )
+            if not queued or queued.get("batch_id") != batch_id:
+                complete = False
+        return complete
     except Exception:
         projection.logger.exception("同步批量取消注册任务投影失败")
+        return False

@@ -174,6 +174,10 @@ class OperationProjectionContractTests(TestCase):
         self.assertEqual(sorted(delays), delays)
         self.assertLessEqual(delays[-1], 15 * 60)
 
+    def test_projection_backoff_caps_before_large_exponent(self):
+        self.assertEqual(900, operation._projection_backoff(1023))
+        self.assertEqual(900, operation._projection_backoff(2_147_483_647))
+
     def test_jobs_response_exposes_projection_delay_without_changing_legacy_rows(self):
         result = {"progress_batch": {"batch_id": "batch-1", "total": 1}, "progress_batches": []}
         with patch.object(common.operation_task_store, "list_batches", return_value=[{

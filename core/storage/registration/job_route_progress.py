@@ -4,9 +4,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from core.storage import records as record_store
-from core.storage._common import job_lock
-from core.storage.registration.job_legacy_callbacks import _patch_job, _registration_now
+from core.storage.registration.job_legacy_callbacks import _registration_now
+from core.storage.registration.job_source_writes import mutate_job, transition_payload
 from core.storage.registration.job_progress import _JOB_PROGRESS_KEYS
 
 
@@ -22,8 +21,8 @@ def begin_job_route_attempt(
     again.  Preserve the previous route as an immutable summary and clear the
     current-stage projection so the next route receives fresh timestamps.
     """
-    with job_lock(int(job_id)):
-        row = record_store.get_row(record_store.JOBS, int(job_id))
+    with mutate_job(job_id) as mutation:
+        row = mutation.row
         if row is None:
             raise LookupError("任务不存在")
         now = _registration_now()
@@ -52,7 +51,7 @@ def begin_job_route_attempt(
             "progress_steps": steps,
         })
         next_no = current_no + 1
-        _patch_job(job_id, {
+        mutation.changes = {
             "route_attempt_no": next_no,
             "internal_retry_count": max(0, int(row.get("internal_retry_count") or 0)) + 1,
             "internal_retry_kind": str(retry_kind or "automatic_retry")[:80],
@@ -61,7 +60,7 @@ def begin_job_route_attempt(
             "progress_steps": {},
             "progress_stage": None,
             "progress_updated_at": now,
-        })
+        }
         return next_no
 
 
@@ -74,8 +73,8 @@ def record_job_otp_evidence(
     failure_code: str | None = None,
 ) -> None:
     """Append redacted OTP request/delivery evidence to one execution row."""
-    with job_lock(int(job_id)):
-        row = record_store.get_row(record_store.JOBS, int(job_id))
+    with mutate_job(job_id) as mutation:
+        row = mutation.row
         if row is None:
             return
         events = row.get("otp_evidence")
@@ -94,7 +93,8 @@ def record_job_otp_evidence(
         }
         if failure_code:
             changes["otp_failure_code"] = str(failure_code)[:80]
-        _patch_job(job_id, changes)
+        mutation.changes = changes
+        mutation.payload = {"metadata": True}
 
 
 def finish_job_progress(
@@ -105,14 +105,17 @@ def finish_job_progress(
     failure_state: str = "failed",
 ) -> None:
     """收口任务进度：保留具体失败节点，并用“完成”节点展示任务总耗时。"""
-    with job_lock(int(job_id)):
-        row = record_store.get_row(record_store.JOBS, int(job_id))
+    with mutate_job(job_id) as mutation:
+        row = mutation.row
         if row is None:
             return
         now = _registration_now()
         steps = row.get("progress_steps")
         if not isinstance(steps, dict):
             steps = {}
+        previous_ids = {
+            key: item.get("transition_id") for key, item in steps.items() if isinstance(item, dict)
+        }
         current = str(row.get("progress_stage") or "email")
         if current not in _JOB_PROGRESS_KEYS and current not in steps:
             current = "email"
@@ -203,10 +206,14 @@ def finish_job_progress(
             ),
         })
         steps["complete"] = complete_item
-        _patch_job(job_id, {
+        mutation.changes = {
             "progress_stage": "complete",
             "progress_steps": steps,
             "progress_updated_at": now,
             "progress_contract_version": 2,
             **({"failure_stage": target_key} if not success else {}),
-        })
+        }
+        mutation.payload = {"transitions": [
+            transition_payload(key, item) for key, item in steps.items()
+            if isinstance(item, dict) and item.get("transition_id") != previous_ids.get(key)
+        ]}

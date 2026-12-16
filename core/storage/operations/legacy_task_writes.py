@@ -6,12 +6,37 @@ from datetime import datetime
 from typing import Any
 from sqlalchemy import func, select
 from core.storage.orm import legacy_task_entities as orm
+from core.storage.operations.account_projection_pending import prepare
+
+
+def _queue_task(conn, task_id: int) -> int | None:
+    from core.storage.operations import legacy_task_store as legacy
+    from core.storage.operations.projection_account import _enqueue_account_source
+
+    if legacy._SCHEMA != legacy.postgres_store.schema_name():
+        return None
+    return _enqueue_account_source(conn, kind="legacy_task", source_id=task_id)
+
+
+def _publish_task(task_id: int, pending_id: int | None, *, diagnostic=None) -> None:
+    from core.storage.operations import legacy_task_store as legacy
+    from core.storage.operations.projection_account import _ack_account_source
+
+    options = {"diagnostic": diagnostic} if diagnostic is not None else {}
+    if legacy._sync_operation_task(int(task_id), **options) and pending_id is not None:
+        try:
+            _ack_account_source(pending_id)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("旧任务投影待办确认失败，任务 %s", task_id)
 
 
 def create_task(*, task_type: str, account_id: int | None, email: str, trigger: str, batch_id: str | None = None) -> int:
     from core.storage.operations import legacy_task_store as legacy
 
     legacy.init()
+    prepare(legacy_schema=legacy._SCHEMA)
     now = legacy._now()
     task_uuid = legacy.uuid.uuid4().hex
     run_uuid = legacy.uuid.uuid5(legacy.uuid.NAMESPACE_URL, f"account-action-run:{task_uuid}").hex
@@ -28,6 +53,7 @@ def create_task(*, task_type: str, account_id: int | None, email: str, trigger: 
             "message": "任务已加入队列", "detail": {}, "event_type": "run.queued",
         }))
         legacy._refresh_batch(cur, batch_id)
+        pending_id = _queue_task(conn, task_id)
     legacy.task_run_log.append(
         log_file, level="INFO", message="任务已加入队列", task_id=task_id,
         stage="queued", event_type="run.queued", created_at=now,
@@ -38,7 +64,7 @@ def create_task(*, task_type: str, account_id: int | None, email: str, trigger: 
         source_event_id=source_event_id,
         source_system="account_action_events",
     )
-    legacy._sync_operation_task(task_id)
+    _publish_task(task_id, pending_id)
     return task_id
 
 
@@ -60,6 +86,7 @@ def append_event(
     if not task_id:
         return
     legacy.init()
+    prepare(legacy_schema=legacy._SCHEMA)
     clean_detail = dict(detail or {})
     normalized_state = None
     if state is not None:
@@ -92,6 +119,7 @@ def append_event(
             "event_type": event_type_value[:120], "visibility": visibility_value,
         }))
         log_file = task.get("log_file")
+        pending_id = _queue_task(conn, int(task_id))
     event_uuid = legacy.uuid.uuid5(legacy.uuid.NAMESPACE_URL, f"turb-console:event:account_action_events:{source_event_id}").hex
     legacy.task_run_log.append(
         log_file, level=level_value, message=message, task_id=int(task_id),
@@ -99,7 +127,7 @@ def append_event(
         event_uuid=event_uuid,
         source_event_id=source_event_id, source_system="account_action_events",
     )
-    legacy._sync_operation_task(int(task_id))
+    _publish_task(int(task_id), pending_id)
     return {"event_uuid": event_uuid} if return_event_ref else None
 
 
@@ -109,6 +137,7 @@ def start_task(task_id: int | None, *, message: str = "开始执行") -> None:
     if not task_id:
         return
     legacy.init()
+    prepare(legacy_schema=legacy._SCHEMA)
     now = legacy._now()
     with legacy._connect() as conn, conn.cursor() as cur:
         found = orm.read(conn, orm.LegacyTask, orm.LegacyTask.id == int(task_id),
@@ -123,6 +152,7 @@ def start_task(task_id: int | None, *, message: str = "开始执行") -> None:
         }))
         legacy._refresh_batch(cur, row["batch_id"])
         log_file = row.get("log_file")
+        pending_id = _queue_task(conn, int(task_id))
     legacy.task_run_log.append(
         log_file, level="INFO", message=message, task_id=int(task_id),
         stage="queued", event_type="run.running", created_at=now,
@@ -133,7 +163,7 @@ def start_task(task_id: int | None, *, message: str = "开始执行") -> None:
         source_event_id=source_event_id,
         source_system="account_action_events",
     )
-    legacy._sync_operation_task(int(task_id))
+    _publish_task(int(task_id), pending_id)
 
 
 def _duration_ms(started_at: str | None, finished_at: str) -> int | None:
@@ -153,6 +183,7 @@ def finish_task(task_id: int | None, *, status: str, message: str, error: str | 
     if not task_id:
         return
     legacy.init()
+    prepare(legacy_schema=legacy._SCHEMA)
     final_status = str(status or "failed").lower()
     if final_status not in legacy._TERMINAL_STATUSES:
         final_status = "failed"
@@ -183,6 +214,7 @@ def finish_task(task_id: int | None, *, status: str, message: str, error: str | 
         }))
         legacy._refresh_batch(cur, row["batch_id"])
         log_file = row.get("log_file")
+        pending_id = _queue_task(conn, int(task_id))
     legacy.task_run_log.append(
         log_file,
         level="ERROR" if final_status in {"failed", "interrupted"} else "INFO",
@@ -199,7 +231,7 @@ def finish_task(task_id: int | None, *, status: str, message: str, error: str | 
         source_event_id=source_event_id,
         source_system="account_action_events",
     )
-    legacy._sync_operation_task(int(task_id), **({"diagnostic": diagnostic} if diagnostic is not None else {}))
+    _publish_task(int(task_id), pending_id, diagnostic=diagnostic)
 
 
 def _refresh_batch(cur, batch_id: str | None) -> None:

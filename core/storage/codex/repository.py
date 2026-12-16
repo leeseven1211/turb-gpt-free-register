@@ -90,17 +90,36 @@ def mark_codex_exported(filename: str) -> dict:
     return _increment_codex_state(filename, counter="exported_count", timestamp="exported_at")
 
 
-def mark_codex_sub2_uploaded(
-    filename: str, *, sub2api_account_id: int | None = None, backend_identity: str = "",
-) -> dict:
+def _sub2_upload_fields(sub2api_account_id, backend_identity):
     extra = {"sub2_sync_error": None}
     if type(sub2api_account_id) is int and sub2api_account_id > 0 and backend_identity:
         extra.update(sub2api_account_id=sub2api_account_id, sub2api_backend_identity=backend_identity)
+    return extra
+
+
+def _apply_sub2_job_receipt(conn, credential, metadata, *, remote_account_id, backend):
+    """调用方已锁定凭证与补传任务，按稳定凭证 ID 在同一事务内更新。"""
+    if metadata["kind"] == "uploaded":
+        changes = _sub2_upload_fields(remote_account_id, backend)
+        changes.update(
+            sub2_uploaded_count=int(credential.get("sub2_uploaded_count") or 0) + 1,
+            sub2_uploaded_at=_now(),
+        )
+    elif metadata["kind"] == "failed":
+        changes = {"sub2_sync_error": str(metadata["error"] or "")[:500] or None}
+    else:
+        raise ValueError("不支持的 Sub2API 元数据写入意图")
+    return record_store.patch_row(record_store.CODEX_CREDENTIALS, credential["id"], changes, conn=conn)
+
+
+def mark_codex_sub2_uploaded(
+    filename: str, *, sub2api_account_id: int | None = None, backend_identity: str = "",
+) -> dict:
     return _increment_codex_state(
         filename,
         counter="sub2_uploaded_count",
         timestamp="sub2_uploaded_at",
-        extra=extra,
+        extra=_sub2_upload_fields(sub2api_account_id, backend_identity),
     )
 
 

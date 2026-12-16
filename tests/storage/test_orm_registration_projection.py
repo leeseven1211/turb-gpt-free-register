@@ -15,7 +15,7 @@ class RegistrationProjectionOrmTests(OperationStoreFixture):
             projection.enqueue_batch_projection(batch_id)
             claimed = projection.claim_projection(worker_id='synthetic')
             projection.enqueue_batch_projection(batch_id)
-            updated = support.complete(batch_id, claimed['id'])
+            updated = support.complete(claimed)
         self.assertEqual(updated['status'], 'queued')
         self.assertIn('operation_batches', observed['write'])
         self.assertIn('operation_projection_queue', observed['write'])

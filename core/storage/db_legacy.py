@@ -185,10 +185,9 @@ from core.storage.legacy_job_projection import (
 
 
 def _patch_job(job_id: int, changes: dict) -> bool:
-    changed = _patch_row_and_export(record_store.JOBS, job_id, changes, "jobs")
-    if changed:
-        _sync_operation_job(job_id)
-    return changed
+    from core.storage.registration.job_source_writes import patch_job
+
+    return patch_job(job_id, changes)
 
 
 # ============================================================

@@ -71,56 +71,39 @@ def recover_stale_runs(*, stale_seconds: int = 180) -> int:
 
 
 
-def close_stuck_running_jobs(*, stale_seconds: int = 900, limit: int = 50) -> int:
-    """收口长时间没有任何进展的 running 任务（HTTP 卡死等）。
+def _close_recovery_jobs(*, seconds: int | None, limit: int, error: str) -> int:
+    from core.storage.operations import permits
+    from core.storage.registration.job_legacy_callbacks import _sync_operation_job
+    from core.storage.registration.job_source_writes import queue_jobs
 
-    阈值远高于正常等码窗口（300s），避免误杀；只是最后的安全网。
-    """
     registration.init()
-    from core.storage.registration import jobs_repository
-
+    permits.ensure_tables()
     with registration._connect() as conn, conn.cursor() as cur:
-        rows = recovery_orm.stuck_job_ids(cur, seconds=int(max(300, stale_seconds)), limit=max(1, int(limit)))
-        try:
-            job_ids = [int(row[0]) for row in rows]
-        except (KeyError, TypeError):
-            job_ids = [int(row["id"]) for row in rows]
-    closed = 0
-    for job_id in job_ids:
-        if jobs_repository.transition_job_status(
-            job_id, ("running",), "failed",
-            error="worker_stuck: 执行超过 15 分钟无进展，已终止",
-            completed_at=registration._now().isoformat(timespec="seconds"),
-        ):
-            jobs_repository.update_job(job_id, error="worker_stuck: 执行超过 15 分钟无进展，已终止")
-            closed += 1
-    return closed
+        candidates = recovery_orm.recovery_candidates(cur, seconds=seconds, limit=max(1, int(limit)))
+        if not candidates:
+            return 0
+        completed_at = registration._now().isoformat(timespec="seconds")
+        # 扫描阶段不占用准入锁，最终复查与写入期间阻止新执行取得许可。
+        permits.admission_lock(conn)
+        closed = recovery_orm.fail_recovery_candidates(
+            cur, candidates, seconds=seconds, error=error, completed_at=completed_at,
+        )
+        queue_jobs(conn, closed)
+    for job_id in closed:
+        _sync_operation_job(job_id)
+    return len(closed)
 
+
+def close_stuck_running_jobs(*, stale_seconds: int = 900, limit: int = 50) -> int:
+    """收口长期无进度、无有效许可且无近期 Run 心跳的 running 任务。"""
+    return _close_recovery_jobs(
+        seconds=int(max(300, stale_seconds)), limit=limit,
+        error="worker_stuck: 执行超过 15 分钟无进展，已终止",
+    )
 
 
 def close_jobs_for_interrupted_runs(*, limit: int = 200) -> int:
-    """把仍有 interrupted Run 但旧任务行仍 running 的记录收口为失败。
-
-    崩溃恢复只关闭 Run/Attempt；旧任务行若不一起收口，前端会永远显示“运行中”。
-    """
-    registration.init()
-    from core.storage.registration import jobs_repository
-
-    with registration._connect() as conn, conn.cursor() as cur:
-        rows = recovery_orm.interrupted_job_ids(cur, limit=max(1, int(limit)))
-        try:
-            job_ids = [int(row[0]) for row in rows]
-        except (KeyError, TypeError):
-            job_ids = [int(row["job_id"]) for row in rows]
-    closed = 0
-    for job_id in job_ids:
-        if jobs_repository.transition_job_status(
-            job_id, ("queued", "running"), "failed",
-            error="worker_interrupted: 执行进程中断，未写入终态",
-            completed_at=registration._now().isoformat(timespec="seconds"),
-        ):
-            jobs_repository.update_job(
-                job_id, error="worker_interrupted: 执行进程中断，未写入终态",
-            )
-            closed += 1
-    return closed
+    """把仍有 interrupted Run 但旧任务行仍 queued 或 running 的记录收口为失败。"""
+    return _close_recovery_jobs(
+        seconds=None, limit=limit, error="worker_interrupted: 执行进程中断，未写入终态",
+    )

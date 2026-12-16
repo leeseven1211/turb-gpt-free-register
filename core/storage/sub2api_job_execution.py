@@ -93,6 +93,28 @@ def cancel(job_id, *, generation, run_id, execution_id):
         return cancel_job(conn, job_id, generation, run_id, execution_id) == 1
 
 
+def _lock_finish_rows(conn, key, metadata):
+    """执行围栏后按凭证、Job 的顺序加锁，锁内再核对归属与代际。"""
+    from core.storage.sub2api_work import credential_reference
+
+    credential = None
+    if metadata is not None:
+        ref = one(conn, select(Job.credential_id, Job.filename, Job.backend).where(*key))
+        if not ref or ref["filename"] != metadata["filename"]:
+            return None, None
+        credential = credential_reference(ref["filename"], ref["credential_id"], conn=conn, for_update=True)
+        if not credential or credential.get("archived") or credential["filename"] != ref["filename"]:
+            return None, None
+        key = (*key, Job.backend == ref["backend"], Job.filename == ref["filename"],
+               Job.credential_id == ref["credential_id"])
+    row = one(conn, select(*columns(Job)).where(*key).with_for_update())
+    if row and credential and (
+        not job_binding_matches(row, credential) or credential_generation(credential["content"]) != row["generation"]
+    ):
+        return None, None
+    return row, credential
+
+
 def finish(
     job_id,
     *,
@@ -116,23 +138,29 @@ def finish(
             from core.storage.operations import store as operation
 
             operation.fence_execution(cur, run_id, execution_id=fence["execution_id"], lease_token=fence["lease_token"])
-        row = one(conn, select(*columns(Job)).where(equal(Job.id, job_id), equal(Job.generation, generation),
-                  equal(Job.run_id, run_id)).with_for_update())
-        if not row or row["status"] in {"superseded", "disconnected"}:
+        key = (equal(Job.id, job_id), equal(Job.generation, generation), equal(Job.run_id, run_id))
+        row, credential = _lock_finish_rows(conn, key, metadata)
+        if not row or row["status"] in {"cancelled", "superseded", "disconnected"}:
+            return False
+        target = associations.job_target(row)
+        if remote_account_id is not None and target is not None and remote_account_id != target:
             return False
         deleted = associations.deleted_targets(cur, row["credential_id"], row["backend"])
         if associations.job_is_deleted(row, deleted) or remote_account_id in deleted:
             associations.mark_jobs_disconnected(cur, [job_id])
             return False
+        if row["status"] == "success":
+            # 显式重跑会先重新绑定 Run，同一轮的重复确认不再改写计数或时间。
+            return status == "success" and remote_account_id == target
         if metadata is not None:
-            from core.storage import codex
-            if metadata["kind"] == "uploaded":
-                codex.mark_codex_sub2_uploaded(metadata["filename"],
-                    sub2api_account_id=remote_account_id, backend_identity=row["backend"])
-            elif metadata["kind"] == "failed":
-                codex.mark_codex_sub2_sync_error(metadata["filename"], metadata["error"])
-            else:
-                raise ValueError("不支持的 Sub2API 元数据写入意图")
+            from core.storage.codex.repository import _apply_sub2_job_receipt
+
+            if row["status"] not in ACTIVE:
+                return False
+            if not _apply_sub2_job_receipt(
+                conn, credential, metadata, remote_account_id=remote_account_id, backend=row["backend"],
+            ):
+                return False
         if write_metadata is not None:
             write_metadata()
         scope = credential_scope if status == "success" and credential_scope else None

@@ -4,18 +4,20 @@ from __future__ import annotations
 from typing import Any
 
 from core.operations import run_log as task_run_log
-from core.storage import postgres as postgres_store, records as record_store
+from core.storage import records as record_store
 from core.storage.operations import common as _common
 from core.storage.operations import projection_orm as orm
-from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run, OperationBatch as Batch
-from core.storage.orm.legacy_task_entities import LegacyTask, LegacyBatch, LegacyEvent
+from core.storage.orm.operation_entities import (
+    OperationTask as Task, OperationRun as Run, OperationBatch as Batch,
+)
+from core.storage.orm.legacy_task_entities import LegacyEvent
 from sqlalchemy import func
-from core.storage.orm.record_entities import AccountIdentity
-from core.storage.registration import orm_facts
 from core.storage.operations import schema as _schema
 from core.storage.operations.projection_batches import _upsert_batch
-from core.storage.operations.projection_events import _upsert_account_event
-from core.storage.operations.projection_queue import _enqueue_batch_projection_cur, _lock_existing_projection_queue
+from core.storage.operations.projection_account_events import _upsert_account_events
+from core.storage.operations.projection_queue import (
+    _enqueue_batch_projection_cur, _lock_existing_projection_queue,
+)
 
 
 def _upsert_account_batch(cur, batch: dict) -> int:
@@ -109,56 +111,55 @@ def _upsert_account_task(
 
 
 def sync_account_task(task_id: int, *, diagnostic=None) -> None:
-    _schema.init_operation_schema()
-    with _common._connect() as conn, conn.cursor() as cur:
-        task = orm.first(cur, LegacyTask, LegacyTask.id == int(task_id))
-        if not task:
-            return
-        batch_map: dict[str, int] = {}
-        if task.get("batch_id"):
-            batch = orm.first(cur, LegacyBatch, LegacyBatch.id == str(task['batch_id']))
-            if batch:
-                existing_batch = orm.first(cur, Batch, Batch.source_system == 'account_action_batches',
-                    Batch.source_id == str(task['batch_id']), fields=[Batch.id])
-                if existing_batch:
-                    _lock_existing_projection_queue(cur, int(existing_batch["id"]))
-                batch_map[str(task["batch_id"])] = _upsert_account_batch(cur, dict(batch))
-        accounts_by_id: dict[int, dict] = {}
-        if task.get("account_id") is not None:
-            raw_account = orm_facts.first(cur, AccountIdentity, AccountIdentity.id == int(task['account_id']))
-            if raw_account:
-                account = record_store.merge_row(record_store.ACCOUNTS, dict(raw_account)) or {}
-                accounts_by_id[int(account["id"])] = account
-        previous_run = orm.first(cur, Run, Run.source_system == "account_action_tasks", Run.source_id == str(task_id))
-        operation_task_id = _upsert_account_task(cur, dict(task), batch_map, accounts_by_id)
-        events = orm.rows(cur, LegacyEvent, LegacyEvent.task_id == int(task_id), order=(LegacyEvent.id,))
-        task_map = {int(task_id): operation_task_id}
-        for event in events:
-            _upsert_account_event(cur, dict(event), task_map)
-        if _common._status(task['status']) in _common._TERMINAL_STATUSES:
-            from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur, write_terminal_diagnostic_cur
+    from core.storage.operations import projection_account_sync
 
-            # 使用 UPSERT 已锁定的实际 Run；本事务投影的事件此时也能参与引用核验。
-            run = orm.first(cur, Run, Run.task_id == operation_task_id,
-                            Run.source_system == 'account_action_tasks', Run.source_id == str(task_id))
-            if run and run['status'] in _common._TERMINAL_STATUSES:
-                if diagnostic is not None and not run['diagnostic_revision'] and run['diagnostic'] is None:
-                    write_terminal_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
-                elif previous_run and previous_run.get('diagnostic') is not None and any(
-                    previous_run.get(key) != run.get(key) for key in (
-                        "status", "completed_at", "error_category", "error_code", "error_message",
-                        "result_summary", "progress_stage", "progress_steps",
-                    )
-                ):
-                    maintain_terminal_diagnostic_cur(
-                        cur, run=run, observation=diagnostic, legacy=run, only_if_source_changed=True,
-                        rule_id="account_result_sync", reason="账号任务正式结果同步后维护已保存诊断",
-                    )
-        if task.get("batch_id") and batch_map.get(str(task["batch_id"])):
-            _enqueue_batch_projection_cur(
-                cur,
-                batch_map[str(task["batch_id"])],
-                reason="account_task_updated",
-                source_system="account_action_tasks",
-                source_id=str(task_id),
-            )
+    _schema.init_operation_schema()
+    projection_account_sync.sync_account_task(int(task_id), diagnostic=diagnostic)
+
+
+def _write_account_projection(cur, task, batch_map, accounts_by_id, *, diagnostic=None):
+    task_id = int(task["id"])
+    previous_run = orm.first(cur, Run, Run.source_system == "account_action_tasks", Run.source_id == str(task_id))
+    operation_task_id = _upsert_account_task(cur, dict(task), batch_map, accounts_by_id)
+    events = orm.rows(cur, LegacyEvent, LegacyEvent.task_id == int(task_id), order=(LegacyEvent.id,))
+    task_map = {int(task_id): operation_task_id}
+    _upsert_account_events(cur, events, task_map)
+    if _common._status(task['status']) in _common._TERMINAL_STATUSES:
+        from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur, write_terminal_diagnostic_cur
+
+        # 使用 UPSERT 已锁定的实际 Run；本事务投影的事件此时也能参与引用核验。
+        run = orm.first(cur, Run, Run.task_id == operation_task_id,
+                        Run.source_system == 'account_action_tasks', Run.source_id == str(task_id))
+        if run and run['status'] in _common._TERMINAL_STATUSES:
+            if diagnostic is not None and not run['diagnostic_revision'] and run['diagnostic'] is None:
+                write_terminal_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
+            elif previous_run and previous_run.get('diagnostic') is not None and any(
+                previous_run.get(key) != run.get(key) for key in (
+                    "status", "completed_at", "error_category", "error_code", "error_message",
+                    "result_summary", "progress_stage", "progress_steps",
+                )
+            ):
+                maintain_terminal_diagnostic_cur(
+                    cur, run=run, observation=diagnostic, legacy=run, only_if_source_changed=True,
+                    rule_id="account_result_sync", reason="账号任务正式结果同步后维护已保存诊断",
+                )
+    return operation_task_id
+
+
+def _enqueue_account_source(conn, *, kind: str, source_id: int) -> int | None:
+    """仅已初始化的同一业务域记录待办，独立旧库沿用原有同步。"""
+    from core.storage import postgres, registration
+
+    schema = postgres.schema_name()
+    if _common._schema_name() != schema or registration._READY_KEY != f"{postgres.database_url()}::{schema}":
+        return None
+    from core.storage.registration import projection_pending
+
+    return projection_pending.enqueue(conn, kind, int(source_id))
+
+
+def _ack_account_source(pending_id: int) -> None:
+    from core.storage.registration import projection_pending
+
+    with record_store.transaction() as conn:
+        projection_pending.ack(conn, [pending_id])

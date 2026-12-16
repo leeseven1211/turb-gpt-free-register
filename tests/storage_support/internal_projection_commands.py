@@ -9,9 +9,9 @@ def project_claimed_batch(batch):
     return projection._project_claimed_batch(batch)
 
 
-def complete_projection(batch, queue_id):
+def complete_projection(claimed):
     require_isolated()
-    return projection._complete_projection(batch, queue_id)
+    return projection._complete_projection(claimed)
 
 
 def cleanup_expired_proxy_leases():

@@ -6,6 +6,7 @@ import uuid
 from core.operations import run_log as task_run_log
 from core.storage import records as record_store
 from core.storage._common import _now_utc
+from core.storage.registration.job_source_writes import queue_job
 from core.storage.registration.job_legacy_callbacks import _ensure_registration_attempt_job, _sync_operation_job
 
 
@@ -89,7 +90,8 @@ def create_job(
     )
     with record_store.transaction() as conn:
         row["id"] = record_store.insert_row(record_store.JOBS, row, conn=conn)
-    _ensure_registration_attempt_job(row)
+        _ensure_registration_attempt_job(row, conn=conn)
+        queue_job(conn, row["id"])
     _sync_operation_job(int(row["id"]))
     return dict(row)
 
@@ -181,7 +183,8 @@ def create_retry_job(
             data=data,
         )
         row["id"] = record_store.insert_row(record_store.JOBS, row, conn=conn)
+        _ensure_registration_attempt_job(row, conn=conn)
+        queue_job(conn, row["id"])
 
-    _ensure_registration_attempt_job(row)
     _sync_operation_job(int(row["id"]))
     return dict(row), True

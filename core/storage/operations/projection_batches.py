@@ -34,7 +34,9 @@ def _upsert_batch(
     return int(orm.upsert(cur, Batch, values, lambda excluded: {
         'batch_type': excluded.batch_type, 'title': excluded.title,
         'requested_count': func.greatest(Batch.requested_count, excluded.requested_count),
-        'created_at': excluded.created_at, 'completed_at': func.coalesce(excluded.completed_at, Batch.completed_at),
+        # 来源缺失时的当前时间仅用于插入，后到 Job 只能提供更早的起点。
+        'created_at': func.least(Batch.created_at, excluded.created_at) if created_at else Batch.created_at,
+        'completed_at': func.coalesce(Batch.completed_at, excluded.completed_at),
         'data': Batch.data.op('||')(excluded.data),
     }))
 
@@ -110,7 +112,11 @@ def _refresh_batch(cur, batch_id: int) -> None:
     _lock_projection_batch(cur, batch_id)
     found = orm.execute_rows(
         cur,
-        select(Batch.skipped_count).where(Batch.id == batch_id).with_for_update(key_share=True),
+        select(
+            Batch.status, Batch.skipped_count, Batch.queued_count, Batch.running_count,
+            Batch.success_count, Batch.partial_count, Batch.failed_count, Batch.attention_count,
+            Batch.stopped_count, Batch.cancelled_count, Batch.completed_at,
+        ).where(Batch.id == batch_id).with_for_update(key_share=True),
     )
     if not found:
         return
@@ -136,30 +142,31 @@ def _refresh_batch(cur, batch_id: int) -> None:
     cancelled = counts.get("cancelled", 0)
     if running:
         status = "running"
-        completed_at = None
     elif queued:
         status = "queued"
-        completed_at = None
     elif failed or attention or skipped:
         status = "partial_success" if success or partial else "failed"
-        completed_at = _common._now()
     elif partial:
         status = "partial_success"
-        completed_at = _common._now()
     elif success:
         status = "success"
-        completed_at = _common._now()
     elif stopped or cancelled:
         status = "stopped"
-        completed_at = _common._now()
     else:
         status = "queued"
-        completed_at = None
-    orm.change(cur, Batch, {
+    # 旧账号批次可能已有来源完成时间。仅在进入终态且来源未提供时间时取当前时间。
+    completed_at = None
+    if status in _common._TERMINAL_STATUSES:
+        completed_at = raw["completed_at"]
+        if completed_at is None and raw["status"] not in _common._TERMINAL_STATUSES:
+            completed_at = _common._now()
+    values = {
         'status': status, 'queued_count': queued, 'running_count': running, 'success_count': success,
         'partial_count': partial, 'failed_count': failed, 'attention_count': attention,
         'stopped_count': stopped, 'cancelled_count': cancelled, 'completed_at': completed_at,
-    }, Batch.id == batch_id)
+    }
+    if any(raw[key] != value for key, value in values.items()):
+        orm.change(cur, Batch, values, Batch.id == batch_id)
 
 
 def _refresh_batches(cur, batch_ids: Iterable[int] | None = None) -> None:
