@@ -91,5 +91,3 @@ class _Session:
     get_auth_navigate_headers = get_auth_headers
     get_chatgpt_navigate_headers = get_auth_headers
     get_nextauth_headers = get_auth_headers
-
-

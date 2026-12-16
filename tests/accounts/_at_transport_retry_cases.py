@@ -139,4 +139,3 @@ class AtExistingRetryIntegrationCases:
         with AtRecoveryScope().activate(), self.assertRaises(callback.CallbackRecoveryError):
             callback.complete_callback(session, url, referer="fixture", email="fixture@example.test")
         self.assertEqual([url, callback._SESSION_URL], seen)
-

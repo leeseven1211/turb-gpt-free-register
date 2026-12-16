@@ -206,4 +206,3 @@ class AtTransportClassificationCases:
                     self.assertEqual(previous, scope.last_failure)
                     self.assertIsNone(scope.pending_network_failure)
                     self.assertIsNone(result_network_failure({"ok": False, "error": "protocol_v2_unknown_error"}))
-

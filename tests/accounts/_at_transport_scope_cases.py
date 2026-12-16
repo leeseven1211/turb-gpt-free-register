@@ -167,4 +167,3 @@ class AtTransportScopeCases:
             self.assertEqual(200, session.get(URL).status_code)
         self.assertEqual(2, len(bounded))
         self.assertGreater(bounded[0], bounded[1])
-

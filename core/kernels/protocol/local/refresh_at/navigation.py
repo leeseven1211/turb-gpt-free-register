@@ -181,5 +181,3 @@ def _factor(payload: dict, url: str, *, _deps: FactorDependencies) -> str:
         if len(unique) == 1:
             return unique.pop()
     raise _error("mfa_factor_missing", category="response")
-
-

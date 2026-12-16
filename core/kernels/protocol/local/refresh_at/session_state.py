@@ -232,5 +232,3 @@ def _restore_cookies(session, payload: dict, *, _deps: RestoreCookiesDependencie
             secure=bool(item.get("secure", True)), expires=expiry, discard=expiry is None,
             comment=None, comment_url=None, rest={}, rfc2109=False,
         ))
-
-
