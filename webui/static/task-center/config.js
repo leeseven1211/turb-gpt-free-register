@@ -3,7 +3,7 @@ import { t as M } from "./ChoiceSurface-B-5fEs9P.js";
 import { n as N } from "./time-DOD6oyhP.js";
 import { t as P } from "./toast-T1KNFB7d.js";
 import { r as ee } from "./client-B5R_MNgP.js";
-import { a as te, n as ne, r as re } from "./taskIds-BlchWwUp.js";
+import { a as te, n as ne, r as re } from "./taskIds-BbeylhNy.js";
 // src/features/config/navigationDefinitions.ts
 var F = {
 	注册与账号: [

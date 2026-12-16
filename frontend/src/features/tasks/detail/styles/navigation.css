@@ -1,0 +1,17 @@
+.tc-detail-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--ui-color-border);
+  flex-shrink: 0;
+}
+
+.tc-detail-navigation small {
+  color: var(--ui-color-text-secondary);
+}
+
+@media (max-width: 680px) {
+  .tc-detail-navigation { padding: 8px 12px; }
+}

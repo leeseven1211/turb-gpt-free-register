@@ -1,5 +1,6 @@
 import type {OperationTask} from '../../api/tasks';
 import {admissionText, label, statusTone} from './presentation';
+import {teamWaitPresentation} from './teamWaitPresentation';
 
 type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'active';
 interface StatusDisplay {label: string; tone: Tone; title: string; secondary?: string}
@@ -27,9 +28,13 @@ export function taskListStatus(task: OperationTask): {execution: StatusDisplay; 
     label: label('status', status), tone: statusTone(status) as Tone,
     title: sourceTitle('status', status, task.internal_status),
   };
+  const teamWait = teamWaitPresentation(task);
   if (task.debug_pause) {
     execution.label = '已暂停'; execution.tone = 'warning'; execution.secondary = '等待结束调试';
     execution.title = `调试暂停 · ${execution.title}`;
+  } else if (teamWait) {
+    execution.label = teamWait.active || status === 'waiting' ? '进行中' : '排队中';
+    execution.tone = 'warning'; execution.secondary = teamWait.label;
   } else if (['queued', 'pending'].includes(status)) {
     execution.label = '排队中'; execution.tone = 'warning'; execution.secondary = admissionText(task) || undefined;
   } else if (ongoing.has(status)) {

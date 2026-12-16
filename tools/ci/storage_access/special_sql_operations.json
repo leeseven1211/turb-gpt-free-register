@@ -6728,12 +6728,12 @@
       "kind": "raw-execution",
       "site": "body[1].body[8].body[0].value",
       "statement": "533654c69eae1593bc45e28f1d6d55a645a3e5484c44828226763c89b05c1bb8",
-      "owner": "c22999fb86b1547e62dab750a451e04dbffcbce7bb422f7b610330f874ca6484",
+      "owner": "9b1415ff19dc59a68a8f6c25cd8b53d1b19167c77359d2a80c0a8d238e2ceba1",
       "category": "read-model",
       "reason": "旧独立注册schema的Attempt SELECT *保留历史可选列与新字段形状；普通Run详情已映射",
       "tables": "registration_attempts",
       "transaction": "get_task原只读快照连接",
-      "regression": "tests/storage/test_orm_operation_entities.py;tests/storage/test_orm_registration_projection.py"
+      "regression": "tests/storage/test_orm_operation_entities.py;tests/storage/test_orm_registration_projection.py；tests/operations/test_team_waiting_reason.py；tests/operations/test_team_child_progress.py"
     },
     {
       "path": "core/storage/operations/task_details.py",
@@ -6756,12 +6756,12 @@
       "kind": "raw-execution",
       "site": "body[20].body[0].body[0].value",
       "statement": "f00850f35d24f50c4f860ad7e1f774b881a9ce1ba432bcaa494f6d684fe6b521",
-      "owner": "6746f6a3fc994c7260c1d907fd2f56f3bb23118a412e9ea0f86746a9f14e7e24",
+      "owner": "9918db2d30e6604a972d85cac2da7b7727a942114cc9b92d426d8920415ce5ff",
       "category": "postgres-capability",
       "reason": "PostgreSQL目录、advisory/表锁、序列、身份探针或原事务控制；保留调用所属事务与后端所有权",
       "tables": "无实体表；PostgreSQL原事务/保存点/会话设置",
       "transaction": "原 operations/task_listing.list_tasks 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py"
+      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py；tests/operations/test_team_main_task_listing.py；tests/operations/test_task_read_query_semantics.py；tests/operations/test_task_running_query_routing.py"
     },
     {
       "path": "core/storage/operations/task_listing.py",
@@ -6770,12 +6770,12 @@
       "kind": "raw-execution",
       "site": "body[20].body[1].body[0].value",
       "statement": "0ff33f7ea0d56cb135a522c56439d7586b08e167e41a42936e46949edb5a3184",
-      "owner": "6746f6a3fc994c7260c1d907fd2f56f3bb23118a412e9ea0f86746a9f14e7e24",
+      "owner": "9918db2d30e6604a972d85cac2da7b7727a942114cc9b92d426d8920415ce5ff",
       "category": "read-model",
-      "reason": "MATERIALIZED 当前 Run、LATERAL 窗口与精确页/总数共享基集",
+      "reason": "任务复杂只读模型，公开Team操作按父子归并范围统一分页、计数与分面；目标搜索复用root/parent索引及固定名单字段",
       "tables": "operation_tasks; operation_batches; operation_runs",
       "transaction": "原 operations/task_listing.list_tasks 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py"
+      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py；tests/operations/test_team_main_task_listing.py；tests/operations/test_task_read_query_semantics.py；tests/operations/test_task_running_query_routing.py"
     },
     {
       "path": "core/storage/operations/task_listing.py",
@@ -6784,12 +6784,12 @@
       "kind": "raw-execution",
       "site": "body[20].body[1].orelse[0].body[0].value",
       "statement": "0ff33f7ea0d56cb135a522c56439d7586b08e167e41a42936e46949edb5a3184",
-      "owner": "6746f6a3fc994c7260c1d907fd2f56f3bb23118a412e9ea0f86746a9f14e7e24",
+      "owner": "9918db2d30e6604a972d85cac2da7b7727a942114cc9b92d426d8920415ce5ff",
       "category": "read-model",
-      "reason": "MATERIALIZED 当前 Run、LATERAL 窗口与精确页/总数共享基集",
+      "reason": "任务复杂只读模型，公开Team操作按父子归并范围统一分页、计数与分面；目标搜索复用root/parent索引及固定名单字段",
       "tables": "operation_tasks; operation_batches; operation_runs",
       "transaction": "原 operations/task_listing.list_tasks 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py"
+      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py；tests/operations/test_team_main_task_listing.py；tests/operations/test_task_read_query_semantics.py；tests/operations/test_task_running_query_routing.py"
     },
     {
       "path": "core/storage/operations/task_listing.py",
@@ -6798,12 +6798,12 @@
       "kind": "raw-execution",
       "site": "body[20].body[1].orelse[0].orelse[0].value",
       "statement": "4f3bef4ae98f359fce6fbc224382d825c867992e765b85bdc6c33e68c380d5d0",
-      "owner": "6746f6a3fc994c7260c1d907fd2f56f3bb23118a412e9ea0f86746a9f14e7e24",
+      "owner": "9918db2d30e6604a972d85cac2da7b7727a942114cc9b92d426d8920415ce5ff",
       "category": "read-model",
-      "reason": "MATERIALIZED 当前 Run、LATERAL 窗口与精确页/总数共享基集",
+      "reason": "任务复杂只读模型，公开Team操作按父子归并范围统一分页、计数与分面；目标搜索复用root/parent索引及固定名单字段",
       "tables": "account_action_tasks; operation_batches; operation_runs; operation_tasks; registration_jobs",
       "transaction": "原 operations/task_listing.list_tasks 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py"
+      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py；tests/operations/test_team_main_task_listing.py；tests/operations/test_task_read_query_semantics.py；tests/operations/test_task_running_query_routing.py"
     },
     {
       "path": "core/storage/operations/task_listing.py",
@@ -6812,12 +6812,12 @@
       "kind": "raw-execution",
       "site": "body[20].body[1].orelse[0].orelse[2].value",
       "statement": "acd085ed449e2cf73692b8cc08c538e15298bc65a1469d94589890a8f9977c57",
-      "owner": "6746f6a3fc994c7260c1d907fd2f56f3bb23118a412e9ea0f86746a9f14e7e24",
+      "owner": "9918db2d30e6604a972d85cac2da7b7727a942114cc9b92d426d8920415ce5ff",
       "category": "read-model",
-      "reason": "MATERIALIZED 当前 Run、LATERAL 窗口与精确页/总数共享基集",
+      "reason": "任务复杂只读模型，公开Team操作按父子归并范围统一分页、计数与分面；目标搜索复用root/parent索引及固定名单字段",
       "tables": "operation_tasks; operation_batches",
       "transaction": "原 operations/task_listing.list_tasks 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py"
+      "regression": "tests/operations/test_task_center_readonly.py;tests/storage/test_task_query_public.py；tests/operations/test_team_main_task_listing.py；tests/operations/test_task_read_query_semantics.py；tests/operations/test_task_running_query_routing.py"
     },
     {
       "path": "core/storage/operations/task_read_facets.py",

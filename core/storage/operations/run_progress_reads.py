@@ -59,7 +59,11 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         )
         if public_status and internal_status != run.get("status"):
             result["outcome"]["internal_status"] = internal_status
-        if str(task["task_type"] or "") in {"team_join", "team_member_roles", "team_member_leave", "team_member_remove"}:
+        if str(task["task_type"] or "") in {
+            "team_probe", "team_sync", "team_reverify", "team_join_request", "team_join",
+            "team_member_roles", "team_member_leave", "team_member_remove",
+        }:
+            from core.storage.operations.team_coordinator_progress import _read_coordinator_children
             from core.storage.operations.team_progress import (
                 attach_child_tasks,
                 read_team_join_child_tasks,
@@ -67,8 +71,9 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
             )
 
             member_action = task["task_type"] in {"team_member_roles", "team_member_leave", "team_member_remove"}
-            read_children = (read_team_member_role_child_tasks if member_action
-                             else read_team_join_child_tasks)
+            read_children = (read_team_member_role_child_tasks if member_action else
+                             read_team_join_child_tasks if task["task_type"] == "team_join" else
+                             _read_coordinator_children)
             child_tasks = read_children(
                 cur,
                 parent_task={**task, "team_id": task.get("team_id")},
@@ -76,8 +81,7 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
                 public_status=public_status,
                 **({"task_type": task["task_type"]} if member_action else {}),
             )
-            if member_action:
-                result["outcome"]["is_coordinator"] = (run.get("data") or {}).get("identity_child") is not True
+            result["outcome"]["is_coordinator"] = (run.get("data") or {}).get("identity_child") is not True
             attach_child_tasks(result, child_tasks)
         return result
 

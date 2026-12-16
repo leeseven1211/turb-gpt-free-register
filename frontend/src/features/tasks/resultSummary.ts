@@ -1,5 +1,6 @@
 import type {DiagnosticActionFact, OperationTask} from '../../api/tasks';
 import {taskWaitingLabel} from './statusDisplay';
+import {teamWaitPresentation} from './teamWaitPresentation';
 import {shortErrorLabel} from '../../shared/errorLabels';
 import {errorText, formatDateTime, label, record, resultDetails} from './presentation';
 import {diagnosticFacts, diagnosticSummary, reasonLabel} from './diagnostic';
@@ -189,6 +190,8 @@ function projectedSummary(task: OperationTask, errorLabel: string): TaskResultSu
   // Reject an unregistered long label at the boundary rather than silently cutting its meaning.
   const error = errorLabel && [...errorLabel].length <= 10 ? errorLabel : '执行异常';
   if (task.debug_pause) return summary('调试已暂停', 'warning');
+  const teamWait = teamWaitPresentation(task);
+  if (teamWait) return summary(teamWait.label, 'warning');
   if (['queued', 'pending'].includes(status)) {
     const reason = task.admission_wait_reasons?.[0]?.code || task.admission_wait_reason || '';
     return summary(waitingLabels[String(reason)] || '等待执行', 'warning');

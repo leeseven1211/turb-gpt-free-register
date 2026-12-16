@@ -374,6 +374,11 @@ export interface components {
             diagnostic_revision?: number;
             /** @enum {string} */
             diagnostic_state?: "ready" | "legacy" | "stale";
+            /**
+             * @description Team 选中运行的实际等待原因，仅 queued/waiting 时提供。waiting_summary 表示固定子运行已结束，等待主任务处理结果。
+             * @enum {string|null}
+             */
+            waiting_reason?: "waiting_child" | "waiting_summary" | "waiting_account" | "waiting_sync" | "waiting_capacity" | "waiting_remote" | "runtime_execution_paused" | "execution_scope_entry_failed" | null;
         } & {
             [key: string]: unknown;
         };
@@ -505,6 +510,11 @@ export interface components {
             diagnostic_revision?: number;
             /** @enum {string} */
             diagnostic_state?: "ready" | "legacy" | "stale";
+            /**
+             * @description Team 选中运行的实际等待原因，仅 queued/waiting 时提供。waiting_summary 表示固定子运行已结束，等待主任务处理结果。
+             * @enum {string|null}
+             */
+            waiting_reason?: "waiting_child" | "waiting_summary" | "waiting_account" | "waiting_sync" | "waiting_capacity" | "waiting_remote" | "runtime_execution_paused" | "execution_scope_entry_failed" | null;
         } & {
             [key: string]: unknown;
         };

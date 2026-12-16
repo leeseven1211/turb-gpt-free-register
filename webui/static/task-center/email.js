@@ -1,7 +1,7 @@
 import { C as e, F as t, K as n, L as r, Q as i, R as a, S as o, U as s, _ as c, c as l, d as u, et as d, ft as f, g as p, h as m, ht as h, j as g, k as _, l as v, m as y, mt as b, n as x, nt as S, ut as C, v as w, x as T } from "./_plugin-vue_export-helper-BjR0h-zT.js";
 import { n as E, t as D } from "./pagination-Zv8HJD-5.js";
 import { n as O, r as k, t as A } from "./client-B5R_MNgP.js";
-import { a as j, i as M, r as N, t as P } from "./bulkMutations-3wwPI3-H.js";
+import { a as j, i as M, r as N, t as P } from "./bulkMutations-BfKWkyU9.js";
 import { t as F } from "./ListPagination-BPrxmoJH.js";
 import { n as I, r as ee, t as L } from "./ListFilterSummary-8Ot7gR5M.js";
 import { n as te, t as R } from "./ColumnResizer-CQJ5BWt2.js";
@@ -12,7 +12,7 @@ import { n as ne } from "./usePageScroll-LtKp46lw.js";
 import { a as H, i as re, n as ie, r as ae } from "./ChoiceSurface-B-5fEs9P.js";
 import { n as oe, t as se } from "./time-DOD6oyhP.js";
 import { t as ce } from "./useNativeDialog-dX46RJjf.js";
-import { r as le } from "./taskIds-BlchWwUp.js";
+import { r as le } from "./taskIds-BbeylhNy.js";
 // src/features/email/presentation.ts
 var U = {
 	all: "全部邮箱池",

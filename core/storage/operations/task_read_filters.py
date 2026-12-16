@@ -23,6 +23,26 @@ def _diagnostic_label_codes(value: str) -> list[str]:
                   if needle in reason.short_label.casefold() or needle == code.casefold())
 
 
+def _team_target_match_sql() -> str:
+    """主任务匹配固定成员或同 Team 后代的账号、邮箱，不递归读取执行树。"""
+    return (
+        "(t.source_system='team_management' AND ("
+        f"EXISTS (SELECT 1 FROM {_common._table('operation_tasks')} child "
+        "WHERE (child.root_task_id=t.id OR child.parent_task_id=t.id) "
+        "AND child.id<>t.id AND child.source_system='team_management' "
+        "AND child.task_deleted_by_user IS FALSE "
+        "AND (child.team_id IS NOT DISTINCT FROM t.team_id OR t.team_id IS NULL) "
+        "AND (COALESCE(child.email_snapshot,'') ILIKE %s OR CAST(child.account_id AS TEXT) ILIKE %s "
+        "OR CAST(child.attempt_id AS TEXT) ILIKE %s OR CAST(child.target_id AS TEXT) ILIKE %s)) "
+        "OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(t.data->'member_pages')='object' "
+        "THEN t.data->'member_pages' ELSE '{}'::jsonb END) member_page "
+        "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(member_page.value)='array' "
+        "THEN member_page.value ELSE '[]'::jsonb END) member "
+        "WHERE member->>'email' ILIKE %s OR member->>'account_id' ILIKE %s) "
+        "OR t.data->>'manager_account_id' ILIKE %s))"
+    )
+
+
 def _operation_task_where(
     *, task_type: str = "", status: str = "", source: str = "", q: str = "",
     batch_id: int | None = None, team_id: int | None = None, task_id: str = "", target: str = "",
@@ -40,7 +60,19 @@ def _operation_task_where(
             where.append(expression)
             params.extend(values)
 
-    add("visibility", "t.task_deleted_by_user IS FALSE")
+    visibility = "t.task_deleted_by_user IS FALSE"
+    if public_status:
+        # 公开列表按 Team 操作展示。父任务失联或已删除时保留子任务入口，
+        # 内部读取仍能获得完整父子任务集合，详情也继续使用原任务 ID。
+        visibility += (
+            " AND (t.source_system<>'team_management' OR t.parent_task_id IS NULL "
+            f"OR NOT EXISTS (SELECT 1 FROM {_common._table('operation_tasks')} main_task "
+            "WHERE main_task.id=t.parent_task_id AND main_task.id<>t.id "
+            "AND main_task.source_system='team_management' "
+            "AND main_task.task_deleted_by_user IS FALSE "
+            "AND (main_task.team_id IS NOT DISTINCT FROM t.team_id OR main_task.team_id IS NULL)))"
+        )
+    add("visibility", visibility)
     if task_type:
         selected_types = list(dict.fromkeys(part.strip() for part in str(task_type).split(",") if part.strip()))
         if selected_types:
@@ -71,6 +103,7 @@ def _operation_task_where(
     if q:
         needle = f"%{str(q).strip()}%"
         reason_codes = _diagnostic_label_codes(q)
+        team_match = f" OR {_team_target_match_sql()}" if public_status else ""
         add(
             "q",
             "("
@@ -83,23 +116,26 @@ def _operation_task_where(
             "r.result_summary->>'summary', r.result_summary->>'reason', "
             "r.result_summary->>'email', r.result_summary->>'cause_code', "
             "r.result_summary->>'marker') ILIKE %s"
-            + (" OR r.diagnostic_check #>> '{primary,reason_code}' = ANY(%s)" if reason_codes else "") +
+            + (" OR r.diagnostic_check #>> '{primary,reason_code}' = ANY(%s)" if reason_codes else "") + team_match +
             ")",
             needle, needle, needle, needle, needle, needle, needle, needle, needle, needle,
             *([reason_codes] if reason_codes else []),
+            *([needle] * 7 if public_status else []),
         )
     if task_id:
         value = str(task_id).strip().lstrip("#")
         add("task_id", "CAST(t.id AS TEXT) ILIKE %s", f"%{value}%") if value else None
     if target:
         needle = f"%{str(target).strip()}%"
+        team_match = f" OR {_team_target_match_sql()}" if public_status else ""
         add(
             "target",
             "("
             "COALESCE(t.email_snapshot, '') ILIKE %s OR CAST(t.account_id AS TEXT) ILIKE %s "
             "OR CAST(t.attempt_id AS TEXT) ILIKE %s OR CAST(t.target_id AS TEXT) ILIKE %s"
-            ")",
+            + team_match + ")",
             needle, needle, needle, needle,
+            *([needle] * 7 if public_status else []),
         )
     if target_status:
         add("target_status", f"({target_expression})=%s", public_result_status(target_status) if public_status else str(target_status))

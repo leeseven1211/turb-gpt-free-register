@@ -4,6 +4,10 @@ import {tasksApi} from './tasks';
 import {request} from './client';
 afterEach(()=>vi.unstubAllGlobals());
 describe('任务JSON与标识接收边界',()=>{
+ it('Team 子任务返回精确父任务和执行轮次，超出安全整数时保留十进制文本',()=>{
+  expect(parseTaskJson('{"task":{"data":{"coordinator_task_id":9007199254740993,"coordinator_run_id":9007199254740995},"runs":[{"data":{"parent_run_id":9223372036854775807,"coordinator_run_id":9007199254740995}}]}}')).toEqual({task:{data:{coordinator_task_id:'9007199254740993',coordinator_run_id:'9007199254740995'},runs:[{data:{parent_run_id:'9223372036854775807',coordinator_run_id:'9007199254740995'}}]}});
+ });
+
  it('只保真已知标识，安全数/count/revision/日志字节游标保持原类型',()=>{
   const value=parseTaskJson('{"task":{"id":9007199254740993,"last_run_id":9223372036854775807,"runs":[{"id":9223372036854775807,"task_id":9007199254740993,"run_no":2}],"resources":[{"run_id":9223372036854775807}],"parent":{"id":11}},"progress":{"task_id":9007199254740993,"outcome":{"child_tasks":[{"task_id":9007199254740995,"run_id":9007199254740997}]}},"items":[{"id":9007199254740999}],"next_after_id":9007199254740999,"next_cursor":1234,"count":123,"revision":12,"duration_ms":12.5,"message":"id: 9007199254740993"}') as Record<string,any>;
   expect(value.task).toMatchObject({id:'9007199254740993',last_run_id:'9223372036854775807',runs:[{id:'9223372036854775807',task_id:'9007199254740993',run_no:2}],resources:[{run_id:'9223372036854775807'}],parent:{id:11}});expect(value.progress.outcome.child_tasks[0]).toEqual({task_id:'9007199254740995',run_id:'9007199254740997'});expect(value.items[0].id).toBe('9007199254740999');expect(value.next_after_id).toBe('9007199254740999');expect([value.next_cursor,value.count,value.revision,value.duration_ms]).toEqual([1234,123,12,12.5]);expect(value.message).toBe('id: 9007199254740993');

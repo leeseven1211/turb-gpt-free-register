@@ -11,6 +11,7 @@ import TableState from '../../components/TableState.vue';
 import TaskResultCell from './TaskResultCell.vue';
 import {canRetry, canStop, failureStageText, formatDateTime, formatDuration, isActive, label, record} from './presentation';
 import {taskListStatus} from './statusDisplay';
+import {teamWaitPresentation} from './teamWaitPresentation';
 const props = withDefaults(defineProps<{items: OperationTask[]; selected: Set<TaskId>; loading: boolean; error: string; busy: boolean; filters?: TaskFilters; facets?: Facets; openFilter?: string | null}>(), {filters: emptyFilters, facets: () => ({}), openFilter: null});
 const emit = defineEmits<{select: [TaskId, boolean]; selectPage: [boolean]; detail: [TaskId]; action: [OperationTask, TaskAction]; batch: [string, string?]; retry: []; 'update:filters': [TaskFilters]; 'update:openFilter': [string | null]}>();
 const allChecked = computed(() => props.items.length > 0 && props.items.every(item => props.selected.has(item.id)));
@@ -23,13 +24,18 @@ const {widths, resize, resizeWithKeyboard, resetColumns} = useColumnWidths({defa
   storageKey: 'turb_task_center_columns', min: 65, max: 800, savedMin: 40});
 
 function targetPrimary(task: OperationTask) {
-  return task.account_id ? `账号 #${task.account_id}` : task.attempt_id ? `注册尝试 #${task.attempt_id}` : '';
+  return task.account_id ? `账号 #${task.account_id}` : task.attempt_id ? `注册尝试 #${task.attempt_id}`
+    : task.source_system === 'team_management' && task.team_id ? `Team #${task.team_id}` : '';
 }
 function targetSecondary(task: OperationTask) {
   return String(task.email_snapshot || task.email || '').trim();
 }
-function stepText(task: OperationTask) { return failureStageText(task) || task.current_stage_label || label('stage', task.current_stage); }
-function stepTitle(task: OperationTask) { return [task.current_stage_label || label('stage', task.current_stage), failureStageText(task), formatDuration(task.duration_ms)].filter(Boolean).join(' · '); }
+function stepText(task: OperationTask) { return teamWaitPresentation(task)?.label || failureStageText(task) || task.current_stage_label || label('stage', task.current_stage); }
+function stepTitle(task: OperationTask) {
+  const waiting = teamWaitPresentation(task)?.label;
+  return [waiting || task.current_stage_label || label('stage', task.current_stage), waiting ? '' : failureStageText(task),
+    formatDuration(task.duration_ms)].filter(Boolean).join(' · ');
+}
 function batchId(task: OperationTask) { return String(task.bulk_batch_id || record(task.bulk_context).batch_id || ''); }
 function batchRound(task: OperationTask) { return String(task.bulk_round_id || record(task.bulk_context).round_id || ''); }
 defineExpose({resetColumns});

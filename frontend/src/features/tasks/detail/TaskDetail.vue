@@ -5,6 +5,8 @@ import { artifactUrl, eventState, matchesStep, meaningfulDetail, object, ordered
 import {tasksApi} from '../../../api/tasks';
 import {sameTaskId,type TaskId} from '../../../api/taskIds';
 import { useTaskDetail } from './useTaskDetail';
+import { useTaskDetailNavigation } from './useTaskDetailNavigation';
+import { teamWaitPresentation } from '../teamWaitPresentation';
 import TaskProgress from './TaskProgress.vue';
 import TaskFailure from './TaskFailure.vue';
 import './detail.css';
@@ -14,6 +16,8 @@ const detail = useTaskDetail(undefined, () => emit('refresh'));
 const { opened, taskId, runId, task, runs, selectedRun, progress, events, logs, tab, stepFilter, error,
   progressError, eventsError, logsError, loading, eventsLoading, logsLoading, eventsMode, logsMode,
   eventsEarlier, eventsMore, logsEarlier, logsMore, logsAvailable, logStartCursor, logSize, logUnavailableReason, logSearch } = detail;
+const navigation = useTaskDetailNavigation(detail);
+const { returnLocation } = navigation;
 const dialog = ref<HTMLDialogElement>();
 const scroller = ref<HTMLElement>();
 const newItems = ref(0);
@@ -46,6 +50,9 @@ const logRows = computed(() => filteredLogs.value.map(item => {
     detailJson: fields ? JSON.stringify(fields, null, 2) : null, rawJson: JSON.stringify(item, null, 2) };
 }));
 const runSummary = computed(() => runId.value ? selectedRun.value : task.value);
+const waitDisplay = computed(() => teamWaitPresentation({ source_system: task.value?.source_system,
+  task_type: task.value?.task_type, account_id: task.value?.account_id, ...runSummary.value }));
+const waitNotice = computed(() => waitDisplay.value?.label || (runSummary.value?.status === 'queued' ? admissionText(runSummary.value) : ''));
 const target = computed(() => task.value?.email_snapshot || task.value?.email || (task.value?.account_id ? `账号 #${task.value.account_id}` : task.value?.target_id || '执行记录与诊断'));
 const resources = computed(() => (task.value?.resources || []).filter(item => !runId.value || sameTaskId(item.run_id,runId.value)));
 const debug = computed(() => selectedRun.value?.debug_artifacts);
@@ -84,12 +91,27 @@ function finishClose() {
   windowRequest += 1;
   changingWindow = false;
   detail.close();
+  navigation.reset();
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   returnFocus = null;
   emit('close');
 }
 function close() { dialog.value?.close(); finishClose(); }
 async function open(id: TaskId, desiredRun?: TaskId | null, filter?: string | null) {
+  navigation.reset();
+  return show(id, desiredRun, filter);
+}
+function openChild(id: TaskId, desiredRun?: TaskId | null) {
+  navigation.rememberCurrent();
+  return show(id, desiredRun);
+}
+function returnToMain() {
+  const location = returnLocation.value;
+  if (!location?.runId) return;
+  navigation.reset();
+  return show(location.taskId, location.runId, location.filter);
+}
+async function show(id: TaskId, desiredRun?: TaskId | null, filter?: string | null) {
   if (!opened.value) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   newItems.value = 0;
   detail.setVisible(!document.hidden);
@@ -176,13 +198,17 @@ defineExpose({ open, close, setVisible });
         <label v-if="task" class="tc-detail-run"><span>运行</span><select :value="runId || ''" aria-label="选择执行实例" :disabled="runs.length < 2 && (!runId || !!selectedRun)" @change="selectRun"><option v-if="runId && !selectedRun" :value="runId" disabled>运行 #{{ runId }} 不可用</option><option v-else-if="!runs.length" value="">暂无运行</option><option v-for="run in runs" :key="run.id" :value="run.id">第 {{ run.run_no || '—' }} 次 · {{ label('status', run.status) }}</option></select></label>
         <div class="tc-detail-header-actions"><button type="button" class="ui-refresh-button" :disabled="loading" @click="detail.refresh">{{ loading ? '刷新中…' : '刷新' }}</button><button type="button" autofocus aria-label="关闭任务详情" @click="close">关闭</button></div>
       </header>
+      <nav v-if="returnLocation" class="tc-detail-navigation" aria-label="任务层级">
+        <button type="button" :disabled="returnLocation.runId == null" @click="returnToMain">返回主任务 #{{ returnLocation.taskId }}</button>
+        <small v-if="returnLocation.runId == null">主任务运行引用缺失，无法定位原执行。</small>
+      </nav>
       <div v-if="error" class="tc-detail-error" role="alert">读取任务失败：{{ error }}<span v-if="task">。保留上次已读取的记录。</span><button type="button" :disabled="loading" @click="detail.refresh">重试</button></div>
       <div v-if="loading && !task" class="tc-detail-empty" role="status">正在读取任务详情…</div>
       <template v-if="task">
-        <p v-if="runSummary?.status === 'queued'" class="tc-detail-notice">{{ admissionText(runSummary) }}</p>
+        <p v-if="waitNotice && pause.state !== 'paused'" class="tc-detail-notice">{{ waitNotice }}</p>
         <p v-if="pause.state === 'paused'" class="tc-detail-notice">调试暂停，等待结束调试。<template v-if="pause.hold_until">保留至 {{ formatDateTime(pause.hold_until) }}。</template></p>
-        <TaskFailure v-if="!progress" :execution="runSummary" :status="runSummary?.status" @child="open" />
-        <TaskProgress :progress="progress" :task-type="task?.task_type" :execution="runSummary" :filter="stepFilter" :active="opened" :context="`${taskId}:${runId}`" @filter="value => stepFilter = value" @child="open" />
+        <TaskFailure v-if="!progress" :execution="runSummary" :status="runSummary?.status" @child="openChild" />
+        <TaskProgress :progress="progress" :task-type="task?.task_type" :wait-label="waitDisplay?.label" :execution="runSummary" :filter="stepFilter" :active="opened" :context="`${taskId}:${runId}`" @filter="value => stepFilter = value" @child="openChild" />
         <p v-if="progressError" class="tc-detail-error" role="status">进度读取失败：{{ progressError }}<template v-if="progress">；保留上次快照</template></p>
         <div class="tc-detail-view-toolbar">
           <div class="tc-detail-tabs" role="tablist" aria-label="任务详情视图" @keydown="tabKeys"><button v-for="item in tabs" :id="`tc-detail-tab-${item.id}`" :key="item.id" type="button" role="tab" :data-detail-tab="item.id" :aria-selected="tab === item.id" :aria-controls="`tc-detail-panel-${item.id}`" :tabindex="tab === item.id ? 0 : -1" @click="selectTab(item.id)">{{ item.label }}</button></div>

@@ -133,6 +133,8 @@ def get_task(task_id: int, *, include_events: bool = True, for_display: bool = F
             for run in runs:
                 run["task_type"] = "plan_check"
             _attach_plan_failure_summaries(runs, conn=conn, run_rows=True)
+        from core.storage.operations.team_wait_reads import attach_team_waiting_reason
+        attach_team_waiting_reason(runs, conn=conn, run_rows=True)
     result = _common._row(dict(task)) or {}
     selected_run = _common._select_latest_run(runs) if for_display else _common._select_current_run(runs)
     _common._apply_current_run_projection(result, selected_run)
@@ -147,6 +149,8 @@ def get_task(task_id: int, *, include_events: bool = True, for_display: bool = F
     with _common._connect() as conn:
         _common._attach_admission_wait(runs, conn=conn, run_rows=True)
         _common._attach_admission_wait([result], conn=conn)
+        if result.get("source_system") == "team_management":
+            result["waiting_reason"] = selected_run.get("waiting_reason") if selected_run else None
         bulk_execution.attach_context(bulk_fact_work(conn), runs, run_rows=True)
         bulk_execution.attach_context(bulk_fact_work(conn), [result])
     return result

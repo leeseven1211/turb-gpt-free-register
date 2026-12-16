@@ -12,10 +12,11 @@ import TeamChildTasks from './TeamChildTasks.vue';
 
 const props = defineProps<{ progress: Progress | null; filter: string | null; active: boolean; context: string;
   taskType?: string | null;
+  waitLabel?: string | null;
   execution?: Pick<OperationRun, 'error_message' | 'error_info'> | null }>();
 const emit = defineEmits<{ filter: [value: string | null]; child: [taskId: TaskId, runId: TaskId | null] }>();
 const hasTeamChildList = computed(() => props.taskType === 'team_join'
-  || ['team_member_roles', 'team_member_leave'].includes(props.taskType || '') && props.progress?.outcome?.is_coordinator === true);
+  || props.taskType?.startsWith('team_') && props.progress?.outcome?.is_coordinator === true);
 const allSteps = computed(() => props.progress?.main_steps || []);
 const steps = computed(() => phaseSteps(props.progress?.main_steps));
 const stepCols = computed(() => {
@@ -91,7 +92,7 @@ onBeforeUnmount(() => inspector.value?.close());
 
 <template>
   <section v-if="progress" class="tc-progress" aria-label="执行进度">
-    <TeamChildTasks v-if="hasTeamChildList" :children="teamChildren" :parent-status="progress.outcome.status" @child="(taskId, runId) => emit('child', taskId, runId)" />
+    <TeamChildTasks v-if="hasTeamChildList" :children="teamChildren" :parent-status="progress.outcome.status" :wait-label="waitLabel" @child="(taskId, runId) => emit('child', taskId, runId)" />
     <template v-else>
       <div class="tc-progress-heading"><strong>{{ currentText }}</strong><small>{{ sourceSubtitle }}</small></div>
       <ul v-if="steps.length" class="tc-progress-track" :data-step-count="steps.length" :style="{ '--tc-step-cols': String(stepCols) }" aria-label="执行阶段，排列不代表固定顺序">

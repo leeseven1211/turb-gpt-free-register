@@ -9,7 +9,7 @@ type ChildTask = NonNullable<NonNullable<Progress['outcome']>['child_tasks']>[nu
 type ChildTaskReference = Omit<ChildTask, 'task_id'> & { task_id?: TaskId | null };
 type DisplayChildTask = ChildTaskReference & { task_id: TaskId | null; run_id: TaskId | null };
 
-const props = defineProps<{ children: ChildTaskReference[]; parentStatus?: string | null }>();
+const props = defineProps<{ children: ChildTaskReference[]; parentStatus?: string | null; waitLabel?: string | null }>();
 const emit = defineEmits<{ child: [taskId: TaskId, runId: TaskId | null] }>();
 
 const rows = computed<DisplayChildTask[]>(() => props.children.map(child => {
@@ -22,17 +22,21 @@ const rows = computed<DisplayChildTask[]>(() => props.children.map(child => {
   return { ...child, task_id: childTaskId, run_id: childRunId };
 }));
 const parentStatus = computed(() => text(props.parentStatus).toLowerCase());
-const isParentTerminal = computed(() => ['success', 'partial_success', 'failed', 'stopped', 'cancelled', 'interrupted', 'deactivated', 'unsupported'].includes(parentStatus.value));
+const isParentTerminal = computed(() => ['success', 'partial_success', 'failed', 'stopped', 'cancelled', 'interrupted', 'deactivated',
+  'unsupported', 'attention_required', 'request_unknown', 'manual_reconcile', 'password_confirmation_pending'].includes(parentStatus.value));
 const waitingLabel = computed(() => {
   const waitingChild = rows.value.find(child => ['waiting', 'queued', 'pending'].includes(text(child.status).toLowerCase()));
   const stage = text(waitingChild?.current_stage).toLowerCase();
   if (waitingChild?.task_type === 'team_member_roles') return '等待成员角色调整';
   if (waitingChild?.task_type === 'team_member_leave') return '等待成员退出';
+  if (waitingChild?.task_type === 'team_member_remove') return '等待成员移出';
   if (waitingChild?.task_type === 'team_invite' || stage === 'invite') return '等待发送邀请';
   if (waitingChild?.task_type === 'team_accept' || ['member_auth', 'accept', 'member_verify', 'persist'].includes(stage)) return '等待成员核验';
   return '等待子任务';
 });
 const parentStatusLabel = computed(() => {
+  if (isParentTerminal.value) return progressLabel(parentStatus.value);
+  if (props.waitLabel) return props.waitLabel;
   if (['waiting', 'queued', 'pending', 'running'].includes(parentStatus.value)
     && rows.value.some(child => ['waiting', 'queued', 'pending'].includes(text(child.status).toLowerCase()))) return waitingLabel.value;
   if (parentStatus.value === 'running' || parentStatus.value === 'queued' || parentStatus.value === 'pending') return '执行中';
@@ -80,7 +84,7 @@ function showChild(child: DisplayChildTask) {
 <template>
   <div class="tc-team-child-tasks" aria-label="Team 子任务执行列表">
     <div class="tc-team-child-tasks__heading">
-      <strong>{{ parentStatusLabel }}</strong>
+      <div>子任务明细 · <strong>{{ parentStatusLabel }}</strong></div>
       <small>整体状态：{{ parentStatusText }}</small>
     </div>
     <p v-if="!rows.length && !isParentTerminal" class="tc-detail-muted">等待子任务创建</p>

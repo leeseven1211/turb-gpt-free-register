@@ -1,5 +1,5 @@
 // src/api/taskIds.ts
-var e = /* @__PURE__ */ "id.task_id.job_id.run_id.last_run_id.current_run_id.codex_active_run_id.parent_task_id.parent_job_id.parent_id.root_task_id.root_job_id.baseline_job_id.child_task_id.blocker_task_id.owned_task_id.registered_account_id.account_id.sub2api_account_id.related_task_id.related_run_id.owner_task_id.owner_run_id.operation_task_id.operation_run_id.registration_job_id.registration_attempt_id.registration_run_id.event_id.next_after_id.attempt_id.batch_id.existing_batch_id.bulk_batch_id.source_job_id.latest_legacy_job_id.target_id.canonical_target_id".split(".");
+var e = /* @__PURE__ */ "id.task_id.job_id.run_id.last_run_id.current_run_id.codex_active_run_id.parent_task_id.parent_run_id.coordinator_task_id.coordinator_run_id.parent_job_id.parent_id.root_task_id.root_job_id.baseline_job_id.child_task_id.blocker_task_id.owned_task_id.registered_account_id.account_id.sub2api_account_id.related_task_id.related_run_id.owner_task_id.owner_run_id.operation_task_id.operation_run_id.registration_job_id.registration_attempt_id.registration_run_id.event_id.next_after_id.attempt_id.batch_id.existing_batch_id.bulk_batch_id.source_job_id.latest_legacy_job_id.target_id.canonical_target_id".split(".");
 function t(e) {
 	if (typeof e == "number") {
 		if (Number.isSafeInteger(e) && e > 0) return e;

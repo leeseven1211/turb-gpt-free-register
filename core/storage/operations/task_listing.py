@@ -291,6 +291,8 @@ def list_tasks(
             )
         _attach_plan_failure_summaries(items, conn=conn)
         _common._attach_admission_wait(items, conn=conn)
+        from core.storage.operations.team_wait_reads import attach_team_waiting_reason
+        attach_team_waiting_reason(items, conn=conn)
         bulk_execution.attach_context(bulk_fact_work(conn), items)
     return {"ok": True, "items": items, "total": total, "page": page, "page_size": page_size,
             **({"facets": facets} if include_facets else {})}
