@@ -19,8 +19,8 @@ def _release_unconsumed(email: str, account_id: int, error: str) -> None:
         email_provider.release_email_if_unconsumed(
             email, note=f"账号 #{int(account_id)} 邮箱换绑失败: {str(error)[:240]}"
         )
-    except Exception:
-        logger.exception("邮箱换绑失败邮箱回收异常: account_id=%s", account_id)
+    except Exception as exc:
+        logger.warning("邮箱换绑回收异常，账号编号=%s，类型=%s", account_id, type(exc).__name__)
 
 
 def _acquire_email_change_target(
@@ -157,10 +157,8 @@ def _finalize_consumed_email(email: str, account_id: int, source: str) -> dict[s
     except Exception as exc:
         # OpenAI 远端换绑和本地写回已经确认；供应商收口失败不能把已完成的
         # 换绑降级为 request_unknown，只保留无凭据的异常类型供任务中心追踪。
-        logger.exception(
-            "邮箱换绑成功后的邮箱收口失败: account_id=%s source=%s",
-            account_id,
-            normalized_source,
+        logger.warning(
+            "邮箱换绑后收口失败，账号编号=%s，类型=%s", account_id, type(exc).__name__,
         )
         return {
             "status": "failed",

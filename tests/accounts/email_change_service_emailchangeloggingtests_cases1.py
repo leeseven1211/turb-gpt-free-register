@@ -75,7 +75,7 @@ class EmailChangeLoggingTestsCases1:
             patch.object(email_change_service.db, "get_account_by_email", return_value={"id": 99, "email": "taken@example.test"}),
             patch.object(email_change_service.email_provider, "validate_email_source", return_value="outlook"),
             patch("core.browser.traffic.record_unavailable"),
-            patch.object(email_change_service.db, "claim_account_email_change", return_value=True),
+            patch.object(email_change_service.db, "claim_account_email_change", return_value=True) as claim,
             patch.object(email_change_service.email_provider, "acquire_email", return_value="  Taken@Example.test "),
             patch.object(email_change_service.db, "mark_account_email_change_running") as mark_running,
             patch.object(execution, "acquire_account_proxy", return_value=route) as acquire_proxy,
@@ -90,7 +90,7 @@ class EmailChangeLoggingTestsCases1:
         self.assertEqual(7, result.summary["account_id"])
         self.assertFalse(result.summary.get("target_email"))
         finish.assert_called_once_with(
-            7,
+            7, **claim.call_args.kwargs,
             ok=False,
             new_email="Taken@Example.test",
             source="outlook",
@@ -139,7 +139,7 @@ class EmailChangeLoggingTestsCases1:
             patch.object(email_change_service.db, "get_account", return_value=self._source_account()),
             patch.object(email_change_service.email_provider, "validate_email_source", return_value="outlook"),
             patch("core.browser.traffic.record_unavailable"),
-            patch.object(email_change_service.db, "claim_account_email_change", return_value=True),
+            patch.object(email_change_service.db, "claim_account_email_change", return_value=True) as claim,
             patch.object(email_change_service.email_provider, "acquire_email", return_value=" OLD@example.test "),
             patch.object(email_change_service.db, "finish_account_email_change", return_value=True) as finish,
             patch.object(mailbox, "_release_unconsumed") as release,
@@ -151,7 +151,7 @@ class EmailChangeLoggingTestsCases1:
         self.assertEqual("failed", result.status)
         self.assertEqual("email_change_same_email", result.summary["cause_code"])
         finish.assert_called_once_with(
-            7,
+            7, **claim.call_args.kwargs,
             ok=False,
             new_email="OLD@example.test",
             source="outlook",
@@ -161,12 +161,13 @@ class EmailChangeLoggingTestsCases1:
         acquire_proxy.assert_not_called()
         begin_call.assert_not_called()
 
-    def test_email_change_logs_allocated_mailbox_when_waiting_for_otp(self):
+    def test_email_change_progress_omits_allocated_mailbox(self):
         from core.accounts.email_change import service as email_change_service
 
         class _Context:
             account_id = 7
             run_id = 29
+            execution_fence = {"run_id": 29, "execution_id": "fixture", "lease_token": "test"}
             task_id = 30
             email = "old@example.test"
             run = {"data": {"email_source": "outlook", "remail_acquisition_id": "change:30"}, "trigger": "test"}
@@ -236,10 +237,10 @@ class EmailChangeLoggingTestsCases1:
         self.assertEqual("request_unknown", result.status)
         begin_call.assert_called_once()
         self.assertIn(
-            ("email", "success", "新邮箱已领取：new@example.test"),
+            ("email", "success", "新邮箱已领取"),
             [(item["stage"], item["state"], item["message"]) for item in context.events],
         )
         self.assertIn(
-            ("email_otp", "running", "等待新邮箱验证码：new@example.test"),
+            ("email_otp", "running", "等待新邮箱验证码"),
             [(item["stage"], item["state"], item["message"]) for item in context.events],
         )

@@ -1805,6 +1805,11 @@ def run_roxy_registration(
         opened.account_bound = True
         client.mark_profile_bound(opened.profile_id)
         _persist_roxy_device_snapshot(account_id, email, opened, registration_driver=registration_driver)
+        from core.registration.roxy_device_profile import persist_roxy_registration_device_profile
+
+        persist_roxy_registration_device_profile(
+            account_id, email, driver, opened, registration_driver=registration_driver,
+        )
         logger.info("[Roxy注册] 注册主体已保存检查点：id=%s email=%s", account_id, email)
 
         _check_manual_stop()

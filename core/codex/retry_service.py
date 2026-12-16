@@ -74,6 +74,17 @@ def _report_account_setup_event(task_id: int | None, *, return_event_ref: bool =
     )
 
 
+def _resolve_codex_device_identity(email: str) -> dict | None:
+    """只读解析账号长期设备档案，供 Codex 协议 2FA 会话复用，失败脱敏回退。"""
+    try:
+        from core.accounts.device_profile_service import resolve_email_device_identity
+
+        return resolve_email_device_identity(email, allow_backfill=False)
+    except Exception as exc:
+        logger.warning("[账号补跑][2FA] 读取设备档案失败，沿用默认会话（type=%s）", type(exc).__name__)
+        return None
+
+
 def _account_setup_event_ref(event: object) -> dict | None:
     if isinstance(event, dict):
         if event.get("id") and event.get("run_id"):
@@ -472,9 +483,11 @@ def _run_protocol_direct_twofa(
     from core.accounts.export import TwofaEnrollmentAuthRequired, setup_2fa, setup_2fa_protocol
     from core.auth.protocol.session import BrowserSession
 
-    protocol_session = BrowserSession(
-        proxy=str(getattr(account_route, "proxy_url", "") or ""),
-    )
+    device_identity = _resolve_codex_device_identity(email)
+    session_kwargs = {"proxy": str(getattr(account_route, "proxy_url", "") or "")}
+    if device_identity is not None:
+        session_kwargs.update(identity=device_identity, preserve_identity=True)
+    protocol_session = BrowserSession(**session_kwargs)
     raw_session = protocol_session
     if callable(route_recover):
         from core.accounts.password_setup.route_recovery import AccountActionSession
@@ -918,7 +931,11 @@ def _build_roxy_twofa_setup(
                     fresh_access_token = str(access_token or "").strip()
                 if not fresh_access_token:
                     raise RuntimeError("协议开通 2FA 未拿到新鲜 accessToken")
-                protocol_session = BrowserSession(proxy=proxy)
+                reauth_identity = _resolve_codex_device_identity(email)
+                reauth_kwargs = {"proxy": proxy}
+                if reauth_identity is not None:
+                    reauth_kwargs.update(identity=reauth_identity, preserve_identity=True)
+                protocol_session = BrowserSession(**reauth_kwargs)
                 if browser_fallback_enabled:
                     from core.auth.browser.selenium_auth import setup_protocol_2fa_with_browser_fallback
 

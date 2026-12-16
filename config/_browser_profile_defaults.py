@@ -44,6 +44,27 @@ def locale_defaults():
     return country_locale_profile_map, browser_locale_profiles, timezone_names_by_iana
 
 
+def chrome_full_build_versions():
+    """主流 Chrome major 对应的真实完整构建号（用于 fullVersionList，UA 仍用缩减形态）。"""
+    return {
+        "140": "140.0.7339.128",
+        "145": "145.0.7632.117",
+        "146": "146.0.7680.80",
+        "149": "149.0.7850.64",
+        "152": "152.0.7977.83",
+        "153": "153.0.8021.45",
+        "154": "154.0.8065.38",
+    }
+
+
+def resolve_chrome_full_build_version(major: str, default: str = "") -> str:
+    cleaned = str(major or "").strip()
+    versions = chrome_full_build_versions()
+    if cleaned in versions:
+        return versions[cleaned]
+    return default or (f"{cleaned}.0.0.0" if cleaned else "152.0.7977.83")
+
+
 def sentinel_samples():
     # 这些列表必须与 sentinel/sentinel-runner.js 的 createBrowserContext 保持一致。
     navigator_proto_samples = [
@@ -88,15 +109,15 @@ def sentinel_samples():
         "data": 0,
         "solana": 0,
         "dump": 0,
-        # HAR 样本 p[24] 为 0；默认不暴露，必要时由画像开关启用。
-        "requestIdleCallback": 0,
+        # Chrome 家族默认暴露 requestIdleCallback，Safari 由 build_profile 关闭。
+        "requestIdleCallback": 1,
     }
     return navigator_proto_samples, document_key_samples, window_key_samples, script_src_samples, window_feature_flags
 
 
 def desktop_profiles():
-    # HAR 参考画像：由历史 Reqorder HAR 解码 p[0]/p[2]/p[16] 得出；原始抓包不入库。
-    har_capture_base_profile = {"screen_width": 1680, "screen_height": 1050, "hardware_concurrency": 6, "device_memory": 8, "js_heap_size_limit": 4395630592, "device_pixel_ratio": 2}
+    # HAR 参考画像：移除不存在的 6 核 Apple M2，M2 基础配置对齐 8 核。
+    har_capture_base_profile = {"screen_width": 1680, "screen_height": 1050, "hardware_concurrency": 8, "device_memory": 8, "js_heap_size_limit": 4395630592, "device_pixel_ratio": 2}
 
     # 常见 macOS Chrome 桌面画像池。同一 session 内保持不变；不同 session 随机分散。
     # har_capture_base_profile 只是候选之一，不全局固定。

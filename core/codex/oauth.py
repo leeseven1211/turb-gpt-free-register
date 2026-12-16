@@ -1663,7 +1663,18 @@ def run_codex_oauth(
 
     session_type = CodexDiagnosticSession if diagnostic_after_mfa else CodexAuthPageSession
     diagnostics.oauth_attempt()
-    session = session_type(BrowserSession(proxy=proxy))
+    device_identity = None
+    try:
+        from core.accounts.device_profile_service import resolve_email_device_identity
+
+        device_identity = resolve_email_device_identity(email, allow_backfill=False)
+    except Exception as exc:
+        logger.warning("[Codex] 读取账号设备档案失败，沿用默认会话（type=%s）", type(exc).__name__)
+        device_identity = None
+    browser_kwargs = {"proxy": proxy}
+    if device_identity is not None:
+        browser_kwargs.update(identity=device_identity, preserve_identity=True)
+    session = session_type(BrowserSession(**browser_kwargs))
     callback_submitted = False
     try:
         check_cancelled()

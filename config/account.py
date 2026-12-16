@@ -69,8 +69,9 @@ ACCOUNT_AUTH_V2_ENABLED = False
 # 密码明确错误后是否允许另起认证会话发送一次邮箱 OTP。默认关闭，避免把
 # 过期/录错密码静默掩盖；开启后任务结果仍保留 password_rejected。
 ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK = schema_default("ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK")
-# v2 协议的设备画像默认继续沿用现有“每个 BrowserSession 随机画像”。只有
-# 明确选择 account_stable，且实际进入 v2 刷新时，才按账号懒创建私有身份。
+# v2/v3 协议刷新 AT 的设备画像模式默认优先使用账号长期设备档案 device_profile
+# （命中即复用、缺失按安全条件懒回填）；仍完整保留 current（每会话随机）与
+# account_stable（旧派生表）供显式切换与历史冻结任务重跑兼容。
 ACCOUNT_AUTH_PROFILE_MODE = schema_default("ACCOUNT_AUTH_PROFILE_MODE")
 # 原始认证上下文（设备 ID、session 标识、完整代理）默认不保存；只有本地明确开启
 # 才创建受限 run context。0 表示关闭自动清理，不表示关闭手工逐行清理。
@@ -113,7 +114,7 @@ def completion_settings() -> dict[str, object]:
         "token_refresh_driver": str(ACCOUNT_TOKEN_REFRESH_DRIVER or "legacy").strip().lower() or "legacy",
         "auth_v2_enabled": bool(ACCOUNT_AUTH_V2_ENABLED),
         "auth_password_email_fallback": bool(ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK),
-        "auth_profile_mode": str(ACCOUNT_AUTH_PROFILE_MODE or "current").strip().lower() or "current",
+        "auth_profile_mode": str(ACCOUNT_AUTH_PROFILE_MODE or "device_profile").strip().lower() or "device_profile",
         "auth_raw_context_enabled": bool(ACCOUNT_AUTH_RAW_CONTEXT_ENABLED),
         "auth_raw_context_retention_days": int(ACCOUNT_AUTH_RAW_CONTEXT_RETENTION_DAYS or 0),
         "twofa_driver": normalize_twofa_mode(ACCOUNT_2FA_DRIVER),

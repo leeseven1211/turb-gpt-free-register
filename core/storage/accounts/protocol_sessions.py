@@ -112,3 +112,12 @@ def invalidate_session(account_id: int, email: str) -> None:
         AccountProtocolSession.normalized_email == str(email or '').strip().lower()).execution_options(synchronize_session=False)
     with postgres_store.connect() as conn, orm_session(conn) as session:
         session.execute(statement)
+
+
+def invalidate_for_email_change_in_transaction(account_id: int, *, conn) -> None:
+    """仅在已锁定账号且确认真实换绑时清除缓存，包含早期遗留的异邮箱行。"""
+    statement = delete(AccountProtocolSession).where(
+        AccountProtocolSession.account_id == int(account_id),
+    ).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)

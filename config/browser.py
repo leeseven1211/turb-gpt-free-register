@@ -73,23 +73,33 @@ def resolve_impersonate(value: str | None = None) -> str:
         return configured
 
 
-def resolve_chrome_identity(value: str | None = None) -> dict[str, str]:
+def resolve_chrome_identity(value: str | None = None, *, os_name: str = "macOS") -> dict[str, str]:
     """解析 Protocol 会话实际使用的 Chrome TLS 与公开版本字段。"""
     impersonate = resolve_impersonate(value)
     match = re.fullmatch(r"chrome(\d+)[a-z]?", impersonate)
     major = match.group(1) if match else CHROME_MAJOR
     full_version = f"{major}.0.0.0"
+    full_build = _browser_profile_defaults.resolve_chrome_full_build_version(major, full_version)
+    if str(os_name or "").strip().lower() == "windows":
+        user_agent = (
+            f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            f"AppleWebKit/{SAFARI_WEBKIT_VERSION} (KHTML, like Gecko) "
+            f"Chrome/{full_version} Safari/{SAFARI_WEBKIT_VERSION}"
+        )
+    else:
+        user_agent = (
+            f"Mozilla/5.0 (Macintosh; Intel Mac OS X {MAC_OS_UA_VERSION}) "
+            f"AppleWebKit/{SAFARI_WEBKIT_VERSION} (KHTML, like Gecko) "
+            f"Chrome/{full_version} Safari/{SAFARI_WEBKIT_VERSION}"
+        )
     return {
         "impersonate": impersonate,
         "major": major,
         "full_version": full_version,
-        "user_agent": (
-            f"Mozilla/5.0 (Macintosh; Intel Mac OS X {MAC_OS_UA_VERSION}) "
-            f"AppleWebKit/{SAFARI_WEBKIT_VERSION} (KHTML, like Gecko) "
-            f"Chrome/{full_version} Safari/{SAFARI_WEBKIT_VERSION}"
-        ),
+        "full_build_version": full_build,
+        "user_agent": user_agent,
         "sec_ch_ua": format_chromium_sec_ch_ua(major),
-        "sec_ch_ua_full_version_list": format_chromium_sec_ch_ua_full_version_list(full_version),
+        "sec_ch_ua_full_version_list": format_chromium_sec_ch_ua_full_version_list(full_build),
     }
 
 # ---------- 桌面 Chrome 画像 ----------
@@ -106,7 +116,9 @@ USER_AGENT = (
 )
 
 SEC_CH_UA = format_chromium_sec_ch_ua(CHROME_MAJOR)
-SEC_CH_UA_FULL_VERSION_LIST = format_chromium_sec_ch_ua_full_version_list(CHROME_FULL_VERSION)
+SEC_CH_UA_FULL_VERSION_LIST = format_chromium_sec_ch_ua_full_version_list(
+    _browser_profile_defaults.resolve_chrome_full_build_version(CHROME_MAJOR, CHROME_FULL_VERSION)
+)
 SEC_CH_UA_PLATFORM = '"macOS"'
 SEC_CH_UA_PLATFORM_VERSION = '"15.7.0"'
 SEC_CH_UA_MOBILE = "?0"
@@ -238,7 +250,7 @@ TIMEZONE_NAME = _LOCALE["timezone_name"]
 # ---------- Sentinel / JS VM 环境 ----------
 SCREEN_WIDTH = 1680
 SCREEN_HEIGHT = 1050
-HARDWARE_CONCURRENCY = 6
+HARDWARE_CONCURRENCY = 8
 JS_HEAP_SIZE_LIMIT = 4395630592
 DEVICE_MEMORY = 8
 

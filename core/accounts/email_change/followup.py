@@ -48,9 +48,9 @@ def _enqueue_live_check_child(context, account_id: int, email: str) -> dict[str,
                 # The child is already durable and has its own account lease;
                 # preserve the confirmed parent while surfacing the handoff
                 # problem for task-center follow-up.
-                logger.exception("邮箱换绑查活依赖登记失败: account_id=%s", account_id)
+                logger.warning("邮箱换绑查活依赖登记失败，账号编号=%s，类型=%s", account_id, type(exc).__name__)
                 result["dependency_registered"] = False
-                result["dependency_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+                result["dependency_error"] = type(exc).__name__
     return result
 
 
@@ -69,14 +69,13 @@ def finish_success(context, state, account_id, actor_quiescent):
         # The remote email change and local account writeback are already
         # confirmed. A local child-queue outage must not rewrite that parent
         # result as a failed remote operation.
-        logger.exception("邮箱换绑后的协议查活子任务入队失败: account_id=%s", account_id)
+        logger.warning("换绑后查活子任务入队失败，账号编号=%s，类型=%s", account_id, type(exc).__name__)
         child = {
             "accepted": False,
             "error": f"查活子任务入队失败: {type(exc).__name__}",
         }
     summary = {
         "email_change_confirmed": True,
-        "new_email": state.new_email,
         "email_closeout": state.email_closeout or {"status": "not_attempted"},
         "actor_quiescent": actor_quiescent,
         "cleanup_pending": not actor_quiescent or not bool(getattr(state.route, "release_confirmed", True)),
@@ -100,7 +99,7 @@ def finish_success(context, state, account_id, actor_quiescent):
             message=message,
             diagnostic=diagnostic,
         )
-    summary["post_change_live_check"]["error"] = child.get("error") or "查活子任务未入队"
+    summary["post_change_live_check"]["error"] = "查活子任务未入队"
     message = "邮箱换绑成功，查活刷新 AT 待后续处理"
     if (state.email_closeout or {}).get("status") != "success":
         message = "邮箱换绑成功，但邮箱服务收口失败，查活刷新 AT 待后续处理"

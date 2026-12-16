@@ -2,6 +2,15 @@
 from __future__ import annotations
 
 
+def legacy_retry_snapshot(snapshot: dict, current: dict, live_keys) -> dict:
+    """单项和批量重跑共享补键规则，历史认证模式不随当前配置变化。"""
+    result = {"auth_profile_mode": "current", **snapshot}
+    for key in ("auto_refresh_at_enabled", *live_keys):
+        if key not in result and key in current:
+            result[key] = current[key]
+    return result
+
+
 def _retry_plan_operation(owner, task):
     """旧 Run 首次重跑补齐新增配置，已有快照保持原选择。"""
     from core.bulk_operations.execution import retry_managed
@@ -21,10 +30,7 @@ def _retry_plan_operation(owner, task):
     current = owner.account_task_store.normalize_config_snapshot(
         owner.get_config_snapshot(), allowlist=owner.PLAN_CONFIG_ALLOWLIST,
     )
-    # 仅补本次新增的恢复配置，不替换原国家、支付预检或套餐预算。
-    for key in ("auto_refresh_at_enabled", *owner.LIVE_CONFIG_ALLOWLIST):
-        if key not in snapshot and key in current:
-            snapshot[key] = current[key]
+    snapshot = legacy_retry_snapshot(snapshot, current, owner.LIVE_CONFIG_ALLOWLIST)
     try:
         run = store.retry_runtime_task(int(task["id"]), trigger="manual_retry",
                                       data={"retry_action": "manual_retry", "config_snapshot": snapshot})

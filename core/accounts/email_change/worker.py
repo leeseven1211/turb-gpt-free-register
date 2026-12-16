@@ -39,6 +39,7 @@ class _EmailChangeRun:
     route: Any = None
     session: Any = None
     account_claimed: bool = False
+    target_acquired: bool = False
     remote_accepted: bool = False
     writeback_confirmed: bool = False
     closeout_boundary: str | None = None
@@ -46,6 +47,28 @@ class _EmailChangeRun:
     email_closeout: dict[str, str] | None = None
     target_auth: Any = None
     active_stage: str = "email"
+
+    def ownership(self, context):
+        fence = context.execution_fence
+        if (not self.verify_request_id or not isinstance(fence, dict)
+                or fence.get("run_id") != context.run_id
+                or not fence.get("lease_token") or not fence.get("execution_id")):
+            raise task_gateway.OperationLeaseLost("换绑执行凭据缺失或不匹配")
+        return {"execution_fence": fence, "verify_request_id": self.verify_request_id}
+
+    def finish_failure(self, context, source, error, *, pending=False, release=False):
+        if not self.account_claimed:
+            return False
+        saved = db.finish_account_email_change(
+            int(context.account_id), ok=False, new_email=self.new_email or None,
+            source=source, error=error, **self.ownership(context),
+            **({"outcome": "request_unknown"} if pending else {}),
+        )
+        if saved and not pending:
+            self.account_claimed = False
+            if release and self.target_acquired and self.new_email:
+                mailbox._release_unconsumed(self.new_email, int(context.account_id), error)
+        return saved
 
 
 def _handle_email_change(context):
@@ -58,13 +81,6 @@ def _handle_email_change(context):
     if snapshot.get("email_change_enabled") is False:
         return task_gateway.OperationResult.failed("协议邮箱换绑已被配置关闭")
     account_id = int(context.account_id)
-    account = db.get_account(account_id)
-    if not account:
-        return task_gateway.OperationResult.failed("账号不存在")
-    current_email = str(account.get("email") or context.email or "").strip()
-    token = str(account.get("access_token") or "").strip()
-    if not current_email or not token:
-        return task_gateway.OperationResult.failed("账号缺少当前邮箱或 access_token")
     try:
         source = email_provider.validate_email_source(data.get("email_source") or "")
     except ValueError as exc:
@@ -94,6 +110,14 @@ def _handle_email_change(context):
     context.report(stage="email", state="running", message="准备新邮箱")
     try:
         with context.lease(resource_family=EMAIL_CHANGE_RESOURCE_FAMILY, scope_kind="final"):
+            # 领取租约后再读取当前绑定，避免在等待期间沿用旧账号资料。
+            account = db.get_account(account_id)
+            if not account:
+                return task_gateway.OperationResult.failed("账号不存在")
+            current_email = str(account.get("email") or context.email or "").strip()
+            token = str(account.get("access_token") or "").strip()
+            if not current_email or not token:
+                return task_gateway.OperationResult.failed("账号缺少当前邮箱或 access_token")
             result = execute_change(
                 context, state, actor_cleanup=actor_cleanup, target_auth_stack=target_auth_stack,
                 account_id=account_id, account=account, current_email=current_email,
@@ -101,107 +125,38 @@ def _handle_email_change(context):
             )
             if result is not None:
                 return result
-    except task_gateway.OperationLeaseLost as exc:
-        if state.account_claimed:
-            if state.remote_accepted:
-                try:
-                    db.finish_account_email_change(
-                        account_id,
-                        ok=False,
-                        new_email=state.new_email or None,
-                        source=source,
-                        error=str(exc) or "账号 lease 丢失，远端换绑结果待核验",
-                        outcome="request_unknown",
-                    )
-                except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
-                    raise
-                except Exception:
-                    logger.exception("lease 丢失后的邮箱换绑待核验状态写回失败: account_id=%s", account_id)
-            else:
-                if state.new_email:
-                    mailbox._release_unconsumed(state.new_email, account_id, str(exc))
-                try:
-                    db.finish_account_email_change(
-                        account_id,
-                        ok=False,
-                        new_email=state.new_email or None,
-                        source=source,
-                        error=str(exc) or "账号 lease 丢失，邮箱换绑未完成",
-                    )
-                except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
-                    raise
-                except Exception:
-                    logger.exception("lease 丢失后的邮箱换绑失败状态写回失败: account_id=%s", account_id)
+    except (task_gateway.OperationLeaseLost, task_gateway.OperationLeaseUnavailable, PermissionError):
+        # 失去执行权后交回网关，不得写失败、撤销占用或释放目标邮箱。
         raise
     except OtpLeaseBusy:
-        # 目标地址尚未发起远端操作；保留原地址归属，由统一调度按现有租约路径延后。
-        if state.account_claimed:
-            db.finish_account_email_change(
-                account_id, ok=False, new_email=state.new_email or None, source=source,
-                error="目标邮箱已有活跃认证执行，等待原执行收口",
-            )
+        state.finish_failure(context, source, "目标邮箱已有活跃认证执行，等待原执行收口")
         raise
     except OperationCancelled as exc:
         context.report(stage=state.active_stage, message="邮箱换绑执行已取消", level="warning", detail={"cancelled": True})
         if state.remote_accepted:
-            db.finish_account_email_change(
-                account_id,
-                ok=False,
-                new_email=state.new_email or None,
-                source=source,
-                error=str(exc) or "任务已取消，但远端换绑结果待核验",
-                outcome="request_unknown",
-            )
+            state.finish_failure(context, source, "任务已取消，远端换绑结果待核验", pending=True)
             return task_gateway.OperationResult.request_unknown("换绑请求已跨越远端边界，取消结果待核验")
-        if state.new_email:
-            mailbox._release_unconsumed(state.new_email, account_id, str(exc))
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email or None,
-            source=source,
-            error=str(exc) or "邮箱换绑任务已取消",
-        )
+        if state.account_claimed and not state.finish_failure(context, source, "邮箱换绑任务已取消", release=True):
+            return task_gateway.OperationResult.request_unknown("邮箱换绑取消写回待核验")
         return task_gateway.OperationResult.cancelled(str(exc) or "邮箱换绑任务已取消")
     except RemailOrderUncertain as exc:
         # 领取新邮箱可能已产生付费订单，尚未开始 OpenAI 换绑也必须阻止重复领取。
         message = "Remail 邮箱订单结果待核验，请先核对原订单，禁止直接重试下单"
         safe_details = exc.safe_details()
         context.report(stage="email", state="failed", level="warning", message=message, detail={"safe_details": safe_details})
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email or None,
-            source=source,
-            error=message,
-            outcome="request_unknown",
-        )
+        state.finish_failure(context, source, message, pending=True)
         return task_gateway.OperationResult.request_unknown(
             message, {"cause_code": "remail_order_request_unknown", "safe_details": safe_details},
         )
     except RemoteRequestUnknown as exc:
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email or None,
-            source=source,
-            error=str(exc),
-            outcome="request_unknown",
-        )
+        state.finish_failure(context, source, str(exc), pending=True)
         return task_gateway.OperationResult.request_unknown(
             str(exc), diagnostic=email_change_diagnostic("begin_unknown", exc=exc),
         )
     except RemoteRequestRejected as exc:
         context.report(stage=state.active_stage, state="failed", message="邮箱换绑请求被明确拒绝", detail=_safe_remote_error_detail(exc))
-        if state.new_email:
-            mailbox._release_unconsumed(state.new_email, account_id, str(exc))
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email or None,
-            source=source,
-            error=str(exc),
-        )
+        if not state.finish_failure(context, source, str(exc), release=True):
+            return task_gateway.OperationResult.request_unknown("邮箱换绑拒绝回执待核验")
         return task_gateway.OperationResult.failed(
             str(exc), diagnostic=email_change_diagnostic("begin_reject", exc=exc),
         )
@@ -213,14 +168,7 @@ def _handle_email_change(context):
             exc,
         )
         if state.remote_accepted or state.writeback_confirmed or getattr(exc, "request_unknown", False):
-            db.finish_account_email_change(
-                account_id,
-                ok=False,
-                new_email=state.new_email or None,
-                source=source,
-                error=local_error,
-                outcome="request_unknown",
-            )
+            state.finish_failure(context, source, local_error, pending=True)
             summary = (
                 {"cause_code": "email_change_verify_prepare_failed", "remote_begin_accepted": True}
                 if isinstance(exc, LocalRequestPrepareError) and exc.phase == "verify"
@@ -233,15 +181,8 @@ def _handle_email_change(context):
                 diagnostic = email_change_diagnostic(state.closeout_boundary, request_id=state.verify_request_id, exc=exc)
             return task_gateway.OperationResult.request_unknown("邮箱换绑结果待核验", summary, diagnostic=diagnostic)
         context.report(stage=state.active_stage, state="failed", message=local_error)
-        if state.new_email:
-            mailbox._release_unconsumed(state.new_email, account_id, local_error)
-        db.finish_account_email_change(
-            account_id,
-            ok=False,
-            new_email=state.new_email or None,
-            source=source,
-            error=local_error,
-        )
+        if state.account_claimed and not state.finish_failure(context, source, local_error, release=True):
+            return task_gateway.OperationResult.request_unknown("邮箱换绑失败写回待核验")
         return task_gateway.OperationResult.failed(local_error)
     finally:
         actor_cleanup.session = state.session

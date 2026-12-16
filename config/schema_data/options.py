@@ -29,8 +29,9 @@ def build_options(_options, PROTOCOL_VERSION_OPTIONS, operation_driver_options):
         "ACCOUNT_LIVE_CHECK_DRIVER": _options(*operation_driver_options("live_check")),
         "ACCOUNT_AT_REFRESH_DRIVER": _options(*operation_driver_options("refresh_at")),
         "ACCOUNT_AUTH_PROFILE_MODE": _options(
-            ("current", "当前会话画像（保持现状）"),
-            ("account_stable", "账号稳定 Protocol 画像（懒创建）"),
+            ("device_profile", "账号长期设备档案（推荐）"),
+            ("current", "当前会话画像（每会话随机）"),
+            ("account_stable", "账号稳定 Protocol 画像（旧派生表）"),
         ),
         "ACCOUNT_EMAIL_CHANGE_PROXY_MODE": _options(
             ("registration", "跟随注册线路"),

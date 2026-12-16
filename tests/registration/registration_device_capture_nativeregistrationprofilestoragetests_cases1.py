@@ -20,22 +20,22 @@ from tests.storage_support import registration_device_capture_dbfacts1
 
 
 class NativeRegistrationProfileStorageTestsCases1:
-    def test_default_save_still_updates_latest_authenticated_device(self):
+    def test_default_save_preserves_first_device_and_origin(self):
         assert self.store.save_profile(
             self.account_id,
             self.email,
             {"device_id": "first-device"},
             origin="refresh_at",
         )
-        assert self.store.save_profile(
+        assert not self.store.save_profile(
             self.account_id,
             self.email,
             {"device_id": "new-device"},
             origin="password_reset",
         )
         stored = self.store.load_profile(self.account_id, self.email)
-        assert stored["device_id"] == "new-device"
-        assert stored["source"] == "password_reset"
+        assert stored["device_id"] == "first-device"
+        assert stored["source"] == "refresh_at"
 
     def test_registration_fill_preserves_existing_identity_and_ciphertext(self):
         original = {"device_id": "existing-device", "browser_profile": {"screen_width": 1234}}

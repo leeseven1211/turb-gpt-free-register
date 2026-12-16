@@ -247,3 +247,48 @@ def test_strict_success_without_observed_native_device_id_is_rejected():
 def test_strict_success_with_different_native_device_id_is_rejected():
     with pytest.raises(bridge.SentinelRsResultInvalid, match="device_id"):
         _strict_refresh(_bound_snapshot(), returned_device_id="different-native-device")
+
+
+def test_native_registration_profile_does_not_claim_unobserved_timezone_and_consumers_stay_valid():
+    from core.accounts.device_profile_service import build_protocol_identity
+    from core.kernels.rust.sentinel_rs.device_bridge import native_registration_profile
+
+    snap = {
+        "capture_kind": "registration", "operation": "registration",
+        "profile_driver": "sentinel_rs", "profile_source": "runtime",
+        "generator_version": "sentinel-rs/device-fingerprint-v1/vm-observation-v2",
+        "device_id": "native-did",
+        "raw_payload": {
+            "screen_width": 1920, "screen_height": 1080, "device_pixel_ratio": 1,
+            "hardware_concurrency": 8, "device_memory": 8,
+            "platform": "Win32", "sec_ch_ua_platform": '"Windows"',
+            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0.0.0 Safari/537.36",
+            "browser_version": "146.0.0.0", "vendor": "Google Inc.",
+            "locale": "en-US", "lang_full": "en-US,en;q=0.9", "impersonate": "Profile.Chrome146",
+            "timezone": "America/New_York",
+        },
+        "vm_observation": {
+            "screen": {"width": 1920, "height": 1080, "availWidth": 1920, "availHeight": 1040, "colorDepth": 24},
+            "window": {"innerWidth": 1920, "innerHeight": 950, "outerWidth": 1920, "outerHeight": 1040, "devicePixelRatio": 1},
+            "navigator": {
+                "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0.0.0 Safari/537.36",
+                "platform": "Win32", "hardwareConcurrency": 8, "deviceMemory": 8, "maxTouchPoints": 0,
+            },
+            "webgl_vendor": "Google Inc. (NVIDIA)",
+            "webgl_renderer": "ANGLE (NVIDIA, D3D11)",
+            "timezone_status": "unavailable",
+            "timezone_iana": "America/New_York",
+        },
+    }
+    projected = native_registration_profile(snap)
+    assert projected is not None
+    assert projected["timezone_iana"] is None
+
+    consumed = build_protocol_identity({"device_id": "native-did", "browser_profile": projected})
+    assert consumed["browser_profile"]["timezone_iana"]
+    assert consumed["browser_profile"]["timezone_iana"] != "None"
+
+    snap["vm_observation"]["timezone_status"] = "observed"
+    snap["vm_observation"]["timezone_iana"] = " Asia/Tokyo "
+    observed = native_registration_profile(snap)
+    assert observed["timezone_iana"] == "Asia/Tokyo"

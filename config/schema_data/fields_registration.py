@@ -167,7 +167,7 @@ REGISTRATION_FIELDS = [
     },
     {
         "key": "ACCOUNT_AUTH_PROFILE_MODE", "file": "account.py", "type": "str", "group": "账号补全",
-        "label": "Protocol 设备画像", "help": "current 为新会话生成设备画像；account_stable 在 v2/v3 协议刷新时按账号创建稳定画像。v3 复用已验证会话时保留该会话画像，不影响注册、普通查活和 v1。",
+        "label": "Protocol 设备画像", "help": "device_profile（默认）优先复用账号长期设备档案，无档时按规则懒回填；current 为新会话生成随机设备画像；account_stable 在 v2/v3 协议刷新时按旧派生表懒创建。已冻结历史任务沿用原选择，不影响注册、普通查活和 v1。",
     },
     {
         "key": "ACCOUNT_AUTH_RAW_CONTEXT_ENABLED", "file": "account.py", "type": "bool", "group": "账号补全",

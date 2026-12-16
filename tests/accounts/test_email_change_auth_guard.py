@@ -49,6 +49,7 @@ class EmailChangeAuthGuardTests(PostgresTestCase):
     def _context(self, current_email):
         return SimpleNamespace(
             account_id=7, run_id=8, task_id=9, email=current_email,
+            execution_fence={"run_id": 8, "execution_id": "fixture", "lease_token": "test"},
             run={"data": {"email_source": "outlook"}, "trigger": "fixture"},
             config_snapshot={"email_change_enabled": True}, lease=lambda **_kwargs: nullcontext(),
             report=Mock(), checkpoint=Mock(), remote_request_started=Mock(), remote_request_receipt=Mock(),

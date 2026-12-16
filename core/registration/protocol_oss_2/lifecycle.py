@@ -367,21 +367,17 @@ def run_protocol_oss_2_lifecycle(
         except Exception as capture_error:
             # Capture cannot change the registration result, retry or mailbox ownership.
             logger.warning("注册设备快照保存失败：type=%s", type(capture_error).__name__)
-        # 原始 Rust 快照与 Python 画像契约不同；只投影同源设备事实，填补最近画像的缺口。
+        # 统一投影同源注册设备事实写入长期档案，严格按快照事实区分 birth 与 operational。
         try:
-            if snapshot.get("profile_driver") == "sentinel_rs":
-                from core.kernels.rust.sentinel_rs.device_bridge import native_registration_profile
+            from core.registration.device_profile_capture import persist_registration_device_profile
 
-                profile = native_registration_profile(snapshot)
-                if profile is not None:
-                    from core.storage.accounts import device_profiles
-
-                    session._registration_profile_persistence = device_profiles.save_profile(
-                        capture_account_id, email,
-                        {"device_id": snapshot["device_id"].strip(), "browser_profile": profile,
-                         "impersonate": profile["impersonate"]},
-                        origin="registration_native", overwrite=False,
-                    )
+            session._registration_profile_persistence = persist_registration_device_profile(
+                capture_account_id,
+                email,
+                snapshot,
+                driver_name=_driver_name,
+                salvaged=bool(getattr(session, "_salvaged_registration", False)),
+            )
         except Exception as profile_error:
             # 画像保存属于外围收尾，失败不能替换注册结果。
             logger.warning("注册设备画像保存失败：type=%s", type(profile_error).__name__)
@@ -446,6 +442,14 @@ def run_protocol_oss_2_lifecycle(
             },
         )
         persist_device_capture()
+        if _driver_name != "sentinel_rs":
+            from core.registration.device_profile_capture import sync_postprocess_session
+
+            post_snapshot = (
+                (flow_result.get("device_snapshot") if isinstance(flow_result, dict) else None)
+                or getattr(session, "_registration_device_snapshot", None)
+            )
+            sync_postprocess_session(session, post_snapshot)
         report_job_progress("token", "success", f"{_label}核心账号已写入 PostgreSQL")
         if not bool(options.get("plan_check_enabled", True)):
             try:
@@ -588,11 +592,15 @@ def run_protocol_oss_2_lifecycle(
         salvaged_snapshot = getattr(salvaged_account, "device_snapshot", None)
         if isinstance(salvaged_snapshot, dict):
             session._registration_device_snapshot = salvaged_snapshot
+            session._salvaged_registration = True
         if salvaged_account is not None and str(getattr(salvaged_account, "access_token", "") or "").strip():
             # 内核在 2FA 之前已写回 AT：即使整单失败也要把账号保存下来。
             try:
+                from core.registration.device_profile_capture import sync_postprocess_session
                 from core.kernels.rust.sentinel_rs import _session_info
 
+                if isinstance(salvaged_snapshot, dict):
+                    sync_postprocess_session(session, salvaged_snapshot)
                 session_info = _session_info(session, salvaged_account.access_token, email)
                 account_id = persist_registration_core(
                     email=email,
