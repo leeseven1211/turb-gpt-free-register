@@ -47,6 +47,15 @@ describe('任务类型分类', () => {
     expect(label('stage', 'member_remove')).toBe('移出成员');
   });
 
+  it.each([
+    ['cookie_session', '恢复登录会话'],
+    ['token_probe', '核验凭据工作区权限'],
+    ['cookie_token_probe', '核验会话工作区权限'],
+    ['login_token_probe', '核验登录工作区权限'],
+  ])('Team 认证阶段 %s 使用中文名称', (stage, title) => {
+    expect(label('stage', stage)).toBe(title);
+  });
+
   it('按分类名、中文名和原始类型搜索，修剪空格并忽略大小写', () => {
     expect(taskTypeGroups([], [], '账号安全').map((group) => group.key)).toEqual(['security']);
     expect(
