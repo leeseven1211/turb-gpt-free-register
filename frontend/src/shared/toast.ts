@@ -1,3 +1,5 @@
+import { pushToast } from './toastStore';
+
 export type ToastTone = 'success' | 'error' | 'warning' | 'info';
 
 export interface ToastOptions {
@@ -63,7 +65,9 @@ export function notifyToast(
   if (typeof showToast === 'function') {
     if (normalized) showToast(text, normalized);
     else showToast(text);
+    return;
   }
+  pushToast(text, normalized);
 }
 
 export const toast = {

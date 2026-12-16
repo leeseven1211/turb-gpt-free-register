@@ -47,11 +47,13 @@ ACCOUNT_SOURCE_SUFFIXES = {
     ("core", "storage", "accounts"): {".py"},
     ("frontend", "src", "features", "accounts"): {".ts", ".vue", ".css"},
     ("tests", "accounts"): {".py", ".cjs"},
+    # 兼容历史版本及回退发布包中的旧静态脚本检查。
     ("webui", "static", "js", "pages", "accounts"): {".js"},
 }
 LOCK_NAMES = ("requirements.txt", "requirements-dev.txt")
 FRONTEND_PACKAGE = "frontend/package.json"
 FRONTEND_LOCK = "frontend/package-lock.json"
+CONSOLE_MANIFEST = "webui/static/console/manifest.json"
 # This archived candidate used the multi-page layout and listed its npm lock
 # under files. Identify its complete contents for offline inspection.
 PRE_DASHBOARD_COMMIT = "59795268e2226015fd97b6f76bbbfc09ed6805b0"
@@ -220,13 +222,55 @@ def _project_python_requires(root: Path) -> str:
     return requirement
 
 
+def _validate_console_spa(root: Path) -> None:
+    for name in ("frontend/index.html", "frontend/src/app/main.ts", CONSOLE_MANIFEST):
+        if not (root / name).is_file():
+            raise ReleaseError(f"统一控制台发布文件缺失: {name}")
+    try:
+        manifest = json.loads((root / CONSOLE_MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ReleaseError(f"统一控制台清单无法读取: {CONSOLE_MANIFEST}") from exc
+    if not isinstance(manifest, dict):
+        raise ReleaseError("统一控制台清单必须是 JSON object")
+    entry = manifest.get("index.html")
+    if not isinstance(entry, dict):
+        entry = next((v for v in manifest.values() if isinstance(v, dict) and v.get("isEntry")), None)
+    if not isinstance(entry, dict) or not isinstance(entry.get("file"), str) or not entry["file"]:
+        raise ReleaseError("统一控制台清单缺少有效入口")
+    for chunk in manifest.values():
+        if not isinstance(chunk, dict):
+            continue
+        refs: list[object] = []
+        if "file" in chunk:
+            refs.append(chunk["file"])
+        css_list = chunk.get("css")
+        if isinstance(css_list, list):
+            refs.extend(css_list)
+        for ref in refs:
+            if not isinstance(ref, str) or not ref or "\\" in ref:
+                raise ReleaseError(f"统一控制台清单文件路径无效: {ref!r}")
+            pure = PurePosixPath(ref.lstrip("/"))
+            if pure.is_absolute() or ".." in pure.parts or "." in pure.parts:
+                raise ReleaseError(f"统一控制台清单路径越界: {ref!r}")
+            target = f"webui/static/console/{pure.as_posix()}"
+            if not (root / target).is_file():
+                raise ReleaseError(f"统一控制台发布文件缺失: {target}")
+
+
 def _validate_project_files(root: Path, *, pre_dashboard_release: bool = False) -> dict[str, int]:
     _project_python_requires(root)
     if not pre_dashboard_release and (root / FRONTEND_PACKAGE).is_file():
         if not (root / FRONTEND_LOCK).is_file():
             raise ReleaseError(f"总览前端发布文件缺失: {FRONTEND_LOCK}")
         task_center = root / "webui/static/task-center"
-        if task_center.exists() or (root / "worker.py").is_file():
+        has_console = (
+            (root / "webui/static/console").exists()
+            or (root / "frontend/src/app/main.ts").is_file()
+            or (root / "frontend/index.html").is_file()
+        )
+        if has_console:
+            _validate_console_spa(root)
+        elif task_center.exists() or (root / "worker.py").is_file():
             for page in TASK_CENTER_ENTRYPOINTS:
                 source_name = "main" if page == "task-center" else page
                 for name in (

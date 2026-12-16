@@ -20,16 +20,15 @@ def test_query_service_has_no_http_or_execution_dependency():
             assert node.func.attr not in {"retry_job", "request_cancel", "terminate", "submit", "enqueue"}
 
 
-def test_other_pages_do_not_mutate_task_page_state():
-    for path in (ROOT / "webui/static/js/pages").rglob("*.js"):
-        if path.parent.name == "operations":
-            continue
-        source = path.read_text()
-        assert not re.search(r"PAGERS\.accountTasks|(?:\$\(|getElementById\()['\"]#?accountTask(?:Type|Target|Status|Batch|RunCount|Stage|Date|Result|Id)", source), path
+def test_legacy_static_js_and_templates_are_retired():
+    assert not (ROOT / "webui/static/js").exists()
+    assert not (ROOT / "webui/static/task-center").exists()
+    assert not (ROOT / "webui/templates/login.html").exists()
+    assert not (ROOT / "webui/templates/partials").exists()
 
 
 def test_frontend_features_access_http_only_through_client():
-    for folder in ("features", "components"):
+    for folder in ("features", "components", "app"):
         for path in (ROOT / "frontend/src" / folder).rglob("*"):
             if path.suffix not in {".ts", ".vue"} or ".test." in path.name:
                 continue
@@ -38,7 +37,11 @@ def test_frontend_features_access_http_only_through_client():
 
 
 def test_only_one_task_center_mount_and_no_retired_task_dom():
-    source = (ROOT / "webui/templates/index.html").read_text()
-    assert source.count('id="task-center-root"') == 1
-    assert 'id="accountTaskLogPanel"' not in source
-    assert 'id="accountTasksBody"' not in source
+    index_source = (ROOT / "webui/templates/index.html").read_text()
+    assert index_source.count('id="app"') == 1
+    assert 'id="accountTaskLogPanel"' not in index_source
+    assert 'id="accountTasksBody"' not in index_source
+    panel_source = (ROOT / "frontend/src/app/panels/TaskCenterPanel.vue").read_text()
+    assert 'id="task-center-root"' not in panel_source
+    shell_source = (ROOT / "frontend/src/app/ConsoleShell.vue").read_text()
+    assert shell_source.count('id="task-center-root"') == 1

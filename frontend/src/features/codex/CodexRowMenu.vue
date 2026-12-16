@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import type { CodexRow } from '../../api/codex';
+import type { AccountToolbarCapabilities } from '../accounts/accountToolbar';
 import type { CodexAction } from './actions';
 
-defineProps<{
+const props = defineProps<{
   row: CodexRow;
   open: boolean;
   busy: boolean;
+  capabilities?: AccountToolbarCapabilities;
 }>();
+
+const gate = (feature: string) => {
+  const item = props.capabilities?.[feature];
+  return item && item.enabled === false ? item : null;
+};
 
 const emit = defineEmits<{
   'update:open': [boolean];
@@ -43,6 +50,12 @@ const emit = defineEmits<{
           </button>
           <button
             type="button"
+            :class="{ 'feature-unavailable': Boolean(gate('codex_retry')) }"
+            :data-feature="gate('codex_retry') ? 'codex_retry' : undefined"
+            :aria-disabled="gate('codex_retry') ? 'true' : undefined"
+            :title="
+              gate('codex_retry') ? `不可用：${gate('codex_retry')?.reason || '缺少必要配置'}` : undefined
+            "
             :data-codex-reauthorize="row.filename"
             :disabled="busy"
             @click="emit('action', 'reauthorize', row)"
@@ -51,6 +64,12 @@ const emit = defineEmits<{
           </button>
           <button
             type="button"
+            :class="{ 'feature-unavailable': Boolean(gate('cpa_download')) }"
+            :data-feature="gate('cpa_download') ? 'cpa_download' : undefined"
+            :aria-disabled="gate('cpa_download') ? 'true' : undefined"
+            :title="
+              gate('cpa_download') ? `不可用：${gate('cpa_download')?.reason || '缺少必要配置'}` : undefined
+            "
             :data-codex-download-cpa="row.filename"
             :disabled="busy"
             @click="emit('action', 'downloadCpa', row)"
@@ -67,6 +86,12 @@ const emit = defineEmits<{
           </button>
           <button
             type="button"
+            :class="{ 'feature-unavailable': Boolean(gate('sub2_upload')) }"
+            :data-feature="gate('sub2_upload') ? 'sub2_upload' : undefined"
+            :aria-disabled="gate('sub2_upload') ? 'true' : undefined"
+            :title="
+              gate('sub2_upload') ? `不可用：${gate('sub2_upload')?.reason || '缺少必要配置'}` : undefined
+            "
             :data-codex-upload-sub2="row.filename"
             :disabled="busy"
             @click="emit('action', 'uploadSub2', row)"

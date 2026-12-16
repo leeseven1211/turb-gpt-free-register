@@ -16,6 +16,7 @@ const props = withDefaults(
     active?: boolean;
     notify?: NotifyFn;
     confirm?: (message: string) => boolean | Promise<boolean>;
+    onDirtyCountChange?: (count: number) => void;
   }>(),
   {
     active: true,
@@ -84,6 +85,11 @@ onBeforeUnmount(() => {
 });
 
 watch(() => props.owner.fields.value, syncFields, { immediate: true });
+watch(
+  () => props.owner.dirtyCount.value,
+  (count) => props.onDirtyCountChange?.(count),
+  { immediate: true },
+);
 
 onMounted(() => {
   window.addEventListener('beforeunload', protectDraft);

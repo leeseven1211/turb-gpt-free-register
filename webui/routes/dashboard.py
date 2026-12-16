@@ -8,7 +8,7 @@ from core import db
 from core.storage import admin_repository
 from core.storage.registration import analytics as registration_analytics
 from core.storage.task_queries import task_query
-from webui.assets import page_asset_version
+from webui.assets import console_template_context
 from webui.blueprint import LegacyEndpointBlueprint
 from webui.display_statistics import display_statistics_cache
 from webui.runtime import WebUIContext
@@ -57,8 +57,8 @@ def create_dashboard_blueprint(context: WebUIContext):
 
     @bp.get("/")
     def index():
-        # 统一使用当前界面，历史书签参数和界面偏好 Cookie 不再参与模板选择。
-        return render_template("index.html", asset_version=page_asset_version(context.app))
+        # 统一使用 Vue 3 单页控制台壳层。
+        return render_template("index.html", **console_template_context(context.app))
 
     @bp.get("/api/summary")
     def api_summary():

@@ -1,4 +1,5 @@
 import type { AccountQuerySerializer, AccountQuerySpec } from '../../api/accounts/query';
+import { accountQuery } from './accountQuery';
 
 // 保留原查询类型入口，调用方继续使用同一生成契约。
 export type { AccountQuerySpec } from '../../api/accounts/query';
@@ -10,8 +11,8 @@ export interface AccountQueryAdapter extends AccountQuerySerializer {
   fromLegacy(params: URLSearchParams | string): AccountQuerySpec;
 }
 
-/** The shared legacy AccountQuery remains the only normalizer/serializer. */
-export function createAccountQueryAdapter(legacy: AccountQueryAdapter): AccountQueryAdapter {
+/** 账号查询规范化与序列化统一委托纯 TS `accountQuery`。 */
+export function createAccountQueryAdapter(legacy: AccountQueryAdapter = accountQuery): AccountQueryAdapter {
   return {
     viewScope: (view) => legacy.viewScope(view),
     normalize: (raw) => legacy.normalize(raw),

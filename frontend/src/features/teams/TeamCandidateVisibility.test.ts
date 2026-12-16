@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeamsApi } from '../../api/teams';
-import { mountTeams } from '../../teams';
 import TeamCandidatePickerModal from './TeamCandidatePickerModal.vue';
+import TeamsPageShell from './TeamsPageShell.vue';
 import type {
   CandidateResolveResponse,
   TeamCandidateDTO,
@@ -262,8 +262,6 @@ describe('Team 候选弹窗可见性', () => {
 });
 
 it('通过 Team 挂载入口临时隐藏候选弹窗可恢复，主动关闭后重开重置', async () => {
-  const root = document.createElement('div');
-  document.body.append(root);
   const list = vi.fn<TeamsApi['list']>().mockResolvedValue({
     items: [team],
     total: 1,
@@ -273,21 +271,28 @@ it('通过 Team 挂载入口临时隐藏候选弹窗可恢复，主动关闭后�
   });
   const listCandidates = vi.fn<TeamsApi['listCandidates']>().mockResolvedValue(candidates(first));
   const api = { list, listCandidates } as unknown as TeamsApi;
-  const app = mountTeams(root, {
-    api,
-    callbacks: {
-      notify: vi.fn(),
-      formatDateTime: (value) => value || '—',
-      openTask: vi.fn(),
-      openTasksForTeam: vi.fn(),
-      openAccountDetail: vi.fn(),
-      openAccountsCandidateMode: vi.fn(),
-      onNavigation: vi.fn(),
+  const wrapper = mount(TeamsPageShell, {
+    attachTo: document.body,
+    props: {
+      api,
+      callbacks: {
+        notify: vi.fn(),
+        formatDateTime: (value) => value || '—',
+        openTask: vi.fn(),
+        openTasksForTeam: vi.fn(),
+        openAccountDetail: vi.fn(),
+        openAccountsCandidateMode: vi.fn(),
+        onNavigation: vi.fn(),
+      },
     },
   });
+  const app = wrapper.vm as unknown as {
+    setVisible(v: boolean): void;
+    closeDialogs(o?: { preserveCandidate?: boolean }): void;
+  };
   try {
     await flushPromises();
-    const page = new DOMWrapper(root);
+    const page = wrapper;
     const reopen = () => page.get('button[title="选择账号批量邀请并自动加入"]').trigger('click');
     const picker = page.get<HTMLDialogElement>('dialog[aria-labelledby="teamCandidatePickerTitle"]');
     const search = page.get<HTMLInputElement>('input[aria-label="搜索候选账号"]');
@@ -329,7 +334,6 @@ it('通过 Team 挂载入口临时隐藏候选弹窗可恢复，主动关闭后�
     expect(listCandidates).toHaveBeenCalledTimes(4);
     expect(listCandidates).toHaveBeenLastCalledWith(team.id, defaults, expect.any(AbortSignal));
   } finally {
-    app.destroy();
-    root.remove();
+    wrapper.unmount();
   }
 });

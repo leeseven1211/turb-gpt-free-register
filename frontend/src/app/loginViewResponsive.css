@@ -1,0 +1,101 @@
+.login-screen .bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-screen .bg-circle {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(91, 92, 226, 0.14) 0%, rgba(91, 92, 226, 0) 70%);
+}
+
+.login-screen .bg-circle--tl {
+  width: 420px;
+  height: 420px;
+  top: -120px;
+  left: -80px;
+}
+
+.login-screen .bg-circle--br {
+  width: 360px;
+  height: 360px;
+  bottom: -100px;
+  right: -60px;
+  left: auto;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, rgba(99, 102, 241, 0) 70%);
+}
+
+.login-screen .bg-quarter-bl {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: min(420px, 55vw);
+  height: min(420px, 55vw);
+  border-radius: 0 100% 0 0;
+  background: #e8ecf3;
+}
+
+.login-screen .bg-dots {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(6, 10px);
+  grid-template-rows: repeat(4, 10px);
+  gap: 10px;
+  place-items: center;
+}
+
+.login-screen .bg-dots span {
+  display: block;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.login-screen .bg-dots--tl {
+  top: 48px;
+  left: 56px;
+}
+
+.login-screen .bg-dots--br {
+  bottom: 56px;
+  right: 64px;
+}
+
+@media (max-width: 560px) {
+  .login-screen {
+    min-height: 100dvh;
+    align-items: flex-start;
+    overflow-y: auto;
+  }
+
+  .login-screen .page {
+    width: min(100% - 24px, 440px);
+    min-height: 100dvh;
+    justify-content: center;
+    padding: max(36px, calc(16px + env(safe-area-inset-top))) 0 calc(28px + env(safe-area-inset-bottom));
+    gap: 22px;
+  }
+
+  .login-screen .card {
+    padding: 28px 20px 24px;
+  }
+}
+
+@media (max-width: 520px) {
+  .login-screen .bg-dots {
+    display: none;
+  }
+}
+
+@media (max-height: 620px) {
+  .login-screen {
+    align-items: flex-start;
+    overflow-y: auto;
+  }
+
+  .login-screen .page {
+    padding-top: max(28px, env(safe-area-inset-top));
+    padding-bottom: max(28px, env(safe-area-inset-bottom));
+  }
+}

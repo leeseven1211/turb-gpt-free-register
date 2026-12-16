@@ -1,0 +1,153 @@
+#accountsPanelV2 :is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) {
+  flex-wrap: wrap;
+  overflow: visible;
+  align-items: center;
+}
+:is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) details {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+}
+:is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) summary {
+  cursor: pointer;
+}
+:is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) ul {
+  max-height: 220px;
+  overflow: auto;
+  padding-left: 22px;
+  margin: 8px 0 0;
+}
+:is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) li {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+:is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) :is(button, summary):focus-visible {
+  outline: 2px solid var(--ui-color-brand);
+  outline-offset: 2px;
+}
+#c2aReimportConfirmModal {
+  width: min(620px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-color-text);
+  background: var(--ui-color-surface);
+  box-shadow: var(--ui-shadow-md);
+}
+#c2aReimportConfirmModal::backdrop {
+  background: rgb(12 20 37 / 52%);
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px;
+  border-bottom: 1px solid var(--ui-color-border);
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-kicker {
+  margin: 0 0 6px;
+  color: var(--ui-color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+#c2aReimportConfirmModal h3 {
+  margin: 0;
+  font-size: 18px;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-head p:last-child {
+  margin: 6px 0 0;
+  color: var(--ui-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-close {
+  flex: 0 0 auto;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-color-text-secondary);
+  background: var(--ui-color-surface);
+  font: inherit;
+  cursor: pointer;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-body {
+  display: grid;
+  gap: 12px;
+  max-height: min(58dvh, 520px);
+  padding: 20px;
+  overflow: auto;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-scope {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-scope strong {
+  font-variant-numeric: tabular-nums;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-note {
+  padding: 12px 14px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface-raised, var(--ui-color-surface));
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-note h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-note p,
+#c2aReimportConfirmModal .c2a-reimport-confirm-note ul {
+  margin: 0;
+  color: var(--ui-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-note ul {
+  padding-left: 20px;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-note--warning {
+  border-color: var(--ui-color-warning-border, var(--ui-color-border-strong));
+  background: var(--ui-color-warning-soft);
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-status {
+  margin: 0;
+  color: var(--ui-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--ui-color-border);
+}
+#c2aReimportConfirmModal .c2a-reimport-confirm-foot .jobs-tb-btn {
+  min-height: 40px;
+}
+#c2aReimportConfirmModal :is(button, summary):focus-visible {
+  outline: 3px solid var(--ui-color-brand);
+  outline-offset: 3px;
+}
+#c2aReimportConfirmModal :disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  #c2aReimportConfirmModal .c2a-reimport-confirm-head,
+  #c2aReimportConfirmModal .c2a-reimport-confirm-body {
+    padding: 16px;
+  }
+  #c2aReimportConfirmModal .c2a-reimport-confirm-foot {
+    padding: 12px 16px;
+  }
+  #c2aReimportConfirmModal .c2a-reimport-confirm-foot .jobs-tb-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+    justify-content: center;
+  }
+}

@@ -15,7 +15,7 @@ defineProps<{
       :key="item.label"
       type="button"
       v-bind="item.attrs"
-      :class="{ danger: item.danger }"
+      :class="{ danger: item.danger, 'feature-unavailable': item.unavailable }"
       :disabled="stale || item.disabled"
       :title="item.title"
     >
@@ -29,7 +29,7 @@ defineProps<{
       :key="item.label"
       type="button"
       v-bind="item.attrs"
-      :class="{ danger: item.danger }"
+      :class="{ danger: item.danger, 'feature-unavailable': item.unavailable }"
       :disabled="stale || item.disabled"
       :title="item.title"
     >

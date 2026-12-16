@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAccountQueryAdapter, type AccountQueryAdapter } from './queryAdapter';
-import { runSharedHostScript } from '../../../tests/support/shared/legacyHostScriptsTestSupport';
+import { accountQuery } from './accountQuery';
+import { createAccountQueryAdapter } from './queryAdapter';
 
 function setup() {
-  const sandbox = { window: {} as { AccountQuery: AccountQueryAdapter }, URLSearchParams };
-  runSharedHostScript('account-query.js', sandbox);
-  const legacy = sandbox.window.AccountQuery;
-  return { legacy, adapter: createAccountQueryAdapter(legacy) };
+  return { legacy: accountQuery, adapter: createAccountQueryAdapter() };
 }
 function plain(value: unknown) {
   return JSON.parse(JSON.stringify(value));

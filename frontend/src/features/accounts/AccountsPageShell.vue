@@ -23,6 +23,7 @@ import AccountTeamTargetBanner from './AccountTeamTargetBanner.vue';
 import { useAccountManualImport } from './useAccountManualImport';
 import { useAccountTeamCandidate, type AccountTeamBridge } from './useAccountTeamCandidate';
 import { createAccountShellDispatch } from './useAccountShellDispatch';
+import './accountReceipts.css';
 import type { RegistrationRetryEntry, RegistrationRetryReceipt as RegistrationReceipt } from './setupActions';
 import type { C2aReimportDependencies } from './useC2aReimport';
 import type { AccountEmailChangeDependencies } from './useAccountEmailChange';

@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
+import { createAccountMountDependencies } from '../../app/accountsCoordinator';
 import AccountsToolbar from './AccountsToolbar.vue';
 import {
   accountActionButton,
@@ -323,17 +322,16 @@ it('菜单点击动作立即收起，点击标题区域以外的空白不触发�
 it('宿主与工具栏按同一动作查找按钮，能力限制与忙碌提示沿用实际触发器', async () => {
   const f = fixture();
   await f.flush();
-  const source = readFileSync('../webui/static/js/pages/accounts/mount-dependencies.js', 'utf8');
-  const createDependencies = runInNewContext(`${source}\ncreateAccountMountDependencies`, {
-    window,
-    CAPABILITIES: {},
-  });
-  const instance = { setToolbarBusyLabel: vi.fn(), syncToolbarPending: vi.fn() };
+  const instance = {
+    setToolbarBusyLabel: vi.fn(),
+    syncToolbarPending: vi.fn(),
+    clearSelection: vi.fn(),
+  };
   const {
     actionDependencies: actions,
     c2aDependencies: c2a,
     emailChangeDependencies: email,
-  } = createDependencies({
+  } = createAccountMountDependencies({
     instance,
     actionButton: accountActionButton,
   });
@@ -347,12 +345,12 @@ it('宿主与工具栏按同一动作查找按钮，能力限制与忙碌提示�
   const restore = actions.beginBusy('checkSelectedLive', trigger, '检查中');
   expect(trigger.disabled).toBe(true);
   expect(trigger.textContent).toBe('检查中');
-  restore();
+  restore?.();
   expect(trigger.disabled).toBe(false);
   expect(trigger.textContent).toBe('检查');
   const stop = c2a.beginBusy(null, '提交中');
   expect(instance.setToolbarBusyLabel).toHaveBeenCalledWith('reimportSelectedC2a', '提交中');
-  stop();
+  stop?.();
   expect(instance.setToolbarBusyLabel).toHaveBeenLastCalledWith('reimportSelectedC2a');
   expect(instance.syncToolbarPending).toHaveBeenCalledTimes(2);
 });

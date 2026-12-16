@@ -3,6 +3,7 @@ import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from pathlib import Path
 from unittest.mock import patch
 
 from flask import Flask
@@ -36,7 +37,7 @@ class DashboardRouteTests(unittest.TestCase):
 
 
 class DashboardUiScriptTests(unittest.TestCase):
-    MODERN_COMMON_JS = Path(__file__).resolve().parents[2] / "webui/static/js/shared/common/presentation.js"
+    ROOT = Path(__file__).resolve().parents[2]
 
     def test_compact_account_keeps_registration_driver_without_private_metadata(self):
         from webui.route_helpers import _compact_account_for_list
@@ -50,35 +51,21 @@ class DashboardUiScriptTests(unittest.TestCase):
         self.assertNotIn("access_token", compact)
 
     def test_task_error_ui_uses_short_code_and_summary_instead_of_raw_message(self):
-        source = self.MODERN_COMMON_JS.read_text(encoding="utf-8")
-        start = source.index("function taskErrorBadge")
-        end = source.index("function jobsV2OpIcons", start)
-        function_source = source[start:end]
-        harness = f"""
-function esc(value) {{ return String(value ?? '').replace(/[&<>]/g, ''); }}
-function attrEsc(value) {{ return String(value ?? ''); }}
-function short(value, n=40) {{ const text = String(value || ''); return text.length > n ? text.slice(0, n) + '…' : text; }}
-{function_source}
-const info = {{display_code: 'AUTH-001', error_code: 'external.openai.credential_expired', source: 'external', title: 'OpenAI / ChatGPT · 授权已失效', summary: '授权已失效，请刷新 AT'}};
-const badge = taskErrorBadge(info);
-if (!badge.includes('AUTH-001')) throw new Error('short code missing');
-if (taskErrorDisplayText(info, 'TokenRefreshReauthRequiredError: long raw detail').includes('TokenRefresh')) throw new Error('raw error leaked');
-if (!taskErrorDisplayTitle(info, 'TokenRefreshReauthRequiredError: long raw detail').includes('AUTH-001')) throw new Error('title code missing');
-console.log('ok');
-"""
-        result = subprocess.run(
-            ["node", "--input-type=commonjs", "-e", harness],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
-        self.assertEqual(result.stdout.strip(), "ok")
+        import json
+
+        error_labels = (self.ROOT / "frontend/src/shared/errorLabels.ts").read_text(encoding="utf-8")
+        catalog = json.loads((self.ROOT / "frontend/src/generated/task-error-labels.json").read_text(encoding="utf-8"))
+        diagnostic = json.loads((self.ROOT / "frontend/src/generated/task-diagnostic-labels.json").read_text(encoding="utf-8"))
+        self.assertIn("shortErrorLabel", error_labels)
+        self.assertIn("catalog.fallback", error_labels)
+        self.assertEqual(diagnostic["aliases"].get("AUTH-001"), "external.openai.credential_expired")
+        self.assertTrue(diagnostic["reasonLabels"].get("external.openai.credential_expired"))
+        self.assertEqual(catalog["displayOverrides"].get("MAIL-BUTLER-AUTH-001"), "邮箱密钥校验失败")
 
     def test_index_uses_shared_page_asset_content_version(self):
         import ast
 
-        path = Path(__file__).resolve().parents[2] / "webui/routes/dashboard.py"
+        path = self.ROOT / "webui/routes/dashboard.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
         factory = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "create_dashboard_blueprint")
         index = next(node for node in factory.body if isinstance(node, ast.FunctionDef) and node.name == "index")
@@ -88,18 +75,23 @@ console.log('ok');
         calls = []
         namespace = {
             "context": SimpleNamespace(app=app),
-            "page_asset_version": lambda value: calls.append(value) or "content-version",
+            "console_template_context": lambda value: calls.append(value) or {
+                "asset_version": "content-version",
+                "console_assets": {"entry_js": "console/assets/main.js", "entry_css": [], "preload_js": []},
+            },
             "render_template": lambda template, **values: (template, values),
         }
         exec(compile(module, str(path), "exec"), namespace)
-        self.assertEqual(namespace["index"](), ("index.html", {"asset_version": "content-version"}))
+        template_name, template_vars = namespace["index"]()
+        self.assertEqual(template_name, "index.html")
+        self.assertEqual(template_vars["asset_version"], "content-version")
         self.assertEqual(calls, [app])
 
 
 class DashboardStaticAssetTests(unittest.TestCase):
     def test_dashboard_has_one_versioned_lazy_host_and_served_assets(self):
         from html.parser import HTMLParser
-        from urllib.parse import parse_qs, urlsplit
+        from urllib.parse import urlsplit
 
         class Elements(HTMLParser):
             def __init__(self):
@@ -114,45 +106,32 @@ class DashboardStaticAssetTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         parser = Elements()
         parser.feed(response.get_data(as_text=True))
-        hosts = [attrs for _, attrs in parser.nodes if attrs.get("id") == "dashboard-page-root"]
+        hosts = [attrs for _, attrs in parser.nodes if attrs.get("id") == "app"]
         self.assertEqual(len(hosts), 1)
-        versions = []
-        for attribute, expected_path in (
-            ("data-module-url", "/static/task-center/dashboard.js"),
-            ("data-style-url", "/static/task-center/task-center.css"),
-        ):
-            asset_url = hosts[0][attribute]
-            parsed = urlsplit(asset_url)
-            self.assertEqual(parsed.path, expected_path)
-            version = parse_qs(parsed.query).get("v", [""])[0]
-            self.assertTrue(version)
-            versions.append(version)
+        self.assertEqual(hosts[0].get("data-auth-mode"), "console")
+
+        module_scripts = [
+            attrs.get("src", "")
+            for tag, attrs in parser.nodes
+            if tag == "script" and attrs.get("type") == "module"
+        ]
+        self.assertEqual(len(module_scripts), 1)
+        self.assertTrue(urlsplit(module_scripts[0]).path.startswith("/static/console/assets/"))
+
+        links = [
+            attrs.get("href", "")
+            for tag, attrs in parser.nodes
+            if tag == "link" and attrs.get("rel") in {"stylesheet", "modulepreload"}
+        ]
+        self.assertTrue(links)
+        for asset_url in [*module_scripts, *links]:
+            parsed_path = urlsplit(asset_url).path
+            self.assertFalse(parsed_path.startswith("/static/js/"), asset_url)
+            self.assertFalse(parsed_path.startswith("/static/task-center/"), asset_url)
             with client.get(asset_url) as asset:
                 self.assertEqual(asset.status_code, 200, asset_url)
                 self.assertTrue(asset.data, asset_url)
-        scripts = [attrs.get("src", "") for tag, attrs in parser.nodes if tag == "script"]
-        scripts_by_path = {}
-        for script in scripts:
-            scripts_by_path.setdefault(urlsplit(script).path, []).append(script)
-        paths = [
-            "/static/js/shared/common.js",
-            "/static/js/shared/page-bridge.js",
-            "/static/js/pages/dashboard/page.js",
-            "/static/js/bootstrap.js",
-        ]
-        indices = []
-        for path in paths:
-            self.assertEqual(len(scripts_by_path.get(path, [])), 1, path)
-            script = scripts_by_path[path][0]
-            indices.append(scripts.index(script))
-            version = parse_qs(urlsplit(script).query).get("v", [""])[0]
-            self.assertTrue(version)
-            versions.append(version)
-            with client.get(script) as asset:
-                self.assertEqual(asset.status_code, 200, script)
-        self.assertEqual(indices, sorted(indices))
-        self.assertEqual(len(set(versions)), 1)
-        self.assertNotIn("/static/task-center/dashboard.js", scripts_by_path)
+
         for old_host in ("overviewMetrics", "overviewPanels", "overviewCustomizeDrawer"):
             self.assertFalse(any(attrs.get("id") == old_host for _, attrs in parser.nodes), old_host)
 
@@ -174,5 +153,6 @@ class DashboardHostTests(DashboardApiFixture, PostgresTestCase):
         config_css = config_style_source()
         self.assertIn(".config-vue-navigation { height: 100%; overflow-y: auto; overscroll-behavior: contain;", config_css)
         self.assertIn("var(--page-gutter) 28px;", html)
-        self.assertIn("function containVerticalScroll(el)", html)
-        self.assertIn("event.preventDefault();", html)
+        overlay_ts = (Path(__file__).resolve().parents[2] / "frontend/src/app/navigationOverlay.ts").read_text(encoding="utf-8")
+        self.assertIn("function containVerticalScroll", overlay_ts)
+        self.assertIn("event.preventDefault();", overlay_ts)

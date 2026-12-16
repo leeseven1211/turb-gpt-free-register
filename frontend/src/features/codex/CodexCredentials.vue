@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { CodexCallbacks, CodexRow } from '../../api/codex';
+import type { AccountToolbarCapabilities } from '../accounts/accountToolbar';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListPagination from '../../components/ListPagination.vue';
 import CodexTable from './CodexTable.vue';
@@ -10,7 +11,15 @@ import { filterChips } from './filterDefinitions';
 import { useCodexList } from './useCodexList';
 import { useVisibilityGate } from '../../shared/useVisibilityGate';
 import './codex.css';
-const props = defineProps<{ callbacks: CodexCallbacks }>();
+const props = defineProps<{
+  callbacks: CodexCallbacks;
+  capabilities?: AccountToolbarCapabilities;
+}>();
+const gate = (feature?: string) => {
+  if (!feature) return null;
+  const item = props.capabilities?.[feature];
+  return item && item.enabled === false ? item : null;
+};
 const list = useCodexList();
 const { items, facets, total, page, size, pages, archived, selected, loading, error, visible, filters } =
   list;
@@ -26,7 +35,14 @@ const table = ref<InstanceType<typeof CodexTable>>();
 const openFilter = ref<string | null>(null),
   documentVisible = useVisibilityGate(() => true);
 const chips = computed(() => filterChips(filters, facets.value));
-const bulkActions: { kind: CodexAction; id: string; label: string; title: string; danger?: boolean }[] = [
+const bulkActions: {
+  kind: CodexAction;
+  id: string;
+  label: string;
+  title: string;
+  danger?: boolean;
+  feature?: string;
+}[] = [
   {
     kind: 'refreshToken',
     id: 'btnCodexRefreshTokenBulkV2',
@@ -38,6 +54,7 @@ const bulkActions: { kind: CodexAction; id: string; label: string; title: string
     id: 'btnCodexReauthorizeBulkV2',
     label: '重跑 Codex 授权',
     title: '重新执行 Codex OAuth 授权；按实际验证要求使用邮箱 OTP 和手机接码',
+    feature: 'codex_retry',
   },
   {
     kind: 'downloadBulk',
@@ -50,12 +67,14 @@ const bulkActions: { kind: CodexAction; id: string; label: string; title: string
     id: 'btnCodexDownloadBulkCpaV2',
     label: '从 CPA 下载',
     title: '从 CPA 下载真实 Codex JSON，打包为 ZIP',
+    feature: 'cpa_download',
   },
   {
     kind: 'uploadSub2',
     id: 'btnCodexUploadSub2V2',
     label: '上传 sub2api',
     title: '把选中的本地 Codex OAuth 凭证上传到 sub2api',
+    feature: 'sub2_upload',
   },
   {
     kind: 'archiveBulk',
@@ -111,8 +130,15 @@ defineExpose({ refresh, setVisible, setArchived });
               :key="entry.kind"
               type="button"
               class="ui-button"
-              :class="{ 'ui-button--danger': entry.danger }"
-              :title="entry.title"
+              :class="{
+                'ui-button--danger': entry.danger,
+                'feature-unavailable': Boolean(gate(entry.feature)),
+              }"
+              :data-feature="gate(entry.feature) ? entry.feature : undefined"
+              :aria-disabled="gate(entry.feature) ? 'true' : undefined"
+              :title="
+                gate(entry.feature) ? `不可用：${gate(entry.feature)?.reason || '缺少必要配置'}` : entry.title
+              "
               :disabled="busy"
               @click="actions.run(entry.kind)"
             >
@@ -177,6 +203,7 @@ defineExpose({ refresh, setVisible, setArchived });
         :busy="busy"
         :visible="visible && documentVisible"
         :open-filter="openFilter"
+        :capabilities="capabilities"
         @update:open-filter="openFilter = $event"
         @update:filters="list.updateFilters"
         @select="list.toggle"

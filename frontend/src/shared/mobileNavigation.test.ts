@@ -1,6 +1,5 @@
-import { runInNewContext } from 'node:vm';
-import { expect, it, vi } from 'vitest';
-import { runSharedHostScript } from '../../tests/support/shared/legacyHostScriptsTestSupport';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createConsoleNavigation } from '../app/navigation';
 
 type Entry = { hash: string; state: Record<string, unknown> };
 const tick = async () => {
@@ -8,7 +7,12 @@ const tick = async () => {
   await Promise.resolve();
 };
 
-// 按真实清单执行公共宿主。浏览器历史用可控的异步回退，页面桥接只记录调用。
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  cleanups.splice(0).forEach((fn) => fn());
+});
+
+// 按真实导航组合式状态机执行。浏览器历史用可控异步回退，页面回调只记录调用。
 function host(hash = '#overview', narrow = true, restored?: Entry[]) {
   const doc = document.implementation.createHTMLDocument();
   const tabs = [
@@ -45,7 +49,7 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
     pending = 0;
   const location = {
     get hash() {
-      return stack[index].hash;
+      return stack[index]!.hash;
     },
   };
   const history = {
@@ -53,48 +57,61 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
       return stack.length;
     },
     get state() {
-      return stack[index].state;
+      return stack[index]!.state;
     },
-    replaceState(state: Entry['state'], _title: string, hash = location.hash) {
-      stack[index] = { hash, state };
+    replaceState(state: Entry['state'], _title: string, nextHash = location.hash) {
+      stack[index] = { hash: nextHash, state };
     },
-    pushState(state: Entry['state'], _title: string, hash = location.hash) {
-      stack.splice(++index, stack.length, { hash, state });
+    pushState(state: Entry['state'], _title: string, nextHash = location.hash) {
+      stack.splice(++index, stack.length, { hash: nextHash, state });
     },
     back: vi.fn(() => {
       pending++;
     }),
   };
-  const sandbox: Record<string, unknown> & {
-    window?: unknown;
-    initializeNavigationHistory?: () => void;
-    activateTab?: (tab: string) => void;
-    closeMobileSidebar?: () => void;
-    setModuleView?: (mod: string, view: string, sync?: boolean, focus?: string) => void;
-    openMobileSidebar?: () => void;
-  } = {
-    document: doc,
+  const win = {
     location,
     history,
-    MutationObserver,
-    URLSearchParams,
-    queueMicrotask,
-    Event,
-    localStorage: { getItem: () => null, setItem: vi.fn() },
-    addEventListener: events.addEventListener.bind(events),
-    setTimeout: vi.fn(),
-    setInterval: vi.fn(),
     scrollY: 271,
     scrollX: 4,
     scrollTo,
     matchMedia: () => viewport,
-    TaskCenter: { closeDetail, setVisible },
-    DashboardPage: { setVisible: vi.fn() },
-    CodexCredentials: { setArchived: vi.fn(), setVisible: vi.fn() },
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+  } as unknown as Window;
+  const nav = createConsoleNavigation({
+    doc,
+    win,
+    storage: { getItem: () => null, setItem: vi.fn() },
+    hooks: {
+      closeTaskDetail: closeDetail,
+      closeDialogs: () => {
+        if (detail.open) closeDetail();
+      },
+      onActivate: ({ tab }) => {
+        setVisible(tab === 'tasks');
+      },
+    },
+  });
+  toggle.addEventListener('click', () => nav.toggleMobileSidebar());
+  button('#sidebarScrim').addEventListener('click', () => nav.closeMobileSidebar());
+  button('#navHistoryBack').addEventListener('click', () => nav.goBack());
+  const onKeydown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') nav.closeMobileSidebar();
   };
-  sandbox.window = sandbox;
-  runSharedHostScript('common.js', sandbox);
-  sandbox.initializeNavigationHistory?.();
+  doc.addEventListener('keydown', onKeydown);
+  doc.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((el) => {
+    el.addEventListener('click', () => nav.activateTab(el.dataset.tab!));
+  });
+  doc.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((el) => {
+    el.addEventListener('click', () => nav.setModuleView('codex', el.dataset.view!));
+  });
+  nav.initialize('overview');
+  cleanups.push(() => {
+    doc.removeEventListener('keydown', onKeydown);
+    nav.destroy();
+  });
+
   async function move(delta: number) {
     expect(index + delta).toBeGreaterThanOrEqual(0);
     expect(index + delta).toBeLessThan(stack.length);
@@ -129,7 +146,7 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
     move,
     settle,
     entries: () => stack.slice(0, index + 1),
-    active: () => runInNewContext('ACTIVE_TAB', sandbox),
+    active: () => nav.activeTab.value,
   };
 }
 
@@ -251,7 +268,7 @@ it('详情手动关闭和立即导航都不回退新页面', async () => {
   await tick();
   ui.click('codex');
   await ui.settle();
-  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#codex']);
+  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#codex/active']);
   await ui.move(-1);
   expect(ui.active()).toBe('tasks');
   await ui.move(-1);
@@ -308,7 +325,7 @@ it('详情打开时直接切页，关闭通知不得把新页面退回去', asyn
   await tick();
   expect(ui.detail.open).toBe(false);
   expect(ui.history.back).not.toHaveBeenCalled();
-  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#codex']);
+  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#codex/active']);
   await ui.move(-1);
   expect(ui.active()).toBe('tasks');
   expect(ui.detail.open).toBe(false);

@@ -23,6 +23,27 @@ def rendered_script_assets(html):
     return tuple(dict.fromkeys(parser.paths))
 
 
+def rendered_style_assets(html):
+    class Styles(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.paths = []
+
+        def handle_starttag(self, tag, attributes):
+            if tag != "link":
+                return
+            attrs = dict(attributes)
+            if attrs.get("rel") != "stylesheet":
+                return
+            path = urlsplit(attrs.get("href", "")).path
+            if path.startswith("/static/"):
+                self.paths.append(path.removeprefix("/static/"))
+
+    parser = Styles()
+    parser.feed(html)
+    return tuple(dict.fromkeys(parser.paths))
+
+
 def config_style_source():
     entry = Path(__file__).resolve().parents[2] / "frontend/src/features/config/config.css"
 

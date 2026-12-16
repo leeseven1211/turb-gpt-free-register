@@ -11,6 +11,22 @@ export class ApiError extends Error {
   }
 }
 
+const unauthorizedListeners = new Set<() => void>();
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorized(path: string, status: number): void {
+  if (status !== 401 || path.startsWith('/api/auth/')) return;
+  for (const listener of [...unauthorizedListeners]) {
+    listener();
+  }
+}
+
 const object = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
@@ -20,6 +36,7 @@ export async function request<T>(
   decode?: (text: string) => unknown,
 ): Promise<T> {
   const response = await fetch(path, { credentials: 'same-origin', ...options });
+  notifyUnauthorized(path, response.status);
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     throw new ApiError(

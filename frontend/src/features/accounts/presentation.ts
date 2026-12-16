@@ -34,6 +34,7 @@ import {
   type TotpCellModel,
 } from './accountCellModels';
 import { buildAccountMoreMenuModel, type AccountMoreMenuModel } from './accountMoreMenuModel';
+import type { AccountToolbarCapabilities } from './accountToolbar';
 
 export type {
   AccountCompactDisplay,
@@ -114,7 +115,10 @@ export interface AccountPresentation {
 }
 
 export function createAccountPresentation(
-  options: { getConfigFields?: () => readonly AccountConfigField[] } = {},
+  options: {
+    getConfigFields?: () => readonly AccountConfigField[];
+    getCapabilities?: () => AccountToolbarCapabilities;
+  } = {},
 ): AccountPresentation {
   return {
     cell(key, row) {
@@ -146,7 +150,8 @@ export function createAccountPresentation(
       }
     },
     passwordAuthDisplay: accountPasswordAuthDisplay,
-    menu: (row) => buildAccountMoreMenuModel(row, options.getConfigFields?.() ?? []),
+    menu: (row) =>
+      buildAccountMoreMenuModel(row, options.getConfigFields?.() ?? [], options.getCapabilities?.() ?? {}),
     emailInvalidBadge: buildEmailInvalidBadgeModel,
     registrationDriverLabel: accountRegistrationDriverLabel,
     facetLabel: accountFacetLabel,

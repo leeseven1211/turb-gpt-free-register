@@ -1,7 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProxyTrafficPage from './ProxyTrafficPage.vue';
-import { mountProxyTraffic } from '../../proxy';
 import {
   fixtureApi,
   fixtureTraffic,
@@ -270,20 +269,26 @@ describe('complete proxy Vue page', () => {
     expect(document.body.style.overflow).toBe('');
   });
   it('mount handle stays hidden until activated and destroys its dialog and poll owner', async () => {
-    const root = document.createElement('div');
-    document.body.append(root);
     const api = fixtureApi(),
       page = vi.spyOn(api, 'page');
-    const handle = mountProxyTraffic(root, { api });
+    const wrapper = mount(ProxyTrafficPage, {
+      attachTo: document.body,
+      props: { deps: { api, visible: false } },
+    });
+    const handle = wrapper.vm as unknown as {
+      load(): Promise<void>;
+      setView(v: 'pool' | 'records'): void;
+      setVisible(v: boolean): void;
+    };
     await handle.load();
     expect(page).not.toHaveBeenCalled();
     handle.setView('records');
     handle.setVisible(true);
     await handle.load();
     expect(page).toHaveBeenCalledTimes(3);
-    expect(root.querySelector('[data-proxy-module-panel="records"]')).not.toBeNull();
-    handle.destroy();
-    expect(root.children).toHaveLength(0);
+    expect(document.querySelector('[data-proxy-module-panel="records"]')).not.toBeNull();
+    wrapper.unmount();
+    expect(document.querySelector('[data-proxy-module-panel="records"]')).toBeNull();
   });
   it('keeps legacy ratio column widths and only resets the active table', async () => {
     localStorage.setItem('gpt_console_table_widths_proxyHistory', '[1,1,1,1,1,1,1,1]');

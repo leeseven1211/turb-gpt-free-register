@@ -197,7 +197,7 @@ jobs:
         run: npm --prefix frontend run build
       - name: 核对已提交页面产物
         run: |
-          pages=(webui/static/task-center/)
+          pages=(webui/static/console/)
           git diff --exit-code -- "${pages[@]}"
           test -z "$(git ls-files --others --exclude-standard -- "${pages[@]}")"
       - name: 核对生成契约与源码一致

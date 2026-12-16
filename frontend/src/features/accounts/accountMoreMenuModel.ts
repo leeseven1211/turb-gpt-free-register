@@ -6,10 +6,13 @@ import {
   type AccountRecord,
 } from './accountFilterLabels';
 
+import type { AccountToolbarCapabilities } from './accountToolbar';
+
 export interface AccountMenuItem {
   label: string;
   title?: string;
   disabled?: boolean;
+  unavailable?: boolean;
   danger?: boolean;
   attrs: Record<string, string>;
 }
@@ -103,9 +106,43 @@ function buildRegistrationRetryMenuItem(
   };
 }
 
+function featureKeyForItem(item: AccountMenuItem): string {
+  const attrs = item.attrs;
+  if ('data-account-live-check' in attrs) return 'live_check';
+  if ('data-account-token-refresh' in attrs) return 'token_refresh';
+  if (attrs['data-account-action'] === 'password' || attrs['data-account-action'] === 'password_change') {
+    return 'password_setup';
+  }
+  if (attrs['data-account-action'] === 'twofa_change') return 'twofa_change';
+  if ('data-plan-check' in attrs) return 'plan_check';
+  if ('data-codex-retry' in attrs) return 'codex_retry';
+  return '';
+}
+
+function applyCapabilityGate(
+  item: AccountMenuItem | null,
+  capabilities: AccountToolbarCapabilities,
+): AccountMenuItem | null {
+  if (!item) return null;
+  const feature = featureKeyForItem(item);
+  const gate = feature ? capabilities[feature] : undefined;
+  if (!gate || gate.enabled !== false) return item;
+  return {
+    ...item,
+    unavailable: true,
+    title: `不可用：${gate.reason || '缺少必要配置'}`,
+    attrs: {
+      ...item.attrs,
+      'data-feature': feature,
+      'aria-disabled': 'true',
+    },
+  };
+}
+
 export function buildAccountMoreMenuModel(
   row: object,
   configFields: readonly AccountConfigField[] = [],
+  capabilities: AccountToolbarCapabilities = {},
 ): AccountMoreMenuModel {
   const r = asAccountRecord(row);
   const id = String(r.id ?? '');
@@ -210,7 +247,9 @@ export function buildAccountMoreMenuModel(
   const sections = rawSections
     .map((group) => ({
       title: group.title,
-      items: group.items.filter((item): item is AccountMenuItem => item !== null),
+      items: group.items
+        .map((item) => applyCapabilityGate(item, capabilities))
+        .filter((item): item is AccountMenuItem => item !== null),
     }))
     .filter((group) => group.items.length > 0);
 

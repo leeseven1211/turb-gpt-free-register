@@ -1,65 +1,45 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { flushPromises } from '@vue/test-utils';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createAppCoordinator } from '../../app/appCoordinator';
+import { createCapabilitiesStore } from '../../app/capabilitiesStore';
+import type { TeamsDomainHandle } from '../../app/domainContracts';
+import { createConsoleNavigation } from '../../app/navigation';
 import type { AccountsJoinRequestPayload } from './contracts';
 
-const script = readFileSync(resolve('../webui/static/js/pages/teams/page.js'), 'utf8');
-type Adapter = {
-  activate(): Promise<void>;
-  setVisible(value: boolean): void;
-  openJoinFromAccounts(payload: AccountsJoinRequestPayload): Promise<void>;
-};
-
-async function mountBridge() {
-  const tab = document.createElement('section');
-  const root = document.createElement('div');
-  root.dataset.moduleUrl = '/teams.js';
-  tab.append(root);
-  const style = document.createElement('link');
-  const elements: Record<string, HTMLElement> = {
-    'tab-teams': tab,
-    'teams-page-root': root,
-    'task-center-style': style,
-  };
-  const visibilityEvents = new EventTarget();
+function createCoordinatorHarness() {
   let hidden = false;
-  const hostDocument = {
-    get hidden() {
-      return hidden;
-    },
-    getElementById: (id: string) => elements[id] ?? null,
-    addEventListener: visibilityEvents.addEventListener.bind(visibilityEvents),
-  };
-  const instance = {
-    setVisible: vi.fn<(visible: boolean) => void>(),
-    closeDialogs: vi.fn(),
-    openJoinFromAccounts: vi.fn<(payload: AccountsJoinRequestPayload) => void | Promise<void>>(),
-  };
-  const browser: { TeamsPage?: Adapter } = {};
-  const run = new Function(
-    'window',
-    'document',
-    'loadModule',
-    'activateTab',
-    'showToast',
-    script.replace('import(root.dataset.moduleUrl)', 'loadModule(root.dataset.moduleUrl)'),
-  );
-  const loadModule = vi.fn().mockResolvedValue({ mountTeams: () => instance });
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+
+  const store = createCapabilitiesStore();
   const toast = vi.fn();
-  run(browser, hostDocument, loadModule, vi.fn(), toast);
-  const page = browser.TeamsPage!;
-  await page.activate();
-  expect(loadModule).toHaveBeenCalledExactlyOnceWith('/teams.js');
-  instance.setVisible.mockClear();
+  const nav = createConsoleNavigation({
+    hooks: {
+      closeDialogs: () => coordinator.closeDialogs(),
+      onActivate: () => coordinator.syncActivation(),
+    },
+  });
+  const coordinator = createAppCoordinator({ nav, store, notify: toast });
+  const handle: TeamsDomainHandle = {
+    setVisible: vi.fn(),
+    navigate: vi.fn(),
+    navigationState: () => ({ tab: 'teams', view: 'list' }),
+    openJoinFromAccounts: vi.fn(),
+    closeDialogs: vi.fn(),
+    refresh: vi.fn().mockResolvedValue(undefined),
+  };
+  coordinator.registerHandle('teams', handle);
+  nav.activateTab('teams');
+  coordinator.syncActivation();
+  vi.mocked(handle.setVisible).mockClear();
+  vi.mocked(handle.closeDialogs).mockClear();
 
   function setDocumentHidden(value: boolean): void {
     hidden = value;
-    visibilityEvents.dispatchEvent(new Event('visibilitychange'));
+    coordinator.onVisibilityChange();
   }
 
-  return { page, instance, setDocumentHidden, tab, toast };
+  return { nav, coordinator, handle, setDocumentHidden, toast };
 }
 
 const join: AccountsJoinRequestPayload = {
@@ -69,35 +49,34 @@ const join: AccountsJoinRequestPayload = {
   targetTeamId: '7',
 };
 
-it('浏览器标签隐藏和恢复同步给 Vue，恢复时仍检查应用页签是否激活', async () => {
-  const { page, instance, tab, setDocumentHidden } = await mountBridge();
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it('浏览器标签隐藏和恢复同步给 Vue，切离 Team 后不会误恢复可见', async () => {
+  const { nav, coordinator, handle, setDocumentHidden } = createCoordinatorHarness();
 
   setDocumentHidden(true);
-  expect(instance.setVisible.mock.calls).toEqual([[false]]);
-  expect(instance.closeDialogs).toHaveBeenCalledExactlyOnceWith({ preserveCandidate: true });
+  expect(vi.mocked(handle.setVisible).mock.calls).toEqual([[false]]);
+  expect(handle.closeDialogs).toHaveBeenCalledExactlyOnceWith({ preserveCandidate: true });
   setDocumentHidden(false);
-  expect(instance.setVisible.mock.calls).toEqual([[false], [true]]);
-  page.setVisible(false);
-  expect(instance.closeDialogs).toHaveBeenLastCalledWith(undefined);
+  expect(vi.mocked(handle.setVisible).mock.calls).toEqual([[false], [true]]);
+
+  nav.activateTab('overview');
+  coordinator.syncActivation();
+  expect(handle.closeDialogs).toHaveBeenLastCalledWith();
   setDocumentHidden(true);
   setDocumentHidden(false);
-  expect(instance.setVisible.mock.lastCall).toEqual([false]);
-
-  tab.classList.add('hidden');
-  await page.activate();
-  expect(instance.setVisible.mock.lastCall).toEqual([false]);
-  tab.classList.remove('hidden');
-  page.setVisible(true);
-  expect(instance.setVisible.mock.lastCall).toEqual([true]);
+  expect(vi.mocked(handle.setVisible).mock.lastCall).toEqual([false]);
+  nav.destroy();
 });
 
 it('可见性切换阻止派发时保留待交付入组操作，重复恢复只打开一次', async () => {
-  const { page, instance, setDocumentHidden, toast } = await mountBridge();
+  const { nav, coordinator, handle, setDocumentHidden, toast } = createCoordinatorHarness();
 
-  const open = page.openJoinFromAccounts(join);
   setDocumentHidden(true);
-  await open;
-  expect(instance.openJoinFromAccounts).toHaveBeenCalledTimes(0);
+  await coordinator.openJoinFromAccounts(join as unknown as Record<string, unknown>);
+  expect(handle.openJoinFromAccounts).toHaveBeenCalledTimes(0);
 
   setDocumentHidden(false);
   setDocumentHidden(false);
@@ -105,43 +84,47 @@ it('可见性切换阻止派发时保留待交付入组操作，重复恢复只�
   setDocumentHidden(true);
   setDocumentHidden(false);
   await flushPromises();
-  expect(instance.openJoinFromAccounts).toHaveBeenCalledExactlyOnceWith(join);
+  expect(handle.openJoinFromAccounts).toHaveBeenCalledExactlyOnceWith(join);
   expect(toast).toHaveBeenCalledTimes(0);
+  nav.destroy();
 });
 
 it('应用切离 Team 时使原导航失效，浏览器恢复不会再打开旧入组操作', async () => {
-  const { page, instance, setDocumentHidden } = await mountBridge();
+  const { nav, coordinator, handle, setDocumentHidden } = createCoordinatorHarness();
 
   setDocumentHidden(true);
-  await page.openJoinFromAccounts(join);
-  page.setVisible(false);
+  const opening = coordinator.openJoinFromAccounts(join as unknown as Record<string, unknown>);
+  nav.activateTab('overview');
+  coordinator.syncActivation();
   setDocumentHidden(false);
-  await page.activate();
-  expect(instance.openJoinFromAccounts).toHaveBeenCalledTimes(0);
+  await opening;
+  expect(handle.openJoinFromAccounts).toHaveBeenCalledTimes(0);
+  nav.destroy();
 });
 
 it('当前入组正在交付时，恢复和新导航等待原请求收尾并各交付一次', async () => {
-  const { page, instance, setDocumentHidden, toast } = await mountBridge();
+  const { nav, coordinator, handle, setDocumentHidden, toast } = createCoordinatorHarness();
   let done!: () => void;
-  instance.openJoinFromAccounts.mockReturnValueOnce(
+  vi.mocked(handle.openJoinFromAccounts).mockReturnValueOnce(
     new Promise<void>((resolve) => {
       done = resolve;
     }),
   );
-  const first = page.openJoinFromAccounts(join);
+  const first = coordinator.openJoinFromAccounts(join as unknown as Record<string, unknown>);
   await flushPromises();
-  expect(instance.openJoinFromAccounts).toHaveBeenCalledExactlyOnceWith(join);
+  expect(handle.openJoinFromAccounts).toHaveBeenCalledExactlyOnceWith(join);
 
   setDocumentHidden(true);
   const next = { ...join, accountIds: ['9007199254740995'] };
-  const second = page.openJoinFromAccounts(next);
+  const second = coordinator.openJoinFromAccounts(next as unknown as Record<string, unknown>);
   setDocumentHidden(false);
   await flushPromises();
-  expect(instance.openJoinFromAccounts).toHaveBeenCalledTimes(1);
+  expect(handle.openJoinFromAccounts).toHaveBeenCalledTimes(1);
 
   done();
   await Promise.all([first, second]);
   await flushPromises();
-  expect(instance.openJoinFromAccounts.mock.calls).toEqual([[join], [next]]);
+  expect(vi.mocked(handle.openJoinFromAccounts).mock.calls).toEqual([[join], [next]]);
   expect(toast).toHaveBeenCalledTimes(0);
+  nav.destroy();
 });

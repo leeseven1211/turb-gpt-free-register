@@ -89,9 +89,10 @@ def test_root_test_package_fixture_import_falls_back_full(tmp_path):
 
 
 @pytest.mark.parametrize("path", [
-    "webui/static/task-center/task-center.css",
-    "webui/static/task-center/sales.css",
-    "webui/static/task-center/sales.weird",
+    "webui/static/console/manifest.json",
+    "webui/static/console/assets/index-12345678.js",
+    "webui/static/console/assets/index-12345678.css",
+    "frontend/src/app/ConsoleShell.vue",
     "frontend/src/sales.weird",
     "frontend/src/sales.js",
 ])
@@ -132,7 +133,6 @@ def test_complete_frontend_with_only_js_tests_must_fail(tmp_path):
     ("frontend/src/features/teams/contracts.ts", "frontend/src/api/teams.test.ts"),
     ("frontend/src/features/accounts/queuedActions.ts", "tests/operations/test_account_tasks.py"),
     ("frontend/src/features/config/styles/navigation.css", "tests/webui/test_dashboard_api.py"),
-    ("webui/static/task-center/sales.js", "tests/webui/test_page_asset_template.py"),
     ("frontend/src/features/sales/SalesTable.vue", ARCHITECTURE_READER),
     ("core/teams/changed.py", RELEASE_READER),
 ])

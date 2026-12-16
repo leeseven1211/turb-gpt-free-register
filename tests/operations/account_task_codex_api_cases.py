@@ -34,30 +34,43 @@ class AccountCodexApiCases:
                 html += "\n" + response.get_data(as_text=True)
             finally:
                 response.close()
-        self.assertIn('data-tab="tasks"', html)
-        self.assertIn('任务中心', html)
-        self.assertLess(html.index('data-tab="codex"'), html.index('data-tab="tasks"'))
-        self.assertLess(html.index('data-tab="tasks"'), html.index('data-tab="outlook"'))
-        self.assertIn('id="accountTasksPanel"', html)
-        self.assertEqual(1, html.count('id="task-center-root"'))
-        self.assertIn('data-module-url="/static/task-center/task-center.js', html)
-        self.assertIn('data-style-url="/static/task-center/task-center.css', html)
+        self.assertIn('id="app"', html)
+        self.assertIn('data-auth-mode="console"', html)
+        self.assertNotIn("/static/js/", html)
+        self.assertNotIn("/static/task-center/", html)
         self.assertNotIn('id="accountTaskLogPanel"', html)
-        # 运行切换、筛选、详情标签与中文动作由 Vue 组件测试覆盖。
         self.assertNotIn('data-codex-log=', html)
-        self.assertIn("function _tokenDisplayState", html)
-        self.assertIn("label: '正常'", html)
-        self.assertIn("label: '过期'", html)
-        self.assertIn("const code = _tokenVerificationHttpStatus(r)", html)
-        self.assertIn("label: `失效 · ${code || '未知'}`", html)
-        self.assertIn('data-account-copy-secret="access_token"', html)
-        self.assertIn("function configuredLiveCheckDriver", html)
-        self.assertIn("configuredLiveCheckDriver: () => configuredLiveCheckDriver()", html)
-        # Queue writes moved to the Vue action owner; the legacy entry only
-        # provides saved configuration to that owner.
+
+        root = Path(__file__).resolve().parents[2]
+        sidebar = (root / "frontend/src/app/sidebarMenu.ts").read_text(encoding="utf-8")
+        self.assertIn("tab: 'tasks'", sidebar)
+        self.assertIn("label: '任务中心'", sidebar)
+        self.assertLess(sidebar.index("tab: 'codex'"), sidebar.index("tab: 'tasks'"))
+        self.assertLess(sidebar.index("tab: 'tasks'"), sidebar.index("tab: 'outlook'"))
+
+        shell = (root / "frontend/src/app/ConsoleShell.vue").read_text(encoding="utf-8")
+        self.assertIn('id="accountTasksPanel"', shell)
+        self.assertEqual(1, shell.count('id="task-center-root"'))
+        self.assertNotIn('id="accountTaskLogPanel"', shell)
+
+        accounts_presentation = (
+            root / "frontend/src/features/accounts/accountStatusPresentation.ts"
+        ).read_text(encoding="utf-8")
+        accounts_cell = (
+            root / "frontend/src/features/accounts/AccountTableCell.vue"
+        ).read_text(encoding="utf-8")
+        self.assertIn("label: '正常'", accounts_presentation)
+        self.assertIn("label: '过期'", accounts_presentation)
+        self.assertIn("const code = tokenVerificationHttpStatus(r)", accounts_presentation)
+        self.assertIn("label: `失效 · ${code || '未知'}`", accounts_presentation)
+        self.assertIn('data-account-copy-secret="access_token"', accounts_cell)
+
+        accounts_panel = (
+            root / "frontend/src/app/panels/AccountsPanel.vue"
+        ).read_text(encoding="utf-8")
+        self.assertIn("getLiveCheckDriver: () => props.store.getConfiguredLiveCheckDriver()", accounts_panel)
         action_source = (
-            Path(__file__).resolve().parents[2]
-            / "frontend/src/features/accounts/queuedActions.ts"
+            root / "frontend/src/features/accounts/queuedActions.ts"
         ).read_text(encoding="utf-8")
         self.assertIn("driver: deps.configuredLiveCheckDriver()", action_source)
         self.assertIn("'/api/accounts/check-live-bulk'", action_source)

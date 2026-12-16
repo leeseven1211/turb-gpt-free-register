@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { CodexFacets, CodexFilters as FilterValues, CodexRow } from '../../api/codex';
+import type { AccountToolbarCapabilities } from '../accounts/accountToolbar';
 import type { CodexAction } from './actions';
 import MobileListTools from '../../components/MobileListTools.vue';
 import ListCell from '../../components/ListCell.vue';
@@ -22,6 +23,7 @@ const props = defineProps<{
   busy: boolean;
   visible: boolean;
   openFilter: string | null;
+  capabilities?: AccountToolbarCapabilities;
 }>();
 const emit = defineEmits<{
   select: [string, boolean];
@@ -220,6 +222,7 @@ defineExpose({ resetColumns });
                 :row="row"
                 :open="visible && openAction === key"
                 :busy="busy"
+                :capabilities="capabilities"
                 @update:open="setActionOpen(key, $event)"
                 @action="action"
               />

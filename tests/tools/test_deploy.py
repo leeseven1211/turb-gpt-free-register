@@ -111,9 +111,9 @@ def test_execute_carries_preview_binary_and_original_hashes_to_local_cutover(tmp
     [
         ([], True, "noop"),
         (["README.md", "tests/tools/test_deploy.py", "tools/deploy.py"], True, "noop"),
-        (["webui/static/task-center/accounts.js"], False, "static"),
-        (["webui/static/task-center/accounts.js"], True, "restart"),
-        (["webui/static/task-center/accounts.js", "core/accounts/plan.py"], False, "restart"),
+        (["webui/static/console/assets/index-12345678.js"], False, "static"),
+        (["webui/static/console/assets/index-12345678.js"], True, "restart"),
+        (["webui/static/console/assets/index-12345678.js", "core/accounts/plan.py"], False, "restart"),
         (["webui/templates/index.html"], False, "restart"),
         (["config/account.py"], False, "restart"),
     ],
