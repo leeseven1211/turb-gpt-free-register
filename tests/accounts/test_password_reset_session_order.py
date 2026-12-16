@@ -1,4 +1,4 @@
-"""协议改密在创建新授权事务前恢复旧 Cookie，不覆盖事务 B。"""
+"""普通改密建立新事务；登录要求重置保留预检前恢复材料的顺序。"""
 from unittest.mock import Mock
 
 import pytest
@@ -22,7 +22,7 @@ def test_cached_transaction_a_is_restored_before_new_authorize_transaction_b(mon
     assert reset_session.prepare_reset_session(state) is None
     reset._send_reset_otp(state.session)
 
-    assert session.events == [("warm", "transaction-A"), "signin-B", "/authorize", "/reset-password", "send-otp"]
+    assert session.events == [("warm", "transaction-A" if prime_login else None), "signin-B", "/authorize", "/reset-password", "send-otp"]
     assert session.transaction() == "transaction-B"
     assert "auth-transaction=transaction-B" in session.request_cookie(AUTH + "/api/accounts/password/send-otp")
     assert prime.call_count == int(prime_login)
@@ -70,7 +70,7 @@ def test_malformed_cookie_validation_does_not_trigger_plain_identity_fallback(mo
     create = configure_transaction_preflight(monkeypatch, session)
     source = cached_context()
     source["cookies"][0]["host_only"] = "invalid-boolean"
-    state = reset_state(cached=source)
+    state = reset_state(cached=source, prime_login=True)
     if cleanup_value_error:
         session.session.close.side_effect = ValueError("synthetic reset cleanup validation")
 
@@ -94,7 +94,7 @@ def test_wrapped_restore_control_keeps_original_and_does_not_retry_identity(monk
     monkeypatch.setattr(session_state_steps, "_restore_cookies", Mock(side_effect=wrapped))
 
     with pytest.raises(type(primary)) as caught:
-        reset_session.prepare_reset_session(reset_state())
+        reset_session.prepare_reset_session(reset_state(prime_login=True))
 
     assert caught.value is primary
     create.assert_called_once()
@@ -102,7 +102,8 @@ def test_wrapped_restore_control_keeps_original_and_does_not_retry_identity(monk
     assert session.events == []
 
 
-def test_identity_compatibility_retry_keeps_same_initializer(monkeypatch):
+@pytest.mark.parametrize("prime_login", [False, True])
+def test_identity_compatibility_retry_keeps_same_initializer(monkeypatch, prime_login):
     session = TransactionSession()
     configure_transaction_preflight(monkeypatch, session)
     calls = []
@@ -114,14 +115,15 @@ def test_identity_compatibility_retry_keeps_same_initializer(monkeypatch):
         return login_steps._network_preflight_with_retry(*args, **kwargs)
 
     monkeypatch.setattr(reset, "_network_preflight_with_retry", preflight)
-    state = reset_state()
+    state = reset_state(prime_login=prime_login)
+    monkeypatch.setattr(reset, "_prime_login_required_reset", Mock())
 
     reset_session.prepare_reset_session(state)
     reset._send_reset_otp(state.session)
 
     assert len(calls) == 2
     assert "identity" in calls[0] and "identity" not in calls[1]
-    assert callable(calls[0].get("session_initializer"))
+    assert callable(calls[0].get("session_initializer")) is prime_login
     assert calls[0]["session_initializer"] is calls[1]["session_initializer"]
 
 

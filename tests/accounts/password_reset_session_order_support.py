@@ -78,6 +78,8 @@ def configure_transaction_preflight(monkeypatch, session):
     def signin(current, _csrf, _email):
         current.events.append("signin-B")
         source = cached_context()
+        # 新授权只生成本轮事务；不能在替身中补入已完成的登录会话。
+        source["cookies"] = source["cookies"][:1]
         source["cookies"][0]["value"] = "transaction-B"
         session_state_steps._restore_cookies(current, source)
         return AUTH + "/authorize?state=transaction-B"

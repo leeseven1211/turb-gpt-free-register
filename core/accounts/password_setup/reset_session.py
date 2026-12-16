@@ -69,7 +69,10 @@ def prepare_reset_session(state):
         )
     else:
         session_initializer = None
-        if state.cached.get("cookies"):
+        # 普通忘记密码需要新的待认证事务；导入完成的登录态会直接走完
+        # OAuth 回调，重置发码时已没有绑定 username 的认证上下文。
+        # 登录要求重置的分支仍沿既有材料，在同一会话确认 reset-required。
+        if state.prime_login and state.cached.get("cookies"):
             session_initializer = lambda session: _restore_reset_cookies(state, session)
         try:
             state.session, authorize = state.entry._network_preflight_with_retry(
