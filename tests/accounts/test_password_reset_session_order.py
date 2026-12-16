@@ -44,18 +44,24 @@ def test_synthetic_server_detects_old_post_signin_restore_as_invalid_state(monke
     assert session.events[-1] == "send-otp"
 
 
-def test_reset_page_referer_follows_actual_authorize_landing(monkeypatch):
+@pytest.mark.parametrize("prime_login", [False, True])
+def test_reset_page_referer_follows_actual_authorize_landing(monkeypatch, prime_login):
     session = TransactionSession()
     monkeypatch.setattr(
         reset,
         "_network_preflight_with_retry",
         Mock(return_value=(session, AUTH + "/authorize?state=transaction-B")),
     )
-    state = reset_state(cached={})
+    monkeypatch.setattr(reset, "_prime_login_required_reset", Mock())
+    state = reset_state(cached={}, prime_login=prime_login)
 
     assert reset_session.prepare_reset_session(state) is None
 
-    assert session.navigate_headers[-1]["referer"] == AUTH + "/"
+    expected = AUTH + "/log-in/password" if prime_login else AUTH + "/"
+    assert session.navigate_headers[-1]["referer"] == expected
+    detail = state.note.call_args.kwargs
+    assert detail["jar_initialized"] is False
+    assert detail["jar_source"] == "none"
 
 
 @pytest.mark.parametrize("cleanup_value_error", [False, True])
