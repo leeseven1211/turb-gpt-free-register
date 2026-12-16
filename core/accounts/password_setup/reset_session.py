@@ -3,6 +3,21 @@
 from __future__ import annotations
 
 
+def _restore_reset_cookies(state, session):
+    from core.auth.protocol.auth_errors import _reraise_control
+    from core.auth.protocol.session_state_steps import _restore_cookies
+
+    try:
+        _restore_cookies(session, state.cached)
+    except ValueError as exc:
+        _reraise_control(exc)
+        # Cookie 校验失败不属于设备画像不兼容，不能触发普通身份的二次预检。
+        raise state.entry.ProtocolPasswordResetError(
+            "password_reset_session_invalid", "已保存的登录会话 Cookie 无效",
+            stage="password_reset", cause_code="cached_session_invalid",
+        ) from None
+
+
 def prepare_reset_session(state):
     from core import db
     from core.storage.accounts import device_profiles, protocol_sessions
@@ -46,12 +61,16 @@ def prepare_reset_session(state):
             account=state.account,
         )
     else:
+        session_initializer = None
+        if state.cached.get("cookies"):
+            session_initializer = lambda session: _restore_reset_cookies(state, session)
         try:
             state.session, authorize = state.entry._network_preflight_with_retry(
                 state.email,
                 state.proxy,
                 proxy_supplier=state.proxy_supplier,
                 identity=state.identity,
+                session_initializer=session_initializer,
             )
         except ValueError:
             # 旧普通路径允许缺失画像；严格重放不会进入此分支。
@@ -59,15 +78,12 @@ def prepare_reset_session(state):
                 state.email,
                 state.proxy,
                 proxy_supplier=state.proxy_supplier,
+                session_initializer=session_initializer,
             )
     if not state.prime_login:
         # 登录后重置必须在同一个已登录/已确认 reset-required 的会话里继续；
         # 额外注入登录页的 auth_page 会让远端判成 invalid_auth_step。
         state.session = state.entry.PasswordResetAuthPageSession(state.session)
-    if not state.replay_snapshot and state.cached.get("cookies"):
-        from core.auth.protocol.session_state_steps import _restore_cookies
-
-        _restore_cookies(state.session, state.cached)
     if callable(state.checkpoint):
         state.checkpoint()
     authorize_response = state.session.get(

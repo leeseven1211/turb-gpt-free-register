@@ -18,7 +18,8 @@ def count_owned_responsibilities(owned, *, has_authority, precleanup_pending, re
     }
 
 
-def runtime_error_codes(items, *, carrier_error, registry_error, scan_blocked, scan_error, overdue):
+def runtime_error_codes(items, *, carrier_error, registry_error, scan_blocked, scan_error, overdue,
+                        scan_diagnostics=None):
     errors = sorted({code for item in items if not item.released
                      for code in (item.error_code, item._scope_error) if code})
     if carrier_error:
@@ -26,7 +27,10 @@ def runtime_error_codes(items, *, carrier_error, registry_error, scan_blocked, s
     if registry_error:
         errors.insert(0, registry_error)
     if scan_blocked:
-        errors.extend(sorted(set(scan_blocked.values())))
+        # 明确非阻塞的持久义务保留诊断；未知扫描仍默认阻塞健康与准入。
+        diagnostics = scan_diagnostics or {}
+        errors.extend(sorted({code for key, code in scan_blocked.items()
+                              if diagnostics.get(key, {}).get("blocks_permit", True)}))
     elif scan_error:
         errors.append(scan_error)
     if overdue:
