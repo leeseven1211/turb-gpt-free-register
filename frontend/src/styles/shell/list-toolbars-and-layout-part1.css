@@ -1,0 +1,238 @@
+/* ---- 模块子导航 / 固定操作区 ---- */
+.accounts-command-deck {
+  position: relative;
+  top: auto;
+  z-index: 35;
+  border-bottom: 1px solid #e7e9ef;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
+  box-shadow: 0 10px 24px rgba(17, 24, 39, 0.07);
+}
+.accounts-command-deck #accountsToolbarV2 {
+  max-height: none;
+  flex-wrap: wrap;
+  align-items: center;
+  overflow: visible;
+  padding-block: 8px;
+}
+.accounts-command-deck #accountsToolbarV2 .acc-v2-btn-group {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  padding-block: 4px;
+}
+.codex-command-deck {
+  position: sticky;
+  top: calc(var(--topbar-height) + var(--module-subnav-height) + 10px);
+  z-index: 35;
+  border-bottom: 1px solid #e7e9ef;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 24px rgba(17, 24, 39, 0.07);
+  backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
+}
+#codexToolbarV2 {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+#accountsToolbarV2 .jobs-tb-btn,
+#codexToolbarV2 .jobs-tb-btn {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.accounts-command-deck #accountsToolbarV2 .acc-v2-btn-group {
+  gap: 6px;
+  padding: 0 9px 0 0;
+  border: 0;
+  border-right: 1px solid #e5e8ef;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 共享列表操作栏、面板与表头。 */
+#accountsPanelV2 {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  overflow: visible;
+}
+.accounts-command-deck,
+.codex-command-deck {
+  position: sticky;
+  top: calc(var(--topbar-height) + var(--module-subnav-height) + 10px);
+  z-index: 42;
+  border: 0;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: none;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.list-action-toolbar {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  flex-wrap: wrap;
+  overflow: visible;
+  border-bottom: 1px solid #e7eaf0;
+  background: rgba(255, 255, 255, 0.98);
+}
+.list-action-toolbar .list-selection-hint {
+  min-width: 52px;
+  padding-right: 4px;
+  color: #737c8e;
+  font-size: 11px;
+  font-weight: 750;
+}
+.list-action-toolbar .jobs-tb-btn {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #dfe2e9;
+  border-radius: 8px;
+  background: #fff;
+  color: #5f687a;
+  box-shadow: none;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.list-action-toolbar .jobs-tb-btn--primary {
+  color: #fff;
+  border-color: #5b5ce2;
+  background: #5b5ce2;
+  box-shadow: none;
+}
+.list-action-toolbar .jobs-tb-btn--good {
+  color: #39795d;
+  border-color: #cee5d8;
+  background: #f5faf7;
+}
+.list-action-toolbar .jobs-tb-btn--danger {
+  color: #c84b54;
+  border-color: #f0c5c9;
+  background: #fff7f7;
+}
+.list-action-toolbar .jobs-tb-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.account-search-control {
+  width: 360px;
+  max-width: 100%;
+  min-width: 0;
+}
+.account-advanced-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 8px 0 10px;
+  box-sizing: border-box;
+  border: 1px solid #dfe2e9;
+  border-radius: 8px;
+  background: #fff;
+}
+.account-advanced-search:focus-within {
+  border-color: #5b5ce2;
+  box-shadow: 0 0 0 2px #ededff;
+}
+.account-advanced-search label {
+  flex: 0 0 auto;
+  color: #5f687a;
+  font-size: 11px;
+  font-weight: 700;
+}
+.account-advanced-search input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 32px;
+  min-height: 0 !important;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none !important;
+  outline: none;
+  color: #30384b;
+  font: inherit;
+  font-size: 12px;
+}
+.account-advanced-search input::placeholder {
+  color: #727b8d;
+}
+.account-advanced-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.account-advanced-search button {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #5f687a;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.account-advanced-search button:hover {
+  background: #f0f1f8;
+}
+.account-advanced-search button:focus-visible {
+  outline: 2px solid #5b5ce2;
+  outline-offset: 1px;
+}
+.account-advanced-search button[hidden] {
+  display: none;
+}
+.account-search-error {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.account-search-error {
+  color: #b42335;
+}
+.account-search-error[hidden],
+.account-search-summary[hidden] {
+  display: none;
+}
+.account-advanced-search:has(input[aria-invalid='true']) {
+  border-color: #b42335;
+}
+@media (max-width: 640px) {
+  .account-search-control {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .account-advanced-search input {
+    font-size: 16px;
+  }
+}
+.accounts-command-deck #accountsToolbarV2,
+#codexToolbarV2 {
+  padding: 10px 16px;
+}

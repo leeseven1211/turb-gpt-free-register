@@ -210,20 +210,24 @@ class PageAssetVersionTests(unittest.TestCase):
         app = create_app(auth_code="asset-cache-test")
         client = app.test_client()
         version = page_asset_version(app)
-        entry_js = console_template_context(app)["console_assets"]["entry_js"]
+        console_assets = console_template_context(app)["console_assets"]
+        entry_js = console_assets["entry_js"]
+        entry_css = console_assets["entry_css"][0]
         self.assertTrue(entry_js.startswith("console/assets/"))
+        self.assertTrue(entry_css.startswith("console/assets/"))
 
-        hashed = client.get(f"/static/{entry_js}")
-        self.assertEqual(hashed.status_code, 200)
-        self.assertEqual(hashed.headers.get("Cache-Control"), "public, max-age=604800, immutable")
-        hashed.close()
+        for hashed_asset in (entry_js, entry_css):
+            hashed = client.get(f"/static/{hashed_asset}")
+            self.assertEqual(hashed.status_code, 200, hashed_asset)
+            self.assertEqual(hashed.headers.get("Cache-Control"), "public, max-age=604800, immutable")
+            hashed.close()
 
-        versioned = client.get(f"/static/css/shell.css?v={version}")
+        versioned = client.get(f"/static/favicon.svg?v={version}")
         self.assertEqual(versioned.status_code, 200)
         self.assertEqual(versioned.headers.get("Cache-Control"), "public, max-age=604800, immutable")
         versioned.close()
 
-        unversioned = client.get("/static/css/shell.css")
+        unversioned = client.get("/static/favicon.svg")
         self.assertEqual(unversioned.status_code, 200)
         self.assertEqual(unversioned.headers.get("Cache-Control"), "public, max-age=300")
         unversioned.close()

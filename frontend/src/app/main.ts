@@ -1,3 +1,4 @@
+import '../styles/index.css';
 import { createApp } from 'vue';
 import App, { type InitialAuthMode } from './App.vue';
 

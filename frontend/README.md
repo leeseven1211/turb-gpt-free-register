@@ -1,6 +1,6 @@
 # 控制台前端
 
-控制台使用 Vue 3、TypeScript 和 Vite。11 个入口覆盖总览、注册、账号、Team、贩卖区、任务中心、批量任务、邮箱、代理、Codex 凭证和配置。[入口与输出目录](vite.config.ts) · [页面模块](src/features/) · [API 客户端](src/api/)
+控制台采用单一 Vue 3 + TypeScript SPA 入口（`index.html`、`src/app/main.ts`、`src/app/ConsoleShell.vue`），11 个业务领域模块按需懒加载，覆盖总览、注册、账号、Team、贩卖区、任务中心、批量任务、邮箱、代理、Codex 凭证和配置。[构建入口](index.html) · [Vite 配置](vite.config.ts) · [应用壳层](src/app/) · [页面模块](src/features/) · [API 客户端](src/api/)
 
 ## 本地开发与构建
 
@@ -9,8 +9,8 @@
 | 用途 | 命令 |
 | --- | --- |
 | 按锁文件安装依赖 | `npm ci` |
-| 启动 Vite，代理 `/api` 和 `/static` 到本机 8000 端口 | `npm run dev` |
-| 校验契约生成物、经典宿主资源和类型，构建到 `webui/static/task-center/` | `npm run build` |
+| 启动 Vite，代理 `/api`、`/login`、`/logout`、`/static`、`/favicon.ico` 到本机 8000 端口 | `npm run dev` |
+| 校验契约生成物和类型，构建标准 SPA 与 `manifest.json` 到 `webui/static/console/` | `npm run build` |
 | 运行单个行为测试文件 | `npm test -- <测试文件路径>` |
 
 ## 共用筛选和列表
@@ -24,15 +24,15 @@
 ## 更新生成文件
 
 - OpenAPI 契约变更后运行 `npm run generate:api`，生成 `src/api/*schema.d.ts`。[生成脚本](scripts/generate-api.mjs)
-- 错误标签变更后运行 `npm run generate:labels`，更新前端错误标签 JSON。[标签源](../core/operations/error_labels.py)
-- 账号筛选定义变更后运行 `npm run generate:account-filters`，更新 Vue 与外壳查询适配器共用的元数据。[字段源](../contracts/account_filters.py)
+- 错误标签变更后运行 `npm run generate:labels`，更新前端错误与诊断标签 JSON。[标签源](../core/operations/error_labels.py)
+- 账号筛选定义变更后运行 `npm run generate:account-filters`，更新 `src/generated/account-filter-metadata.json`。[字段源](../contracts/account_filters.py)
 
-## 经典宿主样式
+## 样式与设计令牌
 
-经典宿主样式按清单顺序拼接。清单键列出 `webui/static/css/` 下提交的生成产物。修改 `asset_sources/css/` 分片后，从 `frontend/` 运行 `npm run generate:classic-assets` 并提交分片和产物。资源中的相对 URL 以产物所在目录为基准。 `npm run build` 和 `npm run check` 都核对产物与分片的一致性。 [拼接清单](asset_sources/manifest.json) · [生成脚本](scripts/generate_classic_assets.py)
+全局设计令牌定义于 [tokens.css](src/styles/tokens.css)，壳层和基础样式位于 [src/styles/shell/](src/styles/shell.css) 与 [src/styles/foundation/](src/styles/foundation.css)，由 [styles/index.css](src/styles/index.css) 统一接入 Vite 打包；`config` 与 `bulk` 等领域样式随各自懒加载模块按需分块。字体文件由 [静态字体](../webui/static/fonts/archivo-variable.woff2) 以 `/static/fonts/archivo-variable.woff2` 根相对路径提供。
 
 ## 任务中心合成预览
 
-从项目根目录运行 `python tools/diagnostics/preview_task_center.py --port 8017`，然后打开 [本机预览](http://127.0.0.1:8017)。预览使用内存任务数据和已构建的页面资源。[预览脚本](../tools/diagnostics/preview_task_center.py)
+从项目根目录运行 `python tools/diagnostics/preview_task_center.py --port 8017`，然后打开 [本机预览](http://127.0.0.1:8017)。预览使用内存任务数据和已构建的 `webui/static/console/` 页面资源。[预览脚本](../tools/diagnostics/preview_task_center.py)
 
 项目开发和选测规则见[根目录 AGENTS.md](../AGENTS.md)。

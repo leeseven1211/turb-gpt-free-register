@@ -43,6 +43,7 @@ class PageAssetTemplateTests(unittest.TestCase):
             path = urlsplit(url).path
             self.assertFalse(path.startswith("/static/js/"), url)
             self.assertFalse(path.startswith("/static/task-center/"), url)
+            self.assertFalse(path.startswith("/static/css/"), url)
             disk_path = Path(app.static_folder) / path.removeprefix("/static/")
             self.assertTrue(disk_path.is_file(), path)
             if path.startswith("/static/console/assets/"):

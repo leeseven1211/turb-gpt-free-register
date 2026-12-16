@@ -4,6 +4,7 @@ import BulkList from './BulkList.vue';
 import BulkCreate from './BulkCreate.vue';
 import BulkDetail from './BulkDetail.vue';
 import BulkReceiptRecovery from './BulkReceiptRecovery.vue';
+import './bulk-shell.css';
 import type {
   BulkIntentClient,
   BulkIntentRecord,

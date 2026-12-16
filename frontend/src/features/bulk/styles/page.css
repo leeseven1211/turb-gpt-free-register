@@ -1,0 +1,253 @@
+/* 批量任务与现有控制台共用字体、颜色和控件。 */
+#tab-bulk {
+  min-width: 0;
+}
+#bulk-list-root {
+  margin-block-start: 16px;
+}
+.bulk-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.bulk-page[data-bulk-view='create'] {
+  row-gap: var(--ui-space-3);
+}
+.bulk-page[data-bulk-view='create'] > .bulk-page-heading {
+  margin-bottom: 0;
+}
+@media (max-width: 860px) {
+  .bulk-page[data-bulk-view='create'] {
+    row-gap: 10px;
+  }
+}
+.bulk-page > [data-bulk-content] {
+  min-width: 0;
+}
+.bulk-page *,
+.bulk-page *::before,
+.bulk-page *::after {
+  box-sizing: border-box;
+}
+.bulk-page [hidden] {
+  display: none !important;
+}
+.bulk-heading,
+.bulk-heading-copy,
+.bulk-section-heading,
+.bulk-actions,
+.bulk-inline-fields,
+.bulk-pager,
+.bulk-detail-toolbar,
+.bulk-detail-meta,
+.bulk-results-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bulk-heading,
+.bulk-section-heading,
+.bulk-detail-toolbar,
+.bulk-results-heading {
+  justify-content: space-between;
+}
+.bulk-heading-copy {
+  min-width: 0;
+}
+.bulk-heading h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+.bulk-heading p {
+  margin: 4px 0 0;
+  color: var(--ui-color-text-secondary);
+  font-size: 13px;
+}
+.bulk-heading p:empty {
+  display: none;
+}
+.bulk-back {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text-secondary);
+  font-size: 18px;
+}
+.bulk-actions {
+  flex-wrap: wrap;
+}
+.bulk-card {
+  background: var(--ui-color-surface);
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-lg);
+  min-width: 0;
+  padding: 20px;
+  box-shadow: var(--ui-shadow-sm);
+}
+.bulk-card + .bulk-card {
+  margin-top: 16px;
+}
+.bulk-card h3 {
+  margin: 0;
+  color: var(--ui-color-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+.bulk-section-heading {
+  margin-bottom: 16px;
+}
+.bulk-page button,
+.bulk-page summary {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bulk-page input[type='checkbox'] {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--ui-color-brand);
+}
+.bulk-page button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.bulk-page button.bulk-link:disabled,
+.bulk-page button.ui-link:disabled {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ui-color-text-subtle);
+}
+.bulk-page button:focus-visible,
+.bulk-page summary:focus-visible,
+.bulk-page input:focus-visible,
+.bulk-page select:focus-visible {
+  outline: 2px solid var(--ui-color-brand);
+  outline-offset: 3px;
+}
+.bulk-page .jobs-tb-btn {
+  min-height: 32px;
+  height: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.bulk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.bulk-field input:not([type='checkbox']),
+.bulk-field select,
+.bulk-retry-toolbar select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  font: inherit;
+  font-weight: 400;
+}
+.bulk-round-picker select {
+  width: auto;
+  min-width: 128px;
+  min-height: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0 28px 0 10px;
+  white-space: nowrap;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  font: inherit;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+.bulk-link,
+.bulk-count-link,
+.bulk-batch-name {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--ui-color-brand);
+}
+.bulk-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: 12px;
+}
+.bulk-link:hover,
+.bulk-batch-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bulk-muted {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ui-color-text-secondary);
+}
+.bulk-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.bulk-error,
+.bulk-notice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--ui-radius-sm);
+  line-height: 1.6;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.bulk-error {
+  background: var(--ui-color-danger-soft);
+  color: var(--ui-color-danger, #a42b35);
+  border: 1px solid var(--ui-color-border);
+}
+.bulk-notice {
+  background: var(--ui-color-info-soft);
+  color: var(--ui-color-text);
+  border: 1px solid var(--ui-color-border);
+}
+.bulk-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 64px 24px;
+  color: var(--ui-color-text-secondary);
+  text-align: center;
+}
+.bulk-empty strong {
+  color: var(--ui-color-text);
+  font-size: 15px;
+}
+.bulk-empty p {
+  margin: 0 0 8px;
+  font-size: 13px;
+}

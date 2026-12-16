@@ -128,6 +128,7 @@ class DashboardStaticAssetTests(unittest.TestCase):
             parsed_path = urlsplit(asset_url).path
             self.assertFalse(parsed_path.startswith("/static/js/"), asset_url)
             self.assertFalse(parsed_path.startswith("/static/task-center/"), asset_url)
+            self.assertFalse(parsed_path.startswith("/static/css/"), asset_url)
             with client.get(asset_url) as asset:
                 self.assertEqual(asset.status_code, 200, asset_url)
                 self.assertTrue(asset.data, asset_url)
@@ -147,12 +148,18 @@ class DashboardHostTests(DashboardApiFixture, PostgresTestCase):
     def test_navigation_avoids_unnecessary_vertical_scrolling(self):
         response = self.client.get("/", headers=self.headers)
         html = self._modern_page_source(response)
-        self.assertIn("padding-left: var(--sidebar-width);", html)
-        self.assertIn("main > div { min-width: 0; max-width: 100%; width: 100%; }", html)
-        self.assertIn("overscroll-behavior-y: contain;", html)
+        self.assertIn("--sidebar-width", html)
+        self.assertIn("overscroll-behavior-y", html)
+        shell_css = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((Path(__file__).resolve().parents[2] / "frontend/src/styles/shell").glob("*.css"))
+        )
+        self.assertIn("padding-left: var(--sidebar-width);", shell_css)
+        self.assertIn("overscroll-behavior-y: contain;", shell_css)
+        self.assertIn("var(--page-gutter) 28px;", shell_css)
+        self.assertIn("main > div", shell_css)
         config_css = config_style_source()
         self.assertIn(".config-vue-navigation { height: 100%; overflow-y: auto; overscroll-behavior: contain;", config_css)
-        self.assertIn("var(--page-gutter) 28px;", html)
         overlay_ts = (Path(__file__).resolve().parents[2] / "frontend/src/app/navigationOverlay.ts").read_text(encoding="utf-8")
         self.assertIn("function containVerticalScroll", overlay_ts)
         self.assertIn("event.preventDefault();", overlay_ts)

@@ -5,7 +5,7 @@ from core.codex import bulk_submission as codex_bulk_submission
 from core.codex import operation_service as codex_operation_service
 from core.operations import task_gateway
 from webui.app import create_app
-from tests.webui.host_source_support import rendered_script_assets
+from tests.webui.host_source_support import rendered_script_assets, rendered_style_assets
 from tests.storage_support import ancillary_operations, ancillary_task_facts, record_fixtures
 from tests.storage_support import operations_account_facts as fixture
 
@@ -27,7 +27,11 @@ class AccountCodexApiCases:
         app = create_app(auth_code="test-auth")
         client = app.test_client()
         html = client.get("/", headers={"X-Auth-Code": "test-auth"}).get_data(as_text=True)
-        for asset in ("css/shell.css", *rendered_script_assets(html)):
+        styles = rendered_style_assets(html)
+        scripts = rendered_script_assets(html)
+        self.assertTrue(styles)
+        self.assertTrue(scripts)
+        for asset in (*styles, *scripts):
             response = client.get(f"/static/{asset}")
             try:
                 self.assertEqual(response.status_code, 200, asset)
@@ -38,6 +42,7 @@ class AccountCodexApiCases:
         self.assertIn('data-auth-mode="console"', html)
         self.assertNotIn("/static/js/", html)
         self.assertNotIn("/static/task-center/", html)
+        self.assertNotIn("/static/css/", html)
         self.assertNotIn('id="accountTaskLogPanel"', html)
         self.assertNotIn('data-codex-log=', html)
 
@@ -77,8 +82,14 @@ class AccountCodexApiCases:
         self.assertIn("配置驱动", action_source)
         self.assertIn("实际驱动", action_source)
         self.assertIn("result.live_check_driver", action_source)
-        self.assertIn("white-space:normal", html)
-        self.assertIn("flex:1 1 auto; min-height:0; overflow:auto", html)
+        shell_css = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted((root / "frontend/src/styles/shell").glob("*.css"))
+        )
+        self.assertIn("white-space: normal", shell_css)
+        self.assertIn("flex: 1 1 auto;", shell_css)
+        self.assertIn("min-height: 0;", shell_css)
+        self.assertIn("overflow: auto;", shell_css)
 
 
     def test_codex_retry_creates_account_task_instance(self):

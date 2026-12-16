@@ -5,12 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg', v=asset_version) }}" type="image/svg+xml">
   <title>{% if auth_mode == 'login' %}Turb Console · 安全登录{% else %}GPT 注册控制台{% endif %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/shell.css', v=asset_version) }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/shared/ui-foundation.css', v=asset_version) }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/bulk.css', v=asset_version) }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/bulk-report.css', v=asset_version) }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/config.css', v=asset_version) }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/task-detail.css', v=asset_version) }}">
   {% if console_assets %}
   {% for href in console_assets.entry_css %}
   <link rel="stylesheet" href="{{ url_for('static', filename=href) }}">

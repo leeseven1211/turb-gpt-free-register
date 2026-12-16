@@ -23,8 +23,11 @@ def test_query_service_has_no_http_or_execution_dependency():
 def test_legacy_static_js_and_templates_are_retired():
     assert not (ROOT / "webui/static/js").exists()
     assert not (ROOT / "webui/static/task-center").exists()
+    assert not (ROOT / "webui/static/css").exists()
     assert not (ROOT / "webui/templates/login.html").exists()
     assert not (ROOT / "webui/templates/partials").exists()
+    assert not (ROOT / "frontend/asset_sources").exists()
+    assert not (ROOT / "frontend/scripts/generate_classic_assets.py").exists()
 
 
 def test_frontend_features_access_http_only_through_client():

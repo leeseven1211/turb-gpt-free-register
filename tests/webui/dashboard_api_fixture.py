@@ -5,12 +5,8 @@ from tests.webui.host_source_support import rendered_script_assets, rendered_sty
 
 class DashboardApiFixture:
     MODERN_ASSETS = (
-        "css/shell.css",
-        "css/shared/ui-foundation.css",
-        "css/pages/bulk.css",
-        "css/pages/bulk-report.css",
-        "css/pages/config.css",
-        "css/pages/task-detail.css",
+        "favicon.svg",
+        "fonts/archivo-variable.woff2",
     )
 
     def setUp(self):
