@@ -454,12 +454,15 @@ def execute_upstream_protocol(
         elif context["password_verified"]:
             progress("login_password", "success", "本轮原密码校验及认证已完成，已取得 Token")
         device_snapshot = freeze_device_capture()
-        session.session.close()
+        previous_transport = getattr(session, "session", None)
+        if previous_transport is not None and previous_transport is not flow.session:
+            previous_transport.close()
         session.session = flow.session
         session.device_id = result.device_id
-        session.browser_profile.update(fingerprint)
-        session.browser_profile["accept_language"] = fingerprint.get("lang_full", "en-US,en;q=0.9")
-        session.browser_profile["navigator_language"] = fingerprint.get("lang", "en-US")
+        if isinstance(getattr(session, "browser_profile", None), dict):
+            session.browser_profile.update(fingerprint)
+            session.browser_profile["accept_language"] = fingerprint.get("lang_full", "en-US,en;q=0.9")
+            session.browser_profile["navigator_language"] = fingerprint.get("lang", "en-US")
         # 后处理通过 BrowserSession 自身计量，避免对同一请求重复记账。
         context["observing"] = False
         context["route_recovery_enabled"] = False
@@ -472,6 +475,8 @@ def execute_upstream_protocol(
             "remote_identity": "existing" if flow._is_existing_account else "new",
             "challenge_chain": (["password"] if password_validated else []) + ["email_otp"],
             "route_unknown_operations": sorted(context.get("route_unknown_operations", set())),
+            "device_id": result.device_id,
+            "transport": flow.session,
             **({"device_snapshot": device_snapshot} if device_snapshot is not None else {}),
         }
     except _VendorCancelled as exc:

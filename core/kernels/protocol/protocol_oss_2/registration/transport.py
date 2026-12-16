@@ -49,6 +49,22 @@ class ObservedSession:
     def __getattr__(self, name):
         return getattr(self._transport, name)
 
+    @property
+    def proxies(self):
+        return getattr(self._transport, "proxies", None)
+
+    @proxies.setter
+    def proxies(self, value) -> None:
+        self._transport.proxies = value
+
+    @property
+    def timeout(self):
+        return getattr(self._transport, "timeout", None)
+
+    @timeout.setter
+    def timeout(self, value) -> None:
+        self._transport.timeout = value
+
     def request(self, method, url, **kwargs):
         while True:
             response = None

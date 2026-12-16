@@ -222,7 +222,6 @@ def run_sentinel_rs_registration(
     registration_options: dict | None = None, email_source: str | None = None,
 ) -> dict:
     """Rust 内核注册入口；账号落库、后处理和资源归还沿用本地生命周期。"""
-    from core.auth.protocol.session import BrowserSession
     from core.registration.protocol_oss_2.lifecycle import run_protocol_oss_2_lifecycle
 
     if str(existing_password or "").strip():
@@ -243,7 +242,6 @@ def run_sentinel_rs_registration(
         existing_password=existing_password, existing_totp_secret=existing_totp_secret,
         profile_id=profile_id, registration_options=options, email_source=email_source,
         _flow_runner=_run_sentinel_rs_flow, _driver_name="sentinel_rs", _label="Rust sentinel-rs",
-        _session_factory=lambda **kwargs: BrowserSession(**kwargs, detect_exit_geo=False),
     )
 
 

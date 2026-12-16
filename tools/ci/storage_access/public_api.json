@@ -686,6 +686,16 @@
     "core.storage.migrations.registration_attempts": [
       "database_configured"
     ],
+    "core.storage.migrations.repair_stitched_device_payload": [
+      "manifest_contract"
+    ],
+    "core.storage.migrations.repair_stitched_device_profiles": [
+      "apply_candidates",
+      "export_backup",
+      "rollback_backup",
+      "scan_manifest",
+      "validate_manifest_scope"
+    ],
     "core.storage.migrations.runtime_configuration": [
       "persist"
     ],
