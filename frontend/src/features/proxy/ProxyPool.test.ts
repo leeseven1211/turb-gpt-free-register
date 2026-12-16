@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, expect, it } from 'vitest';
 import ProxyPool from './ProxyPool.vue';
-import { fixturePool } from './fixtures';
+import { fixturePool } from '../../../tests/support/proxy/fixtures';
 
 const wrappers: ReturnType<typeof mount>[] = [];
 afterEach(() => {

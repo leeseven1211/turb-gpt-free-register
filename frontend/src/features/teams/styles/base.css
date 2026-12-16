@@ -34,8 +34,8 @@
 }
 
 /* 覆盖 shell.css 全局 input { width: 100% } 规则，还原单选框与复选框原生紧凑尺寸 */
-.tm-root input:is([type="radio"], [type="checkbox"]),
-.tm-dialog input:is([type="radio"], [type="checkbox"]) {
+.tm-root input:is([type='radio'], [type='checkbox']),
+.tm-dialog input:is([type='radio'], [type='checkbox']) {
   flex: 0 0 16px;
   width: 16px !important;
   min-width: 16px !important;
@@ -85,7 +85,9 @@
   border-radius: var(--ui-radius-md);
   background: var(--ui-color-surface);
   box-shadow: var(--ui-shadow-xs, 0 1px 2px rgb(15 23 42 / 0.04));
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .tm-summary-card__meta {
@@ -115,7 +117,11 @@
 
 .tm-summary-card.is-active {
   border-color: color-mix(in srgb, var(--ui-color-brand) 32%, var(--ui-color-border));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-color-brand-soft) 45%, var(--ui-color-surface)), var(--ui-color-surface));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ui-color-brand-soft) 45%, var(--ui-color-surface)),
+    var(--ui-color-surface)
+  );
 }
 
 .tm-summary-card.is-active .tm-summary-card__value {
@@ -124,7 +130,11 @@
 
 .tm-summary-card.is-warn {
   border-color: color-mix(in srgb, var(--ui-color-warning, #b45309) 34%, var(--ui-color-border));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-color-warning-soft, #fef3c7) 42%, var(--ui-color-surface)), var(--ui-color-surface));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ui-color-warning-soft, #fef3c7) 42%, var(--ui-color-surface)),
+    var(--ui-color-surface)
+  );
 }
 
 .tm-summary-card.is-warn .tm-summary-card__value {

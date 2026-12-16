@@ -1,26 +1,12 @@
 # -*- coding: utf-8 -*-
-from pathlib import Path
-
 from webui.app import create_app
-from tests.webui.host_source_support import rendered_script_assets
+from tests.webui.host_source_support import rendered_script_assets, rendered_style_assets
 
 
 class DashboardApiFixture:
-    MODERN_COMMON_JS = Path(__file__).resolve().parents[2] / "webui/static/js/shared/common.js"
-
-    MODERN_JOBS_JS = Path(__file__).resolve().parents[2] / "webui/static/js/pages/registration/page.js"
-
     MODERN_ASSETS = (
-        "css/shell.css",
-        "js/shared/common.js",
-        "js/pages/dashboard/page.js",
-        "js/pages/registration/page.js",
-        "js/pages/accounts/page.js",
-        "js/pages/operations/page.js",
-        "js/pages/email/page.js",
-        "js/pages/codex/page.js",
-        "js/pages/config/page.js",
-        "js/bootstrap.js",
+        "favicon.svg",
+        "fonts/archivo-variable.woff2",
     )
 
     def setUp(self):
@@ -40,8 +26,10 @@ class DashboardApiFixture:
         return source
 
     def _modern_page_source(self, response):
-        scripts = rendered_script_assets(response.get_data(as_text=True))
-        return self._page_source(response, ("css/shell.css", *scripts))
+        html = response.get_data(as_text=True)
+        styles = rendered_style_assets(html)
+        scripts = rendered_script_assets(html)
+        return self._page_source(response, (*styles, *scripts))
 
     def _local_profile(self):
         from core.storage.email.address_allocations import create_inbox_profile

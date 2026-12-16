@@ -1,0 +1,484 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Turb 邮箱库存与 Butler 导入 API",
+    "version": "1.0.0",
+    "description": "本地邮箱分页查询、按需读取单条/批量密钥、状态及删除变更、本地粘贴导入和 Butler 导入批次契约。"
+  },
+  "paths": {
+    "/api/outlook": {
+      "get": {
+        "operationId": "listEmailInventory",
+        "parameters": [
+          { "name": "paged", "in": "query", "schema": { "type": "string" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "page_size", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500 } },
+          { "name": "source", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "status", "in": "query", "schema": { "type": "string" } },
+          { "name": "used_date", "in": "query", "schema": { "type": "string" } },
+          { "name": "usage", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InventoryResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/secret": {
+      "get": {
+        "operationId": "getEmailSecret",
+        "parameters": [
+          { "name": "source", "in": "query", "schema": { "type": "string" } },
+          { "name": "email", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "field", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmailSecretResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/secret-bulk": {
+      "post": {
+        "operationId": "getEmailSecretsBulk",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmailSecretBulkResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/status": {
+      "post": {
+        "operationId": "updateEmailStatus",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MutationResult" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/status-bulk": {
+      "post": {
+        "operationId": "updateEmailStatusBulk",
+        "responses": {
+          "202": {
+            "description": "已受理持久命令",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BulkMutationAccepted" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/delete": {
+      "post": {
+        "operationId": "deleteEmail",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MutationResult" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/delete-bulk": {
+      "post": {
+        "operationId": "deleteEmailBulk",
+        "responses": {
+          "202": {
+            "description": "已受理持久命令",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BulkMutationAccepted" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/import-preview": {
+      "post": {
+        "operationId": "previewLocalEmailImport",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalImportPayload" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalPreview" } } }
+          }
+        }
+      }
+    },
+    "/api/outlook/import": {
+      "post": {
+        "operationId": "importLocalEmails",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalImportPayload" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalImportResult" } } }
+          }
+        }
+      }
+    },
+    "/api/email-butler/import-options": {
+      "get": {
+        "operationId": "getButlerImportOptions",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ButlerImportOptionsResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/email-butler/import-preview": {
+      "post": {
+        "operationId": "previewButlerImport",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ButlerFilters" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ButlerPreview" } } }
+          }
+        }
+      }
+    },
+    "/api/email-butler/imports": {
+      "post": {
+        "operationId": "createButlerImportBatch",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ButlerRequest" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "已受理",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/email-butler/imports/{batch_id}": {
+      "get": {
+        "operationId": "getButlerImportBatch",
+        "parameters": [{ "name": "batch_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/email-butler/imports/{batch_id}/retry": {
+      "post": {
+        "operationId": "retryButlerImportBatch",
+        "parameters": [{ "name": "batch_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ButlerRequest" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "已受理",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/email-butler/imports/{batch_id}/cancel": {
+      "post": {
+        "operationId": "cancelButlerImportBatch",
+        "parameters": [{ "name": "batch_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchResponse" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LocalImportSource": { "type": "string", "enum": ["outlook", "generic_api", "email_butler"] },
+      "EmailIdentity": {
+        "type": "object",
+        "required": ["source", "email"],
+        "properties": {
+          "source": { "type": "string" },
+          "email": { "type": "string" }
+        }
+      },
+      "EmailRow": {
+        "type": "object",
+        "required": ["source", "email"],
+        "properties": {
+          "source": { "type": "string" },
+          "email": { "type": "string" },
+          "id": { "type": ["integer", "string"] },
+          "status": { "type": "string" },
+          "usage_state": { "type": "string" },
+          "usage_detail": { "type": "string" },
+          "registered_account_id": { "type": ["integer", "string", "null"] },
+          "resource_meta": {
+            "type": "object",
+            "properties": {
+              "password": { "type": "boolean" },
+              "client_id": { "type": "boolean" },
+              "refresh_token": { "type": "boolean" },
+              "code_url": { "type": "boolean" }
+            }
+          },
+          "remote_active": { "type": ["boolean", "null"] },
+          "remote_label": { "type": ["string", "null"] },
+          "last_activity_at": { "type": "string" },
+          "used_at": { "type": "string" },
+          "updated_at": { "type": "string" },
+          "created_at": { "type": "string" },
+          "synced_at": { "type": "string" },
+          "service_sync_error": { "type": "string" },
+          "note": { "type": "string" },
+          "disabled_reason": { "type": "string" },
+          "error_code": { "type": "string" },
+          "reason_code": { "type": "string" },
+          "disabled_reason_code": { "type": "string" }
+        }
+      },
+      "Facet": {
+        "type": "object",
+        "required": ["value"],
+        "properties": {
+          "value": { "type": "string" },
+          "count": { "type": "integer" }
+        }
+      },
+      "InventoryFacets": {
+        "type": "object",
+        "properties": {
+          "source": { "type": "array", "items": { "$ref": "#/components/schemas/Facet" } },
+          "status": { "type": "array", "items": { "$ref": "#/components/schemas/Facet" } }
+        }
+      },
+      "InventoryResponse": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/EmailRow" } },
+          "total": { "type": "integer" },
+          "facets": { "$ref": "#/components/schemas/InventoryFacets" },
+          "page": { "type": "integer" },
+          "page_size": { "type": "integer" }
+        }
+      },
+      "EmailSecretResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "source": { "type": "string" },
+          "email": { "type": "string" },
+          "field": { "type": "string" },
+          "value": { "type": "string" }
+        }
+      },
+      "EmailSecretBulkResponse": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "value": { "type": "string" } } }
+          },
+          "skipped": { "type": "array", "items": { "$ref": "#/components/schemas/MutationItem" } }
+        }
+      },
+      "LocalImportPayload": {
+        "type": "object",
+        "required": ["source", "text"],
+        "properties": {
+          "source": { "$ref": "#/components/schemas/LocalImportSource" },
+          "text": { "type": "string" },
+          "expires_at": { "type": "string" }
+        }
+      },
+      "InvalidImportRow": {
+        "type": "object",
+        "required": ["line", "reason"],
+        "properties": {
+          "line": { "type": "integer" },
+          "reason": { "type": "string" }
+        }
+      },
+      "LocalPreview": {
+        "type": "object",
+        "properties": {
+          "source": { "type": "string" },
+          "total_lines": { "type": "integer" },
+          "valid": { "type": "integer" },
+          "invalid": { "type": "integer" },
+          "invalid_rows": { "type": "array", "items": { "$ref": "#/components/schemas/InvalidImportRow" } },
+          "duplicate_in_input": { "type": "integer" },
+          "existing": { "type": "integer" },
+          "new": { "type": "integer" },
+          "extra_fields": { "type": "integer" }
+        }
+      },
+      "LocalImportResult": {
+        "type": "object",
+        "properties": {
+          "inserted": { "type": "integer" },
+          "accepted_count": { "type": "integer" },
+          "pending_sync_count": { "type": "integer" },
+          "skipped": { "type": "integer" },
+          "parsed": { "type": "integer" },
+          "invalid": { "type": "integer" },
+          "invalid_rows": { "type": "array", "items": { "$ref": "#/components/schemas/InvalidImportRow" } },
+          "extra_fields": { "type": "integer" }
+        }
+      },
+      "EmailSyncSummary": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "lease_retained": { "type": "boolean" }
+        }
+      },
+      "MutationItem": {
+        "type": "object",
+        "required": ["source", "email"],
+        "properties": {
+          "source": { "type": "string" },
+          "email": { "type": "string" },
+          "reason": { "type": "string" },
+          "reason_code": { "type": "string" },
+          "sync": { "$ref": "#/components/schemas/EmailSyncSummary" }
+        }
+      },
+      "MutationResult": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "oneOf": [
+              { "type": "boolean" },
+              { "type": "array", "items": { "$ref": "#/components/schemas/MutationItem" } }
+            ]
+          },
+          "deleted_count": { "type": "integer" },
+          "updated": {
+            "oneOf": [
+              { "type": "boolean" },
+              { "type": "array", "items": { "$ref": "#/components/schemas/MutationItem" } }
+            ]
+          },
+          "updated_count": { "type": "integer" },
+          "skipped": { "type": "array", "items": { "$ref": "#/components/schemas/MutationItem" } },
+          "reason": { "type": "string" },
+          "reason_code": { "type": "string" },
+          "sync": { "$ref": "#/components/schemas/EmailSyncSummary" },
+          "lease_retained_count": { "type": "integer" }
+        }
+      },
+      "BulkMutationAccepted": {
+        "type": "object",
+        "required": ["ok", "accepted", "command_id"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "accepted": { "type": "boolean" },
+          "command_id": { "type": ["string", "integer"] },
+          "task_id": { "type": ["string", "integer", "null"] },
+          "run_id": { "type": ["string", "integer", "null"] },
+          "operation": { "type": "string" },
+          "status": { "type": "string" }
+        },
+        "additionalProperties": true
+      },
+      "ButlerImportOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["value", "label"],
+              "properties": {
+                "value": { "type": "string" },
+                "label": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "ButlerFilters": {
+        "type": "object",
+        "required": ["provider", "count"],
+        "properties": {
+          "provider": { "type": "string" },
+          "count": { "type": "integer" }
+        }
+      },
+      "ButlerPreview": {
+        "type": "object",
+        "required": ["preview_token", "selected"],
+        "properties": {
+          "preview_token": { "type": "string" },
+          "available": { "type": "integer" },
+          "selected": { "type": "integer" },
+          "resource_total": { "type": "integer" },
+          "availability_buckets": { "type": "object", "additionalProperties": { "type": "integer" } },
+          "filters": { "$ref": "#/components/schemas/ButlerFilters" }
+        }
+      },
+      "ButlerRequest": {
+        "type": "object",
+        "required": ["request_id", "preview_token"],
+        "properties": {
+          "request_id": { "type": "string" },
+          "preview_token": { "type": "string" },
+          "filters": { "$ref": "#/components/schemas/ButlerFilters" }
+        }
+      },
+      "ButlerBatch": {
+        "type": "object",
+        "required": ["batch_id", "status"],
+        "properties": {
+          "batch_id": { "type": "string" },
+          "request_id": { "type": "string" },
+          "status": { "type": "string" },
+          "total": { "type": "integer" },
+          "requested": { "type": "integer" },
+          "imported": { "type": "integer" },
+          "skipped": { "type": "integer" },
+          "failed": { "type": "integer" },
+          "unknown": { "type": "integer" },
+          "pending": { "type": "integer" },
+          "submitting": { "type": "integer" },
+          "can_retry": { "type": "boolean" },
+          "can_cancel": { "type": "boolean" },
+          "internal_unknown_count": { "type": "integer" },
+          "internal_status": { "type": "string" },
+          "error_code": { "type": "string" },
+          "error_counts": { "type": "object", "additionalProperties": { "type": "integer" } },
+          "blocked_by": { "type": "array", "items": { "type": "string" } },
+          "updated_at": { "type": "string" }
+        }
+      },
+      "BatchResponse": {
+        "type": "object",
+        "required": ["batch"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "batch": { "$ref": "#/components/schemas/ButlerBatch" }
+        }
+      }
+    }
+  }
+}

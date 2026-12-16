@@ -31,7 +31,9 @@ const deleteTarget = ref<TeamDTO | null>(null);
 const listRootRef = ref<HTMLElement | null>(null);
 let deleteOpener: HTMLElement | null = null;
 
-function closeMenu(): void { openActionId.value = null; }
+function closeMenu(): void {
+  openActionId.value = null;
+}
 function handlePageScroll(event: Event): void {
   if (event.target instanceof Element && event.target.closest('.tm-list-menu__panel')) return;
   closeMenu();
@@ -43,17 +45,45 @@ onMounted(() => {
 });
 const list = useTeamsList(props, {
   closeMenu,
-  closeFilters: () => { openFilter.value = null; },
-  onResult: items => {
-    if (openActionId.value && !items.some(team => team.id === openActionId.value)) closeMenu();
+  closeFilters: () => {
+    openFilter.value = null;
   },
-  onHidden: () => { closeMenu(); deleteTarget.value = null; },
+  onResult: (items) => {
+    if (openActionId.value && !items.some((team) => team.id === openActionId.value)) closeMenu();
+  },
+  onHidden: () => {
+    closeMenu();
+    deleteTarget.value = null;
+  },
 });
 const {
-  query, searchDraft, loading, error, items, total, facets, selectedIds, pageSelected, pageIndeterminate,
-  activeFilterChips, isFiltered, toggleSelectAllPage, toggleSelectRow, clearSelection, removeFilter,
-  clearAllFilters, clearSearch, applyRoleFilter, applySyncStatusFilter, handlePageChange, handleSizeChange,
-  fetchList, submitSearch, setSearchDraft, compositionStart, compositionEnd,
+  query,
+  searchDraft,
+  loading,
+  error,
+  items,
+  total,
+  facets,
+  selectedIds,
+  pageSelected,
+  pageIndeterminate,
+  activeFilterChips,
+  isFiltered,
+  toggleSelectAllPage,
+  toggleSelectRow,
+  clearSelection,
+  removeFilter,
+  clearAllFilters,
+  clearSearch,
+  applyRoleFilter,
+  applySyncStatusFilter,
+  handlePageChange,
+  handleSizeChange,
+  fetchList,
+  submitSearch,
+  setSearchDraft,
+  compositionStart,
+  compositionEnd,
 } = list;
 const { bulkSyncing, syncingIds, handleSyncOne, handleBulkSync } = useTeamsListActions(props, list);
 
@@ -82,7 +112,9 @@ function closeDelete(): void {
   deleteTarget.value = null;
   void nextTick(() => {
     if (props.visible) {
-      const target = deleteOpener?.isConnected ? deleteOpener : listRootRef.value?.querySelector<HTMLElement>('.ui-table-scroll');
+      const target = deleteOpener?.isConnected
+        ? deleteOpener
+        : listRootRef.value?.querySelector<HTMLElement>('.ui-table-scroll');
       target?.focus();
     }
     deleteOpener = null;
@@ -102,7 +134,8 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  refresh: (options?: { silent?: boolean }) => fetchList({ silent: options?.silent, includeFacets: !options?.silent }),
+  refresh: (options?: { silent?: boolean }) =>
+    fetchList({ silent: options?.silent, includeFacets: !options?.silent }),
 });
 </script>
 
@@ -161,11 +194,7 @@ defineExpose({
           >
             {{ loading ? '刷新中…' : '刷新' }}
           </button>
-          <button
-            type="button"
-            class="tm-btn tm-btn--primary"
-            @click="emit('open-bind')"
-          >
+          <button type="button" class="tm-btn tm-btn--primary" @click="emit('open-bind')">
             绑定已有 Team
           </button>
         </template>
@@ -178,17 +207,42 @@ defineExpose({
         </button>
       </div>
 
-      <TeamsListTable :items="items" :filters="query.filters" :facets="facets" :selected-ids="selectedIds"
-        :syncing-ids="syncingIds" :loading="loading" :error="error" :is-filtered="isFiltered"
-        :visible="visible" :open-filter="openFilter" :open-action-id="openActionId" :delete-open="Boolean(deleteTarget)"
-        :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :format-date-time="value => callbacks.formatDateTime(value)"
-        @select-page="toggleSelectAllPage" @select="toggleSelectRow" @role="applyRoleFilter"
-        @sync-status="applySyncStatusFilter" @filter="openFilter = $event" @close-menu="closeMenu"
-        @refresh="void fetchList()" @clear-filters="clearAllFilters" @open-bind="emit('open-bind')"
-        @open-detail="(id, section) => emit('open-detail', id, section)" @open-join="emit('open-join', $event)"
-        @sync="void handleSyncOne($event)" @menu="openActionId = $event" @tasks="handleOpenTasksFromMenu"
-        @edit="handleEditFromMenu" @change-manager="handleChangeManagerFromMenu" @delete="openDelete"
-        @task="(id, runId) => callbacks.openTask(id, runId)" @account="id => callbacks.openAccountDetail(id)" />
+      <TeamsListTable
+        :items="items"
+        :filters="query.filters"
+        :facets="facets"
+        :selected-ids="selectedIds"
+        :syncing-ids="syncingIds"
+        :loading="loading"
+        :error="error"
+        :is-filtered="isFiltered"
+        :visible="visible"
+        :open-filter="openFilter"
+        :open-action-id="openActionId"
+        :delete-open="Boolean(deleteTarget)"
+        :page-selected="pageSelected"
+        :page-indeterminate="pageIndeterminate"
+        :format-date-time="(value) => callbacks.formatDateTime(value)"
+        @select-page="toggleSelectAllPage"
+        @select="toggleSelectRow"
+        @role="applyRoleFilter"
+        @sync-status="applySyncStatusFilter"
+        @filter="openFilter = $event"
+        @close-menu="closeMenu"
+        @refresh="void fetchList()"
+        @clear-filters="clearAllFilters"
+        @open-bind="emit('open-bind')"
+        @open-detail="(id, section) => emit('open-detail', id, section)"
+        @open-join="emit('open-join', $event)"
+        @sync="void handleSyncOne($event)"
+        @menu="openActionId = $event"
+        @tasks="handleOpenTasksFromMenu"
+        @edit="handleEditFromMenu"
+        @change-manager="handleChangeManagerFromMenu"
+        @delete="openDelete"
+        @task="(id, runId) => callbacks.openTask(id, runId)"
+        @account="(id) => callbacks.openAccountDetail(id)"
+      />
 
       <ListPagination
         :page="query.page"
@@ -200,7 +254,14 @@ defineExpose({
         @update:size="handleSizeChange"
       />
     </section>
-    <TeamDeleteModal :api="api" :team="deleteTarget" :open="Boolean(deleteTarget)" :visible="visible"
-      @close="closeDelete" @deleted="void handleDeleted($event)" @conflict="void fetchList({ silent: true })" />
+    <TeamDeleteModal
+      :api="api"
+      :team="deleteTarget"
+      :open="Boolean(deleteTarget)"
+      :visible="visible"
+      @close="closeDelete"
+      @deleted="void handleDeleted($event)"
+      @conflict="void fetchList({ silent: true })"
+    />
   </div>
 </template>

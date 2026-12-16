@@ -1,7 +1,7 @@
-import {ref, shallowRef, watch, type Ref} from 'vue';
-import type {tasksApi, TaskId} from '../../../api/tasks';
-import type {DetailTab, TaskLog, WindowMode} from './model';
-import {detailReadMessage as message, type DetailReadContext, type EventReadMode} from './readContext';
+import { ref, shallowRef, watch, type Ref } from 'vue';
+import type { tasksApi, TaskId } from '../../../api/tasks';
+import type { DetailTab, TaskLog, WindowMode } from './model';
+import { detailReadMessage as message, type DetailReadContext, type EventReadMode } from './readContext';
 
 type LogReadMode = EventReadMode | 'previous';
 interface LogReadContext extends DetailReadContext {
@@ -10,7 +10,7 @@ interface LogReadContext extends DetailReadContext {
 }
 
 export function useTaskLogStream(api: Pick<typeof tasksApi, 'logs'>, context: LogReadContext) {
-  const {taskId, runId, stepFilter, tab} = context;
+  const { taskId, runId, stepFilter, tab } = context;
   const logs = shallowRef<TaskLog[]>([]);
   const logsError = ref('');
   const logsLoading = ref(false);
@@ -61,9 +61,18 @@ export function useTaskLogStream(api: Pick<typeof tasksApi, 'logs'>, context: Lo
     const version = context.version();
     const request = ++logRequest;
     const first = mode === 'tail' || mode === 'start' || logCursor.value === null;
-    const query = { limit: 500, ...(stepFilter.value ? {stage: stepFilter.value} : {}),
-      ...(logSearch.value ? {q: logSearch.value} : {}), ...(mode === 'previous' ? {before: logStartCursor.value!} : mode === 'start' ? { cursor: 0 }
-      : mode !== 'tail' && logCursor.value !== null ? { cursor: logCursor.value } : {}) };
+    const query = {
+      limit: 500,
+      ...(stepFilter.value ? { stage: stepFilter.value } : {}),
+      ...(logSearch.value ? { q: logSearch.value } : {}),
+      ...(mode === 'previous'
+        ? { before: logStartCursor.value! }
+        : mode === 'start'
+          ? { cursor: 0 }
+          : mode !== 'tail' && logCursor.value !== null
+            ? { cursor: logCursor.value }
+            : {}),
+    };
     logReadPending = true;
     logReadSilent = silent;
     if (!silent) logsLoading.value = true;
@@ -71,19 +80,26 @@ export function useTaskLogStream(api: Pick<typeof tasksApi, 'logs'>, context: Lo
       try {
         const result = await api.logs(taskId.value!, runId.value!, query, context.signal());
         if (!context.current(version) || request !== logRequest) return;
-        logs.value = first ? result.items : mode === 'previous' ? [...result.items, ...logs.value] : [...logs.value, ...result.items];
+        logs.value = first
+          ? result.items
+          : mode === 'previous'
+            ? [...result.items, ...logs.value]
+            : [...logs.value, ...result.items];
         if (mode !== 'previous') logCursor.value = result.end_cursor ?? result.next_cursor;
-        if (first || mode === 'previous') logStartCursor.value = result.start_cursor ?? (mode === 'start' ? 0 : null);
+        if (first || mode === 'previous')
+          logStartCursor.value = result.start_cursor ?? (mode === 'start' ? 0 : null);
         logSize.value = result.size ?? null;
         logUnavailableReason.value = result.unavailable_reason ?? null;
         logsLoadedRun = runId.value;
         if (mode === 'tail' || mode === 'start') logsMode.value = mode;
         if (mode !== 'previous') logsMore.value = result.has_after ?? result.has_more;
-        if (first || mode === 'previous') logsEarlier.value = result.has_before ?? (logsMode.value === 'tail' && result.available);
+        if (first || mode === 'previous')
+          logsEarlier.value = result.has_before ?? (logsMode.value === 'tail' && result.available);
         logsAvailable.value = result.available;
         logsError.value = '';
-      } catch (cause) { if (context.current(version) && request === logRequest) logsError.value = message(cause); }
-      finally {
+      } catch (cause) {
+        if (context.current(version) && request === logRequest) logsError.value = message(cause);
+      } finally {
         if (context.current(version) && request === logRequest) {
           logReadPending = false;
           logReadSilent = false;
@@ -115,7 +131,22 @@ export function useTaskLogStream(api: Pick<typeof tasksApi, 'logs'>, context: Lo
     if (tab.value === 'logs' && context.canRead()) void loadLogs('tail');
   });
 
-  return {logs, logsError, logsLoading, logsMode, logsEarlier, logsMore, logsAvailable,
-    logStartCursor, logSize, logUnavailableReason, logSearch, searchLogs, loadLogs,
-    invalidate, clearRun, loadedRun: () => logsLoadedRun};
+  return {
+    logs,
+    logsError,
+    logsLoading,
+    logsMode,
+    logsEarlier,
+    logsMore,
+    logsAvailable,
+    logStartCursor,
+    logSize,
+    logUnavailableReason,
+    logSearch,
+    searchLogs,
+    loadLogs,
+    invalidate,
+    clearRun,
+    loadedRun: () => logsLoadedRun,
+  };
 }

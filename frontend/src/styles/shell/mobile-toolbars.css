@@ -1,0 +1,149 @@
+/* 移动端账号页顶部操作区：三列主操作 + 整行筛选/搜索，统一 44px 触控。 */
+@media (max-width: 560px) {
+  .accounts-command-deck #accountsToolbarV2 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+    align-items: stretch;
+  }
+  #accountsToolbarV2:not(.has-selection) .list-selection-hint {
+    display: none;
+  }
+  #accountsToolbarV2 .list-selection-hint {
+    grid-column: 1 / -1;
+    min-height: 20px;
+    padding: 0;
+  }
+  #accountsToolbarV2 > .jobs-tb-btn {
+    width: 100%;
+    min-height: 44px;
+    padding-inline: 4px;
+    font-size: 11.5px;
+  }
+  #accountsToolbarV2 .acc-v2-btn-group {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  #accountsToolbarV2 .acc-v2-btn-group .jobs-tb-btn {
+    width: 100%;
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  #accountsToolbarV2 .toolbar-overflow {
+    grid-column: 1 / -1;
+  }
+  #accountsToolbarV2 .toolbar-overflow > summary {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+  #accountsToolbarV2 .toolbar-overflow-menu .jobs-tb-btn {
+    height: auto;
+    min-height: 44px;
+  }
+  #accountsToolbarV2 .account-email-status-filter {
+    grid-column: 1 / -1;
+    min-height: 44px;
+    padding: 0 10px;
+    justify-content: space-between;
+    border: 1px solid #dfe2e9;
+    border-radius: 8px;
+    background: #fff;
+  }
+  #accountsToolbarV2 .account-email-status-filter select {
+    min-height: 36px;
+  }
+  #accountsToolbarV2 .account-search-control {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  #accountsToolbarV2 .account-advanced-search {
+    min-height: 44px;
+  }
+  #accountsToolbarV2 #btnResetAccountsColumnsV2,
+  #accountsToolbarV2 #btnRefreshAccountsV2 {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+/* 移动端 Codex 顶部操作区：批量按钮两列，删除整行，工具行两列。 */
+@media (max-width: 560px) {
+  .codex-command-deck #codexToolbarV2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+    align-items: stretch;
+    overflow: visible;
+  }
+  #codexToolbarV2:not(.has-selection) .list-selection-hint {
+    display: none;
+  }
+  #codexToolbarV2 .list-selection-hint {
+    grid-column: 1 / -1;
+    min-height: 20px;
+    padding: 0;
+  }
+  #codexToolbarV2 #btnCodexDeleteBulkV2 {
+    grid-column: 1 / -1;
+  }
+  #codexToolbarV2 #btnResetCodexColumnsV2,
+  #codexToolbarV2 #btnRefreshCodexV2 {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+/* ===== 移动端整体收口：邮箱池 / 代理 / 配置 / 弹窗 ===== */
+@media (max-width: 560px) {
+  /* 邮箱池顶部操作区 */
+
+  /* 邮箱资源卡片：移动端单列，标题与库存标签分开 */
+
+  /* 代理与流量 */
+
+  /* 配置页保存栏 */
+
+  /* 弹窗标题栏与底部按钮 */
+  .modal-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .modal-header h2 {
+    flex: 1 1 100%;
+    font-size: 16px;
+  }
+  .modal-header .jobs-tb-btn {
+    min-height: 44px;
+  }
+  .account-detail-head h2 {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #liveLogPanel .log {
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .overview-customizer-list {
+    padding-bottom: 12px;
+  }
+}
+
+/* 配置页：二级类型切换按钮在手机上补足触控高度。 */
+
+@media (max-width: 560px) {
+  #overviewCustomizer .overview-customizer-item button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

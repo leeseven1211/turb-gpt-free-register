@@ -1,0 +1,336 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Turb 平台总览与实时能力 API",
+    "version": "1.0.0",
+    "description": "只读返回平台聚合指标、按日注册优惠统计与功能资格检查；不返回任何密钥或明文凭据。"
+  },
+  "paths": {
+    "/api/dashboard": {
+      "get": {
+        "operationId": "getDashboard",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DashboardResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dashboard/registration-daily": {
+      "get": {
+        "operationId": "getDashboardRegistrationDaily",
+        "parameters": [
+          { "name": "date_from", "in": "query", "schema": { "type": "string" } },
+          { "name": "date_to", "in": "query", "schema": { "type": "string" } },
+          { "name": "recent_data_days", "in": "query", "schema": { "type": "integer", "enum": [3, 7, 30] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DailyRegistrationData" }
+              }
+            }
+          },
+          "400": { "description": "查询参数无效" },
+          "503": { "description": "统计服务暂不可用" }
+        }
+      }
+    },
+    "/api/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CapabilitiesResponse" }
+              }
+            }
+          },
+          "503": { "description": "能力检查失败" }
+        }
+      }
+    },
+    "/api/summary": {
+      "get": {
+        "operationId": "getSummary",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SummaryResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "FeatureStatus": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "label": { "type": "string" },
+          "available": { "type": "integer" }
+        }
+      },
+      "ProxyRouteStatus": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "mode": { "type": "string" },
+          "pool_source": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      },
+      "CapabilitiesResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "features": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/FeatureStatus" }
+          },
+          "deployment": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/FeatureStatus" }
+          },
+          "email_sources": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/FeatureStatus" }
+          },
+          "proxy": {
+            "type": "object",
+            "properties": {
+              "account_actions": {
+                "type": "object",
+                "additionalProperties": { "$ref": "#/components/schemas/ProxyRouteStatus" }
+              },
+              "registration": { "$ref": "#/components/schemas/ProxyRouteStatus" }
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "DashboardEmailSource": {
+        "type": "object",
+        "properties": {
+          "source": { "type": "string" },
+          "label": { "type": "string" },
+          "kind": { "type": "string" },
+          "status": { "type": "string" },
+          "total": { "type": "integer" },
+          "available": { "type": "integer" },
+          "used": { "type": "integer" },
+          "failed": { "type": "integer" },
+          "disabled": { "type": "integer" },
+          "dependency": { "type": "boolean" },
+          "dependency_reason": { "type": "string" },
+          "history_available": { "type": "boolean" },
+          "default_visible": { "type": "boolean" }
+        },
+        "additionalProperties": true
+      },
+      "DashboardEmailSupply": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string" },
+          "reason": { "type": "string" },
+          "total": { "type": "integer" },
+          "available": { "type": "integer" },
+          "used": { "type": "integer" },
+          "failed": { "type": "integer" },
+          "disabled": { "type": "integer" },
+          "statistics_updated_at": { "type": ["string", "null"] },
+          "sources": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DashboardEmailSource" }
+          }
+        },
+        "additionalProperties": true
+      },
+      "DashboardProxyLease": {
+        "type": "object",
+        "properties": {
+          "endpoint": { "type": "string" },
+          "region": { "type": "string" },
+          "purpose": { "type": "string" },
+          "lease_id": { "type": "string" }
+        },
+        "additionalProperties": true
+      },
+      "DashboardAccountsSummary": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer" },
+          "active": { "type": "integer" },
+          "archived": { "type": "integer" },
+          "codex_ready": { "type": "integer" },
+          "plans": {
+            "type": "object",
+            "additionalProperties": { "type": "integer" }
+          }
+        }
+      },
+      "DashboardJobsSummary": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer" },
+          "counts": {
+            "type": "object",
+            "additionalProperties": { "type": "integer" }
+          },
+          "today": { "type": "string" },
+          "today_counts": {
+            "type": "object",
+            "additionalProperties": { "type": "integer" }
+          }
+        }
+      },
+      "DashboardCodexSummary": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer" },
+          "pending": { "type": "integer" },
+          "exported": { "type": "integer" }
+        },
+        "additionalProperties": true
+      },
+      "DashboardResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "accounts": { "$ref": "#/components/schemas/DashboardAccountsSummary" },
+          "jobs": { "$ref": "#/components/schemas/DashboardJobsSummary" },
+          "email": {
+            "type": "object",
+            "properties": {
+              "supply": { "$ref": "#/components/schemas/DashboardEmailSupply" },
+              "sources": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/DashboardEmailSource" }
+              },
+              "local_total": { "type": "integer" },
+              "local_available": { "type": "integer" },
+              "enabled_count": { "type": "integer" }
+            }
+          },
+          "proxy": {
+            "type": "object",
+            "properties": {
+              "platform": { "type": "string" },
+              "active_leases": { "type": "integer" },
+              "leases": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/DashboardProxyLease" }
+              }
+            }
+          },
+          "codex": { "$ref": "#/components/schemas/DashboardCodexSummary" }
+        }
+      },
+      "DailyPromotionOffer": {
+        "type": "object",
+        "required": ["key", "plan", "label", "count", "stale_count"],
+        "properties": {
+          "key": { "type": "string" },
+          "plan": { "type": "string" },
+          "label": { "type": "string" },
+          "count": { "type": "integer" },
+          "stale_count": { "type": "integer" }
+        }
+      },
+      "DailyPromotionPresence": {
+        "type": "object",
+        "required": ["eligible", "none", "unknown"],
+        "properties": {
+          "eligible": { "type": "integer" },
+          "none": { "type": "integer" },
+          "unknown": { "type": "integer" }
+        }
+      },
+      "DailyRegistrationRow": {
+        "type": "object",
+        "required": ["date"],
+        "properties": {
+          "date": { "type": "string" },
+          "total": { "type": ["integer", "null"] },
+          "counts": {
+            "type": ["object", "null"],
+            "additionalProperties": { "type": "integer" }
+          },
+          "accounts_total": { "type": ["integer", "null"] },
+          "promotion_presence": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/DailyPromotionPresence" },
+              { "type": "null" }
+            ]
+          },
+          "promoted_accounts_total": { "type": ["integer", "null"] },
+          "offers": {
+            "type": ["array", "null"],
+            "items": { "$ref": "#/components/schemas/DailyPromotionOffer" }
+          },
+          "plans": {
+            "type": ["object", "null"],
+            "additionalProperties": { "type": "integer" }
+          },
+          "unpromoted_count": { "type": ["integer", "null"] },
+          "query": { "type": "object", "additionalProperties": true }
+        },
+        "additionalProperties": true
+      },
+      "DailyRegistrationData": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "message": { "type": "string" },
+          "error_code": { "type": "string" },
+          "timezone": { "type": "string" },
+          "cohort_basis": { "type": "string" },
+          "cohort_basis_label": { "type": "string" },
+          "date_from": { "type": ["string", "null"] },
+          "date_to": { "type": ["string", "null"] },
+          "recent_data_days": { "type": ["integer", "null"], "enum": [3, 7, 30, null] },
+          "data_day_count": { "type": "integer" },
+          "updated_at": { "type": ["string", "null"] },
+          "rows": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DailyRegistrationRow" }
+          },
+          "summary": { "type": ["object", "null"], "additionalProperties": true }
+        },
+        "additionalProperties": true
+      },
+      "SummaryResponse": {
+        "type": "object",
+        "properties": {
+          "email_supply": { "$ref": "#/components/schemas/DashboardEmailSupply" },
+          "accounts": { "type": "integer" },
+          "outlook_total": { "type": "integer" },
+          "outlook_available": { "type": "integer" },
+          "outlook_used": { "type": "integer" },
+          "outlook_failed": { "type": "integer" },
+          "domain_total": { "type": "integer" },
+          "domain_available": { "type": "integer" },
+          "domain_used": { "type": "integer" },
+          "domain_failed": { "type": "integer" }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

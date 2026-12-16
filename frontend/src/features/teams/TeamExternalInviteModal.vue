@@ -19,7 +19,11 @@ const emit = defineEmits<{
 
 const dialogRef = ref<HTMLDialogElement>();
 const active = computed(() => props.open && props.visible);
-useNativeDialog(dialogRef, () => active.value, () => props.visible);
+useNativeDialog(
+  dialogRef,
+  () => active.value,
+  () => props.visible,
+);
 
 const email = ref('');
 const submitting = ref(false);
@@ -53,10 +57,7 @@ async function submit() {
   const normalizedEmail = email.value.trim();
   errorMessage.value = '';
   emailError.value = false;
-  if (
-    normalizedEmail.length > 254 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
-  ) {
+  if (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     errorMessage.value = '请输入有效的邮箱地址';
     emailError.value = true;
     return;
@@ -66,12 +67,16 @@ async function submit() {
   const requestController = new AbortController();
   controller = requestController;
   const current = () =>
-    currentSession === session && active.value && props.team?.id === team.id &&
+    currentSession === session &&
+    active.value &&
+    props.team?.id === team.id &&
     !requestController.signal.aborted;
   submitting.value = true;
   try {
     const receipt = await props.api.inviteExternal(
-      team.id, { email: normalizedEmail }, requestController.signal,
+      team.id,
+      { email: normalizedEmail },
+      requestController.signal,
     );
     if (!current()) return;
     const { occupied_count, effective_limit, additional_required } = receipt.capacity;
@@ -105,9 +110,12 @@ function onBackdropClick(event: MouseEvent) {
   const rect = dialog.getBoundingClientRect();
   if (
     (rect.width === 0 && rect.height === 0) ||
-    event.clientX < rect.left || event.clientX > rect.right ||
-    event.clientY < rect.top || event.clientY > rect.bottom
-  ) requestClose();
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  )
+    requestClose();
 }
 </script>
 
@@ -128,13 +136,13 @@ function onBackdropClick(event: MouseEvent) {
           <template v-if="team">邀请加入「{{ teamDisplayName(team) }}」</template>
         </p>
       </div>
-      <button type="button" class="tm-dialog__close" aria-label="关闭外部邀请弹窗" @click="requestClose">×</button>
+      <button type="button" class="tm-dialog__close" aria-label="关闭外部邀请弹窗" @click="requestClose">
+        ×
+      </button>
     </div>
     <form id="teamExternalInviteForm" class="tm-dialog__body" novalidate @submit.prevent="submit">
       <div class="tm-banner tm-banner--info">
-        <div class="tm-banner__copy">
-          此邮箱将标记为外部账号，非本系统管理。邀请由对方自行接受。
-        </div>
+        <div class="tm-banner__copy">此邮箱将标记为外部账号，非本系统管理。邀请由对方自行接受。</div>
       </div>
       <label class="tm-field">
         <span class="tm-field__label">朋友的邮箱</span>
@@ -149,7 +157,9 @@ function onBackdropClick(event: MouseEvent) {
           :aria-invalid="emailError ? 'true' : undefined"
           :aria-describedby="errorMessage ? 'teamExternalInviteError' : 'teamExternalInviteHint'"
         />
-        <span id="teamExternalInviteHint" class="tm-field__hint">对方无需先录入本系统；发送后可在邀请列表查看进度。</span>
+        <span id="teamExternalInviteHint" class="tm-field__hint"
+          >对方无需先录入本系统；发送后可在邀请列表查看进度。</span
+        >
       </label>
       <div v-if="errorMessage" id="teamExternalInviteError" class="tm-banner tm-banner--danger" role="alert">
         <div class="tm-banner__copy">{{ errorMessage }}</div>
@@ -159,7 +169,12 @@ function onBackdropClick(event: MouseEvent) {
       <span class="tm-field__hint">使用工作区现有席位</span>
       <div class="tm-dialog__foot-right">
         <button type="button" class="tm-btn" @click="requestClose">取消</button>
-        <button type="submit" form="teamExternalInviteForm" class="tm-btn tm-btn--primary" :disabled="submitting || !team">
+        <button
+          type="submit"
+          form="teamExternalInviteForm"
+          class="tm-btn tm-btn--primary"
+          :disabled="submitting || !team"
+        >
           {{ submitting ? '提交中…' : '发送邀请' }}
         </button>
       </div>

@@ -20,15 +20,48 @@ const emit = defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement>();
-useNativeDialog(dialogRef, () => props.open && props.visible, () => props.visible);
+useNativeDialog(
+  dialogRef,
+  () => props.open && props.visible,
+  () => props.visible,
+);
 const {
-  searchQuery, accountsLoading, accountsError, accounts, selectedAccountId,
-  localManagerTeamsByAccountId, managerAssociationsLoading, managerAssociationsError,
-  probe, probeLoading, probeError, selectedWorkspaceId, displayNameInput, plannedLimitInput,
-  formError, submitting, conflictExistingTeamId, isChangeManager, selectedAccount,
-  isProbeRunning, isProbeExpired, selectedWorkspace, canSubmit, isCurrentManager,
-  isWorkspaceSelectable, workspaceDisabledReason, stepClass, fetchAccounts, scheduleSearch,
-  clearSearch, fetchManagerAssociations, selectAccount, startProbe, selectWorkspace, submit, requestClose,
+  searchQuery,
+  accountsLoading,
+  accountsError,
+  accounts,
+  selectedAccountId,
+  localManagerTeamsByAccountId,
+  managerAssociationsLoading,
+  managerAssociationsError,
+  probe,
+  probeLoading,
+  probeError,
+  selectedWorkspaceId,
+  displayNameInput,
+  plannedLimitInput,
+  formError,
+  submitting,
+  conflictExistingTeamId,
+  isChangeManager,
+  selectedAccount,
+  isProbeRunning,
+  isProbeExpired,
+  selectedWorkspace,
+  canSubmit,
+  isCurrentManager,
+  isWorkspaceSelectable,
+  workspaceDisabledReason,
+  stepClass,
+  fetchAccounts,
+  scheduleSearch,
+  clearSearch,
+  fetchManagerAssociations,
+  selectAccount,
+  startProbe,
+  selectWorkspace,
+  submit,
+  requestClose,
 } = useTeamBinding(props, emit);
 
 function onBackdropClick(event: MouseEvent) {
@@ -69,8 +102,10 @@ function onBackdropClick(event: MouseEvent) {
         </h3>
         <p class="tm-dialog__desc">
           <template v-if="isChangeManager && team">
-            目标工作区：<strong>{{ team.display_name || team.name || team.workspace_id }}</strong>
-            （<span class="tm-mono">{{ team.workspace_id }}</span>），仅切换执行管理的本地母号，不转移远端所有权。
+            目标工作区：<strong>{{ team.display_name || team.name || team.workspace_id }}</strong> （<span
+              class="tm-mono"
+              >{{ team.workspace_id }}</span
+            >），仅切换执行管理的本地母号，不转移远端所有权。
           </template>
           <template v-else>
             选择具备工作区管理权限的本地账号作为母号，通过后台探测核验工作区后建立本地关联。
@@ -162,35 +197,13 @@ function onBackdropClick(event: MouseEvent) {
 
     <div class="tm-dialog__foot">
       <span class="tm-field__hint">
-        <template v-if="isChangeManager">
-          仅更新本地执行管理身份，不自动退出或修改原有成员事实
-        </template>
-        <template v-else>
-          确认绑定后将立即入队后台首次成员与邀请同步任务
-        </template>
+        <template v-if="isChangeManager"> 仅更新本地执行管理身份，不自动退出或修改原有成员事实 </template>
+        <template v-else> 确认绑定后将立即入队后台首次成员与邀请同步任务 </template>
       </span>
       <div class="tm-dialog__foot-right">
-        <button
-          type="button"
-          class="tm-btn"
-          :disabled="submitting"
-          @click="requestClose"
-        >
-          取消
-        </button>
-        <button
-          type="button"
-          class="tm-btn tm-btn--primary"
-          :disabled="!canSubmit"
-          @click="submit"
-        >
-          {{
-            submitting
-              ? '提交中…'
-              : isChangeManager
-                ? '确认更换母号'
-                : '确认绑定工作区'
-          }}
+        <button type="button" class="tm-btn" :disabled="submitting" @click="requestClose">取消</button>
+        <button type="button" class="tm-btn tm-btn--primary" :disabled="!canSubmit" @click="submit">
+          {{ submitting ? '提交中…' : isChangeManager ? '确认更换母号' : '确认绑定工作区' }}
         </button>
       </div>
     </div>

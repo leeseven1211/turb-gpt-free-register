@@ -81,30 +81,90 @@ export interface TeamsApi {
   ): Promise<BindingProbeCreateResponse>;
   getBindingProbe(probeId: TeamDecimalId, signal?: AbortSignal): Promise<BindingProbeDTO>;
   createTeam(payload: TeamCreatePayload, signal?: AbortSignal): Promise<TeamCreateResponse>;
-  updateTeam(teamId: TeamDecimalId, payload: TeamPatchPayload, signal?: AbortSignal): Promise<TeamPatchResponse>;
-  deleteTeam(teamId: TeamDecimalId, payload: TeamDeletePayload, signal?: AbortSignal): Promise<TeamDeleteResponse>;
+  updateTeam(
+    teamId: TeamDecimalId,
+    payload: TeamPatchPayload,
+    signal?: AbortSignal,
+  ): Promise<TeamPatchResponse>;
+  deleteTeam(
+    teamId: TeamDecimalId,
+    payload: TeamDeletePayload,
+    signal?: AbortSignal,
+  ): Promise<TeamDeleteResponse>;
   syncTeam(teamId: TeamDecimalId, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
   syncTeamsBulk(teamIds: readonly TeamDecimalId[], signal?: AbortSignal): Promise<TeamSyncBulkResponse>;
   reverifyTeam(teamId: TeamDecimalId, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
-  listMembers(teamId: TeamDecimalId, query: TeamMembersQuery, signal?: AbortSignal): Promise<TeamMembersListResponse>;
-  changeMemberRoles(teamId: TeamDecimalId, payload: TeamMemberRolesPayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
-  leaveMembers(teamId: TeamDecimalId, payload: TeamMemberLeavePayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
-  removeMembers(teamId: TeamDecimalId, payload: TeamMemberRemovePayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
-  listInvitations(teamId: TeamDecimalId, query: TeamInvitationsQuery, signal?: AbortSignal): Promise<TeamInvitationsListResponse>;
-  getInvitation(teamId: TeamDecimalId, invitationId: TeamDecimalId, signal?: AbortSignal): Promise<TeamInvitationDTO>;
-  listCandidates(teamId: TeamDecimalId, query: TeamCandidatesQuery, signal?: AbortSignal): Promise<TeamCandidatesListResponse>;
-  resolveCandidates(teamId: TeamDecimalId, values: readonly string[], signal?: AbortSignal): Promise<CandidateResolveResponse>;
-  previewJoin(teamId: TeamDecimalId, payload: JoinPreviewTargetPayload, signal?: AbortSignal): Promise<JoinPreviewResponse>;
-  submitJoin(teamId: TeamDecimalId, payload: JoinSubmitPayload, signal?: AbortSignal): Promise<JoinRequestDTO>;
-  inviteExternal(teamId: TeamDecimalId, payload: ExternalInvitationPayload, signal?: AbortSignal): Promise<JoinRequestDTO>;
+  listMembers(
+    teamId: TeamDecimalId,
+    query: TeamMembersQuery,
+    signal?: AbortSignal,
+  ): Promise<TeamMembersListResponse>;
+  changeMemberRoles(
+    teamId: TeamDecimalId,
+    payload: TeamMemberRolesPayload,
+    signal?: AbortSignal,
+  ): Promise<TeamSyncActionResponse>;
+  leaveMembers(
+    teamId: TeamDecimalId,
+    payload: TeamMemberLeavePayload,
+    signal?: AbortSignal,
+  ): Promise<TeamSyncActionResponse>;
+  removeMembers(
+    teamId: TeamDecimalId,
+    payload: TeamMemberRemovePayload,
+    signal?: AbortSignal,
+  ): Promise<TeamSyncActionResponse>;
+  listInvitations(
+    teamId: TeamDecimalId,
+    query: TeamInvitationsQuery,
+    signal?: AbortSignal,
+  ): Promise<TeamInvitationsListResponse>;
+  getInvitation(
+    teamId: TeamDecimalId,
+    invitationId: TeamDecimalId,
+    signal?: AbortSignal,
+  ): Promise<TeamInvitationDTO>;
+  listCandidates(
+    teamId: TeamDecimalId,
+    query: TeamCandidatesQuery,
+    signal?: AbortSignal,
+  ): Promise<TeamCandidatesListResponse>;
+  resolveCandidates(
+    teamId: TeamDecimalId,
+    values: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<CandidateResolveResponse>;
+  previewJoin(
+    teamId: TeamDecimalId,
+    payload: JoinPreviewTargetPayload,
+    signal?: AbortSignal,
+  ): Promise<JoinPreviewResponse>;
+  submitJoin(
+    teamId: TeamDecimalId,
+    payload: JoinSubmitPayload,
+    signal?: AbortSignal,
+  ): Promise<JoinRequestDTO>;
+  inviteExternal(
+    teamId: TeamDecimalId,
+    payload: ExternalInvitationPayload,
+    signal?: AbortSignal,
+  ): Promise<JoinRequestDTO>;
   getJoinRequest(
     teamId: TeamDecimalId,
     joinRequestId: TeamDecimalId,
     query?: JoinRequestItemsQuery,
     signal?: AbortSignal,
   ): Promise<JoinRequestItemsResponse>;
-  continueInvitation(teamId: TeamDecimalId, invitationId: TeamDecimalId, signal?: AbortSignal): Promise<InvitationActionResponse>;
-  retryInvitation(teamId: TeamDecimalId, invitationId: TeamDecimalId, signal?: AbortSignal): Promise<InvitationActionResponse>;
+  continueInvitation(
+    teamId: TeamDecimalId,
+    invitationId: TeamDecimalId,
+    signal?: AbortSignal,
+  ): Promise<InvitationActionResponse>;
+  retryInvitation(
+    teamId: TeamDecimalId,
+    invitationId: TeamDecimalId,
+    signal?: AbortSignal,
+  ): Promise<InvitationActionResponse>;
   continueInvitationsBulk(
     teamId: TeamDecimalId,
     invitationIds: readonly TeamDecimalId[],
@@ -115,5 +175,9 @@ export interface TeamsApi {
     invitationIds: readonly TeamDecimalId[],
     signal?: AbortSignal,
   ): Promise<InvitationBulkActionResponse>;
-  freezeAccountSelection(teamId: TeamDecimalId, query: AccountQuerySpec, signal?: AbortSignal): Promise<FrozenTeamSelection>;
+  freezeAccountSelection(
+    teamId: TeamDecimalId,
+    query: AccountQuerySpec,
+    signal?: AbortSignal,
+  ): Promise<FrozenTeamSelection>;
 }

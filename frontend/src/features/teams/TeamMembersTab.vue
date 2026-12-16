@@ -7,7 +7,14 @@ import ListToolbar from '../../components/ListToolbar.vue';
 import TeamMemberRolesModal from './TeamMemberRolesModal.vue';
 import TeamMemberRemoveModal from './TeamMemberRemoveModal.vue';
 import TeamMembersTable from './TeamMembersTable.vue';
-import { canChangeTeamMemberRole, type TeamDTO, type TeamDecimalId, type TeamMemberDTO, type TeamsHostCallbacks, type TeamSyncActionResponse } from './contracts';
+import {
+  canChangeTeamMemberRole,
+  type TeamDTO,
+  type TeamDecimalId,
+  type TeamMemberDTO,
+  type TeamsHostCallbacks,
+  type TeamSyncActionResponse,
+} from './contracts';
 import { useTeamMembersList } from './useTeamMembersList';
 
 const props = defineProps<{
@@ -30,15 +37,48 @@ const removeTargets = ref<TeamMemberDTO[]>([]);
 const removeModalOpen = ref(false);
 const memberAction = ref<'roles' | 'leave'>('roles');
 const list = useTeamMembersList(props, {
-  closeFilters: () => { openFilter.value = null; },
-  closeRoleModal: () => { roleModalOpen.value = false; removeModalOpen.value = false; },
-  resetRoleTargets: () => { roleTargets.value = []; },
+  closeFilters: () => {
+    openFilter.value = null;
+  },
+  closeRoleModal: () => {
+    roleModalOpen.value = false;
+    removeModalOpen.value = false;
+  },
+  resetRoleTargets: () => {
+    roleTargets.value = [];
+  },
 });
 const {
-  query, searchDraft, loading, error, items, total, facets, selectedIds, selectedMembers, selectableMembers,
-  pageSelected, pageIndeterminate, activeFilterChips, isFiltered, clearSelection, toggleSelectAllPage, toggleSelectRow,
-  removeFilter, clearAllFilters, applyLinked, applyRole, applyMembershipState, clearSearch,
-  handlePageChange, handleSizeChange, fetchMembers, submitSearch, setSearchDraft, compositionStart, compositionEnd,
+  query,
+  searchDraft,
+  loading,
+  error,
+  items,
+  total,
+  facets,
+  selectedIds,
+  selectedMembers,
+  selectableMembers,
+  pageSelected,
+  pageIndeterminate,
+  activeFilterChips,
+  isFiltered,
+  clearSelection,
+  toggleSelectAllPage,
+  toggleSelectRow,
+  removeFilter,
+  clearAllFilters,
+  applyLinked,
+  applyRole,
+  applyMembershipState,
+  clearSearch,
+  handlePageChange,
+  handleSizeChange,
+  fetchMembers,
+  submitSearch,
+  setSearchDraft,
+  compositionStart,
+  compositionEnd,
 } = list;
 function openRoleModal(members: TeamMemberDTO[]): void {
   memberAction.value = 'roles';
@@ -127,8 +167,12 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
         >
           批量退出工作区
         </button>
-        <button type="button" class="tm-btn tm-btn--danger" :disabled="loading || !selectedMembers.length"
-          @click="openRemoveModal(selectedMembers)">
+        <button
+          type="button"
+          class="tm-btn tm-btn--danger"
+          :disabled="loading || !selectedMembers.length"
+          @click="openRemoveModal(selectedMembers)"
+        >
           批量移出成员
         </button>
         <button
@@ -143,19 +187,41 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
     </ListToolbar>
 
     <div v-if="selectedMembers.length" class="ui-list-bulkbar">
-      <span class="ui-list-bulkbar__count">当前页已选 {{ selectedMembers.length }} 名成员，翻页或筛选后清空</span>
+      <span class="ui-list-bulkbar__count"
+        >当前页已选 {{ selectedMembers.length }} 名成员，翻页或筛选后清空</span
+      >
       <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" @click="clearSelection">清空选择</button>
     </div>
 
-    <TeamMembersTable :items="items" :team="team" :filters="query.filters" :facets="facets" :selected-ids="selectedIds"
-      :visible="visible" :open-filter="openFilter" :loading="loading" :error="error" :is-filtered="isFiltered"
-      :selectable-count="selectableMembers.length" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate"
-      :format-date-time="value => callbacks.formatDateTime(value)"
-      @select-page="toggleSelectAllPage" @select="toggleSelectRow" @linked="applyLinked" @role="applyRole"
-      @membership="applyMembershipState" @filter="openFilter = $event" @roles="openRoleModal" @leave="openLeaveModal"
+    <TeamMembersTable
+      :items="items"
+      :team="team"
+      :filters="query.filters"
+      :facets="facets"
+      :selected-ids="selectedIds"
+      :visible="visible"
+      :open-filter="openFilter"
+      :loading="loading"
+      :error="error"
+      :is-filtered="isFiltered"
+      :selectable-count="selectableMembers.length"
+      :page-selected="pageSelected"
+      :page-indeterminate="pageIndeterminate"
+      :format-date-time="(value) => callbacks.formatDateTime(value)"
+      @select-page="toggleSelectAllPage"
+      @select="toggleSelectRow"
+      @linked="applyLinked"
+      @role="applyRole"
+      @membership="applyMembershipState"
+      @filter="openFilter = $event"
+      @roles="openRoleModal"
+      @leave="openLeaveModal"
       @remove="openRemoveModal"
-      @account="id => callbacks.openAccountDetail(id)" @task="(id, runId) => callbacks.openTask(id, runId)"
-      @refresh="void fetchMembers()" @clear-filters="clearAllFilters" />
+      @account="(id) => callbacks.openAccountDetail(id)"
+      @task="(id, runId) => callbacks.openTask(id, runId)"
+      @refresh="void fetchMembers()"
+      @clear-filters="clearAllFilters"
+    />
 
     <ListPagination
       :page="query.page"
@@ -177,8 +243,17 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
       @close="roleModalOpen = false"
       @accepted="handleRoleAccepted"
     />
-    <TeamMemberRemoveModal :api="api" :team-id="teamId" :manager-account-id="team?.manager_account.id"
-      :manager-role="team?.role" :manager-email="team?.manager_account.email" :members="removeTargets" :open="removeModalOpen" :visible="visible"
-      @close="removeModalOpen = false" @accepted="handleRemoveAccepted" />
+    <TeamMemberRemoveModal
+      :api="api"
+      :team-id="teamId"
+      :manager-account-id="team?.manager_account.id"
+      :manager-role="team?.role"
+      :manager-email="team?.manager_account.email"
+      :members="removeTargets"
+      :open="removeModalOpen"
+      :visible="visible"
+      @close="removeModalOpen = false"
+      @accepted="handleRemoveAccepted"
+    />
   </section>
 </template>

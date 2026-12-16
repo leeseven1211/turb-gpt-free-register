@@ -1,0 +1,135 @@
+/* Dense data workspaces: keep the action bar and pager in view while the
+   table body owns the scroll area. */
+#tab-accounts:not([data-module-view='tasks']) #accountsPanelV2 {
+  min-height: 0;
+  height: calc(100vh - var(--topbar-height) - 42px);
+  height: calc(100dvh - var(--topbar-height) - 42px);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 任务中心复用账号标签容器，空弹窗挂载点无需占用网格行距。 */
+main:has(> #tab-accounts[data-module-view='tasks']:not(.hidden)) {
+  --task-center-top-gap: var(--ui-space-2);
+  --task-center-bottom-gap: max(var(--ui-space-2), env(safe-area-inset-bottom));
+  margin-block: calc(var(--topbar-height) + var(--task-center-top-gap)) var(--task-center-bottom-gap);
+}
+
+#tab-accounts[data-module-view='tasks']:not(.hidden) {
+  row-gap: 0;
+}
+
+#tab-accounts[data-module-view='tasks'] #accountTasksPanel {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--topbar-height) - var(--task-center-top-gap) - var(--task-center-bottom-gap));
+  min-height: 0;
+}
+
+/* 批量任务回执独立滚动，避免展开后挤出任务工具栏与表格。 */
+
+.operation-receipts-header-v2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.operation-receipts-header-v2 strong {
+  color: var(--ui-color-text);
+}
+
+.operation-receipts-header-v2 p {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--ui-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.operation-receipts-details-v2 > summary {
+  display: list-item;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 8px 0;
+  color: var(--ui-color-brand);
+  cursor: pointer;
+}
+
+.operation-receipts-list-v2 {
+  max-height: min(220px, 24dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  scrollbar-gutter: stable;
+}
+
+.operation-receipt-row-v2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--ui-color-border);
+}
+
+.operation-receipt-row-v2 .jobs-tb-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.operation-receipt-message-v2 {
+  min-width: 0;
+  color: var(--ui-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .operation-receipts-header-v2 p {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .operation-receipts-header-v2 > button {
+    margin-left: auto;
+  }
+  #codexToolbarV2 #btnCodexUploadProgressV2 {
+    min-height: 44px;
+    grid-column: 1 / -1;
+  }
+  .operation-receipts-details-v2 > summary,
+  .operation-receipt-row-v2 .jobs-tb-btn {
+    min-height: 44px;
+  }
+}
+
+/* Make horizontal overflow discoverable on desktop and mobile. */
+.accounts-table-v2-wrap,
+.codex-table-v2-wrap {
+  scrollbar-width: auto;
+  scrollbar-color: #aeb7c6 #edf0f5;
+  scrollbar-gutter: stable;
+}
+
+.accounts-table-v2-wrap::-webkit-scrollbar,
+.codex-table-v2-wrap::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.accounts-table-v2-wrap::-webkit-scrollbar-track,
+.codex-table-v2-wrap::-webkit-scrollbar-track {
+  background: #edf0f5;
+}
+
+.accounts-table-v2-wrap::-webkit-scrollbar-thumb,
+.codex-table-v2-wrap::-webkit-scrollbar-thumb {
+  border: 2px solid #edf0f5;
+  border-radius: 999px;
+  background: #aeb7c6;
+}

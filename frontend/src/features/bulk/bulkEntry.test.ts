@@ -1,21 +1,46 @@
-import {afterEach,expect,it,vi} from 'vitest';
-import {mountBulk} from '../../bulk';
-import {realAdapter} from '../accounts/uiTestSupport';
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, expect, it, vi } from 'vitest';
+import BulkPageShell from './BulkPageShell.vue';
+import { createBulkApi } from '../../api/bulk';
+import { createBulkIntent } from './useBulkIntent';
+import { createAccountQueryAdapter } from '../accounts/queryAdapter';
+import { realAdapter } from '../../../tests/support/accounts/uiTestSupport';
 
-const mounted:ReturnType<typeof mountBulk>[]=[];
-afterEach(()=>{mounted.splice(0).forEach(instance=>instance.destroy());document.body.innerHTML='';vi.unstubAllGlobals();});
+let wrapper: ReturnType<typeof mount> | undefined;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = undefined;
+  document.body.innerHTML = '';
+  vi.unstubAllGlobals();
+});
 
-it('同一个挂载节点只创建一个Vue页面，销毁后允许重新挂载',()=>{
-  vi.stubGlobal('fetch',vi.fn());
-  const host=document.createElement('div');document.body.append(host);
-  const options={query:realAdapter(),isVisible:()=>true,onNavigation:vi.fn(),callbacks:{
-    navigate:vi.fn(),updateNavigation:vi.fn(),notify:vi.fn(),formatDateTime:String,openTask:vi.fn(),
-  }};
-  const first=mountBulk(host,options);mounted.push(first);
-  expect(mountBulk(host,options)).toBe(first);
-  expect(host.querySelectorAll('[data-bulk-vue]')).toHaveLength(1);
+it('BulkPageShell 挂载单个根容器且销毁后允许重新挂载而不残留实例', async () => {
+  vi.stubGlobal('fetch', vi.fn());
+  const api = createBulkApi();
+  const intents = createBulkIntent(api, window.sessionStorage, () => 'bulk-entry-test');
+  const deps = {
+    api,
+    intents,
+    storage: window.sessionStorage,
+    adapter: createAccountQueryAdapter(realAdapter()),
+    callbacks: {
+      navigate: vi.fn(),
+      updateNavigation: vi.fn(),
+      notify: vi.fn(),
+      formatDateTime: String,
+      openTask: vi.fn(),
+    },
+    onNavigation: vi.fn(),
+    isVisible: () => true,
+    now: Date.now,
+  };
+  wrapper = mount(BulkPageShell, { attachTo: document.body, props: { deps } });
+  await flushPromises();
+  expect(document.querySelectorAll('[data-bulk-vue]')).toHaveLength(1);
   expect(fetch).not.toHaveBeenCalled();
-  first.destroy();mounted.pop();
-  const next=mountBulk(host,options);mounted.push(next);
-  expect(next).not.toBe(first);expect(host.querySelectorAll('[data-bulk-vue]')).toHaveLength(1);
+
+  wrapper.unmount();
+  wrapper = mount(BulkPageShell, { attachTo: document.body, props: { deps } });
+  await flushPromises();
+  expect(document.querySelectorAll('[data-bulk-vue]')).toHaveLength(1);
 });

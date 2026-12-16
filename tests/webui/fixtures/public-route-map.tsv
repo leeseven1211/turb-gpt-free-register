@@ -40,6 +40,8 @@
 /api/accounts/roxy-profile/backfill-history	POST	api_accounts_roxy_profile_backfill_history
 /api/accounts/secret-bulk	POST	api_accounts_secret_bulk
 /api/accounts/setup-bulk	POST	api_accounts_setup_bulk
+/api/auth/login	POST	auth_api_login
+/api/auth/session	GET	auth_session
 /api/bulk-mutations/<int:command_id>	GET	bulk_mutations.get_receipt
 /api/bulk/batches	GET	bulk.list_batches
 /api/bulk/batches	POST	bulk.create_batch

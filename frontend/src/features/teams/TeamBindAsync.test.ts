@@ -3,12 +3,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { TeamApiError, type TeamsApi } from '../../api/teams';
 import type { TeamDTO } from './contracts';
-import { registerTeamBindTestHooks, nextManagerId, team, workspace, apiFor, bind, submitButton, probeAccount, deferred, boundReceipt } from './teamBindTestFixtures';
+import {
+  registerTeamBindTestHooks,
+  nextManagerId,
+  team,
+  apiFor,
+  bind,
+  submitButton,
+  probeAccount,
+  deferred,
+  boundReceipt,
+} from '../../../tests/support/teams/teamBindTestFixtures';
 
 registerTeamBindTestHooks();
 
 describe('绑定弹窗异步回包归属', () => {
-  it.each(['成功', '失败'] as const)('重新打开后旧绑定%s不影响新提交', async result => {
+  it.each(['成功', '失败'] as const)('重新打开后旧绑定%s不影响新提交', async (result) => {
     const old = deferred<Awaited<ReturnType<TeamsApi['createTeam']>>>();
     const current = deferred<Awaited<ReturnType<TeamsApi['createTeam']>>>();
     const api = apiFor();
@@ -40,7 +50,13 @@ describe('绑定弹窗异步回包归属', () => {
 
   it('保持打开时更换 Team 作废旧母号更新回包和旧探测结果', async () => {
     const old = deferred<Awaited<ReturnType<TeamsApi['updateTeam']>>>();
-    const nextTeam: TeamDTO = { ...team, id: '9007199254741001', workspace_id: 'workspace-next', name: '新目标团队', display_name: '新目标团队' };
+    const nextTeam: TeamDTO = {
+      ...team,
+      id: '9007199254741001',
+      workspace_id: 'workspace-next',
+      name: '新目标团队',
+      display_name: '新目标团队',
+    };
     const api = apiFor(nextManagerId);
     vi.mocked(api.updateTeam).mockReturnValueOnce(old.promise);
     const wrapper = bind(api, 'change_manager');

@@ -1,0 +1,343 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Turb 系统配置与集成工具 API",
+    "version": "1.0.0",
+    "description": "配置编辑器元数据读写（脱敏 secret）以及配置工具页调用的巡检/测试接口契约。"
+  },
+  "paths": {
+    "/api/config": {
+      "get": {
+        "operationId": "getConfigSchema",
+        "responses": {
+          "200": {
+            "description": "可编辑配置字段列表",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ConfigField" } }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveConfig",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigSaveRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "保存成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigSaveResponse" } } }
+          },
+          "400": { "description": "校验失败" }
+        }
+      }
+    },
+    "/api/config/snapshot": {
+      "get": {
+        "operationId": "getConfigSnapshot",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConfigSnapshotResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/ui-settings": {
+      "get": {
+        "operationId": "getUiSettings",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UiSettingsResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/config/concurrency-preview": {
+      "get": {
+        "operationId": "getConcurrencyPreview",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/operations/concurrency": {
+      "get": {
+        "operationId": "getConcurrencyStatus",
+        "parameters": [{ "name": "details", "in": "query", "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/maintenance/sentinel": {
+      "get": {
+        "operationId": "getSentinelStatus",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/maintenance/sentinel/check": {
+      "post": {
+        "operationId": "checkSentinel",
+        "responses": {
+          "202": {
+            "description": "已入队",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sub2api/groups": {
+      "get": {
+        "operationId": "listSub2ApiGroups",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sub2api/automation": {
+      "get": {
+        "operationId": "getSub2ApiAutomation",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/sub2api/automation/check": {
+      "post": {
+        "operationId": "checkSub2ApiAutomation",
+        "responses": {
+          "202": {
+            "description": "已入队",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/c2a/automation": {
+      "get": {
+        "operationId": "getC2aAutomation",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/c2a/automation/check": {
+      "post": {
+        "operationId": "checkC2aAutomation",
+        "responses": {
+          "202": {
+            "description": "已入队",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/roxy/workspaces": {
+      "get": {
+        "operationId": "listRoxyWorkspaces",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/proxy-provider/test": {
+      "post": {
+        "operationId": "testProxyProvider",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/email-butler/test-connection": {
+      "post": {
+        "operationId": "testEmailButlerConnection",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToolStatusResponse" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ConfigValue": {
+        "oneOf": [
+          { "type": "string" },
+          { "type": "number" },
+          { "type": "boolean" },
+          { "type": "null" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      "ConfigRevision": { "type": ["string", "integer", "null"] },
+      "ConfigOption": {
+        "type": "object",
+        "required": ["value", "label"],
+        "properties": {
+          "value": { "type": "string" },
+          "label": { "type": "string" },
+          "disabled": { "type": "boolean" },
+          "reason": { "type": "string" }
+        }
+      },
+      "ConfigField": {
+        "type": "object",
+        "required": ["key", "type", "group", "label", "value"],
+        "properties": {
+          "key": { "type": "string" },
+          "type": { "type": "string" },
+          "group": { "type": "string" },
+          "label": { "type": "string" },
+          "value": { "$ref": "#/components/schemas/ConfigValue" },
+          "help": { "type": "string" },
+          "secret": { "type": "boolean" },
+          "configured": { "type": "boolean" },
+          "default": { "$ref": "#/components/schemas/ConfigValue" },
+          "options": { "type": "array", "items": { "$ref": "#/components/schemas/ConfigOption" } },
+          "csv_options": { "type": "array", "items": { "type": "string" } },
+          "country_codes": { "type": "array", "items": { "type": "string" } },
+          "country_names": { "type": "object", "additionalProperties": { "type": "string" } },
+          "range": {
+            "type": "object",
+            "properties": { "min": { "type": "number" }, "max": { "type": "number" } }
+          },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "readonly": { "type": "boolean" },
+          "editable": { "type": "boolean" },
+          "hidden": { "type": "boolean" },
+          "disable_enable": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "restart": { "type": "boolean" },
+          "requires_restart": { "type": "boolean" },
+          "hot_edit": { "type": "boolean" },
+          "aliases": { "type": "object", "additionalProperties": true },
+          "source": { "type": "string" },
+          "source_key": { "type": ["string", "null"] },
+          "published_effective_value": { "$ref": "#/components/schemas/ConfigValue" },
+          "published_effective_source": { "type": "string" },
+          "published_source_key": { "type": ["string", "null"] },
+          "published_revision": { "$ref": "#/components/schemas/ConfigRevision" },
+          "configured_value": { "$ref": "#/components/schemas/ConfigValue" },
+          "configured_source": { "type": "string" },
+          "configured_source_key": { "type": ["string", "null"] },
+          "pending_reload": { "type": "boolean" },
+          "pending": { "type": "boolean" },
+          "invalid_env": { "type": "boolean" },
+          "config_revision": { "$ref": "#/components/schemas/ConfigRevision" },
+          "file": { "type": ["string", "null"] },
+          "module": { "type": ["string", "null"] },
+          "storage": { "type": "string" },
+          "allow_prefix": { "type": "string" }
+        }
+      },
+      "ConfigSaveRequest": {
+        "type": "object",
+        "required": ["updates"],
+        "properties": {
+          "updates": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/ConfigValue" }
+          }
+        }
+      },
+      "WorkerApplication": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": { "type": "string" },
+          "applied_db_revision": { "$ref": "#/components/schemas/ConfigRevision" },
+          "error_code": { "type": ["string", "null"] }
+        }
+      },
+      "ConfigSaveResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "updated": { "type": "array", "items": { "type": "string" } },
+          "ignored": { "type": "array", "items": { "type": "string" } },
+          "env_updated": { "type": "array", "items": { "type": "string" } },
+          "database_updated": { "type": "array", "items": { "type": "string" } },
+          "reloaded": { "type": "boolean" },
+          "reload_modules": { "type": "array", "items": { "type": "string" } },
+          "restart_required": { "type": "array", "items": { "type": "string" } },
+          "config_revision": { "$ref": "#/components/schemas/ConfigRevision" },
+          "persisted_db_revision": { "$ref": "#/components/schemas/ConfigRevision" },
+          "local_snapshot_revision": { "$ref": "#/components/schemas/ConfigRevision" },
+          "web_reloaded": { "type": "boolean" },
+          "worker_application": { "$ref": "#/components/schemas/WorkerApplication" },
+          "note": { "type": "string" }
+        }
+      },
+      "ConfigSnapshotResponse": {
+        "type": "object",
+        "required": ["config_revision", "values", "sources"],
+        "properties": {
+          "config_revision": { "$ref": "#/components/schemas/ConfigRevision" },
+          "values": { "type": "object", "additionalProperties": true },
+          "sources": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      },
+      "UiSettingsResponse": {
+        "type": "object",
+        "required": [
+          "account_batch_workers",
+          "global_task_workers",
+          "account_live_check_driver",
+          "sales_executor_id",
+          "config_revision"
+        ],
+        "properties": {
+          "account_batch_workers": { "type": "integer" },
+          "global_task_workers": { "type": "integer" },
+          "account_live_check_driver": { "type": "string" },
+          "sales_executor_id": { "type": "string" },
+          "config_revision": { "$ref": "#/components/schemas/ConfigRevision" }
+        }
+      },
+      "ToolStatusResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "message": { "type": "string" },
+          "error": { "type": "string" },
+          "error_code": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

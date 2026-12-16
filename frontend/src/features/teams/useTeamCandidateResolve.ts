@@ -1,10 +1,19 @@
-import {ref,type ComputedRef} from 'vue';
-import {TeamApiError} from '../../api/teams';
-import type {TeamCandidateDTO,TeamDecimalId} from './contracts';
-import {isAbortError,rowReasonText,type CandidateResolveSummary,type TeamCandidatePickerProps} from './teamCandidatePickerState';
+import { ref, type ComputedRef } from 'vue';
+import { TeamApiError } from '../../api/teams';
+import type { TeamCandidateDTO, TeamDecimalId } from './contracts';
+import {
+  isAbortError,
+  rowReasonText,
+  type CandidateResolveSummary,
+  type TeamCandidatePickerProps,
+} from './teamCandidatePickerState';
 
-export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveDialog:ComputedRef<boolean>,
-  addSelection:(id:TeamDecimalId,email:string|null)=>void,onNotify:(message:string)=>void){
+export function useTeamCandidateResolve(
+  props: TeamCandidatePickerProps,
+  isActiveDialog: ComputedRef<boolean>,
+  addSelection: (id: TeamDecimalId, email: string | null) => void,
+  onNotify: (message: string) => void,
+) {
   const showPastePanel = ref(false);
   const pasteText = ref('');
   const resolving = ref(false);
@@ -18,7 +27,7 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
     if (!isActiveDialog.value || !teamId || resolving.value) return;
     const values = pasteText.value
       .split(/[\r\n,;，；\t ]+/)
-      .map(item => item.trim())
+      .map((item) => item.trim())
       .filter(Boolean);
     if (!values.length) {
       resolveError.value = '请先粘贴邮箱地址或本地账号 ID';
@@ -31,7 +40,8 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
     resolving.value = true;
     resolveError.value = '';
 
-    const isCurrent = () => resolveController === controller && isActiveDialog.value && props.team?.id === teamId;
+    const isCurrent = () =>
+      resolveController === controller && isActiveDialog.value && props.team?.id === teamId;
     try {
       const res = await props.api.resolveCandidates(teamId, values, controller.signal);
       if (!isCurrent()) return;
@@ -56,14 +66,19 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
               addSelection(row.account.id, row.account.email);
               matchedSelectable++;
             } else {
-              matchedIneligible.push({ email: row.account.email || `#${row.account.id}`, account_id: row.account.id, reason: rowReasonText(row) });
+              matchedIneligible.push({
+                email: row.account.email || `#${row.account.id}`,
+                account_id: row.account.id,
+                reason: rowReasonText(row),
+              });
             }
           }
         }
       }
-      resolveSummary.value = matchedIneligible.length || notFound.length || ambiguous.length
-        ? { matchedIneligible, notFound, ambiguous }
-        : null;
+      resolveSummary.value =
+        matchedIneligible.length || notFound.length || ambiguous.length
+          ? { matchedIneligible, notFound, ambiguous }
+          : null;
 
       if (matchedSelectable > 0) {
         onNotify(`已解析并勾选 ${matchedSelectable} 个可选账号`);
@@ -73,11 +88,7 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
     } catch (err) {
       if (!isCurrent() || isAbortError(err)) return;
       resolveError.value =
-        err instanceof TeamApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : '解析输入账号失败';
+        err instanceof TeamApiError ? err.message : err instanceof Error ? err.message : '解析输入账号失败';
     } finally {
       if (resolveController === controller) {
         resolveController = null;
@@ -100,5 +111,14 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
     resolveSummary.value = null;
   }
 
-  return {showPastePanel,pasteText,resolving,resolveError,resolveSummary,resolvePastedValues,abortResolve,resetResolve};
+  return {
+    showPastePanel,
+    pasteText,
+    resolving,
+    resolveError,
+    resolveSummary,
+    resolvePastedValues,
+    abortResolve,
+    resetResolve,
+  };
 }

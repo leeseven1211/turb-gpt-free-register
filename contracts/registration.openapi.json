@@ -1,0 +1,534 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Turb 注册任务、批次与调试诊断 API",
+    "version": "1.0.0",
+    "description": "注册创建、批次投影查询、单任务/批量控制及失败诊断抓包接口契约。"
+  },
+  "paths": {
+    "/api/email-sources": {
+      "get": {
+        "operationId": "getRegistrationMetadata",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationMeta" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "operationId": "listRegistrationJobs",
+        "parameters": [
+          { "name": "view", "in": "query", "schema": { "type": "string", "enum": ["batch"] } },
+          { "name": "progress_batch_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "refresh_generation", "in": "query", "schema": { "type": "integer" } },
+          { "name": "progress_detail", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JobsResponse" } } }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRegistrationJobs",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateRegistrationRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationCreateResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/progress": {
+      "get": {
+        "operationId": "getRegistrationJobProgress",
+        "parameters": [{ "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JobProgressResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/log": {
+      "get": {
+        "operationId": "getRegistrationJobLog",
+        "parameters": [{ "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationLogResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/debug": {
+      "get": {
+        "operationId": "getRegistrationJobDebug",
+        "parameters": [
+          { "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } },
+          { "name": "errors_only", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationDebugResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/diagnostics": {
+      "get": {
+        "operationId": "getRegistrationJobDiagnostics",
+        "parameters": [
+          { "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationDiagnosticsResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/debug/compare": {
+      "get": {
+        "operationId": "compareRegistrationJobDebug",
+        "parameters": [
+          { "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "baseline_job_id", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationCompareResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/debug/release": {
+      "post": {
+        "operationId": "releaseRegistrationJobDebug",
+        "parameters": [{ "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/stop": {
+      "post": {
+        "operationId": "stopRegistrationJob",
+        "parameters": [{ "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/retry": {
+      "post": {
+        "operationId": "retryRegistrationJob",
+        "parameters": [{ "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}/delete": {
+      "post": {
+        "operationId": "deleteRegistrationJob",
+        "parameters": [{ "name": "job_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/cancel-pending": {
+      "post": {
+        "operationId": "cancelPendingRegistrationJobs",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/retry-bulk": {
+      "post": {
+        "operationId": "retryBulkRegistrationJobs",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/delete-bulk": {
+      "post": {
+        "operationId": "deleteBulkRegistrationJobs",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/batches/{batch_id}/cancel": {
+      "post": {
+        "operationId": "cancelRegistrationBatch",
+        "parameters": [{ "name": "batch_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/jobs/batches/{batch_id}/stop": {
+      "post": {
+        "operationId": "stopRegistrationBatch",
+        "parameters": [{ "name": "batch_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/manual-otp/waiting": {
+      "get": {
+        "operationId": "listManualOtpWaiting",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ManualOtpWaitingResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/manual-otp": {
+      "post": {
+        "operationId": "submitManualOtp",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationActionResponse" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "RegistrationId": { "type": ["string", "integer"] },
+      "RegistrationSource": {
+        "type": "object",
+        "required": ["value"],
+        "properties": {
+          "value": { "type": "string" },
+          "label": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "debug_supported": { "type": "boolean" }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationMeta": {
+        "type": "object",
+        "required": ["sources", "registration_drivers"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "sources": { "type": "array", "items": { "$ref": "#/components/schemas/RegistrationSource" } },
+          "registration_drivers": { "type": "array", "items": { "$ref": "#/components/schemas/RegistrationSource" } },
+          "default_registration_driver": { "type": "string" },
+          "manual_mode": { "type": "boolean" },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "features": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "reason": { "type": "string" }
+                  }
+                }
+              },
+              "email_sources": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "reason": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "RegistrationEmailSupply": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string" },
+          "total": { "type": "integer" },
+          "available": { "type": "integer" },
+          "used": { "type": "integer" },
+          "failed": { "type": "integer" },
+          "reason": { "type": "string" },
+          "statistics_updated_at": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationSummary": {
+        "type": "object",
+        "properties": {
+          "accounts": { "type": "integer" },
+          "email_supply": { "$ref": "#/components/schemas/RegistrationEmailSupply" }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationJob": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/RegistrationId" },
+          "batch_id": { "oneOf": [{ "$ref": "#/components/schemas/RegistrationId" }, { "type": "null" }] },
+          "parent_job_id": { "oneOf": [{ "$ref": "#/components/schemas/RegistrationId" }, { "type": "null" }] },
+          "root_job_id": { "oneOf": [{ "$ref": "#/components/schemas/RegistrationId" }, { "type": "null" }] },
+          "operation_task_id": { "oneOf": [{ "$ref": "#/components/schemas/RegistrationId" }, { "type": "null" }] },
+          "operation_run_id": { "oneOf": [{ "$ref": "#/components/schemas/RegistrationId" }, { "type": "null" }] },
+          "status": { "type": "string" },
+          "display_status": { "type": "string" },
+          "debug_enabled": { "type": "boolean" },
+          "debug_state": { "type": "string" },
+          "retryable": { "type": "boolean" },
+          "retry_action": { "type": "string" },
+          "retry_label": { "type": "string" },
+          "email": { "type": "string" },
+          "email_source": { "type": "string" },
+          "registration_driver": { "type": "string" },
+          "started_at": { "type": ["string", "null"] },
+          "completed_at": { "type": ["string", "null"] },
+          "retry_count": { "type": "integer" },
+          "error_message": { "type": ["string", "null"] },
+          "progress": { "type": ["object", "null"], "additionalProperties": true },
+          "progress_snapshot": { "type": ["object", "null"], "additionalProperties": true },
+          "progress_v2": { "type": ["object", "null"], "additionalProperties": true },
+          "progress_steps": { "type": ["object", "null"], "additionalProperties": true },
+          "diagnostic": { "type": ["object", "null"], "additionalProperties": true },
+          "diagnostic_state": { "type": "string", "enum": ["ready", "legacy", "stale"] },
+          "diagnostic_revision": { "type": "integer" },
+          "attempts": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationBatchSummary": {
+        "type": "object",
+        "required": ["batch_id"],
+        "properties": {
+          "batch_id": { "$ref": "#/components/schemas/RegistrationId" },
+          "total": { "type": "integer" },
+          "status_counts": { "type": "object", "additionalProperties": { "type": "integer" } },
+          "created_at": { "type": "string" },
+          "projection_status": { "type": ["string", "null"] },
+          "projection_delayed": { "type": "boolean" }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationBatch": {
+        "allOf": [
+          { "$ref": "#/components/schemas/RegistrationBatchSummary" },
+          {
+            "type": "object",
+            "required": ["items"],
+            "properties": {
+              "items": { "type": "array", "items": { "$ref": "#/components/schemas/RegistrationJob" } },
+              "workers": { "type": "integer" }
+            }
+          }
+        ]
+      },
+      "JobsResponse": {
+        "type": "object",
+        "required": ["progress_batch"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "total": { "type": "integer" },
+          "status_counts": { "type": "object", "additionalProperties": { "type": "integer" } },
+          "progress_batch": { "oneOf": [{ "$ref": "#/components/schemas/RegistrationBatch" }, { "type": "null" }] },
+          "progress_batches": { "type": "array", "items": { "$ref": "#/components/schemas/RegistrationBatchSummary" } }
+        }
+      },
+      "JobProgressResponse": {
+        "type": "object",
+        "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "job": { "$ref": "#/components/schemas/RegistrationJob" }
+        }
+      },
+      "CreateRegistrationRequest": {
+        "type": "object",
+        "required": ["count", "workers", "email_source", "debug_enabled"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 1 },
+          "workers": { "type": "integer", "minimum": 1 },
+          "email_source": { "type": "string" },
+          "debug_enabled": { "type": "boolean" },
+          "registration_driver": { "type": "string" },
+          "proxy_wait_timeout": { "type": "integer" }
+        }
+      },
+      "RegistrationCreateResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "submitted": { "type": "integer" },
+          "jobs": { "type": "array", "items": { "$ref": "#/components/schemas/RegistrationJob" } },
+          "batch_id": { "$ref": "#/components/schemas/RegistrationId" },
+          "workers": { "type": "integer" },
+          "warning": { "type": "string" },
+          "message": { "type": "string" },
+          "proxy_wait_timeout": { "type": "integer" },
+          "email_source": { "type": "string" },
+          "registration_driver": { "type": "string" },
+          "debug_enabled": { "type": "boolean" }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationActionResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "message": { "type": "string" },
+          "warning": { "type": "string" },
+          "error": { "type": "string" },
+          "batch_id": { "oneOf": [{ "$ref": "#/components/schemas/RegistrationId" }, { "type": "null" }] },
+          "job": { "$ref": "#/components/schemas/RegistrationJob" },
+          "jobs": { "type": "array", "items": { "$ref": "#/components/schemas/RegistrationJob" } },
+          "cancelled": { "type": "integer" },
+          "started_count": { "type": "integer" },
+          "reused_count": { "type": "integer" },
+          "deleted_count": { "type": "integer" },
+          "deleted": {
+            "oneOf": [
+              { "type": "boolean" },
+              { "type": "array", "items": { "$ref": "#/components/schemas/RegistrationId" } }
+            ]
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/RegistrationId" },
+                "reason": { "type": "string" }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationLogResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "job": { "$ref": "#/components/schemas/RegistrationJob" },
+          "log": { "type": "string" }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationDebugResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "enabled": { "type": "boolean" },
+          "job_id": { "$ref": "#/components/schemas/RegistrationId" },
+          "state": { "type": "string" },
+          "hold_until": { "type": "string" },
+          "pause_reason": { "type": "string" },
+          "summary": { "type": "object", "additionalProperties": true },
+          "events": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationDiagnosticsResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "enabled": { "type": "boolean" },
+          "captured": { "type": "boolean" },
+          "job_id": { "$ref": "#/components/schemas/RegistrationId" },
+          "state": { "type": "string" },
+          "category": { "type": "string" },
+          "category_label": { "type": "string" },
+          "failure_reason": { "type": "string" },
+          "screenshot_url": { "type": "string" },
+          "network_error_observed": { "type": "boolean" },
+          "summary": { "type": "object", "additionalProperties": true },
+          "context": { "type": "object", "additionalProperties": true },
+          "email_evidence": { "type": "object", "additionalProperties": true },
+          "stage_timings": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+          "error_info": { "type": "object", "additionalProperties": true },
+          "error": { "type": "object", "additionalProperties": true },
+          "page_state": { "type": "object", "additionalProperties": true },
+          "events": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+          "timeline": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+          "event_contract": { "type": "object", "additionalProperties": true }
+        },
+        "additionalProperties": true
+      },
+      "RegistrationCompareResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "baseline_job_id": { "$ref": "#/components/schemas/RegistrationId" },
+          "difference_count": { "type": "integer" },
+          "differences": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        },
+        "additionalProperties": true
+      },
+      "ManualOtpWaitingResponse": {
+        "type": "object",
+        "required": ["ok", "waiting"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "waiting": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        }
+      }
+    }
+  }
+}

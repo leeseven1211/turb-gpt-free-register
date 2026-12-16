@@ -56,7 +56,6 @@ def test_domain_exports_include_api_tests_that_import_them(tmp_path, source, con
 @pytest.mark.parametrize("source,consumer", [
     ("frontend/src/features/accounts/queuedActions.ts", "tests/operations/test_account_tasks.py"),
     ("frontend/src/features/config/styles/navigation.css", "tests/webui/test_dashboard_api.py"),
-    ("webui/static/task-center/sales.js", "tests/webui/test_page_asset_template.py"),
 ])
 def test_frontend_source_and_bundle_include_python_source_readers(tmp_path, source, consumer):
     root, _ = repository(tmp_path)

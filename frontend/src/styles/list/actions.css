@@ -17,7 +17,11 @@
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .ui-button:hover:not(:disabled) {
@@ -50,7 +54,10 @@
   color: var(--ui-color-danger);
 }
 
-.ui-button:disabled { cursor: default; opacity: .52; }
+.ui-button:disabled {
+  cursor: default;
+  opacity: 0.52;
+}
 
 .ui-list-toolbar :is(.ui-button, .ui-link) {
   height: 32px;
@@ -92,10 +99,21 @@ button.ui-refresh-button {
   cursor: pointer;
 }
 
-.ui-link:hover:not(:disabled) { color: var(--ui-color-brand-hover); text-decoration: underline; text-underline-offset: 3px; }
-.ui-link:disabled { color: var(--ui-color-text-subtle); cursor: default; }
-.ui-link--danger { color: var(--ui-color-danger); }
-.ui-link--danger:hover:not(:disabled) { color: color-mix(in srgb, var(--ui-color-danger) 82%, black); }
+.ui-link:hover:not(:disabled) {
+  color: var(--ui-color-brand-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ui-link:disabled {
+  color: var(--ui-color-text-subtle);
+  cursor: default;
+}
+.ui-link--danger {
+  color: var(--ui-color-danger);
+}
+.ui-link--danger:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--ui-color-danger) 82%, black);
+}
 
 .ui-row-actions {
   display: flex;

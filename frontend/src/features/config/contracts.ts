@@ -1,5 +1,5 @@
-import type {ComputedRef, DeepReadonly, Ref} from 'vue';
-import type {NotifyFn} from '../../shared/toast';
+import type { ComputedRef, DeepReadonly, Ref } from 'vue';
+import type { NotifyFn } from '../../shared/toast';
 import type {
   ConfigValue,
   ConfigUpdates,
@@ -23,12 +23,12 @@ export type {
   ConfigApi,
 } from '../../api/config/contracts';
 
-export type SecretDraft =
-  | {mode: 'retain'}
-  | {mode: 'set'; value: string | string[]}
-  | {mode: 'clear'};
+export type SecretDraft = { mode: 'retain' } | { mode: 'set'; value: string | string[] } | { mode: 'clear' };
 
-export interface ConfigCompositeDraft {mode: string; raw: string}
+export interface ConfigCompositeDraft {
+  mode: string;
+  raw: string;
+}
 
 export interface ConfigSaveReceipt {
   savedKeys: string[];
@@ -72,20 +72,20 @@ export interface ConfigDraftOwner {
   readonly error: Ref<string>;
   readonly refreshError: Ref<string>;
   readonly receipt: Ref<ConfigSaveReceipt | null>;
-  readonly navigationTarget: Ref<{key: string; generation: number} | null>;
+  readonly navigationTarget: Ref<{ key: string; generation: number } | null>;
   field(key: string): ConfigField | undefined;
   readField(key: string, source?: 'effective' | 'saved'): ConfigValue | undefined;
   isDirty(key: string): boolean;
   secretDraft(key: string): SecretDraft;
   readComposite(key: string): ConfigCompositeDraft | undefined;
-  setField(key: string, value: ConfigValue, options?: {force?: boolean}): void;
+  setField(key: string, value: ConfigValue, options?: { force?: boolean }): void;
   setSecret(key: string, draft: SecretDraft): void;
   clearSecret(key: string): void;
   setComposite(key: string, draft: ConfigCompositeDraft): void;
   reset(keys?: readonly string[]): void;
   initialize(): Promise<void>;
-  refresh(options?: {force?: boolean}): Promise<void>;
-  saveAll(options?: {notify?: NotifyFn | false}): Promise<ConfigSaveOutcome>;
+  refresh(options?: { force?: boolean }): Promise<void>;
+  saveAll(options?: { notify?: NotifyFn | false }): Promise<ConfigSaveOutcome>;
   /** An explicit update map is the Roxy immediate-save command; no unrelated drafts are submitted. */
   saveSubset(keysOrUpdates: readonly string[] | ConfigUpdates): Promise<ConfigSaveOutcome>;
   navigateField(key: string): void;

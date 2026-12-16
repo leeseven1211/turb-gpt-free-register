@@ -293,4 +293,23 @@ describe('批次列表组件', () => {
     await h.wrapper.vm.refresh();
     expect(h.request).toHaveBeenCalledTimes(2);
   });
+
+  it('工具栏搜索、快捷下拉与可点击状态 KPI 卡片直接筛选列表', async () => {
+    const h = fixture(example(), { cursor: 'page.2' });
+    await flushPromises();
+    const search = h.wrapper.get<HTMLInputElement>('[data-bulk-list-search]');
+    await search.setValue('日常查询');
+    await search.trigger('keydown.enter');
+    await flushPromises();
+    expect(h.callbacks.updateNavigation).toHaveBeenLastCalledWith({ q: '日常查询', cursor: '' });
+    await h.wrapper.get('[data-bulk-quick-operation]').setValue('codex_retry');
+    await flushPromises();
+    expect(h.callbacks.updateNavigation).toHaveBeenLastCalledWith({ operation: 'codex_retry', cursor: '' });
+    await h.wrapper.get('[data-bulk-stat="active_batches"]').trigger('click');
+    await flushPromises();
+    expect(h.callbacks.updateNavigation).toHaveBeenLastCalledWith({ state: 'active', cursor: '' });
+    await h.wrapper.get('[data-bulk-stat="total_batches"]').trigger('click');
+    await flushPromises();
+    expect(h.callbacks.updateNavigation).toHaveBeenLastCalledWith({ state: '', cursor: '' });
+  });
 });

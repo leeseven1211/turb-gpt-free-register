@@ -138,6 +138,53 @@ class WebUiAuthTests(PostgresTestCase):
         self.assertEqual(payload["reason_code"], "email_management_managed_by_service")
         test_connection.assert_not_called()
 
+    def test_login_get_renders_unified_spa_shell_with_next_url(self):
+        response = self.client.get("/login?next=%2F%23tab%3Daccounts")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('id="app"', html)
+        self.assertIn('data-auth-mode="login"', html)
+        self.assertIn('data-next-url="/#tab=accounts"', html)
+        self.assertIn('<input name="next" type="hidden" value="/#tab=accounts">', html)
+        self.assertIn('type="module"', html)
+        self.assertIn("/static/console/assets/", html)
+        self.assertNotIn("/static/js/", html)
+
+    def test_auth_session_reflects_header_and_cookie_state(self):
+        anon = self.client.get("/api/auth/session")
+        self.assertEqual(anon.status_code, 200)
+        self.assertEqual(anon.get_json(), {"ok": True, "authenticated": False})
+
+        by_header = self.client.get("/api/auth/session", headers={"X-Auth-Code": "test-auth"})
+        self.assertEqual(by_header.status_code, 200)
+        self.assertEqual(by_header.get_json(), {"ok": True, "authenticated": True})
+
+    def test_auth_api_login_and_logout_json_flow(self):
+        wrong = self.client.post("/api/auth/login", json={"auth_code": "wrong-code"})
+        self.assertEqual(wrong.status_code, 401)
+        self.assertFalse(wrong.get_json()["ok"])
+
+        login_ok = self.client.post("/api/auth/login", json={"auth_code": "test-auth", "remember": True})
+        self.assertEqual(login_ok.status_code, 200)
+        self.assertEqual(login_ok.get_json(), {"ok": True, "authenticated": True})
+        self.assertIn("Expires=", login_ok.headers.get("Set-Cookie") or "")
+
+        session_res = self.client.get("/api/auth/session")
+        self.assertEqual(session_res.get_json(), {"ok": True, "authenticated": True})
+        self.assertEqual(self.client.get("/api/summary").status_code, 200)
+
+        logout_res = self.client.post("/logout", headers={"Accept": "application/json"})
+        self.assertEqual(logout_res.status_code, 200)
+        self.assertEqual(logout_res.get_json(), {"ok": True})
+        self.assertEqual(self.client.get("/api/auth/session").get_json(), {"ok": True, "authenticated": False})
+
+    def test_login_rejects_external_next_url_open_redirect(self):
+        for unsafe in ("https://evil.example/foo", "//evil.example/bar"):
+            with self.subTest(unsafe=unsafe):
+                r = self.client.post("/login", data={"auth_code": "test-auth", "next": unsafe})
+                self.assertEqual(r.status_code, 302)
+                self.assertEqual(r.location, "/")
+
 
 if __name__ == "__main__":
     unittest.main()

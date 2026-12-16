@@ -1,0 +1,133 @@
+/* Configuration workspace refresh: visual hierarchy, safe density, and one
+   persistent save action for the whole page. */
+
+#tab-config .config-section-v2-subhelp {
+  margin-inline: var(--ui-space-5);
+}
+
+#tab-config .config-field-v2-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+#tab-config .config-field-label-v2 {
+  min-width: 0;
+  color: var(--ui-color-text);
+  font-size: var(--ui-font-size-sm);
+  font-weight: 730;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+#tab-config .config-field-key-v2 {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--ui-color-text-subtle);
+  font: 11.5px/1.3 var(--ui-font-mono);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+@media (max-width: 600px) {
+  #tab-config .config-section-v2-subhelp {
+    margin-inline: 14px;
+  }
+}
+
+/* Lifecycle settings use a compact settings-list pattern rather than
+   repeating a card for every switch or driver. */
+
+#tab-config .config-field-status-v2 {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 999px;
+  color: var(--ui-color-text-muted);
+  background: var(--ui-color-surface-subtle);
+  font-size: 11.5px;
+  font-weight: 650;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+#tab-config .config-field-status-v2.is-effective {
+  border-color: color-mix(in srgb, var(--ui-color-success) 35%, var(--ui-color-border));
+  color: var(--ui-color-success);
+}
+
+#tab-config .config-field-status-v2.is-pending,
+#tab-config .config-field-status-v2.is-restart {
+  border-color: color-mix(in srgb, var(--ui-color-warning) 40%, var(--ui-color-border));
+  color: var(--ui-color-warning);
+}
+
+#tab-config .config-field-status-v2.is-error {
+  border-color: color-mix(in srgb, var(--ui-color-danger) 40%, var(--ui-color-border));
+  color: var(--ui-color-danger);
+}
+
+@media (max-width: 420px) {
+  #tab-config .config-field-v2-head {
+    display: grid;
+    gap: 4px;
+  }
+
+  #tab-config .config-field-key-v2 {
+    text-align: left;
+  }
+}
+
+/* Configuration audit pass: custom content and dense forms use the same
+   horizontal rail as the regular field cards. */
+
+#tab-config .config-tool-panel-v2 > div:first-child {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+#tab-config .config-tool-panel-v2 > div:first-child b {
+  color: var(--ui-color-text);
+  font-size: var(--ui-font-size-sm);
+  line-height: 1.35;
+}
+
+#tab-config .config-tool-panel-v2 .hint,
+#tab-config .config-tool-panel-v2 .muted {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+#tab-config .config-tool-panel-v2 .row {
+  min-width: 0;
+  gap: 10px 14px;
+}
+
+#tab-config .config-tool-panel-v2 .row > * {
+  min-width: 0;
+}
+
+#tab-config .config-tool-panel-v2 .row > :first-child {
+  flex: 1 1 280px;
+}
+
+#tab-config .config-tool-panel-v2 .btn,
+#tab-config .config-tool-panel-v2 select {
+  min-height: 40px;
+}
+
+/* 配置页桌面端：锁定外层视口，只让导航列表和右侧配置内容滚动。 */
+@media (min-width: 861px) {
+  body:has(#tab-config:not(.hidden)) {
+    overflow-y: hidden;
+  }
+
+  /* 待保存栏出现时，导航列表仍能滚动到最后一个菜单。 */
+}

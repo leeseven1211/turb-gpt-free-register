@@ -136,7 +136,12 @@ defineExpose({ resetColumns: widths.resetColumns });
               @change="(key, value) => emit('filter', key, value)"
               @update:open="emit('update:openFilter', $event ? `${view}:${header.filter}` : null)"
             /><span v-else>{{ header.label }}</span
-            ><ColumnResizer v-if="index < headers.length - 1" :label="header.label" @start="widths.resize(index, $event)" @nudge="widths.resizeWithKeyboard(index, $event)"/>
+            ><ColumnResizer
+              v-if="index < headers.length - 1"
+              :label="header.label"
+              @start="widths.resize(index, $event)"
+              @nudge="widths.resizeWithKeyboard(index, $event)"
+            />
           </th>
         </tr>
       </thead>
@@ -215,7 +220,19 @@ defineExpose({ resetColumns: widths.resetColumns });
             ></template
           >
         </tr>
-        <TableState v-if="!items.length" :colspan="8" :loading="loading" :error="error" :loading-title="`正在加载${title}`" loading-text="正在同步代理与流量 API" error-title="代理与流量数据暂不可用" :title="`暂无${title}`" text="当前没有可显示的持久化记录。" retry-label="重新加载" @retry="emit('retry')"/>
+        <TableState
+          v-if="!items.length"
+          :colspan="8"
+          :loading="loading"
+          :error="error"
+          :loading-title="`正在加载${title}`"
+          loading-text="正在同步代理与流量 API"
+          error-title="代理与流量数据暂不可用"
+          :title="`暂无${title}`"
+          text="当前没有可显示的持久化记录。"
+          retry-label="重新加载"
+          @retry="emit('retry')"
+        />
       </tbody>
     </table>
   </div>

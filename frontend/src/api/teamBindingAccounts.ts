@@ -39,7 +39,7 @@ function normalizeMembershipList(raw: unknown): AccountTeamMembershipBadge[] {
       workspace_id: String(rec.workspace_id || ''),
       name: typeof rec.name === 'string' ? rec.name : null,
       display_name: rec.display_name ? String(rec.display_name) : null,
-      role: (String(rec.role || 'unknown') as AccountTeamMembershipBadge['role']),
+      role: String(rec.role || 'unknown') as AccountTeamMembershipBadge['role'],
       membership_state: 'joined',
       last_verified_at: typeof rec.last_verified_at === 'string' ? rec.last_verified_at : null,
     });
@@ -47,7 +47,10 @@ function normalizeMembershipList(raw: unknown): AccountTeamMembershipBadge[] {
   return result;
 }
 
-export async function readTeamBindingAccounts(searchQuery: string, signal: AbortSignal): Promise<AccountsRead | undefined> {
+export async function readTeamBindingAccounts(
+  searchQuery: string,
+  signal: AbortSignal,
+): Promise<AccountsRead | undefined> {
   const params = new URLSearchParams({
     page: '1',
     page_size: '20',
@@ -65,8 +68,7 @@ export async function readTeamBindingAccounts(searchQuery: string, signal: Abort
 
   if (
     response.status === 401 ||
-    (response.redirected &&
-      new URL(response.url, window.location.origin).pathname === '/login')
+    (response.redirected && new URL(response.url, window.location.origin).pathname === '/login')
   ) {
     const next = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     window.location.assign(`/login?next=${encodeURIComponent(next)}`);

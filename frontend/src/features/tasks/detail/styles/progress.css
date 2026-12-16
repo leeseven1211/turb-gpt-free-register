@@ -1,4 +1,3 @@
-
 /* 执行阶段与自适应拓扑网格 ------------------------------------------------ */
 .tc-progress {
   padding: 14px 24px 16px;
@@ -39,11 +38,11 @@
   overflow: visible;
 }
 
-.tc-progress-track[data-step-count="1"] {
+.tc-progress-track[data-step-count='1'] {
   grid-template-columns: minmax(260px, 420px);
 }
 
-.tc-progress-track[data-step-count="2"] {
+.tc-progress-track[data-step-count='2'] {
   grid-template-columns: repeat(2, minmax(220px, 380px));
 }
 
@@ -56,7 +55,10 @@
   max-width: none;
   overflow: hidden;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
 }
 
 /* 各执行状态语义柔和渐变底色 */
@@ -78,7 +80,7 @@
 
 .tc-step--success .tc-step-dot::after,
 .tc-step--recovered .tc-step-dot::after {
-  content: "";
+  content: '';
   width: 6px;
   height: 3.5px;
   border-left: 1.8px solid #ffffff;
@@ -196,12 +198,15 @@
 .tc-step--selected {
   border-style: solid;
   border-color: var(--ui-color-brand);
-  box-shadow: 0 0 0 2px rgba(91, 92, 226, 0.28), 0 4px 12px rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 0 0 2px rgba(91, 92, 226, 0.28),
+    0 4px 12px rgba(15, 23, 42, 0.08);
   transform: translateY(-1px);
 }
 
 @keyframes tcStepPulse {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 0 0 2px rgba(91, 92, 226, 0.22);
   }
   50% {

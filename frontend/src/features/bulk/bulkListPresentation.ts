@@ -8,7 +8,12 @@ export const operations: Record<string, string> = {
   codex_retry: '补 Codex',
   account_completion: '组合补全',
 };
-export const stateTone = (state: string) => state === 'active' || state === 'settling' ? 'active' : ['paused', 'cancel_requested', 'stop_requested'].includes(state) ? 'warning' : 'neutral';
+export const stateTone = (state: string) =>
+  state === 'active' || state === 'settling'
+    ? 'active'
+    : ['paused', 'cancel_requested', 'stop_requested'].includes(state)
+      ? 'warning'
+      : 'neutral';
 export const states: Record<string, string> = {
   active: '执行中',
   paused: '已暂停',
@@ -33,7 +38,10 @@ function count(value: unknown): number | null {
 function text(value: unknown, fallback = '—'): string {
   return value == null || value === '' ? fallback : String(value);
 }
-export function bulkListRows(items: readonly (BulkRecord & { id: string })[], formatDateTime: (value: unknown) => string) {
+export function bulkListRows(
+  items: readonly (BulkRecord & { id: string })[],
+  formatDateTime: (value: unknown) => string,
+) {
   return items.map((item) => {
     const rawCounts = object(item.summary ?? item.counts),
       counts: Record<string, number> = {};
@@ -60,6 +68,17 @@ export function bulkListRows(items: readonly (BulkRecord & { id: string })[], fo
         : total === 0
           ? 0
           : Math.min(100, Math.round((100 * done) / total));
+    const segments =
+      total && known
+        ? [
+            { key: 'success', value: counts.success || 0 },
+            { key: 'partial', value: counts.partial_success || 0 },
+            { key: 'failed', value: counts.failed || 0 },
+            { key: 'other', value: (counts.not_executed || 0) + (counts.cancelled || 0) },
+          ]
+            .filter((seg) => seg.value > 0)
+            .map((seg) => ({ key: seg.key, width: `${(100 * seg.value) / total}%` }))
+        : [];
     return {
       id,
       name: text(item.name ?? item.title, `批次 #${id}`),
@@ -67,10 +86,12 @@ export function bulkListRows(items: readonly (BulkRecord & { id: string })[], fo
       state,
       status: statusLabels[state] || state,
       counts,
+      partialCount: counts.partial_success || 0,
       known,
       done,
       total,
       percent,
+      segments,
       createdAt: formatDateTime(item.created_at),
     };
   });
@@ -95,16 +116,69 @@ export function bulkListKpis(summary: BulkRecord, filtered: boolean) {
   const ended = count(summary.ended_batches);
   const result = resultSummary(summary);
   return [
-    { key: 'total_batches', label: '批次总数', value: total, unit: '批', tone: 'neutral', detail: filtered ? '当前筛选' : '全部批次' },
-    { key: 'active_batches', label: '执行中', value: count(summary.active_batches), unit: '批', tone: 'active', detail: paused === null ? '' : `已暂停 ${paused.toLocaleString('zh-CN')}` },
-    { key: 'ended_batches', label: '已结束', value: ended, unit: '批', tone: 'neutral', detail: ended !== null && total ? `占 ${percentage(ended, total)}%` : '' },
-    { key: 'success_targets', label: '成功账号', value: result.success, unit: '个', tone: 'success', detail: result.partial === null ? '' : `部分成功 ${result.partial.toLocaleString('zh-CN')}` },
-    { key: 'failed_targets', label: '失败账号', value: result.failed, unit: '个', tone: 'warning', detail: result.failed !== null && result.total ? `占 ${percentage(result.failed, result.total)}%` : '' },
-    { key: 'success_rate', label: '成功率', value: result.total && result.success !== null ? (100 * result.success) / result.total : null, unit: '%', tone: 'success', detail: '', available: result.total !== null },
-  ].filter((item) => item.value !== null || item.available).map((item) => ({
-    ...item,
-    display: item.value === null ? '—' : item.key === 'success_rate' ? item.value.toFixed(1) : item.value.toLocaleString('zh-CN'),
-  }));
+    {
+      key: 'total_batches',
+      label: '批次总数',
+      value: total,
+      unit: '批',
+      tone: 'neutral',
+      detail: filtered ? '当前筛选' : '全部批次',
+      filterState: '' as const,
+    },
+    {
+      key: 'active_batches',
+      label: '执行中',
+      value: count(summary.active_batches),
+      unit: '批',
+      tone: 'active',
+      detail: paused === null ? '' : `已暂停 ${paused.toLocaleString('zh-CN')}`,
+      filterState: 'active' as const,
+    },
+    {
+      key: 'ended_batches',
+      label: '已结束',
+      value: ended,
+      unit: '批',
+      tone: 'neutral',
+      detail: ended !== null && total ? `占 ${percentage(ended, total)}%` : '',
+      filterState: 'ended' as const,
+    },
+    {
+      key: 'success_targets',
+      label: '成功账号',
+      value: result.success,
+      unit: '个',
+      tone: 'success',
+      detail: result.partial === null ? '' : `部分成功 ${result.partial.toLocaleString('zh-CN')}`,
+    },
+    {
+      key: 'failed_targets',
+      label: '失败账号',
+      value: result.failed,
+      unit: '个',
+      tone: 'warning',
+      detail: result.failed !== null && result.total ? `占 ${percentage(result.failed, result.total)}%` : '',
+    },
+    {
+      key: 'success_rate',
+      label: '成功率',
+      value: result.total && result.success !== null ? (100 * result.success) / result.total : null,
+      unit: '%',
+      tone: 'success',
+      detail: '',
+      available: result.total !== null,
+    },
+  ]
+    .filter((item) => item.value !== null || item.available)
+    .map((item) => ({
+      ...item,
+      display:
+        item.value === null
+          ? '—'
+          : item.key === 'success_rate'
+            ? item.value.toFixed(1)
+            : item.value.toLocaleString('zh-CN'),
+    }));
 }
 export function bulkListResultSegments(summary: BulkRecord) {
   const { success, partial, failed, total } = resultSummary(summary);

@@ -48,5 +48,13 @@ export function useTeamSearch(committed: () => string, commit: (value: string) =
   }
 
   onBeforeUnmount(cancelPending);
-  return { searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd };
+  return {
+    searchDraft,
+    setSearchDraft,
+    resetSearchDraft,
+    submitSearch,
+    flushPendingSearch,
+    compositionStart,
+    compositionEnd,
+  };
 }

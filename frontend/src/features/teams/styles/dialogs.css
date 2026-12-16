@@ -1,4 +1,3 @@
-
 /* ---------- 原生 <dialog> 模态框设计（绑定、选人、加入确认、回执） ---------- */
 .tm-dialog {
   width: min(680px, calc(100vw - 32px));
@@ -9,7 +8,9 @@
   border-radius: var(--ui-radius-lg, 14px);
   background: var(--ui-color-surface);
   color: var(--ui-color-text);
-  box-shadow: 0 24px 60px rgb(15 23 42 / 0.22), 0 4px 16px rgb(15 23 42 / 0.08);
+  box-shadow:
+    0 24px 60px rgb(15 23 42 / 0.22),
+    0 4px 16px rgb(15 23 42 / 0.08);
   overflow: hidden;
 }
 

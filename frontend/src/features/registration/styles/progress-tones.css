@@ -1,0 +1,147 @@
+/* 语义状态渐变卡片 */
+.registration-steps li.is-success,
+.registration-steps li.is-recovered {
+  background: linear-gradient(180deg, #f0fdf6 0%, #dcfce7 100%);
+  border-color: #86efac;
+  color: #065f46;
+}
+.registration-steps li.is-success .registration-step-title,
+.registration-steps li.is-recovered .registration-step-title {
+  color: #065f46;
+}
+.registration-steps li.is-success small,
+.registration-steps li.is-recovered small {
+  color: #047857;
+  opacity: 1;
+}
+.registration-steps li.is-success .registration-step-mark,
+.registration-steps li.is-recovered .registration-step-mark {
+  background: #10b981;
+  color: #fff;
+}
+
+.registration-steps li.is-failed,
+.registration-steps li.is-request_unknown,
+.registration-steps li.is-manual_reconcile,
+.registration-steps li.is-password_confirmation_pending {
+  background: linear-gradient(180deg, #fff5f5 0%, #fee2e2 100%);
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+.registration-steps li.is-failed .registration-step-title,
+.registration-steps li.is-request_unknown .registration-step-title,
+.registration-steps li.is-manual_reconcile .registration-step-title,
+.registration-steps li.is-password_confirmation_pending .registration-step-title {
+  color: #991b1b;
+}
+.registration-steps li.is-failed small,
+.registration-steps li.is-request_unknown small,
+.registration-steps li.is-manual_reconcile small,
+.registration-steps li.is-password_confirmation_pending small {
+  color: #b91c1c;
+  opacity: 1;
+}
+.registration-steps li.is-failed .registration-step-mark,
+.registration-steps li.is-request_unknown .registration-step-mark,
+.registration-steps li.is-manual_reconcile .registration-step-mark,
+.registration-steps li.is-password_confirmation_pending .registration-step-mark {
+  background: #ef4444;
+  color: #fff;
+}
+
+.registration-steps li.is-running,
+.registration-steps li.is-active,
+.registration-steps li.is-queued,
+.registration-steps li.is-waiting,
+.registration-steps li.is-awaiting_confirmation {
+  background: linear-gradient(180deg, #eef2ff 0%, #e0e7ff 100%);
+  border-color: #a5b4fc;
+  color: #3730a3;
+}
+.registration-steps li.is-running .registration-step-title,
+.registration-steps li.is-active .registration-step-title,
+.registration-steps li.is-queued .registration-step-title,
+.registration-steps li.is-waiting .registration-step-title,
+.registration-steps li.is-awaiting_confirmation .registration-step-title {
+  color: #3730a3;
+}
+.registration-steps li.is-running small,
+.registration-steps li.is-active small,
+.registration-steps li.is-queued small,
+.registration-steps li.is-waiting small,
+.registration-steps li.is-awaiting_confirmation small {
+  color: #4338ca;
+  opacity: 1;
+}
+
+.registration-steps li.is-stopped,
+.registration-steps li.is-interrupted,
+.registration-steps li.is-debug_paused,
+.registration-steps li.is-attention_required,
+.registration-steps li.is-partial_success,
+.registration-steps li.is-unconfirmed,
+.registration-steps li.is-record_incomplete,
+.registration-steps li.is-deferred {
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.registration-steps li.is-stopped .registration-step-title,
+.registration-steps li.is-interrupted .registration-step-title,
+.registration-steps li.is-debug_paused .registration-step-title,
+.registration-steps li.is-attention_required .registration-step-title,
+.registration-steps li.is-partial_success .registration-step-title,
+.registration-steps li.is-unconfirmed .registration-step-title,
+.registration-steps li.is-record_incomplete .registration-step-title,
+.registration-steps li.is-deferred .registration-step-title {
+  color: #92400e;
+}
+.registration-steps li.is-stopped small,
+.registration-steps li.is-interrupted small,
+.registration-steps li.is-debug_paused small,
+.registration-steps li.is-attention_required small,
+.registration-steps li.is-partial_success small,
+.registration-steps li.is-unconfirmed small,
+.registration-steps li.is-record_incomplete small,
+.registration-steps li.is-deferred small {
+  color: #b45309;
+  opacity: 1;
+}
+
+.registration-steps li.is-skipped,
+.registration-steps li.is-pending,
+.registration-steps li.is-not_executed,
+.registration-steps li.is-cancelled,
+.registration-steps li.is-unsupported,
+.registration-steps li.is-deactivated {
+  background: #f1f5f9;
+  border: 1px dashed #cbd5e1;
+  color: #475569;
+}
+.registration-steps li.is-skipped .registration-step-title,
+.registration-steps li.is-pending .registration-step-title,
+.registration-steps li.is-not_executed .registration-step-title,
+.registration-steps li.is-cancelled .registration-step-title,
+.registration-steps li.is-unsupported .registration-step-title,
+.registration-steps li.is-deactivated .registration-step-title {
+  color: #475569;
+}
+.registration-steps li.is-skipped small,
+.registration-steps li.is-pending small,
+.registration-steps li.is-not_executed small,
+.registration-steps li.is-cancelled small,
+.registration-steps li.is-unsupported small,
+.registration-steps li.is-deactivated small {
+  color: #64748b;
+  opacity: 1;
+}
+
+/* 当前检视态保留原有语义底色，改用品牌紫高亮外环 */
+.registration-steps li.is-inspected {
+  border-style: solid;
+  border-color: var(--ui-color-brand);
+  box-shadow:
+    0 0 0 2px rgba(91, 92, 226, 0.28),
+    0 4px 12px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
+}

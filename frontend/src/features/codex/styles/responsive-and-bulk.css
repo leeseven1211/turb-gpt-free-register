@@ -1,0 +1,167 @@
+/* 全选与表头共用卡片断点，避免监听自身布局变化。 */
+.cx-workspace > .mobile-list-tools--container {
+  --mobile-tools-display: none;
+}
+@container cx-workspace (max-width:860px) {
+  .cx-workspace > .mobile-list-tools--container {
+    --mobile-tools-display: flex;
+  }
+  #codexToolbarV2.cx-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px 10px;
+    gap: 6px 10px;
+  }
+  #codexToolbarV2 .cx-toolbar-utilities {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+  .cx-toolbar-main {
+    width: 100%;
+    gap: 8px;
+  }
+  .cx-toolbar-utilities {
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  #codexToolbarV2.cx-toolbar #btnRefreshCodexV2 {
+    min-height: 36px;
+  }
+  .cx-all-filters {
+    display: block;
+    margin-right: auto;
+  }
+  .cx-reset-columns {
+    display: none;
+  }
+  .cx-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .cx-table thead,
+  .cx-table colgroup {
+    display: none;
+  }
+  .cx-table tbody {
+    display: block;
+  }
+  .cx-table tbody tr:not(.ui-table__state-row) {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border-bottom: 1px solid var(--ui-color-border);
+  }
+  .cx-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .cx-table td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    background: transparent;
+  }
+  .cx-table :is(th, td):last-child {
+    position: static;
+    border-left: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .cx-table .cx-extra,
+  .cx-direct-download,
+  .cx-identity .list-cell-secondary {
+    display: none;
+  }
+  .cx-table .cx-workspace-name {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .cx-workspace-name::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--ui-color-text-secondary);
+    font-size: 12px;
+  }
+  .cx-table .cx-actions {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .cx-identity .list-cell-primary {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    max-height: 18px;
+  }
+  .cx-mobile-summary {
+    display: block;
+    max-width: 100%;
+    margin-top: 4px;
+    color: var(--ui-color-text-secondary);
+    font-size: 12px;
+    line-height: 18px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cx-row-actions {
+    gap: 0;
+  }
+  .cx-table .ui-table__state-row {
+    display: block;
+  }
+}
+@media (max-width: 680px) {
+  .cx-filter-field input,
+  .cx-filter-field select {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  .cx-menu-actions button {
+    min-height: 40px;
+  }
+  .cx-row-menu {
+    width: min(240px, calc(100vw - 24px));
+  }
+}
+
+/* 选中凭证的批量操作并入顶部工具栏，与邮箱池保持一致。 */
+.cx-toolbar-main {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.cx-bulk-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 2px;
+  padding-left: 10px;
+  border-left: 1px solid var(--ui-color-border);
+}
+.cx-bulk-actions .ui-button {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+@media (max-width: 860px) {
+  .cx-bulk-actions {
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+}

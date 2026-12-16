@@ -1,10 +1,10 @@
-import {ref, shallowRef} from 'vue';
-import type {tasksApi, TaskId} from '../../../api/tasks';
-import {mergeEvents, type TaskEvent, type WindowMode} from './model';
-import {detailReadMessage as message, type DetailReadContext, type EventReadMode} from './readContext';
+import { ref, shallowRef } from 'vue';
+import type { tasksApi, TaskId } from '../../../api/tasks';
+import { mergeEvents, type TaskEvent, type WindowMode } from './model';
+import { detailReadMessage as message, type DetailReadContext, type EventReadMode } from './readContext';
 
 export function useTaskEventStream(api: Pick<typeof tasksApi, 'events'>, context: DetailReadContext) {
-  const {taskId, runId} = context;
+  const { taskId, runId } = context;
   const events = shallowRef<TaskEvent[]>([]);
   const eventsError = ref('');
   const eventsLoading = ref(false);
@@ -46,8 +46,14 @@ export function useTaskEventStream(api: Pick<typeof tasksApi, 'events'>, context
     const version = context.version();
     const request = ++eventRequest;
     const first = mode === 'tail' || mode === 'start' || eventCursor.value === null;
-    const query = { limit: 500, ...(mode === 'start' ? { after_id: 0 }
-      : mode !== 'tail' && eventCursor.value !== null ? { after_id: eventCursor.value } : {}) };
+    const query = {
+      limit: 500,
+      ...(mode === 'start'
+        ? { after_id: 0 }
+        : mode !== 'tail' && eventCursor.value !== null
+          ? { after_id: eventCursor.value }
+          : {}),
+    };
     eventReadPending = true;
     eventReadSilent = silent;
     if (!silent) eventsLoading.value = true;
@@ -68,8 +74,9 @@ export function useTaskEventStream(api: Pick<typeof tasksApi, 'events'>, context
           if (eventsMode.value === 'start') eventsEarlier.value = false;
         }
         eventsError.value = '';
-      } catch (cause) { if (context.current(version) && request === eventRequest) eventsError.value = message(cause); }
-      finally {
+      } catch (cause) {
+        if (context.current(version) && request === eventRequest) eventsError.value = message(cause);
+      } finally {
         if (context.current(version) && request === eventRequest) {
           eventReadPending = false;
           eventReadSilent = false;
@@ -81,6 +88,16 @@ export function useTaskEventStream(api: Pick<typeof tasksApi, 'events'>, context
     return pendingEvents;
   }
 
-  return {events, eventsError, eventsLoading, eventsMode, eventsEarlier, eventsMore,
-    loadEvents, invalidate, clearRun, loadedRun: () => eventsLoadedRun};
+  return {
+    events,
+    eventsError,
+    eventsLoading,
+    eventsMode,
+    eventsEarlier,
+    eventsMore,
+    loadEvents,
+    invalidate,
+    clearRun,
+    loadedRun: () => eventsLoadedRun,
+  };
 }

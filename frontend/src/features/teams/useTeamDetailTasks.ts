@@ -34,8 +34,19 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
   const syncing = ref(false);
   const reverifying = ref(false);
   const trackedTasks = ref<TeamDetailTrackedTask[]>([]);
-  const terminalTaskStatuses = new Set(['success', 'partial_success', 'failed', 'stopped', 'cancelled', 'interrupted', 'deactivated', 'unsupported']);
-  const hasTrackedTasks = computed(() => trackedTasks.value.some(task => !terminalTaskStatuses.has(task.status)));
+  const terminalTaskStatuses = new Set([
+    'success',
+    'partial_success',
+    'failed',
+    'stopped',
+    'cancelled',
+    'interrupted',
+    'deactivated',
+    'unsupported',
+  ]);
+  const hasTrackedTasks = computed(() =>
+    trackedTasks.value.some((task) => !terminalTaskStatuses.has(task.status)),
+  );
   const refreshPending = ref(false);
 
   let taskController: AbortController | null = null;
@@ -88,10 +99,21 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
 
   function trackTask(receipt: TeamSyncActionResponse, label: string): void {
     if (receipt.team_id !== props.teamId) return;
-    if (trackedTasks.value.some(task => task.receipt.task_id === receipt.task_id && task.receipt.run_id === receipt.run_id)) return;
-    trackedTasks.value = [...trackedTasks.value, {
-      receipt, label, status: receipt.status, progressError: '',
-    }];
+    if (
+      trackedTasks.value.some(
+        (task) => task.receipt.task_id === receipt.task_id && task.receipt.run_id === receipt.run_id,
+      )
+    )
+      return;
+    trackedTasks.value = [
+      ...trackedTasks.value,
+      {
+        receipt,
+        label,
+        status: receipt.status,
+        progressError: '',
+      },
+    ];
     refreshPending.value = true;
   }
 
@@ -111,26 +133,28 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
   }
 
   async function refreshTrackedTasks(): Promise<void> {
-    const pending = trackedTasks.value.filter(task => !terminalTaskStatuses.has(task.status));
+    const pending = trackedTasks.value.filter((task) => !terminalTaskStatuses.has(task.status));
     if (!pending.length) return;
     taskController?.abort();
     const controller = new AbortController();
     taskController = controller;
     const teamId = props.teamId;
-    await Promise.allSettled(pending.map(async tracked => {
-      try {
-        const result = await tasksApi.detail(tracked.receipt.task_id, controller.signal);
-        if (controller.signal.aborted || teamId !== props.teamId) return;
-        const run = result.task.runs?.find(item => sameTaskId(item.id, tracked.receipt.run_id));
-        const taskMatchesRun = sameTaskId(result.task.last_run_id, tracked.receipt.run_id);
-        const status = run?.status || (taskMatchesRun ? result.task.status : null);
-        if (status) tracked.status = status;
-        tracked.progressError = '';
-      } catch (error) {
-        if (controller.signal.aborted || teamId !== props.teamId) return;
-        tracked.progressError = error instanceof Error ? error.message : '读取任务进度失败';
-      }
-    }));
+    await Promise.allSettled(
+      pending.map(async (tracked) => {
+        try {
+          const result = await tasksApi.detail(tracked.receipt.task_id, controller.signal);
+          if (controller.signal.aborted || teamId !== props.teamId) return;
+          const run = result.task.runs?.find((item) => sameTaskId(item.id, tracked.receipt.run_id));
+          const taskMatchesRun = sameTaskId(result.task.last_run_id, tracked.receipt.run_id);
+          const status = run?.status || (taskMatchesRun ? result.task.status : null);
+          if (status) tracked.status = status;
+          tracked.progressError = '';
+        } catch (error) {
+          if (controller.signal.aborted || teamId !== props.teamId) return;
+          tracked.progressError = error instanceof Error ? error.message : '读取任务进度失败';
+        }
+      }),
+    );
     if (taskController === controller) taskController = null;
   }
 
@@ -147,7 +171,8 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
       if (!isCurrent() || loading.value) return;
       const detailRefreshed = await fetchDetail({ silent: true });
       if (!isCurrent()) return;
-      const membersRefreshed = props.section !== 'members' || Boolean(await options.refreshMembers({ silent: true }));
+      const membersRefreshed =
+        props.section !== 'members' || Boolean(await options.refreshMembers({ silent: true }));
       if (isCurrent()) refreshPending.value = !detailRefreshed || !membersRefreshed;
     },
     intervalMs: 3000,

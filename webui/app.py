@@ -29,7 +29,7 @@ from webui.routes.teams import create_teams_blueprint
 from webui.routes.sales import create_sales_blueprint
 
 logger = logging.getLogger(__name__)
-_VERSIONED_HASH_ASSET_RE = re.compile(r"-[A-Za-z0-9_-]{8}\.(?:js|css)$")
+_VERSIONED_HASH_ASSET_RE = re.compile(r"-[A-Za-z0-9_-]{8,}\.(?:js|css)$")
 
 
 class TimedJSONProvider(DefaultJSONProvider):

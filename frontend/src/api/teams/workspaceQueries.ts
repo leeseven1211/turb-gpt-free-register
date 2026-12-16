@@ -28,23 +28,34 @@ function workspacePage({ page_size, facets, ...page }: TeamListResponse) {
 }
 
 export async function readTeamWorkspacePage(
-  api: Pick<TeamsApi, 'list'>, query: TeamWorkspaceQuery, includeFacets: boolean, signal?: AbortSignal,
+  api: Pick<TeamsApi, 'list'>,
+  query: TeamWorkspaceQuery,
+  includeFacets: boolean,
+  signal?: AbortSignal,
 ) {
   const { q, role, lastSyncStatus } = query.filters;
-  const response = await api.list({
-    page_size: query.pageSize,
-    include_facets: includeFacets ? '1' : '0',
-    ...(q ? { q } : {}),
-    ...(role ? { role: role as TeamListQuery['role'] } : {}),
-    ...(lastSyncStatus ? { last_sync_status: lastSyncStatus as TeamListQuery['last_sync_status'] } : {}),
-    page: query.page,
-  }, signal);
+  const response = await api.list(
+    {
+      page_size: query.pageSize,
+      include_facets: includeFacets ? '1' : '0',
+      ...(q ? { q } : {}),
+      ...(role ? { role: role as TeamListQuery['role'] } : {}),
+      ...(lastSyncStatus ? { last_sync_status: lastSyncStatus as TeamListQuery['last_sync_status'] } : {}),
+      page: query.page,
+    },
+    signal,
+  );
   return workspacePage(response);
 }
 
 export async function readUnfilteredTeamWorkspacePage(
-  api: Pick<TeamsApi, 'list'>, query: Pick<TeamWorkspaceQuery, 'page' | 'pageSize'>, signal?: AbortSignal,
+  api: Pick<TeamsApi, 'list'>,
+  query: Pick<TeamWorkspaceQuery, 'page' | 'pageSize'>,
+  signal?: AbortSignal,
 ) {
-  const response = await api.list({ page: query.page, page_size: query.pageSize, include_facets: '0' }, signal);
+  const response = await api.list(
+    { page: query.page, page_size: query.pageSize, include_facets: '0' },
+    signal,
+  );
   return workspacePage(response);
 }

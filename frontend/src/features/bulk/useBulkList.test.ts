@@ -95,12 +95,13 @@ describe('批次列表读取与游标归属', () => {
   });
 
   it.each([
-    ['2026-03-08','2026-03-09'],
-    ['2026-11-01','2026-11-02'],
-    ['2026-12-31','2027-01-01'],
-  ])('截止日期%s用本地日历次日零点%s的排他上界',async(created_to,nextDay)=>{
-    const h=fixture({created_from:created_to,created_to});await flushPromises();
-    const query=new URL(h.request.mock.calls[0]![0],'http://local').searchParams;
+    ['2026-03-08', '2026-03-09'],
+    ['2026-11-01', '2026-11-02'],
+    ['2026-12-31', '2027-01-01'],
+  ])('截止日期%s用本地日历次日零点%s的排他上界', async (created_to, nextDay) => {
+    const h = fixture({ created_from: created_to, created_to });
+    await flushPromises();
+    const query = new URL(h.request.mock.calls[0]![0], 'http://local').searchParams;
     expect(query.get('created_from')).toBe(new Date(`${created_to}T00:00:00`).toISOString());
     expect(query.get('created_before')).toBe(new Date(`${nextDay}T00:00:00`).toISOString());
     expect(query.has('created_to')).toBe(false);

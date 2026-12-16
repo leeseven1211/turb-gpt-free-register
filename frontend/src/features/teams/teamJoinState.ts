@@ -1,7 +1,13 @@
 import { computed, ref } from 'vue';
 import type { TeamsApi } from '../../api/teams';
 import type { TeamJoinReceiptPage } from '../../api/teams/joinReceiptRead';
-import type { AccountsJoinRequestPayload, JoinPreviewResponse, JoinRequestDTO, JoinRequestItemDTO, TeamDTO } from './contracts';
+import type {
+  AccountsJoinRequestPayload,
+  JoinPreviewResponse,
+  JoinRequestDTO,
+  JoinRequestItemDTO,
+  TeamDTO,
+} from './contracts';
 import { teamExecutionLabel, type BadgeTone } from './statusLabels';
 
 const DEFAULT_RECEIPT_PAGE_SIZE = 20;
@@ -28,7 +34,10 @@ export function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
 
-export function receiptOutcomeBadge(status: JoinRequestItemDTO['acceptance_status']): { label: string; tone: BadgeTone } {
+export function receiptOutcomeBadge(status: JoinRequestItemDTO['acceptance_status']): {
+  label: string;
+  tone: BadgeTone;
+} {
   if (status === 'pending') return { label: '待处理', tone: 'neutral' };
   if (status === 'accepted') return { label: '已受理', tone: 'success' };
   if (status === 'reused') return { label: '复用进行中', tone: 'active' };
@@ -111,17 +120,26 @@ export function createTeamJoinState(props: TeamJoinProps) {
     const occupied = cap?.occupied_count;
     const limit = cap?.effective_limit;
     const additional = cap?.additional_required;
-    return typeof occupied === 'number' && Number.isFinite(occupied) &&
-      typeof limit === 'number' && Number.isFinite(limit) &&
-      typeof additional === 'number' && Number.isFinite(additional) &&
-      additional > 0 && occupied + additional > limit;
+    return (
+      typeof occupied === 'number' &&
+      Number.isFinite(occupied) &&
+      typeof limit === 'number' &&
+      Number.isFinite(limit) &&
+      typeof additional === 'number' &&
+      Number.isFinite(additional) &&
+      additional > 0 &&
+      occupied + additional > limit
+    );
   });
 
   const meterToneClass = computed(() => {
     const cap = preview.value?.capacity;
     if (!cap) return '';
-    if (cap.blocking_reason_code === 'team_limit_required' ||
-      (cap.available_count !== null && cap.available_count <= 1)) return 'is-warn';
+    if (
+      cap.blocking_reason_code === 'team_limit_required' ||
+      (cap.available_count !== null && cap.available_count <= 1)
+    )
+      return 'is-warn';
     return '';
   });
 
@@ -129,10 +147,14 @@ export function createTeamJoinState(props: TeamJoinProps) {
 
   const receiptPageSize = computed(() => receiptItems.value?.pageSize ?? DEFAULT_RECEIPT_PAGE_SIZE);
 
-  const receiptTotalPages = computed(() => Math.max(1, Math.ceil(
-    (receiptItems.value?.total ?? receipt.value?.counts.unique_count ?? 0) /
-    receiptPageSize.value,
-  )));
+  const receiptTotalPages = computed(() =>
+    Math.max(
+      1,
+      Math.ceil(
+        (receiptItems.value?.total ?? receipt.value?.counts.unique_count ?? 0) / receiptPageSize.value,
+      ),
+    ),
+  );
 
   return {
     stage,

@@ -1,0 +1,153 @@
+/* 弹窗内步骤证据排版，保证未挂载 TaskDetail 时也有清晰间距与事实网格 */
+.registration-dialog-body .tc-step-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ui-color-text);
+}
+.registration-dialog-body .tc-step-evidence > p {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-surface-subtle);
+  border: 1px solid var(--ui-color-border);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.registration-dialog-body .tc-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface-subtle);
+}
+.registration-dialog-body .tc-detail-facts > div {
+  min-width: 0;
+}
+.registration-dialog-body .tc-detail-facts dt {
+  font-size: 11.5px;
+  color: var(--ui-color-text-secondary);
+  margin-bottom: 2px;
+}
+.registration-dialog-body .tc-detail-facts dd {
+  margin: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.registration-dialog-body .tc-technical {
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface);
+  overflow: hidden;
+}
+.registration-dialog-body .tc-technical > summary {
+  padding: 8px 12px;
+  background: #f8fafc;
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.registration-dialog-body .tc-technical[open] > summary {
+  border-bottom: 1px solid var(--ui-color-border);
+  color: var(--ui-color-text);
+}
+.registration-dialog-body .tc-technical > pre {
+  border: 0;
+  border-radius: 0;
+}
+.registration-dialog-body .tc-attempt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+}
+.registration-dialog-body .tc-attempt-list > li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ui-color-border);
+}
+.registration-dialog-body .tc-attempt-list > li:last-child {
+  border-bottom: 0;
+}
+.registration-dialog-body .tc-event-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+.registration-dialog-body .tc-attempt-list p {
+  margin: 4px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.registration-dialog-body .tc-attempt-list small {
+  color: var(--ui-color-text-secondary);
+  font-size: 11.5px;
+}
+.registration-dialog-body .tc-attempt-list details {
+  margin-top: 6px;
+}
+.registration-dialog-body .tc-attempt-list details summary {
+  font-size: 11.5px;
+  color: var(--ui-color-text-secondary);
+  cursor: pointer;
+}
+.registration-dialog-body .tc-child-step {
+  padding: 10px 12px;
+  border-top: 1px solid var(--ui-color-border);
+}
+.registration-dialog-body .tc-child-step h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.registration-dialog-body .tc-child-step h4 span {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--ui-color-text-secondary);
+  font-weight: 500;
+}
+.registration-vue-page .ui-link:disabled {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ui-color-text-subtle);
+}
+.registration-dialog {
+  box-sizing: border-box;
+  width: min(900px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: 90dvh;
+  border: 1px solid var(--ui-color-border);
+}
+.registration-dialog::backdrop {
+  background: #0006;
+}
+.registration-dialog:not([open]) {
+  display: none;
+}
+.registration-dialog[open] {
+  display: block;
+}
+.registration-dialog pre {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .registration-dialog-body {
+    padding: 12px;
+  }
+  .registration-dialog header {
+    padding: 12px;
+  }
+  .registration-dialog :is(header, footer) {
+    flex-wrap: wrap;
+  }
+}

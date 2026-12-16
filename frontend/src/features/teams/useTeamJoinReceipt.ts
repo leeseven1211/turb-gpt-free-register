@@ -3,7 +3,17 @@ import { useTeamPolling } from './useTeamPolling';
 import { isAbortError, type TeamJoinProps, type TeamJoinState } from './teamJoinState';
 
 export function useTeamJoinReceipt(props: TeamJoinProps, state: TeamJoinState) {
-  const { isActiveDialog, stage, receipt, receiptItems, receiptLoading, receiptError, receiptPage, receiptPageSize, receiptTotalPages } = state;
+  const {
+    isActiveDialog,
+    stage,
+    receipt,
+    receiptItems,
+    receiptLoading,
+    receiptError,
+    receiptPage,
+    receiptPageSize,
+    receiptTotalPages,
+  } = state;
   let receiptController: AbortController | null = null;
 
   function abortReceipt() {
@@ -25,8 +35,13 @@ export function useTeamJoinReceipt(props: TeamJoinProps, state: TeamJoinState) {
     receiptLoading.value = true;
     receiptError.value = '';
     try {
-      const res = await readTeamJoinReceiptPage(props.api, teamId, requestId,
-        { page: nextPage, pageSize: receiptPageSize.value }, controller.signal);
+      const res = await readTeamJoinReceiptPage(
+        props.api,
+        teamId,
+        requestId,
+        { page: nextPage, pageSize: receiptPageSize.value },
+        controller.signal,
+      );
       if (controller.signal.aborted || !isActiveDialog.value || receipt.value?.id !== requestId) return;
       receipt.value = res.request;
       receiptItems.value = res;
@@ -43,7 +58,8 @@ export function useTeamJoinReceipt(props: TeamJoinProps, state: TeamJoinState) {
 
   useTeamPolling({
     visible: () => isActiveDialog.value && stage.value === 'receipt',
-    shouldPoll: () => Boolean(receipt.value && ['preparing', 'queued', 'running', 'waiting'].includes(receipt.value.status)),
+    shouldPoll: () =>
+      Boolean(receipt.value && ['preparing', 'queued', 'running', 'waiting'].includes(receipt.value.status)),
     onPoll: () => loadReceiptPage(receiptPage.value),
   });
 

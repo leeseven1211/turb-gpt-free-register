@@ -41,10 +41,9 @@ def main() -> None:
     fingerprint_paths = [source_file, ROOT / 'tools/diagnostics/preview_task_center.py',
                          ROOT / 'tools/diagnostics/preview_task_center_samples.py',
                          ROOT / 'tools/benchmarks/task_center_ui_preview.py',
-                         ROOT / 'webui/static/task-center/task-center.js',
-                         ROOT / 'webui/static/task-center/task-center.css',
+                         ROOT / 'webui/static/console/manifest.json',
                          ROOT / 'webui/templates/index.html',
-                         ROOT / 'webui/static/js/pages/operations/page.js']
+                         ROOT / 'frontend/src/app/ConsoleShell.vue']
 
     def fingerprints() -> dict:
         return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()

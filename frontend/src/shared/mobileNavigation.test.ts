@@ -1,14 +1,31 @@
-import {runInNewContext, type Context} from 'node:vm';
-import {expect, it, vi} from 'vitest';
-import {runAccountScript} from './legacyAccountScriptsTestSupport';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createConsoleNavigation } from '../app/navigation';
 
-type Entry = {hash: string; state: Record<string, unknown>};
-const tick = async () => { await Promise.resolve(); await Promise.resolve(); };
+type Entry = { hash: string; state: Record<string, unknown> };
+const tick = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
 
-// 按真实清单执行公共宿主。浏览器历史用可控的异步回退，页面桥接只记录调用。
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  cleanups.splice(0).forEach((fn) => fn());
+});
+
+// 按真实导航组合式状态机执行。浏览器历史用可控异步回退，页面回调只记录调用。
 function host(hash = '#overview', narrow = true, restored?: Entry[]) {
   const doc = document.implementation.createHTMLDocument();
-  const tabs = ['overview', 'register', 'bulk', 'teams', 'accounts', 'codex', 'outlook', 'proxy-traffic', 'config'];
+  const tabs = [
+    'overview',
+    'register',
+    'bulk',
+    'teams',
+    'accounts',
+    'codex',
+    'outlook',
+    'proxy-traffic',
+    'config',
+  ];
   doc.body.innerHTML = `
     <aside><nav class="sidebar-nav">
       <button data-tab="overview"></button><button data-tab="tasks"></button><button data-tab="codex"></button>
@@ -16,38 +33,85 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
     </nav></aside>
     <button id="mobileNavToggle" aria-expanded="false"></button><button id="navHistoryBack"></button>
     <div id="sidebarScrim"></div><dialog class="tc-detail-dialog"></dialog>
-    ${tabs.map(tab => `<section id="tab-${tab}"></section>`).join('')}`;
+    ${tabs.map((tab) => `<section id="tab-${tab}"></section>`).join('')}`;
   const button = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!;
   const toggle = button('#mobileNavToggle');
   const detail = doc.querySelector('dialog')!;
-  const closeDetail = vi.fn(() => { detail.open = false; });
+  const closeDetail = vi.fn(() => {
+    detail.open = false;
+  });
   const setVisible = vi.fn();
   const scrollTo = vi.fn();
-  const viewport = Object.assign(new EventTarget(), {matches: narrow});
+  const viewport = Object.assign(new EventTarget(), { matches: narrow });
   const events = new EventTarget();
-  const stack = restored ?? [{hash, state: {other: 1}}];
-  let index = stack.length - 1, pending = 0;
-  const location = {get hash() { return stack[index].hash; }};
-  const history = {
-    get length() { return stack.length; },
-    get state() { return stack[index].state; },
-    replaceState(state: Entry['state'], _title: string, hash = location.hash) { stack[index] = {hash, state}; },
-    pushState(state: Entry['state'], _title: string, hash = location.hash) {
-      stack.splice(++index, stack.length, {hash, state});
+  const stack = restored ?? [{ hash, state: { other: 1 } }];
+  let index = stack.length - 1,
+    pending = 0;
+  const location = {
+    get hash() {
+      return stack[index]!.hash;
     },
-    back: vi.fn(() => { pending++; }),
   };
-  const sandbox: Context = {
-    document: doc, location, history, MutationObserver, URLSearchParams, queueMicrotask, Event,
-    localStorage: {getItem: () => null, setItem: vi.fn()},
-    addEventListener: events.addEventListener.bind(events), setTimeout: vi.fn(), setInterval: vi.fn(),
-    scrollY: 271, scrollX: 4, scrollTo, matchMedia: () => viewport,
-    TaskCenter: {closeDetail, setVisible}, DashboardPage: {setVisible: vi.fn()},
-    CodexCredentials: {setArchived: vi.fn(), setVisible: vi.fn()},
+  const history = {
+    get length() {
+      return stack.length;
+    },
+    get state() {
+      return stack[index]!.state;
+    },
+    replaceState(state: Entry['state'], _title: string, nextHash = location.hash) {
+      stack[index] = { hash: nextHash, state };
+    },
+    pushState(state: Entry['state'], _title: string, nextHash = location.hash) {
+      stack.splice(++index, stack.length, { hash: nextHash, state });
+    },
+    back: vi.fn(() => {
+      pending++;
+    }),
   };
-  sandbox.window = sandbox;
-  runAccountScript('common.js', sandbox);
-  sandbox.initializeNavigationHistory();
+  const win = {
+    location,
+    history,
+    scrollY: 271,
+    scrollX: 4,
+    scrollTo,
+    matchMedia: () => viewport,
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+  } as unknown as Window;
+  const nav = createConsoleNavigation({
+    doc,
+    win,
+    storage: { getItem: () => null, setItem: vi.fn() },
+    hooks: {
+      closeTaskDetail: closeDetail,
+      closeDialogs: () => {
+        if (detail.open) closeDetail();
+      },
+      onActivate: ({ tab }) => {
+        setVisible(tab === 'tasks');
+      },
+    },
+  });
+  toggle.addEventListener('click', () => nav.toggleMobileSidebar());
+  button('#sidebarScrim').addEventListener('click', () => nav.closeMobileSidebar());
+  button('#navHistoryBack').addEventListener('click', () => nav.goBack());
+  const onKeydown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') nav.closeMobileSidebar();
+  };
+  doc.addEventListener('keydown', onKeydown);
+  doc.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((el) => {
+    el.addEventListener('click', () => nav.activateTab(el.dataset.tab!));
+  });
+  doc.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((el) => {
+    el.addEventListener('click', () => nav.setModuleView('codex', el.dataset.view!));
+  });
+  nav.initialize('overview');
+  cleanups.push(() => {
+    doc.removeEventListener('keydown', onKeydown);
+    nav.destroy();
+  });
+
   async function move(delta: number) {
     expect(index + delta).toBeGreaterThanOrEqual(0);
     expect(index + delta).toBeLessThan(stack.length);
@@ -67,13 +131,28 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
     viewport.dispatchEvent(new Event('change'));
   }
   const click = (tab: string) => button(`[data-tab="${tab}"]`).click();
-  return {doc, toggle, detail, closeDetail, setVisible, scrollTo, button, history, location, click, resize,
-    move, settle, entries: () => stack.slice(0, index + 1), active: () => runInNewContext('ACTIVE_TAB', sandbox)};
+  return {
+    doc,
+    toggle,
+    detail,
+    closeDetail,
+    setVisible,
+    scrollTo,
+    button,
+    history,
+    location,
+    click,
+    resize,
+    move,
+    settle,
+    entries: () => stack.slice(0, index + 1),
+    active: () => nav.activeTab.value,
+  };
 }
 
 it('总览进入任务后第一次返回只收起侧栏并还原滚动和既有样式，第二次回总览', async () => {
   const ui = host();
-  const {body, documentElement: root} = ui.doc;
+  const { body, documentElement: root } = ui.doc;
   body.style.setProperty('top', '13px', 'important');
   body.style.overflow = 'clip';
   root.style.overflow = 'visible';
@@ -82,12 +161,22 @@ it('总览进入任务后第一次返回只收起侧栏并还原滚动和既有�
   ui.toggle.click();
   expect(body.classList.contains('sidebar-open')).toBe(true);
   expect(ui.toggle.getAttribute('aria-expanded')).toBe('true');
-  expect([body.style.position, body.style.top, body.style.overflow, root.style.overflow]).toEqual(['fixed', '-271px', 'hidden', 'hidden']);
-  expect(ui.history.state).toMatchObject({other: 1, gptConsoleNavIndex: 1});
+  expect([body.style.position, body.style.top, body.style.overflow, root.style.overflow]).toEqual([
+    'fixed',
+    '-271px',
+    'hidden',
+    'hidden',
+  ]);
+  expect(ui.history.state).toMatchObject({ other: 1, gptConsoleNavIndex: 1 });
   await ui.move(-1);
   expect(ui.active()).toBe('tasks');
   expect(ui.toggle.getAttribute('aria-expanded')).toBe('false');
-  expect([body.style.position, body.style.top, body.style.overflow, root.style.overflow]).toEqual(['', '13px', 'clip', 'visible']);
+  expect([body.style.position, body.style.top, body.style.overflow, root.style.overflow]).toEqual([
+    '',
+    '13px',
+    'clip',
+    'visible',
+  ]);
   expect(body.style.getPropertyPriority('top')).toBe('important');
   expect(ui.scrollTo).toHaveBeenCalledExactlyOnceWith(4, 271);
   expect(ui.setVisible).not.toHaveBeenCalled();
@@ -105,7 +194,7 @@ it('任务详情用原桥接关闭，返回保留页面和列表，重复打开�
   await tick();
   ui.detail.open = true;
   await tick();
-  expect(ui.entries().map(item => item.hash)).toEqual(['#overview', '#tasks', '#tasks']);
+  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#tasks']);
   await ui.move(-1);
   expect(ui.detail.open).toBe(false);
   expect(ui.closeDetail).toHaveBeenCalledTimes(1);
@@ -116,22 +205,25 @@ it('任务详情用原桥接关闭，返回保留页面和列表，重复打开�
   expect(ui.location.hash).toBe('#overview');
 });
 
-it.each(['遮罩', '关闭按钮', 'Escape', '当前菜单', '转为桌面'])('侧栏通过%s关闭后，下一次返回直接到总览', async action => {
-  const ui = host();
-  ui.click('tasks');
-  ui.toggle.click();
-  if (action === '遮罩') ui.button('#sidebarScrim').click();
-  if (action === '关闭按钮') ui.toggle.click();
-  if (action === 'Escape') ui.doc.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
-  if (action === '当前菜单') ui.click('tasks');
-  if (action === '转为桌面') ui.resize(false);
-  await ui.settle();
-  expect(ui.active()).toBe('tasks');
-  expect(ui.doc.body.style.position).toBe('');
-  expect(ui.scrollTo).toHaveBeenCalledTimes(1);
-  await ui.move(-1);
-  expect(ui.active()).toBe('overview');
-});
+it.each(['遮罩', '关闭按钮', 'Escape', '当前菜单', '转为桌面'])(
+  '侧栏通过%s关闭后，下一次返回直接到总览',
+  async (action) => {
+    const ui = host();
+    ui.click('tasks');
+    ui.toggle.click();
+    if (action === '遮罩') ui.button('#sidebarScrim').click();
+    if (action === '关闭按钮') ui.toggle.click();
+    if (action === 'Escape') ui.doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    if (action === '当前菜单') ui.click('tasks');
+    if (action === '转为桌面') ui.resize(false);
+    await ui.settle();
+    expect(ui.active()).toBe('tasks');
+    expect(ui.doc.body.style.position).toBe('');
+    expect(ui.scrollTo).toHaveBeenCalledTimes(1);
+    await ui.move(-1);
+    expect(ui.active()).toBe('overview');
+  },
+);
 
 it('侧栏切换菜单和子菜单直接复用历史项，返回不经过已关闭的侧栏', async () => {
   const ui = host();
@@ -141,8 +233,8 @@ it('侧栏切换菜单和子菜单直接复用历史项，返回不经过已关�
   ui.toggle.click();
   ui.button('[data-view="archived"]').click();
   await tick();
-  expect(ui.entries().map(item => item.hash)).toEqual(['#overview', '#tasks', '#codex/archived']);
-  expect(ui.history.state).toMatchObject({other: 1, gptConsoleNavIndex: 2});
+  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#codex/archived']);
+  expect(ui.history.state).toMatchObject({ other: 1, gptConsoleNavIndex: 2 });
   expect(ui.history.back).not.toHaveBeenCalled();
   await ui.move(-1);
   expect(ui.active()).toBe('tasks');
@@ -176,7 +268,7 @@ it('详情手动关闭和立即导航都不回退新页面', async () => {
   await tick();
   ui.click('codex');
   await ui.settle();
-  expect(ui.entries().map(item => item.hash)).toEqual(['#overview', '#tasks', '#codex']);
+  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#codex/active']);
   await ui.move(-1);
   expect(ui.active()).toBe('tasks');
   await ui.move(-1);
@@ -233,7 +325,7 @@ it('详情打开时直接切页，关闭通知不得把新页面退回去', asyn
   await tick();
   expect(ui.detail.open).toBe(false);
   expect(ui.history.back).not.toHaveBeenCalled();
-  expect(ui.entries().map(item => item.hash)).toEqual(['#overview', '#tasks', '#codex']);
+  expect(ui.entries().map((item) => item.hash)).toEqual(['#overview', '#tasks', '#codex/active']);
   await ui.move(-1);
   expect(ui.active()).toBe('tasks');
   expect(ui.detail.open).toBe(false);
@@ -266,7 +358,6 @@ it('桌面与手机互转只调整临时项，保留已打开的详情', async (
   expect(ui.history.back).toHaveBeenCalledTimes(1);
 });
 
-
 it('手机筛选返回只请求取消控件，不离开列表或重新读取', async () => {
   const ui = host();
   ui.click('tasks');
@@ -274,11 +365,14 @@ it('手机筛选返回只请求取消控件，不离开列表或重新读取', a
   const picker = ui.doc.createElement('dialog');
   picker.className = 'choice-sheet';
   ui.doc.body.append(picker);
-  const cancel = vi.fn((event: Event) => {event.preventDefault(); picker.open = false;});
+  const cancel = vi.fn((event: Event) => {
+    event.preventDefault();
+    picker.open = false;
+  });
   picker.addEventListener('cancel', cancel);
   picker.open = true;
   await tick();
-  expect(ui.entries().map(entry => entry.hash)).toEqual(['#overview', '#tasks', '#tasks']);
+  expect(ui.entries().map((entry) => entry.hash)).toEqual(['#overview', '#tasks', '#tasks']);
   await ui.move(-1);
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(picker.open).toBe(false);

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type {ConfigDraftOwner} from './contracts';
-import type {ConfigActions} from './configActions';
+import type { ConfigDraftOwner } from './contracts';
+import type { ConfigActions } from './configActions';
 import ConfigRoxyTool from './tools/ConfigRoxyTool.vue';
 import ConfigConnectionTool from './tools/ConfigConnectionTool.vue';
 import ConfigSentinelTool from './tools/ConfigSentinelTool.vue';
 import ConfigIntegrationCheckTool from './tools/ConfigIntegrationCheckTool.vue';
 import ConfigConcurrencyTool from './tools/ConfigConcurrencyTool.vue';
-import {useConfigToolPresentation} from './tools/useConfigToolPresentation';
+import { useConfigToolPresentation } from './tools/useConfigToolPresentation';
 
 const props = withDefaults(
   defineProps<{
@@ -15,10 +15,11 @@ const props = withDefaults(
     tool: 'roxy' | 'proxy' | 'butler' | 'sentinel' | 'sub2api' | 'c2a' | 'concurrency';
     active?: boolean;
   }>(),
-  {active: true},
+  { active: true },
 );
 
-const {state, busy, roxy, sentinel, concurrency, selectWorkspaceValues, saveWorkspace} = useConfigToolPresentation(props);
+const { state, busy, roxy, sentinel, concurrency, selectWorkspaceValues, saveWorkspace } =
+  useConfigToolPresentation(props);
 </script>
 
 <template>
@@ -62,7 +63,7 @@ const {state, busy, roxy, sentinel, concurrency, selectWorkspaceValues, saveWork
       :state="state"
       :presentation="concurrency"
       @refresh="actions.refreshConcurrency()"
-      @refresh-details="actions.refreshConcurrency({details: true})"
+      @refresh-details="actions.refreshConcurrency({ details: true })"
       @load-preview="actions.loadConcurrencyPreview()"
       @apply-preview="actions.applyConcurrencyPreview()"
       @locate-tasks="actions.locateConcurrencyTasks($event)"

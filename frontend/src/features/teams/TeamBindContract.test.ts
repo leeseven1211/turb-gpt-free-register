@@ -2,7 +2,18 @@
 import { describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import TeamEditModal from './TeamEditModal.vue';
-import { registerTeamBindTestHooks, managerId, nextManagerId, team, workspace, apiFor, mounted, bind, submitButton, probeAccount } from './teamBindTestFixtures';
+import {
+  registerTeamBindTestHooks,
+  managerId,
+  nextManagerId,
+  team,
+  workspace,
+  apiFor,
+  mounted,
+  bind,
+  submitButton,
+  probeAccount,
+} from '../../../tests/support/teams/teamBindTestFixtures';
 
 registerTeamBindTestHooks();
 
@@ -16,8 +27,12 @@ describe('绑定与编辑弹窗使用真实后端契约', () => {
     await submitButton(wrapper).trigger('click');
     await flushPromises();
     expect(api.createTeam).toHaveBeenCalledWith({
-      manager_account_id: managerId, workspace_id: 'workspace-fixed',
-      probe_id: '31', probe_revision: 7, display_name: null, planned_member_limit: null,
+      manager_account_id: managerId,
+      workspace_id: 'workspace-fixed',
+      probe_id: '31',
+      probe_revision: 7,
+      display_name: null,
+      planned_member_limit: null,
     });
   });
 
@@ -48,22 +63,27 @@ describe('绑定与编辑弹窗使用真实后端契约', () => {
     await confirm.trigger('click');
     await flushPromises();
     expect(api.updateTeam).toHaveBeenCalledWith('9007199254740997', {
-      expected_revision: 4, manager_account_id: nextManagerId,
-      probe_id: '31', probe_revision: 7,
+      expected_revision: 4,
+      manager_account_id: nextManagerId,
+      probe_id: '31',
+      probe_revision: 7,
     });
   });
 
   it('编辑使用 Team id 与 name，保留修订校验', async () => {
     const api = apiFor();
     const wrapper = mount(TeamEditModal, {
-      attachTo: document.body, props: { api, team, open: true, visible: true },
+      attachTo: document.body,
+      props: { api, team, open: true, visible: true },
     });
     mounted.push(wrapper);
     expect(wrapper.text()).toContain('远端团队');
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(api.updateTeam).toHaveBeenCalledWith('9007199254740997', {
-      expected_revision: 4, display_name: '本地团队', planned_member_limit: 5,
+      expected_revision: 4,
+      display_name: '本地团队',
+      planned_member_limit: 5,
     });
   });
 });

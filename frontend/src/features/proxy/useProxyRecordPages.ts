@@ -67,5 +67,16 @@ export function useProxyRecordPages(filters: Pick<ProxyQuery, 'window' | 'purpos
     if (pendingScroll.delete(name)) scrollRevision[name]++;
   }
 
-  return { pages, scrollRevision, pendingScroll, query, resolvePage, setPage, setState, setSize, reset, apply };
+  return {
+    pages,
+    scrollRevision,
+    pendingScroll,
+    query,
+    resolvePage,
+    setPage,
+    setState,
+    setSize,
+    reset,
+    apply,
+  };
 }

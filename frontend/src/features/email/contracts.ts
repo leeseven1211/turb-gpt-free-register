@@ -1,5 +1,5 @@
-import type {NotifyFn} from '../../shared/toast';
-import type {LocalImportSource} from '../../api/email/contracts';
+import type { NotifyFn } from '../../shared/toast';
+import type { LocalImportSource } from '../../api/email/contracts';
 
 // 保留原类型入口，挂载、视图和存储依赖继续由领域层管理。
 export type {
@@ -28,7 +28,7 @@ export interface EmailMountDependencies {
   view?: string;
   visible?: boolean;
   notify: NotifyFn;
-  confirm(message: string): boolean | Promise<boolean>;
+  confirm?(message: string): boolean | Promise<boolean>;
   clipboard(text: string): Promise<void>;
   onInventoryChanged(): Promise<void>;
 }

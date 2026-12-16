@@ -21,10 +21,6 @@ def main() -> int:
     catalog = browser_metadata()
     outputs = {
         "frontend/src/generated/account-filter-metadata.json": json.dumps(catalog, ensure_ascii=False, indent=2) + "\n",
-        "webui/static/js/shared/account-filter-metadata.js": (
-            "// 由 tools/maintenance/generate_account_filter_metadata.py 生成。\n"
-            "window.AccountFilterMetadata = " + json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + ";\n"
-        ),
     }
     stale = []
     for name, content in outputs.items():

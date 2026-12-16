@@ -2,7 +2,12 @@
 import { ref } from 'vue';
 import { useNativeDialog } from '../../shared/useNativeDialog';
 import type { JoinRequestDTO, TeamDTO } from './contracts';
-import { formatNullableCount, teamCapacityBasisLabel, teamExecutionTone, teamReasonLabel } from './statusLabels';
+import {
+  formatNullableCount,
+  teamCapacityBasisLabel,
+  teamExecutionTone,
+  teamReasonLabel,
+} from './statusLabels';
 import { receiptOutcomeBadge, receiptStatusLabel, type TeamJoinProps } from './teamJoinState';
 import { useTeamJoin } from './useTeamJoin';
 import TeamJoinTeamPicker from './TeamJoinTeamPicker.vue';
@@ -21,15 +26,49 @@ const emit = defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement>();
-useNativeDialog(dialogRef, () => props.open && props.visible, () => props.visible);
+useNativeDialog(
+  dialogRef,
+  () => props.open && props.visible,
+  () => props.visible,
+);
 const {
-  stage, availableTeams, teamsLoading, teamsError, selectedTeamId, selectedTeam,
-  preview, previewLoading, previewError, inlineLimitInput, savingLimit, limitError,
-  submitting, submitError, submitNotice, receipt, receiptItems, receiptLoading, receiptError,
-  needsTeamPicker, effectiveTeamId, canConfirmJoin, meterOccupiedPercent, meterAddedPercent,
-  remainingAfterSubmit, needsCapacityWait, meterToneClass, receiptPage, receiptTotalPages,
-  onTeamDropdownChange, selectAndLoadTeam, loadTeamOptions, runPreview,
-  saveInlinePlannedLimit, confirmJoin, loadReceiptPage, requestClose,
+  stage,
+  availableTeams,
+  teamsLoading,
+  teamsError,
+  selectedTeamId,
+  selectedTeam,
+  preview,
+  previewLoading,
+  previewError,
+  inlineLimitInput,
+  savingLimit,
+  limitError,
+  submitting,
+  submitError,
+  submitNotice,
+  receipt,
+  receiptItems,
+  receiptLoading,
+  receiptError,
+  needsTeamPicker,
+  effectiveTeamId,
+  canConfirmJoin,
+  meterOccupiedPercent,
+  meterAddedPercent,
+  remainingAfterSubmit,
+  needsCapacityWait,
+  meterToneClass,
+  receiptPage,
+  receiptTotalPages,
+  onTeamDropdownChange,
+  selectAndLoadTeam,
+  loadTeamOptions,
+  runPreview,
+  saveInlinePlannedLimit,
+  confirmJoin,
+  loadReceiptPage,
+  requestClose,
 } = useTeamJoin(props, emit);
 
 function onBackdropClick(event: MouseEvent) {
@@ -76,12 +115,13 @@ function onBackdropClick(event: MouseEvent) {
         </h3>
         <p class="tm-dialog__desc">
           <template v-if="selectedTeam">
-            目标工作区：<strong>{{ selectedTeam.display_name || selectedTeam.name || selectedTeam.workspace_id }}</strong>
-            （<span class="tm-mono">{{ selectedTeam.workspace_id }}</span>）
+            目标工作区：<strong>{{
+              selectedTeam.display_name || selectedTeam.name || selectedTeam.workspace_id
+            }}</strong>
+            （<span class="tm-mono">{{ selectedTeam.workspace_id }}</span
+            >）
           </template>
-          <template v-else>
-            请选择目标 Team，系统将执行纯本地名单去重与席位容量核算。
-          </template>
+          <template v-else> 请选择目标 Team，系统将执行纯本地名单去重与席位容量核算。 </template>
         </p>
       </div>
       <button
@@ -128,10 +168,7 @@ function onBackdropClick(event: MouseEvent) {
       </div>
 
       <template v-if="preview">
-        <TeamJoinPreviewSummary
-          :preview="preview"
-          :format-date-time="formatDateTime"
-        />
+        <TeamJoinPreviewSummary :preview="preview" :format-date-time="formatDateTime" />
 
         <TeamJoinCapacityPanel
           :preview="preview"
@@ -149,7 +186,6 @@ function onBackdropClick(event: MouseEvent) {
           @update:inline-limit-input="inlineLimitInput = $event"
           @save-inline-planned-limit="saveInlinePlannedLimit"
         />
-
       </template>
 
       <div v-if="submitNotice" class="tm-banner tm-banner--warning" role="status">
@@ -179,16 +215,9 @@ function onBackdropClick(event: MouseEvent) {
 
     <div class="tm-dialog__foot">
       <template v-if="stage === 'preview'">
-        <span class="tm-field__hint">
-          默认普通成员角色，自动接受指定工作区邀请并保留原个人空间
-        </span>
+        <span class="tm-field__hint"> 默认普通成员角色，自动接受指定工作区邀请并保留原个人空间 </span>
         <div class="tm-dialog__foot-right">
-          <button
-            type="button"
-            class="tm-btn"
-            :disabled="submitting || savingLimit"
-            @click="requestClose"
-          >
+          <button type="button" class="tm-btn" :disabled="submitting || savingLimit" @click="requestClose">
             取消
           </button>
           <button
@@ -203,9 +232,7 @@ function onBackdropClick(event: MouseEvent) {
       </template>
 
       <template v-else>
-        <span class="tm-field__hint">
-          共请求 {{ receipt?.counts.requested_count ?? 0 }} 个目标账号
-        </span>
+        <span class="tm-field__hint"> 共请求 {{ receipt?.counts.requested_count ?? 0 }} 个目标账号 </span>
         <div class="tm-dialog__foot-right">
           <button
             v-if="effectiveTeamId"
@@ -215,13 +242,7 @@ function onBackdropClick(event: MouseEvent) {
           >
             进入 Team 邀请列表追踪
           </button>
-          <button
-            type="button"
-            class="tm-btn tm-btn--primary"
-            @click="requestClose"
-          >
-            完成并关闭
-          </button>
+          <button type="button" class="tm-btn tm-btn--primary" @click="requestClose">完成并关闭</button>
         </div>
       </template>
     </div>

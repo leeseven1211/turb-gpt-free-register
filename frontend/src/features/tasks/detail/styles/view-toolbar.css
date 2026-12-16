@@ -1,4 +1,3 @@
-
 /* 视图切换工具栏 ----------------------------------------------------------- */
 .tc-detail-view-toolbar {
   display: flex;
@@ -35,7 +34,7 @@
   border-color: transparent;
 }
 
-.tc-detail-dialog .tc-detail-tabs button[aria-selected="true"] {
+.tc-detail-dialog .tc-detail-tabs button[aria-selected='true'] {
   border-bottom-color: var(--ui-color-brand);
   color: var(--ui-color-brand);
   background: rgba(91, 92, 226, 0.05);
@@ -105,7 +104,7 @@
   background: rgba(255, 255, 255, 0.55);
 }
 
-.tc-detail-dialog .tc-detail-read-toolbar button[aria-pressed="true"] {
+.tc-detail-dialog .tc-detail-read-toolbar button[aria-pressed='true'] {
   background: #ffffff;
   color: var(--ui-color-brand);
   font-weight: 650;

@@ -9,13 +9,8 @@ FRONTEND_AREAS = frozenset({
     "registration", "sales", "tasks", "teams",
 })
 FRONTEND_CONSUMERS = {"accounts": {"bulk"}, "tasks": {"registration"}}
-ENTRIES = {f"frontend/src/{area}.ts": area for area in FRONTEND_AREAS if area != "tasks"}
-ENTRIES["frontend/src/main.ts"] = "tasks"
-BUNDLES = {f"webui/static/task-center/{area}.js": area for area in FRONTEND_AREAS if area != "tasks"}
-BUNDLES["webui/static/task-center/task-center.js"] = "tasks"
 FRONTEND_API_READERS = {
     "frontend/src/features/accounts/queryAdapter.ts": {"accounts.test.ts", "accounts-import.test.ts"},
-    "frontend/src/features/accounts/uiTestSupport.ts": {"accounts.test.ts", "accounts-import.test.ts"},
     "frontend/src/features/teams/contracts.ts": {"teams.test.ts"},
 }
 PYTHON_NEIGHBORS = {
@@ -88,10 +83,6 @@ def select_paths(root: Path, paths: list[str], *, full_reason: str | None = None
         if (len(parts) >= 4 and parts[:3] == ("frontend", "src", "features")
                 and Path(path).suffix in {".ts", ".vue", ".css"}):
             area = parts[3]
-        elif path in ENTRIES:
-            area = ENTRIES[path]
-        elif path in BUNDLES:
-            area = BUNDLES[path]
         if area in FRONTEND_AREAS:
             target = f"src/features/{area}"
             if not test_files(root / "frontend" / target, "frontend"):
@@ -112,8 +103,6 @@ def select_paths(root: Path, paths: list[str], *, full_reason: str | None = None
                 readers.add("tests/operations/test_account_tasks.py")
             if path.startswith("frontend/src/features/config/") and path.endswith(".css"):
                 readers.add("tests/webui/test_dashboard_api.py")
-            if path.startswith("webui/static/task-center/"):
-                readers.add("tests/webui/test_page_asset_template.py")
             if any(not test_files(root / reader, "python") for reader in readers):
                 return full_selection(root, [f"前端领域 {area} 的必需源码门禁无有效目标"], docs)
             python_targets.update(readers)

@@ -1,12 +1,25 @@
-import type {ComputedRef} from 'vue';
-import type {TaskId} from '../../../api/taskIds';
-import type {NotifyFn} from '../../../shared/toast';
-import type {ConfigOption, ConfigSaveOutcome} from '../contracts';
+import type { ComputedRef } from 'vue';
+import type { TaskId } from '../../../api/taskIds';
+import type { NotifyFn } from '../../../shared/toast';
+import type { ConfigOption, ConfigSaveOutcome } from '../contracts';
 
-export type ConfigActionName = 'roxy' | 'proxy' | 'butler' | 'sentinel' | 'sub2api'
-  | 'c2a' | 'concurrency' | 'concurrencyPreview' | 'sub2apiGroups' | 'liandongBrowserToken';
+export type ConfigActionName =
+  | 'roxy'
+  | 'proxy'
+  | 'butler'
+  | 'sentinel'
+  | 'sub2api'
+  | 'c2a'
+  | 'concurrency'
+  | 'concurrencyPreview'
+  | 'sub2apiGroups'
+  | 'liandongBrowserToken';
 export type PollingAction = 'sentinel' | 'concurrency';
-export interface ConfigActionReceipt {accepted: true; task_id: TaskId; run_id?: TaskId | null}
+export interface ConfigActionReceipt {
+  accepted: true;
+  task_id: TaskId;
+  run_id?: TaskId | null;
+}
 export interface ConfigActionState {
   loading: boolean;
   posting: boolean;
@@ -15,10 +28,14 @@ export interface ConfigActionState {
   snapshot: Record<string, unknown> | null;
   receipt: ConfigActionReceipt | null;
 }
-export interface RoxyWorkspace {id: string; projectId: string; label: string}
+export interface RoxyWorkspace {
+  id: string;
+  projectId: string;
+  label: string;
+}
 export interface ConfigActionDependencies {
   request?: (path: string, options?: RequestInit) => Promise<unknown>;
-  onNavigateTasks?: (target: {registration?: boolean; types?: string[]}) => void;
+  onNavigateTasks?: (target: { registration?: boolean; types?: string[] }) => void;
   notify?: NotifyFn;
 }
 export interface ConfigActions {
@@ -31,14 +48,14 @@ export interface ConfigActions {
   testProxy(): Promise<void>;
   testButler(): Promise<void>;
   getLiandongBrowserToken(): Promise<void>;
-  refreshSentinel(options?: {silent?: boolean}): Promise<void>;
+  refreshSentinel(options?: { silent?: boolean }): Promise<void>;
   checkSentinel(): Promise<void>;
   refreshSub2Api(): Promise<void>;
   checkSub2Api(): Promise<void>;
   refreshC2a(): Promise<void>;
   checkC2a(): Promise<void>;
-  refreshConcurrency(options?: {details?: boolean; silent?: boolean}): Promise<void>;
-  loadConcurrencyPreview(options?: {silent?: boolean}): Promise<void>;
+  refreshConcurrency(options?: { details?: boolean; silent?: boolean }): Promise<void>;
+  loadConcurrencyPreview(options?: { silent?: boolean }): Promise<void>;
   applyConcurrencyPreview(): string[];
   locateConcurrencyTasks(key: string): void;
   setVisible(action: PollingAction, visible: boolean): void;

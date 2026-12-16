@@ -261,8 +261,14 @@ class CiWorkflowTests(unittest.TestCase):
         frontend = job_source("frontend")
         self.assertIn("git diff --exit-code", frontend)
         self.assertIn("git ls-files --others --exclude-standard", frontend)
-        for path in ("frontend/src/api/schema.d.ts", "frontend/src/api/codex-schema.d.ts",
-                     "frontend/src/generated/task-error-labels.json"):
+        for path in (
+            "webui/static/console/",
+            "frontend/src/api/schema.d.ts",
+            "frontend/src/api/*-schema.d.ts",
+            "frontend/src/generated/task-error-labels.json",
+            "frontend/src/generated/task-diagnostic-labels.json",
+            "frontend/src/generated/account-filter-metadata.json",
+        ):
             self.assertIn(path, frontend)
 
 

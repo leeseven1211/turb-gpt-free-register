@@ -12,11 +12,14 @@ export function readTaskListPage(
   includeFacets: boolean,
   signal: AbortSignal,
 ): Promise<OperationList> {
-  return api.list({
-    ...query.filters,
-    page: query.page,
-    page_size: query.pageSize,
-    include_facets: includeFacets ? 1 : 0,
-    include_batches: 0,
-  }, signal);
+  return api.list(
+    {
+      ...query.filters,
+      page: query.page,
+      page_size: query.pageSize,
+      include_facets: includeFacets ? 1 : 0,
+      include_batches: 0,
+    },
+    signal,
+  );
 }

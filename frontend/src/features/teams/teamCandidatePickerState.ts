@@ -1,6 +1,6 @@
-import type {TeamsApi} from '../../api/teams';
-import type {TeamCandidateDTO,TeamDTO} from './contracts';
-import {teamReasonLabel} from './statusLabels';
+import type { TeamsApi } from '../../api/teams';
+import type { TeamCandidateDTO, TeamDTO } from './contracts';
+import { teamReasonLabel } from './statusLabels';
 
 export interface TeamCandidatePickerProps {
   open: boolean;
@@ -10,9 +10,9 @@ export interface TeamCandidatePickerProps {
 }
 
 export interface CandidateResolveSummary {
-  matchedIneligible: Array<{email:string; account_id:string; reason:string}>;
+  matchedIneligible: Array<{ email: string; account_id: string; reason: string }>;
   notFound: string[];
-  ambiguous: Array<{input:string; candidates:TeamCandidateDTO[]}>;
+  ambiguous: Array<{ input: string; candidates: TeamCandidateDTO[] }>;
 }
 
 export function isAbortError(err: unknown): boolean {
@@ -21,7 +21,7 @@ export function isAbortError(err: unknown): boolean {
 
 export function rowReasonText(row: TeamCandidateDTO): string {
   if (row.category === 'another_team' && row.other_teams.length) {
-    return `已归属「${row.other_teams.map(team => team.display_name || team.name || team.workspace_id).join('、')}」`;
+    return `已归属「${row.other_teams.map((team) => team.display_name || team.name || team.workspace_id).join('、')}」`;
   }
   return row.reason_code ? teamReasonLabel(row.reason_code) : badgeFor(row.category).label;
 }

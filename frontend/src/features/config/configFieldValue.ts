@@ -18,10 +18,15 @@ export function useConfigFieldValue(props: ConfigFieldProps) {
   const error = computed(() => props.owner.fieldErrors[props.field.key] || '');
 
   const readonly = computed(
-    () => !!props.field.readonly || props.field.editable === false || (!!props.field.disable_enable && !value.value),
+    () =>
+      !!props.field.readonly ||
+      props.field.editable === false ||
+      (!!props.field.disable_enable && !value.value),
   );
 
-  const countryList = computed(() => ['PROXY_POOL_COUNTRIES', 'PLAN_CHECK_COUNTRIES', 'REGISTRATION_COUNTRY'].includes(props.field.key));
+  const countryList = computed(() =>
+    ['PROXY_POOL_COUNTRIES', 'PLAN_CHECK_COUNTRIES', 'REGISTRATION_COUNTRY'].includes(props.field.key),
+  );
 
   const multi = computed(
     () =>
@@ -31,16 +36,23 @@ export function useConfigFieldValue(props: ConfigFieldProps) {
         'BROWSER_DATA_SAVER_AUTH_FLOWS',
         'BROWSER_DATA_SAVER_BLOCKED_RESOURCE_TYPES',
       ].includes(props.field.key) ||
-      (props.field.type === 'list_str_multiline' && !!(props.field.options?.length || props.field.csv_options?.length)),
+      (props.field.type === 'list_str_multiline' &&
+        !!(props.field.options?.length || props.field.csv_options?.length)),
   );
 
   const composite = computed(() => {
     const saved = props.owner.readComposite(props.field.key);
     if (saved) return saved;
     if (props.field.key === 'PROXY_POOL_WAIT_TIMEOUT') {
-      return { mode: Number(value.value) > 0 ? 'timed' : 'continuous', raw: Number(value.value) > 0 ? String(value.value) : '' };
+      return {
+        mode: Number(value.value) > 0 ? 'timed' : 'continuous',
+        raw: Number(value.value) > 0 ? String(value.value) : '',
+      };
     }
-    return { mode: String(value.value ?? '').trim() ? 'limited' : 'unlimited', raw: String(value.value ?? '') };
+    return {
+      mode: String(value.value ?? '').trim() ? 'limited' : 'unlimited',
+      raw: String(value.value ?? ''),
+    };
   });
 
   const compositeActive = computed(() => ['timed', 'limited'].includes(composite.value.mode));
@@ -63,7 +75,9 @@ export function useConfigFieldValue(props: ConfigFieldProps) {
 
   const statusTone = computed(() => {
     if (props.owner.isDirty(props.field.key)) {
-      return props.field.secret && props.owner.secretDraft(props.field.key).mode === 'clear' ? 'is-clear' : 'is-pending';
+      return props.field.secret && props.owner.secretDraft(props.field.key).mode === 'clear'
+        ? 'is-clear'
+        : 'is-pending';
     }
     if (props.field.invalid_env) return 'is-error';
     if (props.field.secret) return props.field.configured ? 'is-configured' : 'is-unconfigured';
@@ -78,7 +92,9 @@ export function useConfigFieldValue(props: ConfigFieldProps) {
   function setCompositeMode(mode: string) {
     props.owner.setComposite(props.field.key, {
       mode,
-      raw: composite.value.raw || (['timed', 'limited'].includes(mode) ? (props.field.key === 'SMS_MAX_PRICE' ? '0.1' : '60') : ''),
+      raw:
+        composite.value.raw ||
+        (['timed', 'limited'].includes(mode) ? (props.field.key === 'SMS_MAX_PRICE' ? '0.1' : '60') : ''),
     });
   }
 
@@ -96,25 +112,55 @@ export function useConfigFieldValue(props: ConfigFieldProps) {
     else if (type === 'list_str_multiline') {
       const lines = element.value
         .split(countryList.value ? /[,\n\s]+/ : /\n/)
-        .map(line => line.trim())
+        .map((line) => line.trim())
         .filter(Boolean);
-      set(countryList.value ? [...new Set(lines.map(line => line.toUpperCase()))] : lines);
+      set(countryList.value ? [...new Set(lines.map((line) => line.toUpperCase()))] : lines);
     } else if (type === 'int' || type === 'float') {
-      set(props.field.group === '并发控制' ? element.value : element.value === '' ? null : Number(element.value));
+      set(
+        props.field.group === '并发控制'
+          ? element.value
+          : element.value === ''
+            ? null
+            : Number(element.value),
+      );
     } else set(element.value);
   }
 
   function normalizeText(event: Event) {
     if (props.field.type !== 'str' || props.field.secret) return;
     const text = (event.target as HTMLInputElement).value.trim();
-    set(['', '-', '—', '无', '空', 'none', 'null', 'n/a', 'na', '未设置', '未配置'].includes(text.toLowerCase()) ? '' : text);
+    set(
+      ['', '-', '—', '无', '空', 'none', 'null', 'n/a', 'na', '未设置', '未配置'].includes(text.toLowerCase())
+        ? ''
+        : text,
+    );
   }
 
   function setList(values: string[]) {
-    set(['EMAIL_SOURCE', 'ROXY_RANDOM_OS_CHOICES', 'REGISTRATION_COUNTRY'].includes(props.field.key)
-      ? values.join(',')
-      : values);
+    set(
+      ['EMAIL_SOURCE', 'ROXY_RANDOM_OS_CHOICES', 'REGISTRATION_COUNTRY'].includes(props.field.key)
+        ? values.join(',')
+        : values,
+    );
   }
 
-  return { value, id, error, readonly, countryList, multi, composite, compositeActive, status, statusTone, accountCodex, isSwitch, setCompositeMode, set, input, normalizeText, setList };
+  return {
+    value,
+    id,
+    error,
+    readonly,
+    countryList,
+    multi,
+    composite,
+    compositeActive,
+    status,
+    statusTone,
+    accountCodex,
+    isSwitch,
+    setCompositeMode,
+    set,
+    input,
+    normalizeText,
+    setList,
+  };
 }

@@ -1,6 +1,6 @@
-import {effectScope} from 'vue';
-import {afterEach, expect, it} from 'vitest';
-import {useAccountColumnWidths} from './useAccountColumnWidths';
+import { effectScope } from 'vue';
+import { afterEach, expect, it } from 'vitest';
+import { useAccountColumnWidths } from './useAccountColumnWidths';
 
 const widths = 'gpt_console_table_widths_accounts';
 const total = 'gpt_console_table_total_accounts';
@@ -38,7 +38,10 @@ it('已有注册驱动的布局仅移除一列，保留后续列的顺序和宽�
   expect(readWidths()).toEqual(result);
 });
 
-it.each([['1', 180], [null, 500]] as const)('修复旧版转移至末列的多余宽度 %s', (layout, last) => {
+it.each([
+  ['1', 180],
+  [null, 500],
+] as const)('修复旧版转移至末列的多余宽度 %s', (layout, last) => {
   if (layout) localStorage.setItem(version, layout);
   localStorage.setItem(widths, JSON.stringify([...Array(15).fill(80), last]));
   localStorage.setItem(total, String(1200 + last));

@@ -1,0 +1,290 @@
+/* ==========================================================================
+   Typography layer
+   Archivo 承担拉丁字母和数字，字宽轴区分层级：页面标题和大数字用宽体，列标题用窄体。
+   中文回落到系统字体。这里只放字体相关声明，颜色、形状沿用原版控制台。
+   ========================================================================== */
+
+@font-face {
+  font-family: 'Archivo Console';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src:
+    url('/static/fonts/archivo-variable.woff2') format('woff2-variations'),
+    url('/static/fonts/archivo-variable.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+body {
+  font-family: var(--ui-font-sans);
+  letter-spacing: 0;
+}
+
+.sidebar-brand-title {
+  font-size: 16px;
+  font-weight: 760;
+  font-stretch: 116%;
+  letter-spacing: -0.01em;
+}
+
+.sidebar-brand-subtitle {
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.sidebar-nav-group-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.app-sidebar .sidebar-nav button,
+.app-sidebar .sidebar-nav button.sidebar-item {
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.sidebar-item-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-stretch: 92%;
+}
+
+.app-sidebar .sidebar-nav .sidebar-subnav button {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.app-sidebar .sidebar-nav .sidebar-subnav button.is-active {
+  font-weight: 680;
+}
+
+.sidebar-footer a,
+.sidebar-logout button {
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.topbar-title {
+  font-size: 21px;
+  font-weight: 700;
+  font-stretch: 100%;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.topbar-description {
+  font-size: 12.5px;
+}
+
+.topbar-clock {
+  font-size: 12px;
+  font-stretch: 92%;
+  font-variant-numeric: tabular-nums;
+}
+
+.system-health {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.data-panel-kicker {
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.data-panel-title,
+.overview-panel-head h3 {
+  font-size: 15px;
+  font-weight: 700;
+  font-stretch: 104%;
+  letter-spacing: -0.005em;
+}
+
+button.btn,
+.ui-button,
+.jobs-tb-btn,
+.actions button,
+.overview-panel-head button,
+.overview-customize-trigger {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pill {
+  font-size: 12px;
+  font-weight: 620 !important;
+  line-height: 1.3;
+}
+
+table {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+.accounts-table-v2 thead th,
+.codex-table-v2 thead th {
+  font-size: 12px;
+  font-weight: 650;
+  font-stretch: 94%;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.overview-hero h2 {
+  font-size: 30px;
+  font-weight: 780;
+  font-stretch: 118%;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+}
+
+.overview-hero p {
+  font-size: 13px;
+}
+
+.overview-customize-trigger,
+.overview-refresh {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.overview-metric-top {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.overview-metric strong {
+  font-size: 34px;
+  font-weight: 720;
+  font-stretch: 120%;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-metric small {
+  font-size: 12px;
+}
+
+.overview-panel-head span {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.overview-panel-head h3 {
+  font-size: 16px;
+}
+
+.overview-panel-head button {
+  font-size: 12px;
+}
+
+.overview-source-name {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.overview-source strong,
+.overview-status-item strong {
+  font-size: 22px;
+  font-weight: 700;
+  font-stretch: 112%;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-source small,
+.overview-status-item span,
+.overview-proxy-item span {
+  font-size: 11.5px;
+}
+
+.overview-proxy-item strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.overview-exit-row span {
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.overview-exit-row small {
+  font-size: 11.5px;
+}
+
+.overview-job-main strong {
+  font-size: 12.5px;
+}
+
+.overview-job-main small {
+  font-size: 11.5px;
+}
+
+.overview-plan-row span {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.overview-plan-row strong {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts-table-v2 .acc-v2-token-state,
+.accounts-table-v2 .acc-v2-token-copy {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.accounts-table-v2 td[data-label='套餐'] .pill.status-success {
+  font-stretch: 96%;
+  text-transform: capitalize;
+}
+
+.accounts-table-v2 .col-id {
+  font-variant-numeric: tabular-nums;
+}
+
+#accountDetailHost,
+#accountC2aConfirmHost,
+#accountEmailChangeHost {
+  display: contents;
+}
+
+@media (max-width: 860px) {
+  .overview-hero h2 {
+    font-size: 24px;
+  }
+  .overview-metric strong {
+    font-size: 28px;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-title {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, readonly, ref, shallowRef, watch } from 'vue';
 import { readBulkPage, requestBulkList } from '../../api/bulkList';
+import { useAbortableRequest } from '../../shared/useAbortableRequest';
 import type { BulkListDependencies, BulkNavigation } from './contracts';
 
 const filterKeys = ['q', 'operation', 'state', 'created_from', 'created_to'] as const;
@@ -22,12 +23,11 @@ export function useBulkList(source: () => BulkNavigation, deps: BulkListDependen
   const loading = ref(false);
   const error = ref('');
   let disposed = false;
-  let controller: AbortController | undefined;
+  const request = useAbortableRequest();
   let pending: Promise<void> | undefined;
 
   function cancel() {
-    controller?.abort();
-    controller = undefined;
+    request.cancel();
     pending = undefined;
     loading.value = false;
   }
@@ -51,13 +51,12 @@ export function useBulkList(source: () => BulkNavigation, deps: BulkListDependen
       if (!poll) loading.value = true;
       return pending;
     }
-    const request = new AbortController();
-    controller = request;
+    const handle = request.start();
     loading.value = !poll || !page.value;
     const read = async () => {
       try {
-        const response = await requestBulkList(deps.api, navigation.value, request.signal);
-        if (request.signal.aborted || (canRender && !canRender())) return;
+        const response = await requestBulkList(deps.api, navigation.value, handle.signal);
+        if (!handle.isCurrent() || handle.signal.aborted || (canRender && !canRender())) return;
         const previous = page.value;
         const next = readBulkPage(response);
         page.value = next;
@@ -71,16 +70,26 @@ export function useBulkList(source: () => BulkNavigation, deps: BulkListDependen
           deps.callbacks.notify?.('批次列表已更新');
         }
       } catch (cause) {
-        if (request.signal.aborted || (cause instanceof Error && cause.name === 'AbortError')) return;
+        if (
+          !handle.isCurrent() ||
+          handle.signal.aborted ||
+          (cause instanceof Error && cause.name === 'AbortError')
+        )
+          return;
         error.value = cause instanceof Error ? cause.message : '读取批次失败，请重试';
-        if (cause instanceof Error && 'status' in cause && cause.status === 401 && !error.value.includes('登录'))
+        if (
+          cause instanceof Error &&
+          'status' in cause &&
+          cause.status === 401 &&
+          !error.value.includes('登录')
+        )
           error.value += '，请重新登录后返回';
       }
     };
     // Keep cleanup asynchronous even if query construction or the adapter throws synchronously.
     pending = read().finally(() => {
-      if (controller !== request) return;
-      controller = undefined;
+      if (!handle.isCurrent()) return;
+      handle.finish();
       pending = undefined;
       loading.value = false;
     });
