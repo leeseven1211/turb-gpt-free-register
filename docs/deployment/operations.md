@@ -25,6 +25,14 @@ python3 tools/deploy.py "$target" --check
 
 核对 Oracle 两个 PID 可在目标机执行 `systemctl show turb-oracle-web.service turb-oracle-worker.service -p Id -p MainPID -p WorkingDirectory`。启动日志按本次启动时间从对应单元的 journal 读取。本机用 `launchctl list com.leeseven.turb-console-webui` 和 `launchctl list com.leeseven.turb-console-worker` 核对 PID。
 
+### 注册投影升级与恢复
+
+注册事实 v3 增加来源待办表及事实的 Job、Run 索引，任务表 v7 增加投影队列代次相关字段。初始化沿用原存储迁移入口。升级前备份并排空活动任务，预留建索引时间。索引创建在迁移事务内执行，遇到锁超时应保留旧进程和数据，核对数据库等待后重新预览部署。已有大表需要在线预建时，先依照[数据库索引维护](database-indexes.md)的方法核对对象及目标 schema，再安排维护窗口。
+
+现有投影 Worker 同时处理来源待办与批次汇总。正常阶段写入完成后应立即能读到对应 Run、Task 和事件。首次批次消费核对历史事实，尚无稳定映射的事实留在来源待办。验收应覆盖同批多任务的阶段耗时、队列等待、待办最早创建时间及最终计数。待办的内部只读仓储 `core.storage.registration.projection_pending.status()` 返回 `total`、`oldest_created_at`、`claimed` 和 `retrying`，只能在目标实例已有服务环境中调用，详见[投影契约](../architecture/storage-architecture.md#注册与历史账号事件投影)。读取不创建表或修复数据。
+
+来源待办保存尚未确认的阶段转换。回退前先暂停新受理，排空业务执行并确认来源待办为零、批次队列已收敛。退到不能消费待办的旧版本前，需要在兼容版本上完成补偿和对账。保留新增表、列及源证据，不手工删除待办或修改领取代次。源已提交但投影失败时由 Worker 重试，投影日志中的来源 ID 和异常分类用于定位，排障输出需脱敏。
+
 ### 认证画像模式回退前置（ACCOUNT_AUTH_PROFILE_MODE）
 
 新版将 `ACCOUNT_AUTH_PROFILE_MODE` 默认设为 `device_profile`（保留 `current` 与 `account_stable`）。旧版两选项严格校验与 `resolve_config(strict=True)` 会拒绝已保存的 `device_profile`。回退到旧版代码前必须先完成以下步骤，全部工具见[回退预检脚本](../../tools/maintenance/auth_profile_mode_rollback.py)：

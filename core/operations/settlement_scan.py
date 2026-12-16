@@ -185,7 +185,9 @@ def _scan_domains(owner):
                 elif read_only and domain.domain_id in owner._SCAN_BLOCKED:
                     # A new read failure cannot erase a previous uncertain
                     # mutation or a known permanent/durable obligation.
-                    pass
+                    if not known.get("blocks_permit", True):
+                        # 原非阻塞动作不能证明读取失败后的全域；保留原身份和错误，等待完整复核。
+                        known.update(requires_domain_scan=True, blocks_permit=True)
                 elif not known.get("durable") or domain.domain_id not in owner._SCAN_BLOCKED:
                     owner._SCAN_BLOCKED[domain.domain_id] = code
                     if read_only:

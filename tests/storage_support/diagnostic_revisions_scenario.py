@@ -64,7 +64,7 @@ def runtime_refuses_unmigrated_v5_and_explicit_migration_is_atomic_database_3():
     with common._connect() as conn, conn.cursor() as cur:
         for name in ("operation_diagnostic_revisions", "operation_diagnostic_manifests"):
             cur.execute(f"DROP TABLE {common._table(name)}")
-        cur.execute(f"DELETE FROM {common._table('operation_schema_migrations')} WHERE version=6")
+        cur.execute(f"DELETE FROM {common._table('operation_schema_migrations')} WHERE version>=6")
 
 
 def unchanged_run_with_modified_adopted_event_is_conflict_database_3(run, run_id):

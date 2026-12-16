@@ -4,7 +4,8 @@ from __future__ import annotations
 import copy
 
 from core import db
-from core.storage import db_legacy, registration
+from core.storage import registration
+from tests.storage_support.job_source_writes import relink_retry_attempt
 from tests.support_pg import PostgresTestCase
 
 
@@ -67,7 +68,7 @@ class RegistrationRetryCountryStorageTests(PostgresTestCase):
         original_run_ids = {row["id"] for row in registration.list_runs(self.attempt_id)}
 
         for _ in range(2):
-            db_legacy._ensure_registration_attempt_job(child)
+            relink_retry_attempt(child)
             self._assert_original_snapshots()
 
         runs = registration.list_runs(self.attempt_id)

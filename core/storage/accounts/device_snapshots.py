@@ -20,6 +20,7 @@ from core.storage.accounts.device_snapshot_codec import (
 from core.storage.accounts.device_snapshot_schema import (
     create_table as _create_table,
 )
+from core.storage.accounts.rust_profile_sources import list_rust_profile_sources
 
 _READY_KEY = None
 _LOCK = threading.RLock()

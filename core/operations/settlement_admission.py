@@ -134,7 +134,7 @@ def _update_admission(owner):
     tails = owner._pending_tails()
     full = len(owner._EXPECTED) + owner._RESERVATIONS >= owner._MAX_RESPONSIBILITIES
     blocked = (not owner._check_carrier_health() or (owner._THREAD is not None and owner._STOP)
-               or owner._overdue_operation() or full or bool(owner._SCAN_BLOCKED)
+               or owner._overdue_operation() or full or bool(owner._blocking_scans())
                or any(not owner._scope_is_proven(item) for item in tails))
     # 先关闭旧入口，再解除全局阻塞，避免切换中旧调用绕过范围检查。
     if tails:
@@ -186,7 +186,7 @@ def _claim_healthy(owner):
     return (
         not owner._owner_blocks_claiming()
         and owner._check_integrity() and owner._check_carrier_health()
-        and not (owner._THREAD is not None and owner._STOP) and not owner._SCAN_BLOCKED
+        and not (owner._THREAD is not None and owner._STOP) and not owner._blocking_scans()
         and used < owner._MAX_RESPONSIBILITIES and not owner._overdue_operation()
     )
 

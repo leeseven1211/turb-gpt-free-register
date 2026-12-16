@@ -171,8 +171,10 @@ def create_runtime_task(
             data=data,
         )
         if managed:
-            bulk_execution.inherit(bulk_fact_work(conn), int(run["id"]), source_run_id=managed_source_run_id, step_key=str(task_type), parent_task_id=int(managed.get("task_id") or 0) or int(task["id"]))
-            bulk_execution.changed(bulk_fact_work(conn), managed)
+            bulk_execution.inherit(
+                bulk_fact_work(conn), int(run["id"]), source_run_id=managed_source_run_id,
+                step_key=str(task_type), parent_task_id=int(managed.get("task_id") or 0) or int(task["id"]),
+            )
         entities.change(conn, update(Task).where(Task.id == int(task["id"])).values(last_run_id=int(run["id"])))
         if batch_id:
             ordinal = int(batch_ordinal or 0)

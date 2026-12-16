@@ -134,9 +134,14 @@ def sync_bulk(payload, key):
         from core.teams.execution import attach_sync_batch, enqueue_sync_batch
         unique = list(dict.fromkeys(payload["team_ids"]))
         batch = enqueue_sync_batch(conn, unique)
+        # 统一按数值主键取得工作区行锁，回执和批次序号仍沿用首次输入顺序。
+        existing = {
+            team_id for team_id in sorted(unique, key=int)
+            if unit(conn).get_team(team_id, for_update=True) is not None
+        }
         items = []
         for team_id in unique:
-            if unit(conn).get_team(team_id, for_update=True) is None:
+            if team_id not in existing:
                 items.append({"team_id": team_id, "task_id": None, "run_id": None,
                               "acceptance_status": "skipped", "execution_status": "none",
                               "reason_code": "team_not_found"})

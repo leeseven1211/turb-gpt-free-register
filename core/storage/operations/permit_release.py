@@ -1,6 +1,6 @@
 """执行许可的心跳、精确释放和所有者退出恢复。"""
 from __future__ import annotations
-from sqlalchemy import func, select, update
+from sqlalchemy import column, func, select, update, values
 from core.storage.orm import runtime_access as entities
 from core.storage.orm.execution_entities import ExecutionPermit as Permit
 
@@ -112,15 +112,39 @@ def release(permit_id: str, execution_id: str, *, reason: str = "worker_exit",
         return entity_count > 0
 
 
+def _apply_verifications(changes: list[tuple]) -> None:
+    """同一轮只回写有变化且核验期间未换代、续期或释放的许可。"""
+    from core.storage.operations import permits as repository
+
+    if not changes:
+        return
+    columns = [column(field.key, field.type) for field in (
+        Permit.permit_id, Permit.execution_id, Permit.heartbeat_at, Permit.owner, Permit.verification_state,
+    )]
+    columns.append(column("verified", Permit.verification_state.type))
+    with repository.postgres.connect() as conn:
+        for start in range(0, len(changes), 256):
+            source = values(*columns, name="checked").data(changes[start:start + 256])
+            entities.change(conn, update(Permit).where(
+                Permit.permit_id == source.c.permit_id,
+                Permit.execution_id == source.c.execution_id,
+                Permit.released_at.is_(None),
+                Permit.heartbeat_at == source.c.heartbeat_at,
+                Permit.owner == source.c.owner,
+                Permit.verification_state == source.c.verification_state,
+            ).values(verification_state=source.c.verified))
+
+
 def recover_execution_permits() -> dict[str, int]:
     from core.storage.operations import permits as repository
 
     repository.ensure_tables()
-    with repository.postgres.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        entity_rows = entities.rows(conn, select(Permit.permit_id, Permit.execution_id, Permit.owner,
+    with repository.postgres.connect() as conn:
+        rows = entities.rows(conn, select(Permit.permit_id, Permit.execution_id, Permit.owner,
+            Permit.heartbeat_at, Permit.verification_state,
             Permit.metadata_payload.label('metadata')).where(Permit.released_at.is_(None)))
-        rows = list(entity_rows)
     result = {"released": 0, "alive": 0, "unverified": 0}
+    changes = []
     for row in rows:
         from core.operations.concurrency import local_renewal_pending
         participating = repository._ticket(row) is not None
@@ -134,9 +158,9 @@ def recover_execution_permits() -> dict[str, int]:
                 state = "unverified"
             else:
                 continue
-        if state != "exited":
-            result[state] += 1
-            with repository.postgres.connect() as conn, conn.cursor() as cur:
-                entities.change(conn, update(Permit).where(Permit.permit_id == row["permit_id"], Permit.execution_id == row["execution_id"],
-                    Permit.released_at.is_(None)).values(verification_state=state))
+        result[state] += 1
+        if row.get("verification_state") != state:
+            changes.append((row["permit_id"], row["execution_id"], row.get("heartbeat_at"),
+                            row["owner"], row.get("verification_state"), state))
+    _apply_verifications(changes)
     return result

@@ -76,6 +76,7 @@ def runtime_status(owner):
         errors = owner.runtime_error_codes(
             owner._REGISTRY.values(), carrier_error=owner._CARRIER_ERROR, registry_error=owner._REGISTRY_ERROR,
             scan_blocked=owner._SCAN_BLOCKED, scan_error=owner._SCAN_ERROR, overdue=overdue,
+            scan_diagnostics=owner._SCAN_DIAGNOSTICS,
         )
         oldest = max((owner.time.monotonic() - item.created_at for item in owner._REGISTRY.values()
                       if not item.released), default=0.0)

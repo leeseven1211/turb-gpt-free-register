@@ -21,6 +21,38 @@ def lock_finished_invitation_runs(conn):
         .order_by(Invitation.team_id, Invitation.id).with_for_update(of=Workspace, skip_locked=True))
 
 
+def _changed_sync_batch_ids(conn):
+    """复用批次跟随精确 Run。先排除统计一致的批次，再取本轮前 100 个。"""
+    groups = {
+        Batch.queued_count: ("queued",),
+        Batch.running_count: ("running", "stopping", "cancelling", "settling", "waiting"),
+        Batch.success_count: ("success",),
+        Batch.partial_count: ("partial_success",),
+        Batch.failed_count: ("failed", "deactivated", "unsupported"),
+        Batch.attention_count: ("attention_required", "interrupted", "request_unknown", "manual_reconcile"),
+        Batch.stopped_count: ("stopped",),
+        Batch.cancelled_count: ("cancelled",),
+    }
+    counts = {field: func.count().filter(Run.status.in_(states)) for field, states in groups.items()}
+    # 仅检查活动批次；终态细分与实际写入仍由通用批次刷新统一完成。
+    terminal = tuple(state for states in groups.values() for state in states if state not in _ACTIVE)
+    active_status = case(
+        (counts[Batch.running_count] > 0, "running"),
+        (counts[Batch.queued_count] > 0, "queued"),
+        (or_(Batch.skipped_count > 0, func.bool_or(Run.status.in_(terminal))), None),
+        else_="queued",
+    )
+    statement = (select(Batch.id)
+        .join(BatchItem, BatchItem.batch_id == Batch.id)
+        .join(Run, Run.id == BatchItem.run_id)
+        .where(Batch.batch_type == "team_sync", Batch.status.in_(("queued", "running")))
+        .group_by(Batch.id)
+        .having(or_(Batch.status.is_distinct_from(active_status), Batch.completed_at.is_not(None),
+                    *(field.is_distinct_from(total) for field, total in counts.items())))
+        .order_by(Batch.id).limit(100))
+    return [int(row["id"]) for row in rows(conn, statement)]
+
+
 def settle_terminal_projections(conn):
     probe_status = case((Run.status.in_(("success", "failed", "cancelled", "interrupted")), Run.status), else_="interrupted")
     changed = execute(conn, update(Probe).where(Run.id == Probe.run_id, Probe.status.in_(("queued", "running")),
@@ -35,11 +67,7 @@ def settle_terminal_projections(conn):
         Run.status.in_(("success", "partial_success", "failed", "stopped", "cancelled", "interrupted",
             "deactivated", "unsupported", "attention_required")), Member.execution_status.is_distinct_from(member_status))
         .values(execution_status=member_status))
-    # 复用的同步 Run 可以关联新批次；其 terminal 写入只自动刷新原始批次。
-    terminal = select(BatchItem.id).join(Run, Run.id == BatchItem.run_id).where(
-        BatchItem.batch_id == Batch.id, Run.status != "queued").exists()
-    batch_ids = [int(row["id"]) for row in rows(conn, select(Batch.id).where(
-        Batch.batch_type == "team_sync", Batch.status.in_(("queued", "running")), terminal).order_by(Batch.id).limit(100))]
+    batch_ids = _changed_sync_batch_ids(conn)
     if batch_ids:
         from core.storage.operations import projection
         with conn.cursor(row_factory=dict_row) as cur:

@@ -145,7 +145,6 @@ def retry_runtime_task(task_id: int, *, trigger: str = "manual_retry", data: dic
         )
         if managed:
             bulk_execution.inherit(bulk_fact_work(conn), int(run["id"]), source_run_id=source_run_id, step_key=task_type)
-            bulk_execution.changed(bulk_fact_work(conn), managed)
         entities.change(conn, update(Task).where(Task.id == int(task_id)).values(
             status='queued', target_status='pending', current_stage='queued', last_run_id=int(run["id"]),
             error_category=None, error_code=None, error_message=None, completed_at=None, next_actions=[],

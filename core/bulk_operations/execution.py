@@ -51,6 +51,12 @@ def changed(conn, managed, *, event_kind: str = "fact_changed") -> None:
         bulk_fact_work(conn).changed(int(managed.get("target_round_id") or managed["id"]), event_kind=event_kind)
 
 
+def cancellation_changed(previous: Mapping, *, status: str, reason: str) -> bool:
+    """单条和集合取消均保留首次申请时间，重复心跳与审计事件不改变目标结果。"""
+    return (previous["status"] != status or previous.get("cancel_requested_at") is None
+            or previous.get("cancel_reason") != reason)
+
+
 def release_cancelled_refresh(conn, run: Mapping) -> None:
     """排队受管AT取消后，仅释放同一排队时间的账号投影，不触碰更新的执行。"""
     data = run.get("data") if isinstance(run.get("data"), Mapping) else {}
@@ -128,5 +134,6 @@ def dependency_update(conn, *, dependency_id: int | None = None, payload: Mappin
 
 
 def inherit(conn, run_id: int, *, source_run_id: int | None, step_key: str | None = None, parent_task_id: int | None = None):
+    """新归属的创建方在同一事务中发布一次通知，复用既有归属时不发布。"""
     return bulk_fact_work(conn).inherit(run_id, source_run_id=source_run_id,
                                         step_key=step_key, parent_task_id=parent_task_id)

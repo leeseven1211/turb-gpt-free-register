@@ -11,7 +11,7 @@ from core.registration import service as registration_service
 
 
 class RegistrationRoxyRetryWorkerTests(unittest.TestCase):
-    def _run_worker(self, snapshot, *, nested=False):
+    def _run_worker(self, snapshot, *, nested=False, existing=None, rejection=None, ready=False):
         job = {"id": 31, "root_job_id": 21, "attempt_id": 41, "account_id": 44, "status": "running"}
         if snapshot is not None:
             if nested:
@@ -19,6 +19,9 @@ class RegistrationRoxyRetryWorkerTests(unittest.TestCase):
             else:
                 job["config_snapshot"] = copy.deepcopy(snapshot)
         account = {"id": 44, "email": "unit@example.test"}
+        if ready:
+            account.update(access_token="fixture-at", totp_secret="fixture-totp", plan_check_status="success",
+                           extra_json={"account_password": "fixture-password", "account_password_state": "confirmed"})
         with ExitStack() as stack:
             for name in ("_activate_job", "_deactivate_job", "_ensure_registration_run_context",
                          "_bind_progress_route_context", "_persist_job_progress", "_finish_registration_run"):
@@ -27,7 +30,11 @@ class RegistrationRoxyRetryWorkerTests(unittest.TestCase):
             stack.enter_context(patch.object(registration_service.db, "get_account", return_value=account))
             stack.enter_context(patch.object(registration_service, "_claim_job_for_worker", return_value=True))
             stack.enter_context(patch.object(registration_service.db, "finish_job_progress"))
-            stack.enter_context(patch.object(registration_service.db, "update_job", side_effect=lambda _id, **fields: job.update(fields)))
+            # 让关联命令与真实 update_job 共享同一份离线记录，保留各自的签名检查。
+            stack.enter_context(patch.object(
+                registration_service.db, "_patch_job", autospec=True,
+                side_effect=lambda _id, changes: job.update(changes) or True,
+            ))
             stack.enter_context(patch.object(registration_service, "registration_config_snapshot", return_value={
                 "registration_driver": "protocol_oss_2", "proxy_country": "US",
                 "password_enabled": True, "twofa_enabled": True, "plan_check_enabled": True,
@@ -37,19 +44,46 @@ class RegistrationRoxyRetryWorkerTests(unittest.TestCase):
                 "twofa_proxy_mode": "pool", "plan_check_proxy_mode": "pool",
             }))
             stack.enter_context(patch("core.runtime.capabilities.account_setup_unavailable", return_value=None))
-            stack.enter_context(patch.object(operation_task_store, "find_task_by_source", return_value=None))
-            submit = stack.enter_context(patch.object(task_gateway, "submit_durable_operation", return_value={
+            stack.enter_context(patch.object(operation_task_store, "find_task_by_source", side_effect=[existing, None]))
+            stack.enter_context(patch.object(operation_task_store, "get_task", return_value=existing))
+            retry = stack.enter_context(patch.object(operation_task_store, "retry_runtime_task"))
+            submit = stack.enter_context(patch.object(task_gateway, "submit_durable_operation", return_value=rejection or {
                 "accepted": True, "task_id": 501, "run_id": 601,
             }))
             worker = stack.enter_context(patch.object(codex_retry_service, "run_twofa_worker"))
             stack.enter_context(patch.object(codex_retry_service, "release"))
             finish = stack.enter_context(patch.object(registration_service.account_task_store, "finish_task"))
             registration_service._run_twofa_retry_job(31, "/tmp/unit-roxy-twofa.log", "unit@example.test", 44, 81)
-        submit.assert_called_once()
+            final_run = registration_service._finish_registration_run.call_args
+        retry.assert_not_called()
         worker.assert_not_called()
+        self.assertEqual(final_run.args[0], job["status"])
+        self.assertEqual(finish.call_args.args, (81,))
+        self.assertEqual(finish.call_args.kwargs["status"], job["status"])
+        if ready:
+            submit.assert_not_called()
+            self.assertEqual(job["status"], "success")
+            self.assertNotIn("registration_account_task_id", job)
+            self.assertNotIn("operation_task_id", final_run.kwargs["result_summary"])
+            return
+        if rejection:
+            submit.assert_called_once()
+            self.assertEqual(job["status"], "failed")
+            self.assertIn("尚未入队", job["error_message"])
+            self.assertNotIn("registration_account_task_id", job)
+            self.assertNotIn("operation_task_id", final_run.kwargs["result_summary"])
+            self.assertNotIn("run_id", final_run.kwargs["result_summary"])
+            return
         self.assertEqual(job["status"], "partial_success")
         self.assertEqual(job["registration_account_task_id"], 501)
         self.assertEqual(finish.call_args.kwargs["result_summary"], {"operation_task_id": 501, "run_id": 601})
+        self.assertEqual(final_run.kwargs["result_summary"], {
+            "job_id": 31, "action": "retry_twofa", "status": "partial_success",
+        })
+        if existing:
+            submit.assert_not_called()
+            return
+        submit.assert_called_once()
         values = submit.call_args.kwargs
         self.assertEqual(values["task_type"], "account_setup_retry")
         self.assertEqual(values["account_id"], 44)
@@ -58,6 +92,20 @@ class RegistrationRoxyRetryWorkerTests(unittest.TestCase):
         self.assertEqual(values["data"]["registration_attempt_id"], 41)
         self.assertEqual(values["data"]["required_steps"], ["password", "plan_check", "twofa"])
         return values
+
+    def test_reuse_active_handoff_keeps_existing_run(self):
+        self._run_worker({"registration_driver": "roxy"}, existing={
+            "id": 501, "status": "queued", "last_run_id": 601,
+            "runs": [{"id": 601, "data": {"config_snapshot": {"password_driver": "roxy", "twofa_driver": "browser"}}}],
+        })
+
+    def test_busy_unrelated_task_does_not_become_the_accepted_child(self):
+        self._run_worker({"registration_driver": "roxy"}, rejection={
+            "accepted": False, "busy": True, "task_id": 502, "run_id": 602,
+        })
+
+    def test_completed_account_needs_no_child(self):
+        self._run_worker({"registration_driver": "roxy"}, ready=True)
 
     def _run_legacy_country_guard(self, snapshot, *, nested=False, expected_status="failed"):
         job = {"id": 31, "root_job_id": 21, "attempt_id": 41, "account_id": 44, "status": "running"}
@@ -76,7 +124,9 @@ class RegistrationRoxyRetryWorkerTests(unittest.TestCase):
             }))
             stack.enter_context(patch.object(registration_service, "_claim_job_for_worker", return_value=True))
             stack.enter_context(patch.object(registration_service.db, "finish_job_progress"))
-            stack.enter_context(patch.object(registration_service.db, "update_job", side_effect=lambda _id, **fields: job.update(fields)))
+            stack.enter_context(patch.object(
+                registration_service.db, "update_job", autospec=True, side_effect=lambda _id, **fields: job.update(fields),
+            ))
             stack.enter_context(patch.object(registration_service, "is_stop_requested", return_value=False))
             stack.enter_context(patch("config.register.REGISTRATION_COUNTRY", "JP"))
             stack.enter_context(patch("config.account.completion_settings", return_value={

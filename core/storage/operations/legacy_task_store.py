@@ -79,24 +79,26 @@ def _connect():
     return postgres_store.connect(row_factory=dict_row)
 
 
-def _sync_operation_task(task_id: int | None, *, diagnostic: Mapping[str, Any] | None = None) -> None:
+def _sync_operation_task(task_id: int | None, *, diagnostic: Mapping[str, Any] | None = None) -> bool:
     """迁移期兼容桥：账号任务旧投影更新后刷新统一任务中心。"""
     if not task_id:
-        return
+        return False
     # 旧账号任务测试会单独 monkeypatch _SCHEMA。两套模型不在同一 schema 时不能
     # 跨到 public 或其它测试 schema 写投影；正式运行时二者都是 public。
     if _SCHEMA != postgres_store.schema_name():
-        return
+        return False
     try:
         from core.storage.operations import projection as operation_projection
 
         operation_projection.sync_account_task(
             int(task_id), **({"diagnostic": diagnostic} if diagnostic is not None else {}),
         )
+        return True
     except Exception:
         import logging
 
         logging.getLogger('core.operations.legacy_task_store').exception("同步统一任务中心失败：account_task_id=%s", task_id)
+        return False
 
 
 def init() -> None:

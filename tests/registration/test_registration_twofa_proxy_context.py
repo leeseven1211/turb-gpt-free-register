@@ -33,6 +33,8 @@ class RegistrationTwofaProxyContextTests(unittest.TestCase):
 
         def submit(*_args, **_kwargs):
             observed.append((task_run_log.current_context(), protocol_traffic.current_correlation()))
+            # 模拟原生提交已持久化的关联，状态更新只负责写回终态。
+            job["registration_account_task_id"] = 501
             return {"ok": True, "operation_task_id": 501, "run_id": 601, "message": "原生账号配置已入队"}
 
         with ExitStack() as stack:
@@ -43,7 +45,9 @@ class RegistrationTwofaProxyContextTests(unittest.TestCase):
             stack.enter_context(patch.object(registration_service.db, "get_account", return_value=account))
             stack.enter_context(patch.object(registration_service, "_claim_job_for_worker", return_value=True))
             stack.enter_context(patch.object(registration_service.db, "finish_job_progress"))
-            stack.enter_context(patch.object(registration_service.db, "update_job", side_effect=lambda _id, **fields: job.update(fields)))
+            stack.enter_context(patch.object(
+                registration_service.db, "update_job", autospec=True, side_effect=lambda _id, **fields: job.update(fields),
+            ))
             stack.enter_context(patch.object(registration_service, "is_stop_requested", return_value=False))
             handoff = stack.enter_context(patch.object(registration_service, "_submit_registration_account_setup", side_effect=submit))
             worker = stack.enter_context(patch.object(codex_retry_service, "run_twofa_worker"))

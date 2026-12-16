@@ -5,6 +5,7 @@ from __future__ import annotations
 from core.storage import postgres as postgres_store, records as record_store
 
 from core.storage import registration
+from core.storage.registration import pending_schema
 
 
 def _table_exists(cur, name: str) -> bool:
@@ -13,7 +14,7 @@ def _table_exists(cur, name: str) -> bool:
 
 
 
-def _migration_completed(cur) -> bool:
+def _migration_completed(cur, *, version: int | None = None) -> bool:
     # 等待 advisory lock 的会话可能仍缓存迁移表不存在；直接查询已提交的系统目录。
     cur.execute(
         """
@@ -27,7 +28,7 @@ def _migration_completed(cur) -> bool:
     )
     if not cur.fetchone()["present"]:
         return False
-    cur.execute(f"SELECT 1 FROM {registration._table(registration._SCHEMA_MIGRATIONS)} WHERE version=%s", (registration._SCHEMA_VERSION,))
+    cur.execute(f"SELECT 1 FROM {registration._table(registration._SCHEMA_MIGRATIONS)} WHERE version=%s", (version or registration._SCHEMA_VERSION,))
     return cur.fetchone() is not None
 
 
@@ -39,6 +40,10 @@ def _ensure_registration_schema() -> int:
             return 0
         record_store.lock_task_schema(conn, postgres_store.schema_name())
         if registration._migration_completed(cur):
+            return 0
+        if registration._migration_completed(cur, version=2):
+            pending_schema.install(cur)
+            pending_schema.mark_applied(cur)
             return 0
         # registration_jobs belongs to the record store. On a fresh installation
         # its DDL must share the same lock timeout and transaction as its foreign keys.
@@ -210,8 +215,10 @@ def _ensure_registration_schema() -> int:
             f'CREATE INDEX IF NOT EXISTS "registration_runs_attempt_idx" '
             f"ON {registration._table('registration_runs')} (attempt_id, run_no)"
         )
+        pending_schema.install(cur)
         migrated = registration._migrate_legacy_checkpoints(cur)
         versions = registration._table(registration._SCHEMA_MIGRATIONS)
         cur.execute(f"CREATE TABLE IF NOT EXISTS {versions} (version INTEGER PRIMARY KEY)")
-        cur.execute(f"INSERT INTO {versions} (version) VALUES (%s) ON CONFLICT DO NOTHING", (registration._SCHEMA_VERSION,))
+        cur.execute(f"INSERT INTO {versions} (version) VALUES (%s) ON CONFLICT DO NOTHING", (2,))
+        pending_schema.mark_applied(cur)
         return migrated

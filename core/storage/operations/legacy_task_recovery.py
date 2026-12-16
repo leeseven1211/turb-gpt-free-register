@@ -16,8 +16,12 @@ def recover_interrupted(
 ) -> int:
     """收口未迁移任务，但保留与 active durable Run 关联的账号行。"""
     from core.storage.operations import legacy_task_store as legacy
+    from core.storage.operations.legacy_task_writes import _publish_task, _queue_task
 
     legacy.init()
+    from core.storage.operations.account_projection_pending import prepare
+
+    prepare(legacy_schema=legacy._SCHEMA)
     from core.storage.operations import permits
 
     permits.ensure_tables()
@@ -58,6 +62,7 @@ def recover_interrupted(
             }, returning=False)
         for batch_id in {row["batch_id"] for row in rows if row["batch_id"]}:
             legacy._refresh_batch(cur, batch_id)
-    for row in rows:
-        legacy._sync_operation_task(int(row["id"]))
+        pending = [(int(row["id"]), _queue_task(conn, int(row["id"]))) for row in rows]
+    for task_id, pending_id in pending:
+        _publish_task(task_id, pending_id)
     return len(rows)

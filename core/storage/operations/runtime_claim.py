@@ -27,7 +27,9 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
     external_connection = conn is not None
     blocked_before_execution = False
     result: dict | None = None
-    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id), claim=True):
+    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id), claim=True)
         entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == int(run_id),
             Run.status == 'queued', Run.cancel_requested_at.is_(None),
             or_(Run.next_attempt_at.is_(None), Run.next_attempt_at <= func.now())).with_for_update())
@@ -83,6 +85,7 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
             entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot,
                 Task.trigger, Task.parent_task_id).join(Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
             result = _common._row(dict(entity_row)) or {}
+        bulk_execution.changed(work, managed)
     if external_connection:
         return result
     if blocked_before_execution:
@@ -132,7 +135,9 @@ def requeue_claimed_run(
         raise ValueError("延期数据不能覆盖远端请求回执")
     patch.update({"last_requeue_reason": _common._text(reason, 500), "next_attempt_delay_seconds": delay})
     stage_value = _common._text(stage, 100).strip() or "queued"
-    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)) if _settlement_conn is None else nullcontext(None)):
+    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur:
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id)) if _settlement_conn is None else None
         entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot, Task.trigger).join(
             Task, Task.id == Run.task_id).where(Run.id == int(run_id)).with_for_update(of=Run))
         found = entity_row
@@ -175,6 +180,8 @@ def requeue_claimed_run(
         result = _common._row(run) or {}
         result["transition_event_id"] = event_id
         result["transition_event_uuid"] = event_uuid
+        if managed:
+            bulk_execution.changed(work, managed)
     if _settlement_conn is not None:
         return result
     task_run_log.append(

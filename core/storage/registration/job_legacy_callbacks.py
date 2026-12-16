@@ -16,11 +16,11 @@ def _sync_operation_job(job_id: int) -> None:
     db_legacy._sync_operation_job(job_id)
 
 
-def _ensure_registration_attempt_job(row: dict) -> None:
+def _ensure_registration_attempt_job(row: dict, *, conn=None) -> None:
     """延迟委托 ``db_legacy._ensure_registration_attempt_job``，保持测试 monkeypatch 兼容。"""
     from core.storage import db_legacy
 
-    db_legacy._ensure_registration_attempt_job(row)
+    db_legacy._ensure_registration_attempt_job(row, conn=conn)
 
 
 def _patch_job(job_id: int, changes: dict) -> bool:
