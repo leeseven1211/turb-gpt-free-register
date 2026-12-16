@@ -122,7 +122,7 @@ def _finish_failed_execution(
             "refresh_local_commit_failed" if receipt_outcome == "local_commit_required"
             else "refresh_driver_exception"
         ),
-        "auth_method": "legacy_email_otp" if force_refresh else "access_token",
+        "auth_method": "protocol" if force_refresh else "access_token",
     }
     publish_result(result)
     if unknown:

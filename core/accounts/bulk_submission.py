@@ -6,6 +6,7 @@ import uuid
 from core import db
 from core.operations import task_gateway
 from core.operations.account_receipts import source_prefix
+from core.accounts.bulk_receipts import receipt_details as _receipt_details
 from core.storage.accounts import bulk_submission as submission_store
 from core.storage.operations import policy
 
@@ -75,20 +76,6 @@ def _source(task_type, account_id, operation, request_key, trigger):
     return f"{prefix}:{account_id}:{uuid.uuid4().hex}"
 
 
-def _receipt_details(operation, data):
-    snapshot = data.get("config_snapshot") or {}
-    result = {"config_snapshot_revision": snapshot.get("config_snapshot_revision")} if snapshot else {}
-    if operation in {"live", "token"}:
-        from core.accounts.liveness import service
-        if operation == "token":
-            driver = service._resolve_refresh_driver(data.get("refresh_driver"), config_snapshot=snapshot)
-            result.update(token_refresh_driver=driver, refresh_driver=driver,
-                          protocol_version=service._refresh_protocol_version(driver))
-        else:
-            result["live_check_driver"] = data.get("driver")
-    return result
-
-
 def _prepare(account, *, operation, trigger, parameters, settings, raw_snapshot):
     """只做纯内存预检和现有策略解析；不得在这里逐账号访问存储。"""
     task_type = _TASKS[operation]
@@ -151,12 +138,10 @@ def _prepare(account, *, operation, trigger, parameters, settings, raw_snapshot)
                           "submission_failed": True}
         if refresh and not str(account.get("access_token") or "").strip():
             return None, service._missing_access_token_error(account, submission_failed=True)
-        if refresh and account.get("email_invalid") is True and selected not in {"browser_roxy", "protocol_v3", "rust"}:
-            selected = "protocol_v2"
         return {"force_refresh": refresh, "driver": None if refresh else selected,
                 "refresh_driver": service._refresh_driver_request(selected) if refresh else None,
                 "proxy_source": parameters["proxy_source"], "explicit_proxy_requested": False}, {
-                    **({"token_refresh_driver": selected, "refresh_driver": selected, "protocol_version": service._refresh_protocol_version(selected)} if refresh else {"live_check_driver": selected}),
+                    **({"token_refresh_driver": selected, "refresh_driver": selected} if refresh else {"live_check_driver": selected}),
                 }
     if operation == "plan":
         from config.countries import normalize_plan_check_countries
@@ -181,6 +166,11 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
     parameters = dict(parameters or {})
     raw_snapshot, allowlist, settings = _capture(operation)
     captured = task_gateway.normalize_config_snapshot(raw_snapshot, allowlist=allowlist) if raw_snapshot is not None else {}
+    if operation != "c2a":
+        from core.accounts.liveness.settings import migrate_refresh_snapshot
+        captured = migrate_refresh_snapshot(captured)
+        settings = migrate_refresh_snapshot(settings)
+        raw_snapshot, allowlist = captured, tuple(captured)
     task_type = _TASKS[operation]
     family = "completion_coordinator" if operation == "complete" else "openai_interactive"
     source_system = "webui_runtime" if operation in _SETUP or operation == "complete" else "native_operations"

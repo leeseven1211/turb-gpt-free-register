@@ -7,7 +7,7 @@ import { a as ue, i as de, n as fe, r as pe } from "./ChoiceSurface-B-5fEs9P.js"
 import { t as me } from "./MobileListTools-BoCZQrpr.js";
 import { n as he, t as ge } from "./ColumnResizer-CQJ5BWt2.js";
 import { n as _e } from "./usePageScroll-LtKp46lw.js";
-import { t as ve } from "./errorLabels-DFP5AAjD.js";
+import { t as ve } from "./errorLabels-Rst1YDPb.js";
 import { n as ye, r as q, t as be } from "./client-B5R_MNgP.js";
 import { a as J, n as xe } from "./taskIds-BlchWwUp.js";
 import { t as Se } from "./useNativeDialog-dX46RJjf.js";
@@ -3562,9 +3562,9 @@ function Fi(e) {
 		"rust",
 		"sentinel_rs",
 		"sentinel-rs"
-	].includes(i) ? "rust" : "protocol", o = n("ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED")?.value, s = o === !0 || String(o).trim().toLowerCase() === "true", c = String(n("OPENAI_PROTOCOL_VERSION")?.value || "v1").trim().toLowerCase(), l = ["v2", "v3"].includes(c) ? c : "v1", u = r ? a === "browser_roxy" ? "Roxy 指纹浏览器" : a === "rust" ? "Rust sentinel-rs" : `协议刷新（${l}）` : "已保存的刷新驱动";
+	].includes(i) ? "rust" : "protocol", o = n("ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED")?.value, s = o === !0 || String(o).trim().toLowerCase() === "true", c = r ? a === "browser_roxy" ? "Roxy 指纹浏览器" : a === "rust" ? "Rust sentinel-rs" : "协议刷新" : "已保存的刷新驱动";
 	return {
-		description: a === "protocol" && l === "v3" || a === "rust" ? `使用${u}先复用该账号有效的登录会话；会话失效或尚未保存时，按实际挑战完成密码、2FA 或邮箱验证，核对账号身份并保存最新 accessToken。` : `使用${u}重新登录，按实际挑战完成密码、2FA 或邮箱验证，并保存最新 accessToken。`,
+		description: r ? a === "browser_roxy" ? `使用${c}重新登录，按实际挑战完成密码、2FA 或邮箱验证，并保存最新 accessToken。` : `使用${c}先复用该账号有效的登录会话；会话失效或尚未保存时，按实际挑战完成密码、2FA 或邮箱验证，核对账号身份并保存最新 accessToken。` : "使用已保存的刷新驱动完成账号认证，核对账号身份并保存最新 accessToken。",
 		debugDescription: s ? "Roxy 刷新调试已开启：实际使用 Roxy 时将显示浏览器并全程抓包；失败保留窗口，可从任务日志查看现场并下载 HAR。" : ""
 	};
 }

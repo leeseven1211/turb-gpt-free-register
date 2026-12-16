@@ -252,7 +252,7 @@ def begin_change_with_optional_reauth(
 
 
 def perform_recent_login(*args, **kwargs):
-    """Lazy adapter to keep protocol imports patchable and cycle-free."""
-    from core.accounts.liveness.protocol.legacy import perform_recent_login as _perform_recent_login
+    """延迟接入共用重认证入口，保持当前换绑会话的所有权。"""
+    from core.auth.protocol.login_steps import perform_recent_login as _perform_recent_login
 
     return _perform_recent_login(*args, **kwargs)

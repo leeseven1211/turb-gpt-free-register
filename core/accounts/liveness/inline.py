@@ -27,6 +27,23 @@ def run_account_live_check_inline(
     if not email:
         return {"accepted": False, "busy": False, "error": "email 为空"}
 
+    if force_refresh:
+        from core.accounts.liveness.settings import migrate_refresh_snapshot, retired_refresh_snapshot
+
+        if operation_context is not None:
+            run = getattr(operation_context, "run", None)
+            data = run.get("data", {}) if isinstance(run, dict) else {}
+            raw_snapshot = data.get("config_snapshot") if isinstance(data, dict) else None
+            frozen_driver = data.get("refresh_driver") if isinstance(data, dict) else None
+            if (retired_refresh_snapshot(raw_snapshot, frozen_driver)
+                    or retired_refresh_snapshot(config_snapshot, driver)):
+                return {
+                    "accepted": False, "busy": False, "retired_snapshot": True,
+                    "error_code": "refresh_protocol_snapshot_retired",
+                    "error": "旧任务所选的刷新协议已退役，请创建新的刷新任务",
+                }
+        if config_snapshot is not None:
+            config_snapshot = migrate_refresh_snapshot(config_snapshot)
     effective_live_check_driver = None
     effective_refresh_driver = None
     if not force_refresh:
@@ -37,7 +54,10 @@ def run_account_live_check_inline(
         except service.LiveCheckDriverError as exc:
             return {"accepted": False, "busy": False, "error": str(exc)}
     else:
-        effective_refresh_driver = service._resolve_refresh_driver(driver, config_snapshot=config_snapshot)
+        try:
+            effective_refresh_driver = service._resolve_refresh_driver(driver, config_snapshot=config_snapshot)
+        except ValueError as exc:
+            return {"accepted": False, "busy": False, "error_code": "refresh_driver_invalid", "error": str(exc)}
 
     unavailable = service.deployment_unavailable(
         force_refresh=force_refresh,
@@ -57,9 +77,6 @@ def run_account_live_check_inline(
         }
     if force_refresh and not allow_missing_token and not str(account.get("access_token") or "").strip():
         return {"accepted": False, "busy": False, **service._missing_access_token_error(account)}
-
-    if force_refresh and account.get("email_invalid") is True and effective_refresh_driver not in {"browser_roxy", "protocol_v3"}:
-        effective_refresh_driver = "protocol_v2"
 
     native_inline = operation_context is not None
     if not native_inline and not service._QUEUE_SLOTS.acquire(blocking=False):
@@ -98,7 +115,7 @@ def run_account_live_check_inline(
             **({"on_authenticated": on_authenticated} if callable(on_authenticated) else {}),
             **({"result_writer": result_writer} if callable(result_writer) else {}),
             **({"reuse_session": reuse_session}
-               if reuse_session is not None and effective_refresh_driver in {"protocol_v3", "rust"} else {}),
+               if reuse_session is not None and effective_refresh_driver in {"protocol", "rust"} else {}),
         )
     except service.account_task_store.OperationLeaseLost:
         # 交给网关收口父 Run，避免把租约丢失降为普通的认证失败。

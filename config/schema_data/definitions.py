@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from config.operation_drivers import PROTOCOL_VERSION_OPTIONS, operation_driver_options
+from config.operation_drivers import operation_driver_options
 from config.schema_data.constraints import build_ranges
 from config.schema_data.defaults_email import EMAIL_DEFAULTS
 from config.schema_data.defaults_integrations import INTEGRATION_DEFAULTS
@@ -62,5 +62,5 @@ _FIELD_DEFINITIONS = [
 ]
 
 
-_OPTIONS: dict[str, tuple[ConfigOption, ...]] = build_options(_options, PROTOCOL_VERSION_OPTIONS, operation_driver_options)
+_OPTIONS: dict[str, tuple[ConfigOption, ...]] = build_options(_options, operation_driver_options)
 _RANGES: dict[str, tuple[int | float | None, int | float | None]] = build_ranges(CONCURRENCY_WORKER_DEFAULTS)

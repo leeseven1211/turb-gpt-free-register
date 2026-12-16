@@ -58,7 +58,7 @@ class AtRefreshCountryPolicyTests(unittest.TestCase):
     def test_enqueue_projects_the_country_into_the_frozen_run_snapshot(self):
         with (
             patch.object(service, "get_config_snapshot", return_value={"ACCOUNT_AT_REFRESH_COUNTRY": "US"}),
-            patch.object(service, "_resolve_refresh_driver", return_value="legacy"),
+            patch.object(service, "_resolve_refresh_driver", return_value="protocol"),
             patch.object(service, "deployment_unavailable", return_value=None),
             patch.object(service, "register_operation_handlers"),
             patch.object(service, "_captured_proxy_source", return_value="pool"),
@@ -77,7 +77,7 @@ class AtRefreshCountryPolicyTests(unittest.TestCase):
 
 
 class AtRefreshCountryRoutingTests(unittest.TestCase):
-    def run_worker(self, *, driver="v2", policy="US", force_refresh=True, proxy=None,
+    def run_worker(self, *, driver="protocol", policy="US", force_refresh=True, proxy=None,
                    attempts=1, registration_countries=None, protocol_result=None, completion_auth=False,
                    acquisition_errors=()):
         routes = []
@@ -122,9 +122,9 @@ class AtRefreshCountryRoutingTests(unittest.TestCase):
                 patch.object(service, "_resolve_protocol_identity", return_value=None),
                 patch("core.proxy.account_routes.acquire_account_proxy", side_effect=acquire),
                 patch("core.accounts.liveness.roxy.flow.available", return_value=True),
-                patch("core.accounts.liveness.protocol.v2.refresh_access_token", side_effect=protocol),
-                patch("core.accounts.liveness.protocol.v3.refresh_access_token", side_effect=protocol),
-                patch.object(service, "check_account_liveness", side_effect=protocol),
+                patch("core.accounts.liveness.protocol.refresh.refresh_access_token", side_effect=protocol),
+                patch("core.kernels.rust.sentinel_rs.run_refresh_at", side_effect=protocol),
+                patch.object(service, "check_account_liveness", side_effect=AssertionError("测试不得进入已退役版本")),
                 patch("core.accounts.liveness.roxy.flow.refresh_access_token", side_effect=lambda *_args, **_kwargs: success()),
                 patch.object(service, "run_probe", return_value={"ok": True, "http_status": 200}),
             ):
@@ -142,7 +142,7 @@ class AtRefreshCountryRoutingTests(unittest.TestCase):
         return result, calls, routes, registration
 
     def test_all_refresh_drivers_apply_the_same_fixed_country_before_login(self):
-        for driver in ("v1", "v2", "v3", "browser_roxy"):
+        for driver in ("protocol", "rust", "browser_roxy"):
             with self.subTest(driver=driver):
                 result, calls, _, registration = self.run_worker(driver=driver)
                 self.assertTrue(result["ok"])

@@ -15,7 +15,6 @@ from core.storage.accounts.liveness_submission import (
 LIVE_CONFIG_ALLOWLIST = {
     "live_check_driver": "ACCOUNT_LIVE_CHECK_DRIVER",
     "browser_enabled": "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED",
-    "refresh_protocol_version": "OPENAI_PROTOCOL_VERSION",
     "refresh_driver": "ACCOUNT_AT_REFRESH_DRIVER",
     "refresh_roxy_debug_enabled": "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED",
     "live_check_proxy_mode": "ACCOUNT_LIVE_CHECK_PROXY_MODE",
@@ -28,7 +27,6 @@ LIVE_CONFIG_ALLOWLIST = {
     "proxy_retry_delay": "ACCOUNT_ACTION_PROXY_RETRY_DELAY",
     "auth_profile_mode": "ACCOUNT_AUTH_PROFILE_MODE",
     "auth_raw_context_enabled": "ACCOUNT_AUTH_RAW_CONTEXT_ENABLED",
-    "auth_v2_enabled": "ACCOUNT_AUTH_V2_ENABLED",
 }
 
 
@@ -37,12 +35,8 @@ def has_access_token(account: Mapping) -> bool:
 
 
 def driver_for_account(account: Mapping, selected: str, *, bulk: bool = False) -> str:
-    """保留单号和批量历史上对邮箱失效账号的驱动选择。"""
-    if account.get("email_invalid") is not True or selected in {"browser_roxy", "protocol_v3"}:
-        return selected
-    if bulk and selected == "rust":
-        return selected
-    return "protocol_v2"
+    """刷新驱动由本次请求固定，邮箱失效不改变用户选择。"""
+    return selected
 
 
 def operation_data(

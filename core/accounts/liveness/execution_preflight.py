@@ -18,6 +18,16 @@ class ExecutionPreflight:
         reporter = self.reporter
         operation_context = self.operation_context
         config_snapshot = self.config_snapshot
+        if force_refresh and operation_context is not None:
+            from core.accounts.liveness.settings import retired_refresh_snapshot
+
+            run = getattr(operation_context, "run", None)
+            data = run.get("data") if isinstance(run, dict) else None
+            raw = data.get("config_snapshot") if isinstance(data, dict) else None
+            frozen_driver = data.get("refresh_driver") if isinstance(data, dict) else None
+            if (retired_refresh_snapshot(raw, frozen_driver)
+                    or retired_refresh_snapshot(config_snapshot, refresh_driver)):
+                raise ValueError("旧任务冻结的刷新协议已退役，请创建新任务")
         reporter.start(message="开始刷新账号 AT" if force_refresh else "开始验证账号 accessToken")
         # 入队时已经解析并冻结了 driver；直接调用 worker 的旧测试/兼容入口
         # 没有传值时才在这里读取当前配置，避免任务排队期间热改配置导致中途换路。
@@ -34,7 +44,7 @@ class ExecutionPreflight:
             routes.actor_scope = "owner_process"
         elif (
             force_refresh
-            and selected_refresh_driver in {"protocol_v2", "protocol_v3", "rust"}
+            and selected_refresh_driver in {"protocol", "rust"}
             and entry._snapshot_value(config_snapshot, "roxy_fallback_enabled") is False
         ):
             routes.actor_scope = "owner_process"
@@ -65,9 +75,8 @@ class ExecutionPreflight:
                 stage="preflight",
                 message=("刷新 AT 使用 Roxy 浏览器登录" if selected_refresh_driver == "browser_roxy"
                          else "刷新 AT 使用 Rust sentinel-rs 内核" if selected_refresh_driver == "rust"
-                         else f"刷新 AT 协议版本：{entry._refresh_protocol_version(selected_refresh_driver)}"),
+                         else "刷新 AT 使用统一 Python 协议登录"),
                 detail={
-                    "protocol_version": entry._refresh_protocol_version(selected_refresh_driver),
                     "token_refresh_driver": selected_refresh_driver,
                 },
             )

@@ -10,22 +10,20 @@ import pytest
 
 
 _CASES = [
-    ("registration", "roxy", "v1", "browser", "roxy", None),
-    ("registration", "protocol_oss_2", "v1", "protocol", "protocol_oss_2", None),
-    ("registration", "sentinel_rs", "v1", "rust", "sentinel_rs", None),
-    ("refresh_at", "protocol", "v1", "protocol", "local", "v1"),
-    ("refresh_at", "protocol", "v2", "protocol", "local", "v2"),
-    ("refresh_at", "protocol", "v3", "protocol", "local", "v3"),
-    ("refresh_at", "browser_roxy", "v1", "browser", "roxy", None),
-    ("password_setup", "protocol", "v1", "protocol", "local", None),
-    ("password_setup", "roxy", "v1", "browser", "roxy", None),
-    ("twofa", "protocol", "v1", "protocol", "local", None),
-    ("twofa", "browser", "v1", "browser", "roxy", None),
-    ("codex_oauth", "protocol", "v1", "protocol", "local", None),
-    ("codex_oauth", "roxy", "v1", "browser", "roxy", None),
-    ("live_check", "protocol_current", "v1", "protocol", "local", None),
-    ("live_check", "browser_roxy", "v1", "browser", "roxy", None),
-    ("plan_check", "protocol", "v1", "protocol", "local", None),
+    ("registration", "roxy", "browser", "roxy", None),
+    ("registration", "protocol_oss_2", "protocol", "protocol_oss_2", None),
+    ("registration", "sentinel_rs", "rust", "sentinel_rs", None),
+    ("refresh_at", "protocol", "protocol", "local", None),
+    ("refresh_at", "browser_roxy", "browser", "roxy", None),
+    ("password_setup", "protocol", "protocol", "local", None),
+    ("password_setup", "roxy", "browser", "roxy", None),
+    ("twofa", "protocol", "protocol", "local", None),
+    ("twofa", "browser", "browser", "roxy", None),
+    ("codex_oauth", "protocol", "protocol", "local", None),
+    ("codex_oauth", "roxy", "browser", "roxy", None),
+    ("live_check", "protocol_current", "protocol", "local", None),
+    ("live_check", "browser_roxy", "browser", "roxy", None),
+    ("plan_check", "protocol", "protocol", "local", None),
 ]
 
 
@@ -34,12 +32,12 @@ def _catalog():
     return import_module("contracts.kernel_catalog")
 
 
-@pytest.mark.parametrize("operation,driver,version,kernel,implementation,variant", _CASES)
+@pytest.mark.parametrize("operation,driver,kernel,implementation,variant", _CASES)
 def test_resolved_canonical_choices_keep_their_operation_and_implementation(
-    operation, driver, version, kernel, implementation, variant,
+    operation, driver, kernel, implementation, variant,
 ):
     catalog = _catalog()
-    binding = catalog.operation_binding(operation, driver, protocol_version=version)
+    binding = catalog.operation_binding(operation, driver)
     assert (binding.operation, binding.kernel, binding.implementation, binding.variant) == (
         operation, kernel, implementation, variant,
     )
@@ -58,8 +56,8 @@ def test_rust_kernel_owns_registration_and_explicit_refresh():
         catalog.OperationBinding("registration", "rust", "sentinel_rs"),
         catalog.OperationBinding("refresh_at", "rust", "sentinel_rs"),
     }
-    # Rust 刷新是固定身份，版本字段只影响协议内核。
-    assert catalog.operation_binding("refresh_at", "rust", protocol_version="v3") == (
+    # Rust 刷新仍有独立的固定身份。
+    assert catalog.operation_binding("refresh_at", "rust") == (
         catalog.OperationBinding("refresh_at", "rust", "sentinel_rs")
     )
 
@@ -97,20 +95,14 @@ def test_aliases_unknown_values_and_other_operation_choices_are_not_reinterprete
         catalog.operation_selection_policy(operation, driver)
 
 
-def test_refresh_variants_do_not_change_fixed_operations_or_their_capabilities():
+def test_refresh_exposes_one_protocol_binding_and_rejects_retired_version_arguments():
     catalog = _catalog()
-    for operation, driver in [
-        ("registration", "protocol_oss_2"), ("password_setup", "protocol"),
-        ("twofa", "protocol"), ("codex_oauth", "protocol"),
-        ("live_check", "protocol_current"), ("plan_check", "protocol"),
-    ]:
-        assert catalog.operation_binding(operation, driver, protocol_version="v3") == (
-            catalog.operation_binding(operation, driver, protocol_version="v1")
-        )
-    with pytest.raises(KeyError):
-        catalog.operation_binding("refresh_at", "protocol", protocol_version="protocol_v2")
-    with pytest.raises(KeyError):
-        catalog.operation_binding("refresh_at", "protocol", protocol_version="v4")
+    bindings = {binding for binding in catalog.OPERATION_BINDINGS
+                if binding.operation == "refresh_at" and binding.kernel == "protocol"}
+    assert bindings == {catalog.OperationBinding("refresh_at", "protocol", "local")}
+    for version in ("v1", "v2", "v3", "protocol_v2", "v4"):
+        with pytest.raises(TypeError):
+            catalog.operation_binding("refresh_at", "protocol", protocol_version=version)
 
 
 def test_shared_identity_and_capabilities_cannot_be_mutated_by_a_caller():
@@ -137,28 +129,26 @@ def test_operation_driver_catalog_reexports_the_same_static_projection():
 
 
 _TARGETS = [
-    ("registration", "roxy", "v1", "core.registration.roxy", "run_roxy_registration"),
-    ("registration", "protocol_oss_2", "v1", "core.registration.protocol_oss_2", "run_protocol_oss_2_registration"),
-    ("registration", "sentinel_rs", "v1", "core.registration.sentinel_rs", "run_sentinel_rs_registration"),
-    ("refresh_at", "protocol", "v1", "core.accounts.liveness.protocol.legacy", "check_account_liveness"),
-    ("refresh_at", "protocol", "v2", "core.accounts.liveness.protocol.v2", "refresh_access_token"),
-    ("refresh_at", "protocol", "v3", "core.accounts.liveness.protocol.v3", "refresh_access_token"),
-    ("refresh_at", "browser_roxy", "v1", "core.accounts.liveness.roxy.flow", "refresh_access_token"),
-    ("password_setup", "protocol", "v1", "core.accounts.password_setup.protocol", "add_password"),
-    ("password_setup", "roxy", "v1", "core.auth.browser.password_auth", "set_roxy_login_password"),
-    ("twofa", "protocol", "v1", "core.accounts.export", "setup_2fa_protocol"),
-    ("twofa", "browser", "v1", "core.auth.browser.mfa_auth", "setup_roxy_2fa"),
-    ("codex_oauth", "protocol", "v1", "core.codex.oauth", "run_codex_oauth"),
-    ("codex_oauth", "roxy", "v1", "core.codex.roxy.oauth", "run_roxy_codex_oauth"),
-    ("live_check", "protocol_current", "v1", "core.accounts.plans.client", "check_account_plan"),
-    ("live_check", "browser_roxy", "v1", "core.accounts.liveness.roxy.probe", "run_probe"),
-    ("plan_check", "protocol", "v1", "core.accounts.plans.client", "check_account_plan"),
+    ("registration", "roxy", "core.registration.roxy", "run_roxy_registration"),
+    ("registration", "protocol_oss_2", "core.registration.protocol_oss_2", "run_protocol_oss_2_registration"),
+    ("registration", "sentinel_rs", "core.registration.sentinel_rs", "run_sentinel_rs_registration"),
+    ("refresh_at", "protocol", "core.accounts.liveness.protocol.refresh", "refresh_access_token"),
+    ("refresh_at", "browser_roxy", "core.accounts.liveness.roxy.flow", "refresh_access_token"),
+    ("password_setup", "protocol", "core.accounts.password_setup.protocol", "add_password"),
+    ("password_setup", "roxy", "core.auth.browser.password_auth", "set_roxy_login_password"),
+    ("twofa", "protocol", "core.accounts.export", "setup_2fa_protocol"),
+    ("twofa", "browser", "core.auth.browser.mfa_auth", "setup_roxy_2fa"),
+    ("codex_oauth", "protocol", "core.codex.oauth", "run_codex_oauth"),
+    ("codex_oauth", "roxy", "core.codex.roxy.oauth", "run_roxy_codex_oauth"),
+    ("live_check", "protocol_current", "core.accounts.plans.client", "check_account_plan"),
+    ("live_check", "browser_roxy", "core.accounts.liveness.roxy.probe", "run_probe"),
+    ("plan_check", "protocol", "core.accounts.plans.client", "check_account_plan"),
 ]
 
 
-@pytest.mark.parametrize("operation,driver,version,module_name,function_name", _TARGETS)
+@pytest.mark.parametrize("operation,driver,module_name,function_name", _TARGETS)
 def test_lazy_resolution_keeps_the_selected_function_signature_and_public_patch_point(
-    monkeypatch, operation, driver, version, module_name, function_name,
+    monkeypatch, operation, driver, module_name, function_name,
 ):
     catalog = _catalog()
     registry = import_module("core.kernels.registry")
@@ -171,7 +161,7 @@ def test_lazy_resolution_keeps_the_selected_function_signature_and_public_patch_
 
     setattr(module, function_name, selected_function)
     monkeypatch.setitem(sys.modules, module_name, module)
-    binding = catalog.operation_binding(operation, driver, protocol_version=version)
+    binding = catalog.operation_binding(operation, driver)
     runner = registry.resolve_operation_runner(binding)
     assert calls == []
     assert runner is selected_function
@@ -189,9 +179,9 @@ def test_lazy_resolution_keeps_the_selected_function_signature_and_public_patch_
 def test_a_missing_selected_dependency_is_not_replaced_by_a_different_binding(monkeypatch):
     catalog = _catalog()
     registry = import_module("core.kernels.registry")
-    monkeypatch.setitem(sys.modules, "core.accounts.liveness.protocol.v2", None)
+    monkeypatch.setitem(sys.modules, "core.accounts.liveness.protocol.refresh", None)
     with pytest.raises(ModuleNotFoundError):
-        registry.resolve_operation_runner(catalog.operation_binding("refresh_at", "protocol", protocol_version="v2"))
+        registry.resolve_operation_runner(catalog.operation_binding("refresh_at", "protocol"))
     assert registry.resolve_operation_runner(
         catalog.OperationBinding("registration", "rust", "sentinel_rs")
     ).__name__ == "run_sentinel_rs_registration"
@@ -203,6 +193,9 @@ def test_a_missing_selected_dependency_is_not_replaced_by_a_different_binding(mo
     ("registration", "protocol", "roxy", None),
     ("registration", "browser", "protocol_oss_2", None),
     ("refresh_at", "browser", "local", "v2"),
+    ("refresh_at", "protocol", "local", "v1"),
+    ("refresh_at", "protocol", "local", "v2"),
+    ("refresh_at", "protocol", "local", "v3"),
     ("twofa", "protocol", "auto", None),
     ("codex_oauth", "protocol", "same_as_registration", None),
     ("unknown", "browser", "roxy", None),

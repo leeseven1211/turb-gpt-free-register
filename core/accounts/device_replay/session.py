@@ -224,7 +224,7 @@ def open_replayed_session(account: dict, snapshot: dict, proxy: str, *, checkpoi
 def preflight_replayed_session(email: str, proxy: str, snapshot: dict, checkpoint=None, *,
                               account: dict | None = None) -> tuple[ReplayedSession, str]:
     """Run the existing login warmup on this strict session, with no transport fallback."""
-    from core.accounts.liveness.protocol.legacy import _warm_protocol_login_context
+    from core.auth.protocol.login_steps import _warm_protocol_login_context
     from core.auth.protocol.chatgpt_auth import get_csrf_token, probe_auth_session, signin_openai
 
     if account is None:
@@ -247,7 +247,11 @@ def preflight_replayed_session(email: str, proxy: str, snapshot: dict, checkpoin
         return session, authorize
     except BaseException as error:
         attach_operation_snapshot(error, session)
-        session.close()
+        try:
+            session.close()
+        except BaseException:
+            # 关闭失败不能替换本次预检的取消、租约或结算主因。
+            pass
         raise
 
 

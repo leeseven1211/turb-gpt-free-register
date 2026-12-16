@@ -42,12 +42,20 @@ def run_live_check(
     def save_result(account_id, result):
         from core.storage.accounts.credential_results import bind_result
 
+        original_result = result
         if credential_reference is not None:
             result = bind_result(result, credential_reference, refresh=force_refresh)
-        return writeback._save_live_result(
+        saved = writeback._save_live_result(
             entry, account_id, result, email=email, operation_context=operation_context,
             result_writer=result_writer,
         )
+        # 凭据引用只属于内存包装；独立邮箱事实必须回到最终业务结果。
+        marker = result.get("email_invalid_marking")
+        if result is not original_result and isinstance(marker, dict):
+            original_result["email_invalid_marking"] = {
+                key: marker[key] for key in ("status", "cause_code", "exception_type") if key in marker
+            }
+        return saved
 
     refresh_authenticated_hook = authenticated_hook(
         entry, force_refresh=force_refresh, on_authenticated=on_authenticated, operation_context=operation_context,

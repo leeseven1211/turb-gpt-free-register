@@ -17,12 +17,8 @@ _RUNNER_TARGETS: Mapping[OperationBinding, str] = MappingProxyType({
         "core.registration.protocol_oss_2:run_protocol_oss_2_registration",
     OperationBinding("registration", "rust", "sentinel_rs"):
         "core.registration.sentinel_rs:run_sentinel_rs_registration",
-    OperationBinding("refresh_at", "protocol", "local", "v1"):
-        "core.accounts.liveness.protocol.legacy:check_account_liveness",
-    OperationBinding("refresh_at", "protocol", "local", "v2"):
-        "core.accounts.liveness.protocol.v2:refresh_access_token",
-    OperationBinding("refresh_at", "protocol", "local", "v3"):
-        "core.accounts.liveness.protocol.v3:refresh_access_token",
+    OperationBinding("refresh_at", "protocol", "local"):
+        "core.accounts.liveness.protocol.refresh:refresh_access_token",
     OperationBinding("refresh_at", "browser", "roxy"):
         "core.accounts.liveness.roxy.flow:refresh_access_token",
     OperationBinding("refresh_at", "rust", "sentinel_rs"):

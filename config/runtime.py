@@ -19,6 +19,10 @@ BOOTSTRAP_KEYS = frozenset({
     "EXTRA_ARGS", "STARTUP_CHECK_TIMEOUT", "PATH", "TMPDIR", "TEMP", "TMP", "TURB_BROWSER_ENABLED",
     "TURB_SENTINEL_RS_BIN", "TURB_SENTINEL_RS_REFRESH_BIN",
 })
+RETIRED_RUNTIME_ENV_KEYS = (
+    "OPENAI_PROTOCOL_VERSION", "ACCOUNT_TOKEN_REFRESH_DRIVER", "ACCOUNT_AUTH_V2_ENABLED",
+)
+RETIRED_RUNTIME_KEYS = frozenset(RETIRED_RUNTIME_ENV_KEYS)
 _LOCK = threading.RLock()
 _CACHE_KEY = None
 _CACHE_VALUES: dict[str, str] | None = None
@@ -59,6 +63,16 @@ def is_bootstrap_key(key: str) -> bool:
     return str(key) in BOOTSTRAP_KEYS
 
 
+def is_retired_runtime_key(key: str) -> bool:
+    """退役选择器不再投影或重新写入；原数据库审计由迁移命令保留。"""
+    return str(key) in RETIRED_RUNTIME_KEYS
+
+
+def _runtime_values(values):
+    return {str(key): str(value) for key, value in values.items()
+            if not is_bootstrap_key(key) and not is_retired_runtime_key(key)}
+
+
 def _repository():
     # dotenv 的 bootstrap 已加载后才导入，避免 config/core 相互初始化。
     from core.storage import runtime_config as runtime_config_store
@@ -91,7 +105,8 @@ def _known_runtime_keys() -> set[str]:
 def _project(values: dict[str, str], *, read_file: bool = True) -> None:
     from config.env_loader import dotenv_loading_disabled, read_env_file
     global _PROJECTED_KEYS
-    stale = _known_runtime_keys() | _PROJECTED_KEYS
+    values = _runtime_values(values)
+    stale = _known_runtime_keys() | _PROJECTED_KEYS | RETIRED_RUNTIME_KEYS
     if read_file and not dotenv_loading_disabled():
         stale.update(key for key in read_env_file() if not is_bootstrap_key(key))
     for key in stale - values.keys():
@@ -107,7 +122,7 @@ def load_values(*, force: bool = False) -> dict[str, str] | None:
     if pinned is not None:
         with _LOCK:
             _project(pinned, read_file=False)
-            return dict(pinned)
+            return _runtime_values(pinned)
     if not _automatic_database_allowed():
         return None
     from config.env_loader import env_path
@@ -119,7 +134,7 @@ def load_values(*, force: bool = False) -> dict[str, str] | None:
             values = _repository().read_values()
             if values is None:
                 raise RuntimeError("运行配置存储失败：config_not_migrated，请先显式执行配置数据库迁移")
-            values = {str(name): str(value) for name, value in values.items() if not is_bootstrap_key(name)}
+            values = _runtime_values(values)
             _project(values)
             return values
         if force or key != _CACHE_KEY or time.monotonic() - _CACHE_AT >= 1.0:
@@ -127,9 +142,7 @@ def load_values(*, force: bool = False) -> dict[str, str] | None:
             if values is None and str(os.getenv("TURB_CONFIG_ENCRYPTION_KEY") or "").strip():
                 raise RuntimeError("运行配置存储失败：config_not_migrated，请先显式执行配置数据库迁移")
             # 读取失败时不能把旧缓存伪装成成功，也不能降级到文件。
-            _CACHE_VALUES = None if values is None else {
-                str(name): str(value) for name, value in values.items() if not is_bootstrap_key(name)
-            }
+            _CACHE_VALUES = None if values is None else _runtime_values(values)
             _CACHE_KEY, _CACHE_AT = key, time.monotonic()
         if _CACHE_VALUES is not None:
             _project(_CACHE_VALUES)
@@ -147,7 +160,7 @@ def read_persisted_values() -> dict[str, str]:
     physical = read_env_file()
     values = load_values()
     if values is None:
-        return physical
+        return {key: value for key, value in physical.items() if not is_retired_runtime_key(key)}
     return {**{key: value for key, value in physical.items() if is_bootstrap_key(key)}, **values}
 
 
@@ -177,6 +190,8 @@ def write_persisted_values(updates: dict[str, str]) -> list[str]:
     if not updates:
         return []
     normalized = {str(key): "" if value is None else str(value) for key, value in updates.items()}
+    if RETIRED_RUNTIME_KEYS.intersection(normalized):
+        raise ValueError("runtime_config_retired_keys")
     bootstrap = {key: value for key, value in normalized.items() if is_bootstrap_key(key)}
     runtime = {key: value for key, value in normalized.items() if not is_bootstrap_key(key)}
     enabled = database_enabled()

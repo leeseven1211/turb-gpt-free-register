@@ -103,33 +103,17 @@ _ALIASES: Mapping[str, Mapping[str, str]] = MappingProxyType({
     "plan_check": MappingProxyType({"api": "protocol", "http": "protocol"}),
 })
 
-PROTOCOL_VERSION_OPTIONS = (
-    ("v1", "协议 v1（现有稳定实现）"),
-    ("v2", "协议 v2（已支持的步骤）"),
-    ("v3", "协议 v3（会话复用与增强认证）"),
-)
-PROTOCOL_VERSION_ALIASES: Mapping[str, str] = MappingProxyType({
-    "1": "v1", "v_1": "v1", "2": "v2", "v_2": "v2", "3": "v3", "v_3": "v3",
+# 只在新请求边界接收这些历史输入；已冻结任务必须先识别历史选择器，
+# 不得通过别名归一静默改用统一认证流程。
+REFRESH_AT_HISTORICAL_VERSIONS: Mapping[str, str] = MappingProxyType({
+    "v1": "v1", "1": "v1", "v_1": "v1", "protocol_v1": "v1",
+    "legacy": "v1", "current": "v1", "protocol_current": "v1",
+    "v2": "v2", "2": "v2", "v_2": "v2", "protocol_v2": "v2",
+    "v3": "v3", "3": "v3", "v_3": "v3", "protocol_v3": "v3",
 })
-PROTOCOL_STEP_CAPABILITIES: Mapping[str, frozenset[str]] = MappingProxyType({
-    "registration": frozenset({"v1"}),
-    "twofa": frozenset({"v1"}),
-    "plan_check": frozenset({"v1"}),
-    "live_check": frozenset({"v1"}),
-    "refresh_at": frozenset({"v1", "v2", "v3"}),
-    "codex_oauth": frozenset({"v1"}),
-})
-
-# 这些是 AT 刷新的显式兼容输入，不是其它操作可选的驱动。
-# protocol_v2 的旧兼容开关仍由原服务判断。
-REFRESH_AT_VERSION_ALIASES: Mapping[str, str] = MappingProxyType({
-    "v1": "v1", "1": "v1", "v2": "v2", "2": "v2",
-    "v3": "v3", "3": "v3", "protocol_v3": "v3",
-    "current": "v1", "protocol": "v1", "protocol_current": "v1", "legacy": "v1", "": "v1",
-    "protocol_v2": "v2",
-})
-REFRESH_AT_INTERNAL_DRIVERS: Mapping[str, str] = MappingProxyType({
-    "v1": "legacy", "v2": "protocol_v2", "v3": "protocol_v3",
+REFRESH_AT_LEGACY_ALIASES: Mapping[str, str] = MappingProxyType({
+    "": "protocol",
+    **{selector: "protocol" for selector in REFRESH_AT_HISTORICAL_VERSIONS},
 })
 
 

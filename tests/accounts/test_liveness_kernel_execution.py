@@ -1,10 +1,11 @@
-"""Execution must live in kernels while legacy patch and domain boundaries survive."""
+"""共享步骤与统一刷新在内核执行，领域仅提供有限能力并收口。"""
 from __future__ import annotations
 
 import ast
 import inspect
 import json
 from pathlib import Path
+from http.cookiejar import CookieJar
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -49,8 +50,8 @@ def test_roxy_probe_fetch_executes_in_kernel_and_keeps_legacy_header_patch():
     assert result["needs_live_check"] is True
 
 
-def test_protocol_v2_password_post_executes_in_kernel_and_preserves_old_patches():
-    from core.accounts.liveness.protocol import v2
+def test_shared_password_post_executes_in_kernel_with_explicit_sentinel_capability():
+    from core.auth.protocol import auth_steps
 
     observed = []
     session = SimpleNamespace(get_auth_headers=lambda **kw: {"referer": kw["referer"]})
@@ -61,14 +62,14 @@ def test_protocol_v2_password_post_executes_in_kernel_and_preserves_old_patches(
 
     session.post = post
     with (
-        patch.object(v2, "request_sentinel_token", return_value="synthetic-sentinel") as sentinel,
-        patch.object(v2, "build_sentinel_header", return_value=("header", "so")) as header,
+        patch.object(auth_steps, "request_sentinel_token", return_value="synthetic-sentinel") as sentinel,
+        patch.object(auth_steps, "build_sentinel_header", return_value=("header", "so")) as header,
     ):
-        assert v2._password_verify(session, "synthetic-password") == {"continue_url": "next"}
+        assert auth_steps._password_verify(session, "synthetic-password") == {"continue_url": "next"}
     sentinel.assert_called_once_with(session, "password_verify")
     header.assert_called_once_with(session, "synthetic-sentinel", "password_verify")
     module, endpoint, kwargs = observed[0]
-    assert module == "core.kernels.protocol.local.refresh_at.v2"
+    assert module == "core.kernels.protocol.local.steps.auth_requests"
     assert endpoint == "https://auth.openai.com/api/accounts/password/verify"
     assert kwargs == {
         "headers": {
@@ -82,8 +83,8 @@ def test_protocol_v2_password_post_executes_in_kernel_and_preserves_old_patches(
     assert len(observed) == 1
 
 
-def test_protocol_v1_otp_execution_keeps_retry_window_and_patch_points():
-    from core.accounts.liveness.protocol import legacy
+def test_shared_otp_kernel_keeps_retry_window_and_source_contract():
+    from core.auth.protocol import login_steps
     from core.auth.protocol.openai_auth import EmailOtpInvalidError
 
     observed = []
@@ -97,17 +98,17 @@ def test_protocol_v1_otp_execution_keeps_retry_window_and_patch_points():
 
     with (
         patch("core.network.at_transport_recovery.current_scope", return_value=None),
-        patch.object(legacy, "wait_for_otp", side_effect=["code-one", "code-two"]) as wait,
-        patch.object(legacy, "validate_email_otp", side_effect=validate),
-        patch.object(legacy, "send_email_otp") as resend,
-        patch.object(legacy.time, "time", return_value=1234.0),
-        patch.object(legacy.time, "sleep"),
+        patch.object(login_steps, "wait_for_otp", side_effect=["code-one", "code-two"]) as wait,
+        patch.object(login_steps, "validate_email_otp", side_effect=validate),
+        patch.object(login_steps, "send_email_otp") as resend,
+        patch.object(login_steps.time, "time", return_value=1234.0),
+        patch.object(login_steps.time, "sleep"),
     ):
-        result = legacy._validate_with_retry(session, "fixture@example.test", 100.0)
+        result = login_steps._validate_with_retry(session, "fixture@example.test", 100.0)
     assert result == {"continue_url": "next"}
     assert [item[0] for item in observed] == [
-        "core.kernels.protocol.local.refresh_at.v1",
-        "core.kernels.protocol.local.refresh_at.v1",
+        "core.kernels.protocol.local.steps.login_otp",
+        "core.kernels.protocol.local.steps.login_otp",
     ]
     assert wait.call_args_list[0].kwargs["after_ts"] == 100.0
     assert wait.call_args_list[1].kwargs["after_ts"] == 1234.0
@@ -115,47 +116,69 @@ def test_protocol_v1_otp_execution_keeps_retry_window_and_patch_points():
     assert all(item[2] == {"sentinel_header": None, "so_header": None} for item in observed)
 
 
-def test_protocol_v1_authorize_and_callback_execute_in_kernel_before_domain_close(tmp_path):
-    from core.accounts.liveness.protocol import legacy
+def test_unified_email_pipeline_executes_http_in_kernel_before_domain_closes_session():
+    from core.accounts.liveness.protocol import refresh
 
+    email, auth, chat = "fixture@example.test", "https://auth.openai.com", "https://chatgpt.com"
+    info = {"accessToken": "synthetic-token", "user": {"email": email, "id": "user-one"},
+            "account": {"id": "workspace-one"}}
+    target = {"id": 7, "email": email, "user_id": "user-one", "chatgpt_account_id": "workspace-one"}
     observed = []
-    session = SimpleNamespace(device_id="fixture-device", proxy="", session=MagicMock())
-    info = {"accessToken": "synthetic-token", "user": {}, "account": {}}
+    session = SimpleNamespace(device_id="fixture-device", proxy="", browser_profile={},
+                              session=SimpleNamespace(cookies=CookieJar(), close=MagicMock()))
+    session.get_auth_navigate_headers = session.get_chatgpt_navigate_headers = lambda **kw: kw
+    session.get_auth_headers = session.get_nextauth_headers = lambda **kw: kw
+    callback_url = chat + "/api/auth/callback/openai"
 
-    def authorize(*args):
-        observed.append(("authorize", caller_module()))
-        return "https://auth.openai.com/email-verification"
+    def get(url, **kwargs):
+        observed.append((url, caller_module(), kwargs))
+        if url == auth + "/authorize":
+            return SimpleNamespace(status_code=302, headers={"location": auth + "/email-verification"})
+        payload = info if url == chat + "/api/auth/session" else {}
+        return SimpleNamespace(status_code=200, headers={}, json=lambda: payload)
 
-    def callback(*args, **kwargs):
-        observed.append(("callback", caller_module()))
+    def post(url, **kwargs):
+        observed.append((url, caller_module(), kwargs))
+        assert json.loads(kwargs["data"]) == {"code": "synthetic-otp"}
+        return SimpleNamespace(status_code=200, json=lambda: {"continue_url": callback_url})
 
     def authenticated(result, active_session):
         assert active_session is session
         active_session.session.close.assert_not_called()
-        observed.append(("authenticated", caller_module()))
+        observed.append(("authenticated", caller_module(), {}))
         return result
 
+    session.get, session.post = get, post
     with (
-        patch.object(legacy, "account_email_is_invalid", return_value=False),
-        patch.object(legacy, "log_path", return_value=tmp_path / "fixture.log"),
-        patch.object(legacy, "_network_preflight_with_retry", return_value=(session, "authorize")),
-        patch.object(legacy, "follow_authorize", side_effect=authorize),
-        patch.object(legacy, "_validate_with_retry", return_value={"continue_url": "https://chatgpt.com/api/auth/callback/openai"}),
-        patch.object(legacy, "follow_oauth_callback", side_effect=callback),
-        patch.object(legacy, "fetch_session", return_value=info),
+        patch.object(refresh.db, "get_account_by_email", return_value=target),
+        patch.object(refresh, "get_account_login_credentials", return_value=("", "")),
+        patch.object(refresh, "account_email_is_invalid", return_value=False),
+        patch.object(refresh, "_network_preflight_with_retry", return_value=(session, auth + "/authorize")),
+        patch.object(refresh, "send_email_otp") as send,
+        patch.object(refresh, "wait_for_otp", return_value="synthetic-otp") as wait,
     ):
-        result = legacy.check_account_liveness("fixture@example.test", on_authenticated=authenticated)
+        result = refresh.refresh_access_token(
+            email, reuse_session=False, persist_session=False, on_authenticated=authenticated,
+        )
     assert result["access_token"] == "synthetic-token"
-    assert observed[:2] == [
-        ("authorize", "core.kernels.protocol.local.refresh_at.v1"),
-        ("callback", "core.kernels.protocol.local.refresh_at.v1"),
+    assert result["auth_method"] == "email_otp"
+    assert [item[0] for item in observed] == [
+        auth + "/authorize", auth + "/email-verification", auth + "/api/accounts/email-otp/validate",
+        callback_url, chat + "/api/auth/session", "authenticated",
     ]
-    assert observed[2] == ("authenticated", "core.accounts.liveness.protocol.legacy")
+    assert observed[0][1] == "core.kernels.protocol.local.refresh_at.navigation"
+    assert observed[2][1] == "core.kernels.protocol.local.steps.auth_requests"
+    assert observed[3][1] == "core.kernels.protocol.local.refresh_at.navigation"
+    assert observed[4][1] == "core.kernels.protocol.local.refresh_at.session_state"
+    assert observed[5][1] == "core.accounts.liveness.protocol.refresh_support"
+    assert all(item[2]["allow_redirects"] is False for item in observed[:-1])
+    send.assert_called_once_with(session)
+    wait.assert_called_once()
     session.session.close.assert_called_once()
 
 
-def test_protocol_v3_redirect_http_executes_in_kernel_and_rejects_foreign_next_hop():
-    from core.accounts.liveness.protocol import v3
+def test_protocol_navigation_kernel_rejects_foreign_redirect_before_next_request():
+    from core.accounts.liveness.protocol import refresh
 
     observed = []
 
@@ -164,10 +187,10 @@ def test_protocol_v3_redirect_http_executes_in_kernel_and_rejects_foreign_next_h
         return SimpleNamespace(status_code=302, headers={"location": "https://foreign.example.test/"})
 
     session = SimpleNamespace(get=get, get_auth_navigate_headers=lambda **kw: kw)
-    with pytest.raises(v3.ProtocolV3AuthError, match="untrusted_auth_url"):
-        v3._follow(session, "https://auth.openai.com/authorize")
+    with pytest.raises(refresh.ProtocolV2AuthError, match="untrusted_auth_url"):
+        refresh._follow(session, "https://auth.openai.com/authorize")
     assert observed == [(
-        "core.kernels.protocol.local.refresh_at.v3",
+        "core.kernels.protocol.local.refresh_at.navigation",
         "https://auth.openai.com/authorize",
         {"headers": {"referer": "https://chatgpt.com/"}, "allow_redirects": False},
     )]
@@ -190,14 +213,21 @@ def test_roxy_login_navigation_executes_in_kernel_and_keeps_selenium_patch():
     find.assert_called_once_with(driver, ["input[type='password']"], timeout=8)
 
 
-@pytest.mark.parametrize("relative", [
-    "browser/roxy/live_check.py",
-    "browser/roxy/refresh_at.py",
-    "protocol/local/refresh_at/v1.py",
-    "protocol/local/refresh_at/v2.py",
-    "protocol/local/refresh_at/v3.py",
+@pytest.mark.parametrize("relative,has_dependency_records", [
+    ("browser/roxy/live_check.py", True),
+    ("browser/roxy/refresh_at.py", True),
+    ("protocol/local/steps/login_bootstrap.py", True),
+    ("protocol/local/steps/login_otp.py", True),
+    ("protocol/local/steps/auth_requests.py", True),
+    ("protocol/local/steps/auth_mfa.py", True),
+    ("protocol/local/steps/auth_email.py", True),
+    ("protocol/local/steps/password_navigation.py", True),
+    ("protocol/local/refresh_at/navigation.py", True),
+    ("protocol/local/refresh_at/session_state.py", True),
+    ("protocol/local/refresh_at/authentication.py", True),
+    ("protocol/local/refresh_at/authentication_steps.py", False),
 ])
-def test_kernel_execution_has_no_domain_import_or_module_dictionary_escape(relative):
+def test_kernel_execution_has_no_domain_import_or_module_dictionary_escape(relative, has_dependency_records):
     source = ROOT / "core/kernels" / relative
     assert source.is_file(), f"execution kernel missing: {relative}"
     tree = ast.parse(source.read_text())
@@ -209,6 +239,11 @@ def test_kernel_execution_has_no_domain_import_or_module_dictionary_escape(relat
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             assert node.func.id not in {"globals", "exec", "eval", "__import__"}
     dependencies = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name.endswith("Dependencies")]
+    if not has_dependency_records:
+        # 子步骤接收状态机已冻结的同一有限能力，不重新打开领域入口。
+        assert all(any(arg.arg == "_deps" for arg in node.args.kwonlyargs)
+                   for node in tree.body if isinstance(node, ast.FunctionDef))
+        return
     assert dependencies, "explicit frozen callback dependencies required"
     assert all(any(isinstance(decorator, ast.Call) and any(
         item.arg == "frozen" and isinstance(item.value, ast.Constant) and item.value.value is True

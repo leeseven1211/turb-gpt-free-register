@@ -68,7 +68,7 @@ class DomainSubmissionTests(PostgresTestCase):
                 account_id=account_id, email=row["email"], force_refresh=True, driver="rust",
                 account_request_key="domain-submission",
             )
-        self.assertEqual({"force_refresh": True, "refresh_driver": "v2", "driver": None,
+        self.assertEqual({"force_refresh": True, "refresh_driver": "rust", "driver": None,
                           "proxy_source": "direct", "explicit_proxy_requested": False},
                          submit.call_args.kwargs["data"])
 

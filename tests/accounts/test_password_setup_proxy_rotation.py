@@ -224,15 +224,15 @@ class PasswordProxyRotationTests(unittest.TestCase):
         current.release.assert_called_once_with(reason="password-preflight-rotate", fault=True)
 
     def test_preflight_uses_four_distinct_routes_and_reports_each_failure(self):
-        from core.accounts.liveness.protocol import legacy
+        from core.auth.protocol import login_steps
 
         supplier, failed = Mock(side_effect=[f"proxy-{n}" for n in range(4)]), Mock()
         sessions = [SimpleNamespace(session=Mock(), proxy=f"proxy-{n}") for n in range(4)]
-        with patch.object(legacy, "BrowserSession", side_effect=sessions), \
-                patch.object(legacy, "_warm_protocol_login_context", side_effect=RuntimeError("Proxy CONNECT aborted")), \
-                patch.object(legacy.time, "sleep"):
+        with patch.object(login_steps, "BrowserSession", side_effect=sessions), \
+                patch.object(login_steps, "_warm_protocol_login_context", side_effect=RuntimeError("Proxy CONNECT aborted")), \
+                patch.object(login_steps.time, "sleep"):
             with self.assertRaises(RuntimeError):
-                legacy._network_preflight_with_retry("fixture@example.test", None,
+                login_steps._network_preflight_with_retry("fixture@example.test", None,
                     proxy_supplier=supplier, on_preflight_failure=failed)
         self.assertEqual([1, 2, 3, 4], [c.args[0] for c in supplier.call_args_list])
         self.assertEqual(4, failed.call_count)
@@ -240,14 +240,15 @@ class PasswordProxyRotationTests(unittest.TestCase):
         for session in sessions:
             session.session.close.assert_called_once()
 
-    def test_v2_auth_passes_supplier_and_failure_callback_to_preflight(self):
-        from core.accounts.liveness.protocol import v2
+    def test_protocol_auth_passes_supplier_and_failure_callback_to_preflight(self):
+        from core.accounts.liveness.protocol import refresh
 
         supplier, failed = Mock(), Mock()
         terminal = RuntimeError("Proxy CONNECT aborted")
-        with patch.object(v2, "get_account_login_credentials", return_value=("fixture-password", "")), \
-                patch.object(v2, "_network_preflight_with_retry", side_effect=terminal) as preflight:
-            result = v2.refresh_access_token("fixture@example.test", proxy=None,
+        with patch.object(refresh.db, "get_account_by_email", return_value={"email": "fixture@example.test"}), \
+                patch.object(refresh, "get_account_login_credentials", return_value=("fixture-password", "")), \
+                patch.object(refresh, "_network_preflight_with_retry", side_effect=terminal) as preflight:
+            result = refresh.refresh_access_token("fixture@example.test", proxy=None,
                 proxy_supplier=supplier, on_network_failure=failed)
         self.assertFalse(result["ok"])
         self.assertIs(supplier, preflight.call_args.kwargs["proxy_supplier"])
@@ -255,15 +256,15 @@ class PasswordProxyRotationTests(unittest.TestCase):
         failed.assert_called_once_with(terminal)
 
     def test_cancelled_failure_observer_closes_session_and_does_not_acquire_another_route(self):
-        from core.accounts.liveness.protocol import legacy
+        from core.auth.protocol import login_steps
         from core.operations.runtime import OperationCancelled
 
         session = SimpleNamespace(session=Mock(), proxy="fixture-route")
         supplier = Mock(return_value="fixture-route")
-        with patch.object(legacy, "BrowserSession", return_value=session), \
-                patch.object(legacy, "_warm_protocol_login_context", side_effect=RuntimeError("Proxy CONNECT aborted")):
+        with patch.object(login_steps, "BrowserSession", return_value=session), \
+                patch.object(login_steps, "_warm_protocol_login_context", side_effect=RuntimeError("Proxy CONNECT aborted")):
             with self.assertRaises(OperationCancelled):
-                legacy._network_preflight_with_retry("fixture@example.test", None,
+                login_steps._network_preflight_with_retry("fixture@example.test", None,
                     proxy_supplier=supplier, on_preflight_failure=Mock(side_effect=OperationCancelled("已取消")))
         session.session.close.assert_called_once()
         supplier.assert_called_once_with(1)

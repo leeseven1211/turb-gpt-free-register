@@ -20,7 +20,8 @@ _SAFE_REFRESH_CAUSE_CODES = frozenset({
     "password_verify_failed", "password_verify_invalid_response",
     "password_login_unavailable", "email_verification_required",
     "passwordless_fallback_unavailable", "protocol_network_error",
-    "protocol_v2_unknown_error", "protocol_v3_unknown_error", "protocol_rust_unknown_error",
+    "protocol_auth_unknown_error", "protocol_v2_unknown_error", "protocol_v3_unknown_error", "protocol_rust_unknown_error",
+    "refresh_protocol_snapshot_retired", "password_verification_requires_fresh_session",
     "refresh_driver_exception", "refresh_result_invalid",
     "refresh_cancelled", "refresh_local_commit_failed", "remote_response_missing",
     "roxy_not_configured", "roxy_profile_open_failed", "roxy_driver_attach_failed",
@@ -44,7 +45,7 @@ _SAFE_REFRESH_CAUSE_CODES = frozenset({
 _SAFE_AUTH_DIAGNOSTIC_OPERATIONS = frozenset({
     "email_otp", "email_otp_send", "email_otp_validate", "workspace_select", "mfa_issue_challenge", "mfa_verify",
     "network_preflight", "password_email_fallback", "password_verify", "password_sentinel", "password_login",
-    "protocol_v2_auth", "protocol_v3_auth", "session_reuse", "oauth_callback", "session_fetch",
+    "protocol_auth", "protocol_v2_auth", "protocol_v3_auth", "session_reuse", "oauth_callback", "session_fetch",
     "roxy_open", "roxy_driver", "roxy_navigation", "roxy_login", "roxy_email_otp", "roxy_session", "roxy_callback",
 })
 _SAFE_AUTH_FAILURE_KINDS = frozenset({
@@ -183,7 +184,9 @@ def _live_observation(
 def _live_terminal_summary(
     result, selected_refresh_driver, *, cause_code_for, protocol_version_for, diagnostics_for,
 ):
-    """组装任务终态摘要，保留各个可选字段原有缺失语义。"""
+    """组装任务终态摘要，仅历史选择器保留版本展示。"""
+    from contracts.operation_drivers import REFRESH_AT_HISTORICAL_VERSIONS
+
     return {
         "ok": bool(result.get("ok")),
         "status": result.get("status"),
@@ -197,7 +200,8 @@ def _live_terminal_summary(
         "plan": (result.get("session") or {}).get("account", {}).get("planType"),
         "live_check_driver": result.get("live_check_driver"),
         "token_refresh_driver": selected_refresh_driver,
-        "protocol_version": protocol_version_for(selected_refresh_driver),
+        **({"protocol_version": protocol_version_for(selected_refresh_driver)}
+           if selected_refresh_driver in REFRESH_AT_HISTORICAL_VERSIONS else {}),
         "auth_method": result.get("auth_method"),
         "password_auth_status": result.get("password_auth_status"),
         "password_action_dispatched": result.get("password_action_dispatched"),

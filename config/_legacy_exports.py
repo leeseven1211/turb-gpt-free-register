@@ -75,7 +75,6 @@ def legacy_export_values() -> dict[str, object]:
 
     # ---------- OpenAI 协议 ----------
     from config.openai_protocol import (
-        OPENAI_PROTOCOL_VERSION,
         OPENAI_CLIENT_ID,
         OPENAI_SCOPE,
         OPENAI_AUDIENCE,
@@ -235,8 +234,6 @@ def legacy_export_values() -> dict[str, object]:
         ACCOUNT_LIVE_CHECK_BROWSER_ENABLED,
         ACCOUNT_AT_REFRESH_DRIVER,
         ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED,
-        ACCOUNT_TOKEN_REFRESH_DRIVER,
-        ACCOUNT_AUTH_V2_ENABLED,
         ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK,
         ACCOUNT_AUTH_PROFILE_MODE,
         ACCOUNT_AUTH_RAW_CONTEXT_ENABLED,

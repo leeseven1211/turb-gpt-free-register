@@ -9,10 +9,6 @@ SENTINEL_SV 是 sdk.js 的版本号，会随 OpenAI 更新而变化，
 from config.env_loader import apply_env_overrides
 from config.schema import schema_default
 
-# Protocol 版本选择。只有具备多个版本的刷新 AT 步骤会读取它；单版本步骤
-# 会直接使用自己的唯一实现，浏览器步骤不受影响。
-OPENAI_PROTOCOL_VERSION = schema_default("OPENAI_PROTOCOL_VERSION")
-
 # OAuth 客户端 ID（固定）
 OPENAI_CLIENT_ID = "app_X8zY6vW2pQ9tR3dE7nK1jL5gH"
 
@@ -68,7 +64,6 @@ OPENAI_CF_PREFLIGHT_ENABLED = schema_default("OPENAI_CF_PREFLIGHT_ENABLED")
 
 
 apply_env_overrides(globals(), {
-    "OPENAI_PROTOCOL_VERSION": "str",
     "OPENAI_PROXY_RETRY_MAX_ATTEMPTS": "int",
     "OPENAI_PROXY_RETRY_DELAY": "float",
     "OPENAI_PREFLIGHT_TIMEOUT": "float",

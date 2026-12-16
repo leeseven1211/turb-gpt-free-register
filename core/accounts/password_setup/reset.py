@@ -18,7 +18,7 @@ import sys
 import time as time
 from urllib.parse import urlparse as urlparse
 
-from core.accounts.liveness.protocol.legacy import _network_preflight_with_retry
+from core.auth.protocol.login_steps import _network_preflight_with_retry
 from core.auth.protocol.openai_auth import (
     build_sentinel_header as build_sentinel_header,
     request_sentinel_token as request_sentinel_token,

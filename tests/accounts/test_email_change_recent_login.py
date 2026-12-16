@@ -41,10 +41,10 @@ class _Session:
 
 class EmailChangeRecentLoginTests(unittest.TestCase):
     def setUp(self):
-        from core.accounts.liveness.protocol import legacy, v2
+        from core.auth.protocol import auth_steps, login_steps
 
-        self.legacy = legacy
-        self.v2 = v2
+        self.login_steps = login_steps
+        self.auth_steps = auth_steps
         stack = ExitStack()
         self.addCleanup(stack.close)
         self.credentials = stack.enter_context(patch(
@@ -52,21 +52,21 @@ class EmailChangeRecentLoginTests(unittest.TestCase):
             return_value=("fixture-password", "fixture-totp"),
         ))
         self.password = stack.enter_context(patch.object(
-            v2, "_password_verify", return_value={"continue_url": MFA_URL},
+            auth_steps, "_password_verify", return_value={"continue_url": MFA_URL},
         ))
         self.mfa = stack.enter_context(patch.object(
-            v2, "_complete_mfa",
+            auth_steps, "_complete_mfa",
             return_value=({"accessToken": "fixture-fresh-at"}, "password_mfa_totp"),
         ))
         self.otp = stack.enter_context(patch.object(
-            legacy, "_validate_with_retry", return_value={"continue_url": CALLBACK_URL},
+            login_steps, "_validate_with_retry", return_value={"continue_url": CALLBACK_URL},
         ))
         stack.enter_context(patch.object(
-            v2, "_follow_and_fetch", return_value={"accessToken": "fixture-fresh-at"},
+            auth_steps, "_follow_and_fetch", return_value={"accessToken": "fixture-fresh-at"},
         ))
 
     def complete(self, session):
-        return self.legacy._complete_recent_login_on_session(
+        return self.login_steps._complete_recent_login_on_session(
             session, EMAIL, EMAIL_URL, 123.0, email_source="email_butler",
         )
 
@@ -162,10 +162,21 @@ class EmailChangeRecentLoginTests(unittest.TestCase):
             _Response("https://other.example/log-in/password"),
         ])
 
-        with self.assertRaises(self.v2.ProtocolV2AuthError) as caught:
+        with self.assertRaises(self.auth_steps.ProtocolV2AuthError) as caught:
             self.complete(session)
 
         self.assertEqual("password_login_unavailable", caught.exception.code)
         self.password.assert_not_called()
         self.mfa.assert_not_called()
         self.otp.assert_not_called()
+
+
+class EmailChangeRecentLoginAdapterTests(unittest.TestCase):
+    def test_reauth_forwards_same_session_to_unversioned_login(self):
+        from core.accounts.email_change import reauth
+        from core.auth.protocol import login_steps
+        session, result = object(), {"protocol_session": object(), "access_token": "fixture-at"}
+        with patch.object(login_steps, "perform_recent_login", return_value=result) as execute:
+            received = reauth.perform_recent_login(session, EMAIL, email_source="email_butler", access_token="fixture-old-at")
+        self.assertIs(result, received)
+        execute.assert_called_once_with(session, EMAIL, email_source="email_butler", access_token="fixture-old-at")

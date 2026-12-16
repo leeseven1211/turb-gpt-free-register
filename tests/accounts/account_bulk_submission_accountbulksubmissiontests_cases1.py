@@ -116,7 +116,7 @@ class AccountBulkSubmissionTestsCases1:
                     self.assertNotIn("replay_mode", task["data"])
                     self.assertNotIn("replay_mode", task["run_data"])
 
-    def test_token_freezes_driver_and_invalid_email_fallback_without_reading_single_accounts(self):
+    def test_token_freezes_unified_driver_for_invalid_email_without_single_account_reads(self):
         self.account(7, email_invalid=True)
         snapshot = {"refresh_driver": "protocol", "refresh_protocol_version": "v1"}
         with patch.object(bulk_submission, "_capture", return_value=(snapshot, tuple(snapshot), snapshot)), \
@@ -125,10 +125,10 @@ class AccountBulkSubmissionTestsCases1:
                 patch("core.accounts.liveness.service.db.get_account", side_effect=AssertionError("single read")):
             result = bulk_submission.submit_accounts([7], operation="token", trigger="token_refresh_manual")
         self.assertEqual(result["started_count"], 1)
-        self.assertEqual(result["started"][0]["token_refresh_driver"], "protocol_v2")
+        self.assertEqual(result["started"][0]["token_refresh_driver"], "protocol")
         data = self.tasks()[0]["run_data"]
         self.assertTrue(data["force_refresh"])
-        self.assertEqual(data["refresh_driver"], "v2")
+        self.assertEqual(data["refresh_driver"], "protocol")
         self.assertIn("proxy_source", data)
         row = account_record_fixtures.snapshot_account(7)
         self.assertEqual(row["live_check_status"], "queued")
@@ -149,7 +149,7 @@ class AccountBulkSubmissionTestsCases1:
         original, reused = first["started"][0], replay["started"][0]
         self.assertEqual(reused["task_id"], original["task_id"])
         self.assertEqual(reused["email"], "account-7@example.test")
-        self.assertEqual(reused["refresh_driver"], "protocol_v3")
+        self.assertEqual(reused["refresh_driver"], "protocol")
         self.assertEqual(reused["config_snapshot_revision"], "original")
 
     def test_replay_keeps_existing_deactivation_token_and_deployment_admission(self):

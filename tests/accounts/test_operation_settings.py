@@ -7,7 +7,7 @@ from webui import runtime
 
 
 class AccountOperationSettingsTests(TestCase):
-    def test_password_change_freezes_existing_refresh_driver_and_protocol_version(self):
+    def test_password_change_freezes_existing_refresh_driver_without_retired_version(self):
         from config import schema
 
         snapshot = schema.ConfigSnapshot(
@@ -17,7 +17,7 @@ class AccountOperationSettingsTests(TestCase):
         with patch.object(operation_settings, "runtime_config_snapshot", return_value=snapshot):
             _, _, settings = operation_settings.runtime_execution_settings({})
         self.assertEqual("rust", settings["at_refresh_driver"])
-        self.assertEqual("v3", settings["protocol_version"])
+        self.assertNotIn("protocol_version", settings)
 
     def test_legacy_snapshot_keeps_inputs_and_normalizes_execution_values(self):
         settings = {"password_enabled": "false", "twofa_enabled": "yes",

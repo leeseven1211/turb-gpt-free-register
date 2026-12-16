@@ -10,7 +10,6 @@ import uuid as uuid
 from datetime import datetime as datetime
 from pathlib import Path
 
-from config.operation_drivers import REFRESH_AT_INTERNAL_DRIVERS, REFRESH_AT_VERSION_ALIASES
 from config.schema import get_config_snapshot
 from core.operations.diagnostics.adapters import accounts_health
 from core.operations.runtime import OperationCancelled as OperationCancelled

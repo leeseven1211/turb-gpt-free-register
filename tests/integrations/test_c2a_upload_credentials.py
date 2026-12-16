@@ -116,7 +116,7 @@ class C2AUploadCredentialsTests(unittest.TestCase):
         obtain.assert_not_called()
 
     def test_cached_session_login_required_runs_one_fresh_login_after_web_writeback(self):
-        for driver, cache_fact in (("protocol_v3", {"auth_method": "session_cookie"}), ("rust", {"session_reused": True})):
+        for driver, cache_fact in (("protocol", {"auth_method": "session_cookie"}), ("protocol_v3", {"session_reused": True}), ("rust", {"session_reused": True})):
             with self.subTest(driver=driver):
                 first = {**self.web_result, "live_check_driver": driver, **cache_fact}
                 second = {**self.web_result, "live_check_driver": driver, "session_reused": False, "auth_method": "password"}
@@ -139,12 +139,12 @@ class C2AUploadCredentialsTests(unittest.TestCase):
                 self.assertNotIn("reuse_session", inline.call_args_list[0].kwargs)
                 self.assertNotIn("driver", inline.call_args_list[0].kwargs)
                 self.assertIs(False, inline.call_args_list[1].kwargs["reuse_session"])
-                self.assertEqual(driver, inline.call_args_list[1].kwargs["driver"])
+                self.assertEqual("protocol" if driver == "protocol_v3" else driver, inline.call_args_list[1].kwargs["driver"])
                 self.assertIsNot(contexts[0], contexts[1])
                 self.assertTrue(first["ok"])
 
     def test_fresh_login_is_bounded_to_one_attempt(self):
-        self.web_result.update(live_check_driver="protocol_v3", session_reused=True)
+        self.web_result.update(live_check_driver="protocol", session_reused=True)
         error = platform_oauth.PlatformOAuthError("c2a_platform_login_required", "Platform 会话需要重新认证")
         with patch.object(upload_credentials, "run_account_live_check_inline", side_effect=self.inline) as inline, patch.object(
             platform_oauth, "obtain_platform_credentials", side_effect=error,
@@ -156,11 +156,12 @@ class C2AUploadCredentialsTests(unittest.TestCase):
 
     def test_non_cached_drivers_and_other_platform_errors_never_start_a_fresh_login(self):
         cases = (
-            ({"live_check_driver": "protocol_v3", "session_reused": False, "auth_method": "password"}, "c2a_platform_login_required"),
+            ({"live_check_driver": "protocol", "session_reused": False, "auth_method": "password"}, "c2a_platform_login_required"),
             ({"live_check_driver": "protocol_v2", "session_reused": True}, "c2a_platform_login_required"),
-            ({"live_check_driver": "protocol_v3", "auth_method": "session_cookie_password"}, "c2a_platform_login_required"),
+            ({"live_check_driver": "protocol", "auth_method": "session_cookie_password"}, "c2a_platform_login_required"),
             ({"live_check_driver": "rust", "session_reused": True}, "c2a_platform_forbidden"),
-            ({"live_check_driver": "protocol_v3", "session_reused": True}, "c2a_platform_unauthorized"),
+            ({"live_check_driver": "protocol", "session_reused": True}, "c2a_platform_unauthorized"),
+            ({"live_check_driver": "browser_roxy", "session_reused": True}, "c2a_platform_login_required"),
         )
         for metadata, code in cases:
             with self.subTest(metadata=metadata, code=code):
@@ -175,7 +176,7 @@ class C2AUploadCredentialsTests(unittest.TestCase):
                 self.assertEqual(1, inline.call_count)
 
     def test_second_round_authentication_failure_discards_the_first_platform_error(self):
-        self.web_result.update(live_check_driver="protocol_v3", session_reused=True)
+        self.web_result.update(live_check_driver="protocol", session_reused=True)
         error = platform_oauth.PlatformOAuthError("c2a_platform_login_required", "Platform 会话需要重新认证")
         def authenticate(**kwargs):
             if kwargs.get("reuse_session") is False:
@@ -204,7 +205,7 @@ class C2AUploadCredentialsTests(unittest.TestCase):
         self.assertEqual(2, inline.call_count)
 
     def test_failed_web_writeback_never_triggers_a_fresh_login(self):
-        self.web_result.update(live_check_driver="protocol_v3", session_reused=True)
+        self.web_result.update(live_check_driver="protocol", session_reused=True)
         error = platform_oauth.PlatformOAuthError("c2a_platform_login_required", "Platform 会话需要重新认证")
         def authenticate(**kwargs):
             self.inline(**kwargs)

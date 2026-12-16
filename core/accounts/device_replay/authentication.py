@@ -11,7 +11,7 @@ def _reraise_control(error: BaseException) -> None:
     """Compatibility password helpers can wrap an original cancellation signal."""
     from core.auth.state_machine import CancellationRequested, StageTimeout
     from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
-    from core.operations.task_gateway import OperationLeaseLost
+    from core.operations.task_gateway import OperationLeaseLost, SETTLEMENT_CONTROL_ERRORS
 
     pending, visited = [error], set()
     while pending:
@@ -20,7 +20,7 @@ def _reraise_control(error: BaseException) -> None:
             continue
         visited.add(id(current))
         if isinstance(current, (CancellationRequested, OperationCancelled, OperationLeaseLost,
-                                OperationAccountDeactivated, StageTimeout)):
+                                OperationAccountDeactivated, StageTimeout, *SETTLEMENT_CONTROL_ERRORS)):
             raise current
         pending.extend(item for item in (current.__cause__, current.__context__) if item is not None)
 
@@ -37,8 +37,9 @@ def authenticate_replayed_password(email: str, password: str, *, account: dict,
                                    snapshot: dict, proxy: str, checkpoint=None) -> dict:
     """Authenticate the supplied password, with no email-only success substitution."""
     from core.accounts.credentials import get_account_totp_secret_candidate
-    from core.accounts.liveness.protocol import v3
-    from core.accounts.liveness.protocol.v2 import ProtocolV2AuthError
+    from core.accounts.liveness.protocol.refresh import _authenticate
+    from core.auth.protocol.auth_steps import ProtocolV2AuthError
+    from core.auth.protocol.session_state_steps import _cookie_payload, _verify_identity
     from core.accounts.password_setup.reset_support import PasswordResetAuthPageSession
 
     if not isinstance(password, str) or not password:
@@ -54,10 +55,12 @@ def authenticate_replayed_password(email: str, password: str, *, account: dict,
         raise
     session = PasswordResetAuthPageSession(session)
     progress = {"methods": [], "attempted": ""}
+    result_ready = False
     try:
-        info, methods = v3._authenticate(
+        info, methods = _authenticate(
             session, authorize, email=email, target=account,
             password=password, secret=get_account_totp_secret_candidate(account), progress=progress,
+            require_password=True,
         )
         if "password" not in methods:
             raise DeviceReplayError("device_replay_password_not_submitted",
@@ -65,8 +68,8 @@ def authenticate_replayed_password(email: str, password: str, *, account: dict,
         if not isinstance(info, dict) or not str(info.get("accessToken") or "").strip():
             raise DeviceReplayError("device_replay_authenticated_session_missing",
                                     stage="password_authentication")
-        v3._verify_identity(info, email, account)
-        private_session = v3._cookie_payload(session, info)
+        _verify_identity(info, email, account)
+        private_session = _cookie_payload(session, info)
         # Generic latest-profile projection excludes upstream-only device fields.
         # Keep this original raw structure for a later operation; it never replaces
         # the immutable registration snapshot.
@@ -98,6 +101,7 @@ def authenticate_replayed_password(email: str, password: str, *, account: dict,
             },
             "_device_operation_snapshot": _password_observation(session),
         }
+        result_ready = True
         return result
     except ProtocolV2AuthError as error:
         try:
@@ -126,9 +130,15 @@ def authenticate_replayed_password(email: str, password: str, *, account: dict,
             result["mutation_submitted"] = error.mutation_submitted
         if error.action_dispatched is not None:
             result["action_dispatched"] = error.action_dispatched
+        result_ready = True
         return result
     except BaseException as error:
         attach_operation_snapshot(error, session, operation="password_verify")
         raise
     finally:
-        session.close()
+        try:
+            session.close()
+        except BaseException:
+            # 清理必须尝试，但不能把正在上抛的取消或结算主因替换为关闭异常。
+            if result_ready:
+                raise

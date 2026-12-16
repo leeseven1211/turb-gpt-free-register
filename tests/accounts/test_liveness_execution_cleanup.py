@@ -96,7 +96,7 @@ def test_failed_rotation_release_leaves_the_same_route_for_final_cleanup(executi
 
     execution.runner.side_effect = attempt
     execution.release.side_effect = [RuntimeError("fixture rotation release failure"), None]
-    assert run(proxy=None, refresh_driver="v2")["ok"] is False
+    assert run(proxy=None, refresh_driver="protocol")["ok"] is False
     assert execution.route.call_count == 1
     assert execution.release.call_args_list == [
         call(reason="live-check-7-preflight-rotate"),
@@ -113,3 +113,25 @@ def test_cleanup_releases_debug_activation_if_preflight_reporting_raises(executi
     assert run()["ok"] is False
     execution.route.assert_not_called()
     execution.deactivate.assert_called_once_with(sentinel.activation, status="failed")
+
+
+def test_credential_wrapper_keeps_private_reference_and_publishes_email_marking(execution):
+    marker = {"status": "marked", "cause_code": "email_resource_invalid"}
+    private_marker = {**marker, "private_credential": "fixture-private"}
+
+    def mark(_account_id, _email, result, **_kwargs):
+        result["email_invalid_marking"] = private_marker
+
+    with (
+        patch("core.storage.accounts.credential_results.capture_reference", return_value=sentinel.reference),
+        patch("core.accounts.email_invalid.mark_invalid_email_result", side_effect=mark),
+    ):
+        result = run()
+    assert result["ok"]
+    assert result["email_invalid_marking"] == marker
+    stored = execution.db.update_account_liveness.call_args.args[1]
+    assert stored.credential_reference is sentinel.reference
+    assert "credential_reference" not in result
+    summary = execution.reporter.finish.call_args.kwargs["result_summary"]
+    assert summary["email_invalid_marking"] == marker
+    assert "credential_reference" not in summary

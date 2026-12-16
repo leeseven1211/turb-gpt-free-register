@@ -7,7 +7,7 @@ from core.accounts.liveness import service
 from core.operations import task_center_retry
 
 
-@pytest.mark.parametrize("driver", ["protocol_v2", "protocol_v3"])
+@pytest.mark.parametrize("driver", ["protocol"])
 @pytest.mark.parametrize("snapshot,live,stable", [
     (None, "account_stable", True),
     (None, "current", False),
@@ -37,7 +37,7 @@ def test_invalid_explicit_mode_fails_without_disclosing_value(invalid, caplog):
         patch("core.storage.accounts.auth.ensure_account_protocol_identity") as lookup,
         pytest.raises(ValueError, match="^认证画像模式无效$"),
     ):
-        service._resolve_protocol_identity(7, "protocol_v3", {"auth_profile_mode": invalid})
+        service._resolve_protocol_identity(7, "protocol", {"auth_profile_mode": invalid})
     lookup.assert_not_called()
     assert "private-example" not in caplog.text
 

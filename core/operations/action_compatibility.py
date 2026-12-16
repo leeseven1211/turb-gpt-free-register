@@ -165,7 +165,13 @@ def retry_runtime_task(task: Mapping[str, Any]) -> dict[str, Any]:
     from core.accounts.completion import completion_plan
 
     data = task.get("data") if isinstance(task.get("data"), Mapping) else {}
-    settings = operation_settings.completion_settings_from_snapshot(data.get("config_snapshot"))
+    from core.accounts.liveness.settings import migrate_refresh_snapshot, retired_refresh_snapshot
+
+    previous_snapshot = data.get("config_snapshot")
+    snapshot = migrate_refresh_snapshot(previous_snapshot)
+    if retired_refresh_snapshot(previous_snapshot) and "auth_profile_mode" not in snapshot:
+        snapshot["auth_profile_mode"] = "current"
+    settings = operation_settings.completion_settings_from_snapshot(snapshot)
     if task.get("task_type") == "account_completion":
         steps = set(completion_plan(db.get_account(account_id), settings)["missing_steps"])
         unavailable = operation_settings.completion_deployment_unavailable(steps, settings)
@@ -190,7 +196,12 @@ def retry_runtime_task(task: Mapping[str, Any]) -> dict[str, Any]:
         run = operation_task_store.retry_runtime_task(
             int(task["id"]),
             trigger="manual_retry",
-            data={"retry_action": "manual_retry"},
+            data={
+                "retry_action": "manual_retry", "config_snapshot": snapshot,
+                **({"refresh_protocol_migration": {
+                    "source_run_id": int(task.get("last_run_id") or 0), "reason": "unified_protocol",
+                }} if retired_refresh_snapshot(previous_snapshot) else {}),
+            },
         )
     except (LookupError, ValueError) as exc:
         return {"accepted": False, "busy": False, "error": str(exc)}

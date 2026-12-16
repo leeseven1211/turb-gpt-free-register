@@ -37,10 +37,6 @@ export const overrides: [string, string][] = [
     "刷新 AT"
   ],
   [
-    "OPENAI_PROTOCOL_VERSION",
-    "刷新 AT"
-  ],
-  [
     "ACCOUNT_AT_REFRESH_NETWORK_RETRIES",
     "刷新 AT"
   ],

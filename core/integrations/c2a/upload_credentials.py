@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from core.accounts.liveness.protocol.v3 import _restore_cookies
+from core.auth.protocol.session_state_steps import _restore_cookies
 from core.accounts.liveness.service import run_account_live_check_inline
 from core.auth.protocol.session import BrowserSession
 from core.integrations.c2a import platform_oauth
@@ -183,7 +183,7 @@ def prepare_upload_credentials(context) -> platform_oauth.PlatformCredentials:
         actual_driver = result.get("live_check_driver")
         if (
             attempt == 0 and result.get("ok") is True
-            and actual_driver in {"protocol_v3", "rust"}
+            and actual_driver in {"protocol", "protocol_v3", "rust"}
             and (result.get("session_reused") is True or result.get("auth_method") == "session_cookie")
             and isinstance(pending_error, platform_oauth.PlatformOAuthError)
             and pending_error.code == "c2a_platform_login_required"
@@ -194,7 +194,7 @@ def prepare_upload_credentials(context) -> platform_oauth.PlatformCredentials:
                 stage="c2a_authenticate", state="running",
                 message="缓存会话无法完成 Platform 授权，正在进行一次独立新登录",
             )
-            driver = actual_driver
+            driver = "protocol" if actual_driver == "protocol_v3" else actual_driver
             continue
         if pending_error is not None:
             raise pending_error

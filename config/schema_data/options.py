@@ -1,6 +1,6 @@
 """依据原驱动目录组装配置选项。"""
 
-def build_options(_options, PROTOCOL_VERSION_OPTIONS, operation_driver_options):
+def build_options(_options, operation_driver_options):
     """使用 schema 的原选项类型和构造规则。"""
     return {
         "PROXY_POOL_SOURCE": _options(("1024proxy", "1024Proxy"), ("711proxy", "711Proxy"), ("manual", "手动地址")),
@@ -15,7 +15,6 @@ def build_options(_options, PROTOCOL_VERSION_OPTIONS, operation_driver_options):
         "BROWSER_PUBLIC_ASSET_CACHE_MODE": _options(
             ("off", "关闭"), ("observe", "仅观察"), ("enabled", "启用本地复用"),
         ),
-        "OPENAI_PROTOCOL_VERSION": _options(*PROTOCOL_VERSION_OPTIONS),
         "REGISTRATION_DRIVER": _options(*operation_driver_options("registration")),
         "SENTINEL_RS_LOG_LEVEL": _options(
             ("trace", "trace"), ("debug", "debug"), ("info", "info"),

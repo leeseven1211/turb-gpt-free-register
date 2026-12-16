@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from types import ModuleType
 
+from core.accounts.liveness.refresh_receipts import _refresh_auth_operation
+
 
 @dataclass
 class RecoveryState:
@@ -111,7 +113,7 @@ def invoke_refresh(
             attempt_result = {
                 "ok": False, "status": "failed", "error": "refresh_driver_exception",
                 "error_category": "network", "live_check_driver": driver_name,
-                "auth_diagnostics": {"operation": "protocol_v3_auth" if driver_name == "protocol_v3" else "protocol_v2_auth",
+                "auth_diagnostics": {"operation": _refresh_auth_operation(driver_name),
                                      **failure},
             }
             if current_boundary() is not None:
@@ -128,9 +130,7 @@ def invoke_refresh(
         diagnostics = dict(diagnostics) if isinstance(diagnostics, dict) else {}
         diagnostics.update({key: value for key, value in state.final_failure.items() if key != "operation"})
         if not diagnostics.get("operation"):
-            diagnostics["operation"] = {
-                "protocol_v3": "protocol_v3_auth", "browser_roxy": "roxy_login", "roxy_browser": "roxy_login",
-            }.get(driver_name, "protocol_v2_auth")
+            diagnostics["operation"] = _refresh_auth_operation(driver_name)
         if diagnostics.get("cause_operation") or "cause_failure_kind" in diagnostics:
             diagnostics["cause_failure_kind"] = state.final_failure["failure_kind"]
         attempt_result["auth_diagnostics"] = diagnostics

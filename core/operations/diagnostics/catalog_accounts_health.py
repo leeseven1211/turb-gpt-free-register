@@ -37,7 +37,7 @@ LEGACY_GROUPS = (
 COMPONENTS = ("generic_api",)
 OPERATIONS = (
     "live_check", "token_refresh", "live_check_preflight", "plan_writeback",
-    "password_email_fallback", "password_login", "protocol_v2_auth", "protocol_v3_auth",
+    "password_email_fallback", "password_login", "protocol_auth", "protocol_v2_auth", "protocol_v3_auth",
     "session_reuse", "roxy_callback", "roxy_driver", "roxy_email_otp", "roxy_login",
     "roxy_navigation", "roxy_open", "roxy_session",
 )

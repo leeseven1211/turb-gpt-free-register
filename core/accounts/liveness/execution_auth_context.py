@@ -21,21 +21,14 @@ def prepare_auth_context(
 ):
     # 查活和刷新 AT 是两个不同动作：
     # - 查活只验证数据库里的现有 AT，不发送邮箱 OTP，也不偷偷刷新 AT。
-    # - 刷新 AT（force_refresh=True）才跳过旧 AT，按账号可用凭据重新登录。
+    # - 刷新 AT（force_refresh=True）才获取有效会话的 AT，或按服务端挑战认证。
     account = entry.db.get_account(account_id) or {}
-    if force_refresh and account.get("email_invalid") is True and selected_refresh_driver not in {"browser_roxy", "protocol_v3", "rust"}:
-        selected_refresh_driver = "protocol_v2"
-        reporter.note(
-            stage="preflight",
-            message="邮箱已失效，优先使用保存的密码及 2FA 登录",
-            detail={"protocol_version": "v2", "token_refresh_driver": selected_refresh_driver},
-        )
     routes.refresh_driver = selected_refresh_driver
     protocol_identity = entry._resolve_protocol_identity(
         account_id, selected_refresh_driver, config_snapshot,
     )
     auth_context_recorder = None
-    if selected_refresh_driver in {"protocol_v2", "protocol_v3", "browser_roxy"} or selected_live_check_driver in {"protocol_current", "browser_roxy"}:
+    if selected_refresh_driver in {"protocol", "browser_roxy"} or selected_live_check_driver in {"protocol_current", "browser_roxy"}:
         from config import account as account_config
 
         if bool(entry._snapshot_value(
@@ -99,8 +92,8 @@ def resolve_protocol_identity(
     refresh_driver: str | None,
     config_snapshot: dict | None = None,
 ):
-    """仅为显式 v2/v3 刷新加载可选的账号长期或稳定画像。"""
-    if refresh_driver not in {"protocol_v2", "protocol_v3"}:
+    """为统一协议刷新加载可选的账号长期或稳定画像。"""
+    if refresh_driver != "protocol":
         return None
     if config_snapshot is None:
         from config import account as account_config
@@ -131,7 +124,7 @@ def resolve_protocol_identity(
                 )
             return identity
         except Exception as exc:
-            from core.accounts.liveness.protocol.v2 import _reraise_control
+            from core.auth.protocol.auth_errors import _reraise_control
 
             _reraise_control(exc)
             entry.logger.warning(

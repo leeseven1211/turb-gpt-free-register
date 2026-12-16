@@ -10,11 +10,11 @@ def execute_browser_fallback(
     routes, auth_context_recorder, refresh_authenticated_hook, invoke_refresh,
 ):
     no_mail_roxy_fallback = (
-        force_refresh and selected_refresh_driver in {"protocol_v2", "protocol_v3"}
+        force_refresh and selected_refresh_driver in {"protocol", "protocol_v2", "protocol_v3"}
         and entry._refresh_result_is_no_mail(result)
     )
     mailbox_roxy_fallback = (
-        force_refresh and selected_refresh_driver in {"protocol_v2", "protocol_v3"}
+        force_refresh and selected_refresh_driver in {"protocol", "protocol_v2", "protocol_v3"}
         and entry._refresh_result_is_temporary_mailbox_failure(result)
     )
     if (

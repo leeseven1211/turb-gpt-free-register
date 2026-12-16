@@ -7,7 +7,8 @@ from contextlib import contextmanager
 
 from config import pick_browser_profile
 from core import db
-from core.accounts.liveness.protocol import v3
+from core.auth.protocol import session_state_steps as session_state
+from core.auth.protocol.auth_errors import ProtocolAuthError
 from core.accounts.password_setup.protocol import ProtocolPasswordSetupError
 from core.accounts.password_setup.proxy import is_proxy_transport_failure
 from core.auth.protocol.session import BrowserSession
@@ -172,23 +173,23 @@ def try_reuse_session(account: dict, email: str, *, proxy: str | None, checkpoin
                 raise _session_error(exc) from None
             _check(checkpoint)
             try:
-                v3._restore_cookies(session, source)
+                session_state._restore_cookies(session, source)
             except (KeyError, TypeError, ValueError, OverflowError):
                 invalidate_source()
                 continue
             _check(checkpoint)
             try:
-                info = v3._read_session(session, cached=True)
+                info = session_state._read_session(session, cached=True)
                 _check(checkpoint)
                 if info:
-                    v3._verify_identity(info, email, account)
-                    v3._verify_identity(info, email, source)
+                    session_state._verify_identity(info, email, account)
+                    session_state._verify_identity(info, email, source)
                 else:
                     invalidate_source()
                     continue
             except _CONTROL_ERRORS:
                 raise
-            except v3.ProtocolV3AuthError as exc:
+            except ProtocolAuthError as exc:
                 _reraise_control(exc)
                 if exc.code in {"access_token_expired", "identity_mismatch"}:
                     invalidate_source()
@@ -217,7 +218,7 @@ def try_reuse_session(account: dict, email: str, *, proxy: str | None, checkpoin
 def cache_authenticated_session(session, info: dict, account_id: int, email: str) -> None:
     """保存完整 Cookie 供后续复用，缓存故障不覆盖已确认的账号事实。"""
     try:
-        payload = v3._cookie_payload(session, info)
+        payload = session_state._cookie_payload(session, info)
         protocol_sessions.save_session(account_id, email, payload)
         device_profiles.remember_session(account_id, email, payload, origin="password_setup")
     except Exception as exc:
