@@ -51,7 +51,9 @@ def test_selected_rust_profile_reuses_complete_raw_for_cookie_hit_or_relogin(slo
     assert request.strict_replay is False
     assert request.strict_vm is None
     assert request.strict_kernel_build is None
-    assert len(request.cookies) == int(reuse_session)
+    assert len(request.cookies) == 2 + int(reuse_session)
+    assert [cookie["name"] for cookie in request.cookies].count("sid") == int(reuse_session)
+    assert {cookie["value"] for cookie in request.cookies if cookie["name"] == "oai-did"} == {"rust-device"}
 
 
 def test_drifted_latest_snapshot_cannot_replace_selected_secondary_hardware():
@@ -66,7 +68,8 @@ def test_python_cache_does_not_supply_raw_for_another_device():
               "cookies": [{"name": "sid", "value": "fixture", "domain": "chatgpt.com"}]}
     _, request = invoke(cached=cached)
     assert request.fingerprint == RAW
-    assert request.cookies == ()
+    assert len(request.cookies) == 2
+    assert all(cookie["name"] == "oai-did" and cookie["value"] == "rust-device" for cookie in request.cookies)
 
 
 def test_incomplete_legacy_projection_fails_before_native_instead_of_redrawing():

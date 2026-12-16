@@ -68,6 +68,7 @@ def run_refresh_at(
             "binding": deepcopy(replay_snapshot["binding"]),
         }
     rust_slot = None
+    ordinary_device_id = None
     fingerprint = replay.get("fingerprint")
     rust_fallback_profile = cached or remembered
     if replay:
@@ -101,6 +102,10 @@ def run_refresh_at(
                 actual_id=actual_id, email=email, device_id=device_id,
                 selected=rust_fallback_profile,
             )
+            from .refresh_identity import seed_identity_cookies
+
+            cookies = seed_identity_cookies(cookies, device_id)
+            ordinary_device_id = device_id
     selected_proxy = None
     if proxy_supplier is not None:
         try:
@@ -150,6 +155,10 @@ def run_refresh_at(
             raise SentinelRsResultInvalid("sentinel_rs_replay_result_device_id_missing")
         if observed_device_id != replay["device_id"]:
             raise SentinelRsResultInvalid("sentinel_rs_replay_result_device_id_mismatch")
+    if ordinary_device_id and payload.get("ok"):
+        from .refresh_identity import verify_refresh_identity
+
+        verify_refresh_identity(payload, ordinary_device_id)
 
     remote_started = bool(payload.get("remote_request_started") or remote["started"])
     if remote_started and payload.get("ok") and callable(on_remote_request_started):
