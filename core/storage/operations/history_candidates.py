@@ -21,6 +21,10 @@ def _eligible_tasks():
       AND task.completed_at IS NOT NULL
       AND task.completed_at < %s
       AND NOT EXISTS (
+          SELECT 1 FROM {table('operation_projection_requests')} request
+          WHERE request.task_id=task.id
+      )
+      AND NOT EXISTS (
           SELECT 1 FROM {table('operation_runs')} uncertain_run
           WHERE uncertain_run.task_id=task.id
             AND task.task_type IN ('token_refresh', 'live_check')
@@ -87,6 +91,7 @@ def _eligible_batches():
           AND NOT EXISTS (SELECT FROM {table('operation_tasks')} t WHERE t.batch_id=b.id)
           AND NOT EXISTS (SELECT FROM {table('operation_runs')} r WHERE r.batch_id=b.id)
           AND NOT EXISTS (SELECT FROM {table('operation_batch_items')} i WHERE i.batch_id=b.id)
+          AND NOT EXISTS (SELECT FROM {table('operation_projection_requests')} request WHERE request.batch_id=b.id)
           AND NOT EXISTS (SELECT FROM {table('operation_projection_queue')} q
                           WHERE q.batch_id=b.id AND q.status IN ('queued','running'))"""
 

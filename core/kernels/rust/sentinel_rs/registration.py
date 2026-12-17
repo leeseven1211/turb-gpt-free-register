@@ -18,7 +18,7 @@ def _run_sentinel_rs_flow(
         resolve_binary, run_registration, timeout_seconds,
     )
     from core.registration.service import report_job_progress
-    from core.kernels.rust.sentinel_rs import _cleanup_registration_workdir, _salvage_kernel_account
+    from core.kernels.rust import sentinel_rs as facade
     from core.operations.task_gateway import OperationLeaseLost
 
     if existing_password:
@@ -140,12 +140,12 @@ def _run_sentinel_rs_flow(
     except BaseException as exc:
         # 内核可能已经建号（pending_otp）；超时、取消或异常退出都要先保住密码。
         if not getattr(session, "_core_saved", False):
-            _salvage_kernel_account(
+            facade._salvage_kernel_account(
                 exc, workdir=workdir, email=email, proxy=proxy, email_source=source,
             )
         raise
     finally:
-        _cleanup_registration_workdir(workdir, workdir_identity)
+        facade._cleanup_registration_workdir(workdir, workdir_identity)
 
     result = project_registration(session, account, email)
     if "saved_plan" in protocol_hooks:
@@ -155,30 +155,33 @@ def _run_sentinel_rs_flow(
 
 def project_registration(session, account, email, *, error=None):
     """用本次原生会话事实构造核心持久化和收尾共用的输入。"""
-    from core.kernels.rust.sentinel_rs import _install_cookies, _session_info
+    from core.kernels.rust import sentinel_rs as facade
 
     evidence = error if error is not None else account
     native_device_id = str(getattr(evidence, "native_device_id", "") or "").strip()
     if native_device_id:
         session.device_id = native_device_id
-    if hasattr(session, "session"):
-        _install_cookies(session, getattr(account, "cookies", ""))
-    if isinstance(getattr(account, "device_snapshot", None), dict):
+    if getattr(session, "session", None) is not None:
+        facade._install_cookies(session, getattr(account, "cookies", ""))
+    snapshot = getattr(account, "device_snapshot", None)
+    if not isinstance(snapshot, dict):
+        snapshot = getattr(evidence, "device_snapshot", None)
+    if isinstance(snapshot, dict):
         # 决策 6B：在落库前 _session_info 之前同步后处理会话为同一 Windows 设备画像；
         # NativeRegistrationSession 直接投影写入，传入测试 BrowserSession 时只同步字段（零 HTTP）。
-        session._registration_device_snapshot = account.device_snapshot
-        if hasattr(session, "session"):
+        session._registration_device_snapshot = snapshot
+        if getattr(session, "session", None) is not None:
             try:
                 from core.registration.device_profile_capture import sync_postprocess_session
 
-                sync_postprocess_session(session, account.device_snapshot)
+                sync_postprocess_session(session, snapshot)
             except Exception:
                 pass
         else:
             try:
                 from core.registration.device_profile_capture import project_snapshot_to_device_profile
 
-                projected = project_snapshot_to_device_profile(account.device_snapshot)
+                projected = project_snapshot_to_device_profile(snapshot)
                 if isinstance(projected, dict):
                     session.device_id = native_device_id or str(projected.get("device_id") or session.device_id or "")
                     if isinstance(projected.get("browser_profile"), dict):
@@ -188,7 +191,7 @@ def project_registration(session, account, email, *, error=None):
     native_session = getattr(evidence, "native_session", None)
     if isinstance(native_session, dict):
         session._native_session_payload = native_session
-    session_info = _session_info(session, account.access_token, email)
+    session_info = facade._session_info(session, account.access_token, email)
     native_postprocess = {
         "session": native_session if isinstance(native_session, dict) else None,
         "cookies": tuple(getattr(evidence, "native_cookies", ()) or ()),
@@ -209,4 +212,5 @@ def project_registration(session, account, email, *, error=None):
         "remote_identity": "new",
         "sentinel_rs_account_id": getattr(account, "account_id", None),
         "native_postprocess": native_postprocess,
+        **({"device_snapshot": snapshot} if isinstance(snapshot, dict) else {}),
     }

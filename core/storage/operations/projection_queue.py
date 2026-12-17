@@ -64,7 +64,8 @@ def _enqueue_batch_projection_cur(
     requested_at: Any = None,
 ) -> dict:
     batch_id = int(batch_id)
-    requested = requested_at or _common._now()
+    # 到期判断使用数据库时钟。跨进程时差不能延迟刚提交的请求或令租约提前过期。
+    requested = requested_at or func.statement_timestamp()
     if not orm.first(cur, Batch, Batch.id == batch_id, fields=[Batch.id]):
         raise LookupError(f'投影批次不存在: {batch_id}')
     # queue row is the first lock in the worker path; an event arriving while a
@@ -77,8 +78,13 @@ def _enqueue_batch_projection_cur(
     # 注册与旧账号任务共用待办序列，同一批次的最大版本不随来源切换而重置。
     newer = and_(excluded.source_version.is_not(None),
                  or_(Queue.source_version.is_(None), excluded.source_version > Queue.source_version))
+    preserve_full = and_(
+        excluded.reason == 'registration_job_updated', Queue.reason != 'registration_job_updated',
+        Queue.status.in_(('queued', 'failed', 'running')),
+    )
     statement = statement.on_conflict_do_update(index_elements=[Queue.batch_id], set_={
-        **{key: getattr(excluded, key) for key in ('reason', 'source_system', 'source_id')},
+        **{key: case((preserve_full, getattr(Queue, key)), else_=getattr(excluded, key))
+           for key in ('reason', 'source_system', 'source_id')},
         'source_version': func.greatest(Queue.source_version, excluded.source_version),
         'requested_at': case((Queue.status == 'succeeded', excluded.requested_at),
                              else_=func.least(Queue.requested_at, excluded.requested_at)),
@@ -90,18 +96,20 @@ def _enqueue_batch_projection_cur(
                              (Queue.status == 'queued', func.least(Queue.available_at, excluded.available_at)),
                              else_=excluded.available_at),
         'completed_at': case((Queue.status == 'running', Queue.completed_at), else_=None),
-        'last_error': case((Queue.status == 'running', Queue.last_error), else_=None), 'updated_at': func.now(),
+        'last_error': case((Queue.status == 'running', Queue.last_error), else_=None), 'updated_at': func.statement_timestamp(),
     }, where=or_(Queue.status != 'failed', newer)).returning(*columns(Queue))
     result = orm.execute_rows(cur, statement)
     if not result:
         # 冲突条件未满足时，PostgreSQL 仍持有原行锁，但 RETURNING 不包含该行。
         return _common._row(orm.first(cur, Queue, Queue.batch_id == batch_id)) or {}
     queue_row = result[0]
-    orm.change(cur, Batch, {
+    changes = {
         'projection_status': case((Batch.projection_status == 'running', 'running'), else_='queued'),
         'projection_requested_at': queue_row['requested_at'], 'projection_next_retry_at': None,
         'projection_error': case((Batch.projection_status == 'running', Batch.projection_error), else_=None),
-    }, Batch.id == batch_id)
+    }
+    orm.change(cur, Batch, changes, Batch.id == batch_id,
+               or_(*(getattr(Batch, key).is_distinct_from(value) for key, value in changes.items())))
     return _common._row(queue_row) or {}
 
 
@@ -137,22 +145,20 @@ def _claim_projection_cur(cur, *, worker_id: str) -> dict | None:
         .join(Batch, Batch.id == Queue.batch_id)
         .where(or_(ready, expired))
         .order_by(due_at, Queue.id)
-        .with_for_update(of=Queue, skip_locked=True)
+        .with_for_update(of=[Queue, Batch], skip_locked=True)
         .limit(1),
     )
     if not found:
         return None
     row = found[0]
     batch_id = int(row["batch_id"])
-    if not orm.first(cur, Batch, Batch.id == batch_id, fields=[Batch.id], lock=True):
-        return None
-    now = _common._now()
+    now = func.statement_timestamp()
     attempts = int(row.get("attempts") or 0) + 1
     claimed = orm.change(cur, Queue, {
         'status': 'running', 'attempts': attempts, 'started_at': now, 'worker_id': _common._text(worker_id, 160),
         'updated_at': now, 'last_error': None,
     }, Queue.id == int(row['id']), returning=True)
-    orm.change(cur, Batch, {'projection_status': 'running', 'projection_started_at': now,
+    orm.change(cur, Batch, {'projection_status': 'running', 'projection_started_at': claimed['started_at'],
                           'projection_attempts': attempts, 'projection_next_retry_at': None}, Batch.id == batch_id)
     claimed.update({"batch_uuid": row.get("batch_uuid"), "batch_source_system": row.get("batch_source_system"), "batch_source_id": row.get("batch_source_id")})
     return _common._row(claimed) or {}
@@ -162,6 +168,12 @@ def claim_projection(*, worker_id: str | None = None) -> dict | None:
     """Atomically claim one due batch; concurrent workers skip locked rows."""
     _schema.init_operation_schema()
     identifier = str(worker_id or f"pid-{os.getpid()}-thread-{threading.get_ident()}")
+    from core.storage.operations.projection_requests import merge_requests
+
+    with _common._connect() as conn, conn.cursor() as cur:
+        if not merge_requests(cur):
+            return _claim_projection_cur(cur, worker_id=identifier)
+    # 已合并的队列先提交，领取不同批次时不再持有上一个批次的锁。
     with _common._connect() as conn, conn.cursor() as cur:
         return _claim_projection_cur(cur, worker_id=identifier)
 
@@ -202,7 +214,7 @@ def _complete_projection(claimed: dict) -> dict | None:
         queue_row = _lock_claim(cur, claimed)
         if not queue_row:
             return None
-        now = _common._now()
+        now = func.statement_timestamp()
         dirty = bool(queue_row.get('dirty'))
         requested_at = queue_row['dirty_requested_at'] or queue_row['requested_at']
         updated_queue = orm.change(cur, Queue, {
@@ -213,7 +225,7 @@ def _complete_projection(claimed: dict) -> dict | None:
         }, Queue.id == queue_row['id'], returning=True)
         orm.change(cur, Batch, {'projection_status': 'queued' if dirty else 'succeeded',
             'projection_requested_at': requested_at,
-            'projection_updated_at': now, 'projection_next_retry_at': None, 'projection_error': None},
+            'projection_updated_at': updated_queue['updated_at'], 'projection_next_retry_at': None, 'projection_error': None},
             Batch.id == queue_row['batch_id'])
         return _common._row(updated_queue) or {}
 
@@ -224,7 +236,7 @@ def _fail_projection(claimed: dict, error: BaseException) -> dict | None:
         if not queue_row:
             return None
         failures = int(queue_row['consecutive_failures']) + 1
-        now = _common._now()
+        now = func.statement_timestamp()
         retry_at = now + timedelta(seconds=_projection_backoff(failures))
         message = _common._text(f"{type(error).__name__}: {error}", 1000)
         updated_queue = orm.change(cur, Queue, {
@@ -232,6 +244,6 @@ def _fail_projection(claimed: dict, error: BaseException) -> dict | None:
             'consecutive_failures': failures, 'dirty_requested_at': None,
             'last_error': message, 'updated_at': now,
         }, Queue.id == queue_row['id'], returning=True)
-        orm.change(cur, Batch, {'projection_status': 'failed', 'projection_updated_at': now,
-            'projection_next_retry_at': retry_at, 'projection_error': message}, Batch.id == queue_row['batch_id'])
+        orm.change(cur, Batch, {'projection_status': 'failed', 'projection_updated_at': updated_queue['updated_at'],
+            'projection_next_retry_at': updated_queue['available_at'], 'projection_error': message}, Batch.id == queue_row['batch_id'])
         return _common._row(updated_queue) or {}

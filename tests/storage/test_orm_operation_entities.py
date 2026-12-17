@@ -1,4 +1,5 @@
 """任务实体迁移的真实 mapper、SQL 次数及事务回滚约束。"""
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -23,7 +24,27 @@ class OperationEntityORMTests(PostgresTestCase):
         # 方言冷启动探测不计入热路径，初始化只借当前隔离连接。
         legacy.get_task(0)
 
+    def test_same_domain_create_counts_pending_write_and_confirmation(self):
+        from core.storage import registration
+        from tests.storage_support.account_projection_observations import pending_sources
+
+        # 首次迁移不计入热路径。源事务写任务、事件和待办，投影成功后单独确认。
+        registration.init()
+        with (patch.object(legacy, "_sync_operation_task", return_value=True) as sync,
+              mapped_operations() as mapped, query_count() as queries):
+            task_id = legacy.create_task(task_type="plan_check", account_id=None,
+                                         email="orm@example.test", trigger="test")
+        sync.assert_called_once_with(task_id)
+        self.assertEqual(queries.count, 4)
+        self.assertEqual(mapped["write"], [
+            "account_action_tasks", "account_action_events",
+            "registration_projection_pending", "registration_projection_pending",
+        ])
+        self.assertEqual(pending_sources(), [])
+
     def test_legacy_crud_uses_mappers_and_keeps_statement_counts(self):
+        # 独立投影域不写业务待办，任务和事件仍严格两条写入。
+        self.enterContext(patch.dict(os.environ, OPERATION_TASK_DB_SCHEMA=self.schema + "_compat"))
         with mapped_operations() as mapped, query_count() as queries:
             task_id = legacy.create_task(task_type="plan_check", account_id=None,
                                          email="orm@example.test", trigger="test")

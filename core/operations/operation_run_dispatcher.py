@@ -28,9 +28,13 @@ def reserve_dispatch(run_id: int) -> bool:
         return True
 
 
-def release_dispatch(run_id: int) -> None:
+def _forget_dispatch(run_id: int) -> None:
     with _RUN_DISPATCH_LOCK:
         _RUN_DISPATCHED.discard(int(run_id))
+
+
+def release_dispatch(run_id: int) -> None:
+    _forget_dispatch(run_id)
     _RUN_DISPATCH_WAKE.set()
 
 
@@ -111,7 +115,8 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
             logger.exception("业务准入失败，任务保留排队：run_id=%s", run.get("id"))
             continue
         if not admission.admitted:
-            release_dispatch(int(run["id"]))
+            # 未认领就没有空出的许可。只撤销本地预留，避免锁忙或满额时反复自唤醒。
+            _forget_dispatch(int(run["id"]))
             continue
         execution = admission.context
         try:

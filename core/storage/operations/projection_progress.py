@@ -7,14 +7,16 @@ from core.operations.stages import normalize_stage
 from core.storage import postgres
 from core.storage.operations import common
 from core.storage.operations.projection_registration_attempt import _registration_task_type
-from core.storage.operations.projection_registration_run import _upsert_registration_progress_events
+from core.storage.operations.projection_registration_run import registration_progress_events
+from core.storage.operations.projection_event_writer import write_events
 from core.storage.orm.operation_commands import operation_session
 from core.storage.orm.operation_entities import OperationBatch as Batch, OperationRun as Run, OperationTask as Task
 from core.storage.orm.record_entities import AccountIdentity as Account
 from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as SourceRun
 
 
-def project_pending_events(cur, job_id: int, task_id: int, run_id: int, task_type: str, pending: list[dict]) -> None:
+def project_pending_events(cur, job_id: int, task_id: int, run_id: int, task_type: str, pending: list[dict],
+                           *, progress_steps=None, updated_at=None) -> None:
     """先按待办顺序补事件，保留换线后已经不在 Job 快照里的转换。"""
     steps = []
     for row in pending:
@@ -22,11 +24,11 @@ def project_pending_events(cur, job_id: int, task_id: int, run_id: int, task_typ
         for item in payload.get("transitions", [payload]):
             if "transition" in item:
                 steps.append((item["stage"], item["transition"]))
-    if steps:
-        _upsert_registration_progress_events(
-            cur, job_id=job_id, task_id=task_id, run_id=run_id, task_type=task_type,
-            progress_steps=steps, updated_at=None,
-        )
+    scope = dict(job_id=job_id, task_id=task_id, run_id=run_id, task_type=task_type)
+    events = registration_progress_events(**scope, progress_steps=steps, updated_at=None)
+    if progress_steps:
+        events.extend(registration_progress_events(**scope, progress_steps=progress_steps, updated_at=updated_at))
+    write_events(cur, events)
 
 
 def _local_change(row, job_id, route):

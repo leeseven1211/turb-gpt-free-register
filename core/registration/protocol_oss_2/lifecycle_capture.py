@@ -42,3 +42,26 @@ def persist_registration_capture(session, email, capture_account_id, snapshot, _
     except Exception as profile_error:
         # 画像保存属于外围收尾，失败不能替换注册结果。
         logger.warning("注册设备画像保存失败：type=%s", type(profile_error).__name__)
+
+
+def cache_native_registration_session(account_id, email, result, session, driver_name):
+    if driver_name == "sentinel_rs" and account_id is not None and isinstance(result.get("native_postprocess"), dict):
+        from core.kernels.rust.sentinel_rs.registration_postprocess import persist_native_session_cache
+
+        persist_native_session_cache(
+            int(account_id),
+            email,
+            result["native_postprocess"],
+            result["session_info"],
+            result.get("device_snapshot") or getattr(session, "_registration_device_snapshot", None),
+        )
+
+
+def close_registration_contexts(postprocess_session, reg_ctx):
+    for target in (postprocess_session, reg_ctx if reg_ctx is not postprocess_session else None):
+        close = getattr(target, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception as exc:
+                logger.warning("开源protocol-2 会话收口失败：%s", type(exc).__name__)

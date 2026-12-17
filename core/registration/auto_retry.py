@@ -62,7 +62,7 @@ def _candidates(now: datetime, delay_seconds: int, max_attempts: int) -> list[di
 
     cutoff = now - timedelta(hours=24)
     ready_before = now - timedelta(seconds=delay_seconds)
-    rows = auto_retry_candidates(max_attempts, scan_limit=_SCAN_LIMIT)
+    rows = auto_retry_candidates(max_attempts, scan_limit=_SCAN_LIMIT, for_scan=True)
     selected: list[dict] = []
     for job in rows:
         completed = _completed_at(job)

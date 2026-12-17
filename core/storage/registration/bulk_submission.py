@@ -43,7 +43,8 @@ def create_jobs(
         operation_batch = projection._upsert_batch(
             cur, source_system="registration_batches", source_id=batch_id,
             batch_type="registration", title="注册批次", requested_count=count, created_by="webui",
-            created_at=common._now(),
+            # Job 使用秒精度，同秒首批并发写者不需要逐个回退校正建批时间。
+            created_at=common._now().replace(microsecond=0),
             data={"legacy_batch_id": batch_id, "workers": workers},
         )
         for first_index in range(1, count + 1, _CHUNK_SIZE):

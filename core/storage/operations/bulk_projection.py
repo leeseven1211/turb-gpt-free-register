@@ -54,11 +54,12 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
     bulk_schema.init()
     with connect() as conn, conn.cursor() as cur:
         guard(cur, batch_id)
+        # 汇总使用 FOR NO KEY UPDATE，精确的目标行仍由下方 FOR UPDATE 串行化。
         controls = require_row(
             cur,
             _mapped.select(*_mapped.columns(_mapped.Control))
             .where(_mapped.Control.batch_id == batch_id)
-            .with_for_update(),
+            .with_for_update(key_share=True),
         )
         orm_result = orm.execute(
             cur,

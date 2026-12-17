@@ -143,3 +143,32 @@ def _ensure_snapshot_presence_null_safety(cur) -> None:
         f"AND {presence_fn}(data->'plan_last_success_result_json') "
         "IS DISTINCT FROM account_snapshot_presence"
     )
+
+
+def ensure_batch_email_indexes(cur):
+    """v13 沿用历史匹配所用的 lower(email)，不改变 claim_key 的唯一性。"""
+    for spec in (records.REGISTRATION_BATCH_EMAIL_CLAIMS, JOBS):
+        name = f"idx_{spec.name}_batch_email_lower"
+        table = records._qualified(spec)
+        cur.execute(f"CREATE INDEX IF NOT EXISTS {postgres_store.quote_identifier(name)} "
+                    f"ON {table} (batch_id, lower(email))")
+        # 已在线预建的同名对象也要核验，尤其不能跳过中断构建遗留的无效索引。
+        cur.execute("""
+            SELECT 1 FROM pg_index i
+            JOIN pg_class c ON c.oid=i.indexrelid
+            JOIN pg_am am ON am.oid=c.relam
+            JOIN pg_attribute b ON b.attrelid=i.indrelid AND b.attnum=i.indkey[0]
+            JOIN pg_attribute e ON e.attrelid=i.indrelid AND e.attname='email'
+            JOIN pg_opclass op ON op.oid=i.indclass[0]
+            WHERE i.indexrelid=to_regclass(%s) AND i.indrelid=to_regclass(%s)
+              AND am.amname='btree' AND NOT i.indisunique AND NOT i.indisexclusion
+              AND i.indisvalid AND i.indisready AND i.indislive AND i.indpred IS NULL
+              AND i.indnatts=2 AND i.indnkeyatts=2 AND i.indoption::text='0 0'
+              AND b.attname='batch_id' AND NOT b.attisdropped AND NOT e.attisdropped
+              AND i.indkey[1]=0 AND pg_get_indexdef(i.indexrelid,2,false)='lower(email)'
+              AND i.indcollation[0]=b.attcollation AND i.indcollation[1]=e.attcollation
+              AND op.opcnamespace='pg_catalog'::regnamespace AND op.opcname='text_ops'
+              AND i.indclass[1]=op.oid
+        """, (postgres_store.qualified(name), table))
+        if not cur.fetchone():
+            raise RuntimeError(f"批内邮箱索引 {name} 的定义或状态不符合预期")

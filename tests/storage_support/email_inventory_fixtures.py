@@ -26,6 +26,40 @@ def snapshot_mailbox(source, row_id):
     return records.get_row(_TABLES[source], row_id)
 
 
+def claim_attempt_version(root_id):
+    require_isolated()
+    from core.storage import postgres
+
+    with postgres.connect() as conn:
+        return conn.execute(
+            f"SELECT xmin::text FROM {postgres.qualified('registration_attempts')} WHERE root_job_id=%s",
+            (root_id,),
+        ).fetchone()[0]
+
+
+def repeated_claim_holds_attempt(root_id, job_id, address):
+    """在重入绑定与外层提交之间，用独立连接探测已有 Attempt 的行锁。"""
+    require_isolated()
+    from psycopg.errors import LockNotAvailable
+    from core.storage import postgres
+    from core.storage.email import local_email_claims
+
+    with records.transaction() as owner:
+        claim = records.get_row_by(records.LOCAL_EMAIL_CLAIMS, 'address_norm', address, conn=owner)
+        pool = local_email_claims.lock_claimed_pool_row(claim['source'], claim['pool_id'], conn=owner)
+        local_email_claims.bind_job(owner, pool, claim['source'], claim['id'], 'batch', job_id)
+        try:
+            with postgres.connect() as probe:
+                probe.execute(
+                    f"SELECT id FROM {postgres.qualified('registration_attempts')} "
+                    "WHERE root_job_id=%s FOR NO KEY UPDATE NOWAIT",
+                    (root_id,),
+                )
+        except LockNotAvailable:
+            return True
+        return False
+
+
 def apply_pool_mutation(operation, targets, parameters):
     require_isolated()
     from core.storage.email import bulk_mutations

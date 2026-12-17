@@ -1,10 +1,8 @@
-"""Rust 刷新的原生调用及私有会话写回。"""
+"""Rust AT 刷新的账号、设备和原生进程编排。"""
 from __future__ import annotations
 
 import logging
 from copy import deepcopy
-
-from .refresh_result import _rust_profile, _rust_refresh_result
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +15,7 @@ def run_refresh_at(
 ) -> dict:
     """Rust 内核刷新 AT；会话复用与保存独立控制。"""
     from datetime import datetime, timezone
+    from core.kernels.rust import sentinel_rs as facade
 
     from core.accounts.credentials import get_account_login_credentials
     from core.kernels.rust.sentinel_rs.bridge import (
@@ -69,6 +68,8 @@ def run_refresh_at(
             "binding": deepcopy(replay_snapshot["binding"]),
         }
     rust_slot = None
+    ordinary_device_id = None
+    fingerprint = replay.get("fingerprint")
     rust_fallback_profile = cached or remembered
     if replay:
         device_id = replay["device_id"]
@@ -89,6 +90,22 @@ def run_refresh_at(
             identity_payload=identity_payload,
             persist_session=persist_session,
         )
+        from core.accounts.device_profile_service import profile_status
+
+        has_existing_rust = rust_slot in {"primary", "secondary_rust"} or (
+            rust_slot == "secondary_rust_missing" and profile_status(rust_fallback_profile) == "complete"
+        )
+        if has_existing_rust:
+            from .refresh_profile import resolve_refresh_fingerprint
+
+            fingerprint = resolve_refresh_fingerprint(
+                actual_id=actual_id, email=email, device_id=device_id,
+                selected=rust_fallback_profile,
+            )
+            from .refresh_identity import seed_identity_cookies
+
+            cookies = seed_identity_cookies(cookies, device_id)
+            ordinary_device_id = device_id
     selected_proxy = None
     if proxy_supplier is not None:
         try:
@@ -124,7 +141,7 @@ def run_refresh_at(
         cookies=cookies,
         timeout_seconds=timeout_seconds(),
         log_level=log_level(),
-        fingerprint=replay.get("fingerprint"),
+        fingerprint=fingerprint,
         strict_replay=bool(replay),
         strict_vm=replay.get("strict_vm"),
         strict_kernel_build=replay.get("strict_kernel_build"),
@@ -138,12 +155,16 @@ def run_refresh_at(
             raise SentinelRsResultInvalid("sentinel_rs_replay_result_device_id_missing")
         if observed_device_id != replay["device_id"]:
             raise SentinelRsResultInvalid("sentinel_rs_replay_result_device_id_mismatch")
+    if ordinary_device_id and payload.get("ok"):
+        from .refresh_identity import verify_refresh_identity
+
+        verify_refresh_identity(payload, ordinary_device_id)
 
     remote_started = bool(payload.get("remote_request_started") or remote["started"])
     if remote_started and payload.get("ok") and callable(on_remote_request_started):
         # 与 v3 对齐：真实发出远端请求后，让外层记录请求边界。
         note_remote()
-    result = _rust_refresh_result(
+    result = facade._rust_refresh_result(
         email=email, checked_at=checked_at, payload=payload, remote_started=remote_started,
     )
     device_snapshot = payload.get("device_snapshot")
@@ -166,7 +187,7 @@ def run_refresh_at(
             "device_id": str(payload.get("device_id") or device_id),
             "browser_profile": (
                 deepcopy(replay["fingerprint"]) if replay
-                else _rust_profile(payload, rust_fallback_profile or {})
+                else facade._rust_profile(payload, rust_fallback_profile or {})
             ),
             "user_id": str((session.get("user") or {}).get("id") or ""),
             "chatgpt_account_id": str((session.get("account") or {}).get("id") or ""),

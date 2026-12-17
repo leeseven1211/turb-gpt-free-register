@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from core.storage.orm import closing_job_access as _mapped
 
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import select
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
@@ -63,7 +64,9 @@ def lock_managed_target(conn, run_id: int) -> dict | None:
 
 
 def ensure_managed_claim(conn, run_id: int) -> dict | None:
-    """在准入锁之后使用NOWAIT检查控制；失败由调用者回滚整个准入事务。"""
+    """在准入锁之后立即检查控制和目标；锁忙只回滚本次认领保存点。"""
+    from core.storage.operations.permits import ClaimUnavailable
+
     if not _enabled():
         return None
     with conn.cursor() as cur:
@@ -77,19 +80,22 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
         identity = orm_result.fetchone()
         if not identity:
             return None
-        _mapped_result = _mapped.operation(
-            cur,
-            _mapped.select(_mapped.Control.batch_id, _mapped.Control.is_paused)
-            .where(_mapped.Control.batch_id == identity["batch_id"])
-            .with_for_update(read=True, nowait=True),
-        )
-        controls = _mapped_result.fetchone()
-        target = require_row(
-            cur,
-            _mapped.select(*_mapped.columns(_mapped.Target))
-            .where(_mapped.Target.id == identity["id"])
-            .with_for_update(nowait=True),
-        )
+        try:
+            # KEY SHARE 允许投影、物化和公平游标更新，控制命令仍先取 FOR UPDATE。
+            controls = require_row(
+                cur,
+                _mapped.select(_mapped.Control.batch_id, _mapped.Control.is_paused)
+                .where(_mapped.Control.batch_id == identity["batch_id"])
+                .with_for_update(read=True, key_share=True, nowait=True),
+            )
+            target = require_row(
+                cur,
+                _mapped.select(*_mapped.columns(_mapped.Target))
+                .where(_mapped.Target.id == identity["id"])
+                .with_for_update(nowait=True),
+            )
+        except LockNotAvailable as exc:
+            raise ClaimUnavailable("not_claimable") from exc
         orm_result = orm.execute(cur, select(Round.control_action).where(Round.id == target["round_id"]))
         action = orm_result.fetchone()["control_action"]
         if action == "request_stop" or (
@@ -97,8 +103,6 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
         ):
             raise BulkError("bulk_claim_cancelled", "该轮次已请求取消，不能开始新的执行")
         if controls["is_paused"] and target["chain_started_at"] is None:
-            from core.storage.operations.permits import ClaimUnavailable
-
             raise ClaimUnavailable("batch_paused")
         if target["chain_state"] == "closed":
             raise BulkError("bulk_chain_closed", "该账号链已经结束")

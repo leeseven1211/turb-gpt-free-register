@@ -58,23 +58,26 @@ class AuthRecoveryEvidenceCases:
         self.sessions = [HttpSession()]
         fresh = self.login_boundary()
         self.authenticate.side_effect = self.original_authenticate
-        self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._follow",
+        # v3 只转发入口，实际认证流程从 refresh_support 组装本次调用的依赖。
+        from core.accounts.liveness.protocol import refresh_support
+
+        self.stack.enter_context(patch.object(refresh_support, "_follow",
             side_effect=lambda _session, url, **_kwargs: url))
-        self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._client_auth_context", return_value={}))
-        self.stack.enter_context(patch("core.accounts.liveness.protocol.v3.account_email_is_invalid", return_value=False))
-        password = self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._password_verify",
+        self.stack.enter_context(patch.object(refresh_support, "_client_auth_context", return_value={}))
+        self.stack.enter_context(patch.object(refresh_support, "account_email_is_invalid", return_value=False))
+        password = self.stack.enter_context(patch.object(refresh_support, "_password_verify",
             return_value={"continue_url": "https://auth.openai.com/email-verification"}))
-        send = self.stack.enter_context(patch("core.accounts.liveness.protocol.v3.send_email_otp"))
-        otp = self.stack.enter_context(patch("core.accounts.liveness.protocol.v3.wait_for_otp",
+        send = self.stack.enter_context(patch.object(refresh_support, "send_email_otp"))
+        otp = self.stack.enter_context(patch.object(refresh_support, "wait_for_otp",
                                              return_value="测试OTP"))
-        post = self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._post_json",
+        post = self.stack.enter_context(patch.object(refresh_support, "_post_json",
             return_value={"continue_url": "https://auth.openai.com/mfa-challenge"}))
-        self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._factor", return_value="factor"))
-        issue = self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._mfa_issue_challenge"))
-        self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._totp_code", return_value="测试动态码"))
-        mfa = self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._mfa_verify",
+        self.stack.enter_context(patch.object(refresh_support, "_factor", return_value="factor"))
+        issue = self.stack.enter_context(patch.object(refresh_support, "_mfa_issue_challenge"))
+        self.stack.enter_context(patch.object(refresh_support, "_totp_code", return_value="测试动态码"))
+        mfa = self.stack.enter_context(patch.object(refresh_support, "_mfa_verify",
             return_value={"continue_url": "https://chatgpt.com/api/auth/callback/openai"}))
-        self.stack.enter_context(patch("core.accounts.liveness.protocol.v3._read_session",
+        self.stack.enter_context(patch.object(refresh_support, "_read_session",
                                       return_value=session_info()))
         with TeamAuthenticator().open(7, "not-joined-yet") as authentication:
             self.assertIs(authentication.session, fresh)

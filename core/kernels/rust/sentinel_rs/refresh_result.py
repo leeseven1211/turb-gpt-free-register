@@ -1,4 +1,4 @@
-"""Rust 刷新结果与画像字段投影。"""
+"""Rust AT 刷新结果与 Python 稳定画像投影。"""
 from __future__ import annotations
 
 

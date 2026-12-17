@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 import time
 from typing import Any, Callable
 
+from .settlement_route_scope import RouteScope
+
 from .settlement_contracts import (
     OperationSettlementConflict, OperationSettlementFenced, OperationSettlementPending,
     SettlementIntent, thaw,
@@ -48,7 +50,7 @@ class ExecutionResponsibility:
     _reconcile_required: bool = False
     _blocked_error: str = ""
     _blocked_cleanup: Any = field(default=None, repr=False)
-    _account_scope: tuple[int, str] | None = None
+    _account_scope: tuple[int, str] | RouteScope | None = field(default=None, repr=False)
     _scope_error: str = ""
     _resource_generation: int = 0
     _resource_mutations: int = 0

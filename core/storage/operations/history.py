@@ -1,11 +1,10 @@
 """有界读取归档，在文件校验完成后用独立短事务复核并清理历史。"""
 from __future__ import annotations
 
-from sqlalchemy import Text, cast, delete, or_, select
+from sqlalchemy import Text, cast, select
 from core.storage.orm.array_predicates import array_member
 from core.storage.orm.operation_entities import DiagnosticManifest, DiagnosticRevision, OperationEvent, OperationTask
 from core.storage.orm.operation_runtime_entities import OperationDependency
-from core.storage.orm.operation_commands import operation_session
 from core.storage.orm.operation_commands import rows as entity_rows
 from core.storage.orm.legacy_task_entities import LegacyTask
 from core.storage.orm.record_entities import record_model
@@ -34,6 +33,8 @@ from core.storage.operations.history_candidates import (  # noqa: F401
 from core.storage.operations.history_sections import (  # noqa: F401
     Section,
     _crossed_task_ids,
+    _delete_rows,
+    _has_remaining_events,
     _primary_event_versions,
     _sections,
 )
@@ -181,11 +182,6 @@ class Piece:
 
     def commit(self, checkpoint, receipt=None):
         with _database() as conn, conn.cursor() as cur:
-            # Keep simultaneous maintenance and non-FK writers out only for the short delete transaction.
-            if self.task_ids:
-                cur.execute(f"LOCK TABLE {table('operation_task_dependencies')} IN SHARE MODE NOWAIT")
-                if self.expected['runs']:
-                    cur.execute(f'LOCK TABLE {common._permit_table()} IN SHARE MODE NOWAIT')
             self._check(cur, 'runs')
             self._check(cur, 'tasks')
             # Run 锁排除追加修订；逐行版本集合同时核验数量、最大版本及前后快照。
@@ -200,53 +196,59 @@ class Piece:
             self._check(cur, 'events')
             if not self.partial:
                 self._check(cur, 'batches')
-                for name in ('projection_queue', 'resources', 'leases', 'batch_items', 'dependencies'):
+                for name in ('projection_queue', 'resources', 'leases', 'batch_items'):
                     self._check(cur, name)
             else:
                 # Lease renewal can turn an expired lease into an active one without changing its Run.
                 self.sections['leases'].versions(cur, lock=True)
-            cur.execute(_eligible_tasks() + ' AND task.id=ANY(%s)', (self.cutoff, self.task_ids))
-            if set(_ids(cur.fetchall())) != set(self.task_ids):
-                raise SnapshotChanged
             if _crossed_task_ids(cur, self.task_ids, self.event_ids, self.partial):
                 raise SnapshotChanged
+            # 无外键的依赖和许可仅在最终复核前封住写入，按原顺序加锁并持有到提交。
+            if self.task_ids:
+                # 有依赖待删时一次申请写锁，避免两个清理事务同时持有 SHARE 后再升级。
+                if not self.partial and self.expected['dependencies']:
+                    cur.execute(f"LOCK TABLE {table('operation_task_dependencies')} IN SHARE ROW EXCLUSIVE MODE NOWAIT")
+                else:
+                    cur.execute(f"LOCK TABLE {table('operation_task_dependencies')} IN SHARE MODE NOWAIT")
+                if not self.partial:
+                    self._check(cur, 'dependencies')
+                if self.expected['runs']:
+                    cur.execute(f'LOCK TABLE {common._permit_table()} IN SHARE MODE NOWAIT')
+                cur.execute(_eligible_tasks() + ' AND task.id=ANY(%s)', (self.cutoff, self.task_ids))
+                if set(_ids(cur.fetchall())) != set(self.task_ids):
+                    raise SnapshotChanged
             checkpoint()
             log_archive.validate_receipt(receipt, checkpoint, content=False)
-            if self.event_ids:
-                if _delete_rows(cur, OperationEvent, array_member(OperationEvent.id, self.event_ids)) != len(self.event_ids):
-                    raise SnapshotChanged
+            if _delete_rows(cur, OperationEvent, self.event_ids) != len(self.event_ids):
+                raise SnapshotChanged
             deleted_tasks = deleted_batches = 0
             if not self.partial:
                 # An insert between event selection and locking the parent must never be cascade-deleted.
                 # Legacy cross-linked rows may also be reached through the independent Run foreign key.
                 run_ids = [k[0] for k in self.expected['runs']]
-                if entity_rows(cur.connection, select(OperationEvent.id).where(or_(
-                    array_member(OperationEvent.task_id, self.task_ids), array_member(OperationEvent.run_id, run_ids),
-                )).limit(1)):
+                if _has_remaining_events(cur, self.task_ids, run_ids):
                     raise SnapshotChanged
                 for name in ('diagnostic_revisions', 'diagnostic_manifests'):
                     ids = [key[0] for key in self.expected[name]]
                     model = DiagnosticRevision if name == 'diagnostic_revisions' else DiagnosticManifest
-                    if _delete_rows(cur, model, array_member(model.id, ids)) != len(ids):
+                    if _delete_rows(cur, model, ids) != len(ids):
                         raise SnapshotChanged
                 dependency_ids = [key[0] for key in self.expected['dependencies']]
-                _delete_rows(cur, OperationDependency, array_member(OperationDependency.id, dependency_ids), OperationDependency.status == 'completed')
-                deleted_tasks = _delete_rows(cur, OperationTask, array_member(OperationTask.id, self.task_ids))
-                cur.execute(f"""WITH eligible AS ({_eligible_batches()} AND b.id=ANY(%s))
-                    DELETE FROM {table('operation_batches')} target USING eligible
-                    WHERE target.id=eligible.id RETURNING target.id""", (self.cutoff, self.batch_ids))
-                removed = set(_ids(cur.fetchall()))
-                if deleted_tasks != len(self.task_ids) or not self.empty_batches.issubset(removed):
+                _delete_rows(cur, OperationDependency, dependency_ids, OperationDependency.status == 'completed')
+                deleted_tasks = _delete_rows(cur, OperationTask, self.task_ids)
+                if deleted_tasks != len(self.task_ids):
                     raise SnapshotChanged
-                deleted_batches = len(removed)
+                if self.batch_ids:
+                    cur.execute(f"""WITH eligible AS ({_eligible_batches()} AND b.id=ANY(%s))
+                        DELETE FROM {table('operation_batches')} target USING eligible
+                        WHERE target.id=eligible.id RETURNING target.id""", (self.cutoff, self.batch_ids))
+                    removed = set(_ids(cur.fetchall()))
+                    if not self.empty_batches.issubset(removed):
+                        raise SnapshotChanged
+                    deleted_batches = len(removed)
             checkpoint()
             log_archive.validate_receipt(receipt, checkpoint, content=False)
         return deleted_tasks, deleted_batches
-
-
-def _delete_rows(cur, model, *conditions):
-    with operation_session(cur.connection) as session:
-        return session.execute(delete(model).where(*conditions), execution_options={'synchronize_session': False}).rowcount
 
 
 def cleanup_terminal_history(*, retention_days: int, limit: int = 500, archive=None, archive_stream=None,

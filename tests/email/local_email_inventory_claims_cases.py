@@ -1,12 +1,120 @@
 """邮箱 Claims 用例；由原测试类组合以保持公开节点身份。"""
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import patch
 from tests.storage_support import email_inventory_fixtures
+from tests.storage_support.email_collection_transactions import commit_account_under_address_lock
+from tests.storage_support.email_lock_observations import observed_delete_lock
+from tests.storage_support.orm_rows import query_count
 from tests.storage_support import other_records
 from tests.storage_support import email_queries
 
 
 class LocalEmailInventoryClaimsCases:
+    def test_repeated_claim_preserves_job_and_attempt_versions_and_repairs_changes(self):
+        from core.storage import registration
+
+        inv = self.inventory()
+        self.add('generic_api', 'bound@example.test')
+        root = other_records.create_registration_job({'job_uuid': 'root', 'status': 'queued'})
+        child = other_records.create_registration_job({'job_uuid': 'child', 'root_job_id': root, 'status': 'queued'})
+        attempt = registration.ensure_attempt_for_job(root)
+
+        def versions():
+            return (
+                other_records.snapshot_registration_job(root, include_version=True)['__record_version'],
+                other_records.snapshot_registration_job(child, include_version=True)['__record_version'],
+                email_inventory_fixtures.claim_attempt_version(root),
+            )
+
+        initial = inv.claim('generic_api', job_id=child, batch_id='batch')
+        before = versions()
+        self.assertEqual(initial, inv.claim('generic_api', job_id=child, batch_id='batch'))
+        self.assertTrue(email_inventory_fixtures.repeated_claim_holds_attempt(root, child, initial['email']))
+        self.assertEqual(before, versions())
+        other_records.update_registration_job(child, {'email_source': 'outlook'})
+        registration.ensure_attempt_for_job(root, data={'email_source': 'outlook'})
+        inv.claim('generic_api', job_id=child, batch_id='batch')
+        self.assertEqual('generic_api', other_records.snapshot_registration_job(child)['email_source'])
+        self.assertEqual('generic_api', registration.get_attempt(attempt['id'])['data']['email_source'])
+        self.assertEqual(before[0], versions()[0])
+
+    def test_address_lookup_in_one_query_preserves_first_source_and_promoted_fields(self):
+        inv = self.inventory()
+        row_id = self.add('icloud_hide', 'Mixed@example.test', account_id='linked-id')
+        self.add('email_butler', 'mixed@example.test')
+        with query_count() as queries:
+            found = inv.find_local_email(' MIXED@example.test ')
+            missing = inv.find_local_email('missing@example.test')
+        self.assertIsNone(missing)
+        self.assertEqual(found, ('icloud_hide', email_inventory_fixtures.snapshot_mailbox('icloud_hide', row_id)))
+        self.assertEqual(queries.count, 2)
+
+    def test_inventory_all_sources_single_snapshot_in_source_order(self):
+        inv = self.inventory()
+        self.add('outlook', 'one@example.test', expires_at_epoch=2100000000)
+        self.add('generic_api', 'one@example.test')
+        self.add('cloudflare_domain', 'two@example.test', expires_at_epoch=2000000000)
+        self.add('icloud_hide', 'three@example.test', status='used')
+        self.add('email_butler', 'three@example.test')
+        with query_count() as availability:
+            ready = inv.availability()
+        with query_count() as summary:
+            counts = inv.summary(include_next_expiry=True)
+        self.assertEqual((availability.count, summary.count), (1, 1))
+        self.assertEqual(tuple(ready), tuple(inv.TABLES))
+        self.assertEqual(list(ready.values()), [True, False, True, False, False])
+        self.assertEqual(counts['sources'], [inv.summary(source)['sources'][0] for source in inv.TABLES])
+        self.assertEqual((counts['total'], counts['available'], counts['used']), (5, 2, 1))
+        self.assertEqual(counts['next_expiry_epoch'], 2000000000)
+
+    def test_claim_returns_complete_saved_row_without_followup_reads(self):
+        inv = self.inventory()
+        row_id = self.add('email_butler', 'claim@example.test', custom={'item': '保留'})
+        with query_count() as queries:
+            row = inv.claim('email_butler', acquisition_id='narrow')
+        self.assertEqual(queries.count, 8)
+        self.assertEqual(row, email_inventory_fixtures.snapshot_mailbox('email_butler', row_id))
+        self.assertEqual(row['local_inbox_profile_id'], row['inbox_profile_id'])
+        self.assertEqual(row['custom'], {'item': '保留'})
+        self.assertEqual(row['local_acquisition_id'], 'narrow')
+
+    def test_batch_claim_keeps_legacy_claim_and_job_anti_joins(self):
+        inv = self.inventory()
+        for name in ('old-claim', 'old-job', 'fresh'):
+            self.add('generic_api', name + '@example.test')
+        other_records.create_registration_batch_email_claim({
+            'batch_id': 'legacy', 'claim_key': 'historical', 'email': 'OLD-CLAIM@example.test',
+            'claimed_at': '2025-01-01T00:00:00',
+        })
+        other_records.create_registration_job({
+            'job_uuid': 'different-identity', 'batch_id': 'legacy',
+            'status': 'failed', 'email': 'OLD-JOB@example.test',
+        })
+        self.assertEqual(inv.claim('generic_api', batch_id='legacy')['email'], 'fresh@example.test')
+        self.assertIsNone(inv.claim('generic_api', batch_id='legacy'))
+        self.assertEqual(inv.claim('generic_api', batch_id='next')['email'], 'old-claim@example.test')
+
+    def test_claim_rechecks_concurrent_registration_after_lock_and_skips_held_row(self):
+        inv = self.inventory()
+        address = 'already-used@example.test'
+        self.add('generic_api', address)
+        self.add('generic_api', 'available@example.test')
+        account_ready, commit, waiting = Event(), Event(), Event()
+        with ThreadPoolExecutor(2) as pool:
+            writer = pool.submit(commit_account_under_address_lock, address, account_ready, commit, self.assertTrue)
+            try:
+                self.assertTrue(account_ready.wait(5))
+                with observed_delete_lock(address, waiting):
+                    blocked = pool.submit(inv.claim, 'generic_api')
+                    self.assertTrue(waiting.wait(5))
+                    self.assertEqual(inv.claim('generic_api')['email'], 'available@example.test')
+            finally:
+                commit.set()
+            writer.result(timeout=5)
+            self.assertIsNone(blocked.result(timeout=5))
+        self.assertEqual(email_queries.count_local_email_claims(), 1)
+
     def test_five_source_counts_and_claims_use_only_local_rows(self):
         inv = self.inventory()
         for index, source in enumerate(inv.TABLES):

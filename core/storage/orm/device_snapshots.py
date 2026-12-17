@@ -5,7 +5,7 @@ from sqlalchemy import BigInteger, DateTime, String, func, or_, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.storage.orm.base import Base
-from core.storage.orm.session import orm_session
+from core.storage.orm.session import orm_read_session, orm_session
 from core.storage.orm.record_entities import AccountIdentity
 
 
@@ -48,6 +48,24 @@ def snapshot_rows(connection, account_id, email, *, capture_kind=None, driver=No
         DeviceSnapshot.id.desc(),
     )
     with orm_session(connection) as session:
+        return [_row(entity) for entity in session.scalars(statement)]
+
+
+def rust_source_rows(connection, account_id, email, *, kind, before_id=None, limit=32) -> list[dict]:
+    """按不可变行 ID 有界读取当前邮箱绑定的原生证据，不初始化或加锁。"""
+    statement = select(DeviceSnapshot).join(
+        AccountIdentity, AccountIdentity.id == DeviceSnapshot.account_id,
+    ).where(
+        DeviceSnapshot.account_id == account_id,
+        DeviceSnapshot.normalized_email == email,
+        func.lower(func.trim(AccountIdentity.email)) == email,
+        DeviceSnapshot.profile_driver == 'sentinel_rs',
+        DeviceSnapshot.capture_kind == kind,
+    )
+    if before_id is not None:
+        statement = statement.where(DeviceSnapshot.id < before_id)
+    statement = statement.order_by(DeviceSnapshot.id.desc()).limit(min(max(int(limit), 1), 32))
+    with orm_read_session(connection) as session:
         return [_row(entity) for entity in session.scalars(statement)]
 
 

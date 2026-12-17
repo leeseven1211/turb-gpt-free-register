@@ -74,10 +74,12 @@ def _run_one_job(job_id: int, log_file: str) -> None:
         service._deactivate_job(job_id)
         return
     service._ensure_registration_run_context(db.get_job(job_id) or current)
-    service._bind_progress_route_context((db.get_job(job_id) or current).get("route_attempt_no") or 1)
-    proxy_correlation = service._registration_proxy_correlation(job_id, db.get_job(job_id) or current)
+    # Run 初始化可能补齐 Attempt，之后的线程绑定、投影关联读取和冻结国家共用同一份启动快照。
+    bound_job = db.get_job(job_id) or current
+    service._bind_progress_route_context(bound_job.get("route_attempt_no") or 1)
+    proxy_correlation = service._registration_proxy_correlation(job_id, bound_job)
     service._THREAD_CTX.operation_run_id = proxy_correlation.get("operation_run_id")
-    service._bind_progress_route_context((db.get_job(job_id) or current).get("route_attempt_no") or 1)
+    service._bind_progress_route_context(bound_job.get("route_attempt_no") or 1)
     try:
         initial_route_attempt_no = max(1, int(current.get("route_attempt_no") or 1))
     except (TypeError, ValueError):
@@ -86,9 +88,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
         "registration_job_id": job_id,
         "route_attempt_no": initial_route_attempt_no,
     })
-    registration_country = service._registration_proxy_country_for_job(
-        db.get_job(job_id) or current
-    )
+    registration_country = service._registration_proxy_country_for_job(bound_job)
     service._bind_progress_route_context(initial_route_attempt_no)
     service._persist_job_progress(job_id, "network", state="running", detail="正在申请或分配网络线路")
     # 代理申请回调可能由供应商适配层的其他线程触发；提前捕获步骤实例，

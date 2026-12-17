@@ -10,21 +10,24 @@ from core.storage.orm.record_statements import trusted_clause
 from core.storage.orm.session import orm_session
 
 
-def _children(conn, anchor_id: str) -> list[dict]:
+def _has_children(conn, anchor_id: str) -> bool:
     from core.storage.proxy import pool
 
-    return pool.record_store.list_rows(
-        pool.LEASES,
-        where="data->>'pool_anchor_id' = %s AND state IN ('shared_leased', 'pool_leased') AND expires_at > %s",
-        params=(anchor_id, pool._stamp()), conn=conn,
-    )
+    if anchor_id is None:
+        return False
+    child = record_model(pool.LEASES)
+    statement = select(child.id).where(
+        child.data['pool_anchor_id'].astext == anchor_id, child.state.in_(('shared_leased', 'pool_leased')),
+        child.expires_at > pool._stamp()).limit(1)
+    with orm_session(conn) as session:
+        return session.scalar(statement) is not None
 
 
-def _mark_reuse_exhausted(conn, resource: dict, anchor: dict) -> list[dict]:
+def _mark_reuse_exhausted(conn, resource: dict, anchor: dict) -> None:
     """复用次数耗尽：有活跃子租约时等它们结束，否则立即退役。"""
     from core.storage.proxy import pool
 
-    children = pool._children(conn, anchor["lease_id"])
+    children = _has_children(conn, anchor["lease_id"])
     state = "shared" if children else "retired"
     pool.record_store.patch_row(pool.RESOURCES, resource["id"], {
         "reuse_exhausted": True,
@@ -38,7 +41,6 @@ def _mark_reuse_exhausted(conn, resource: dict, anchor: dict) -> list[dict]:
     )
     if not children:
         pool._close_anchor(conn, resource, reason="reuse_exhausted")
-    return children
 
 
 def _close_anchor(conn, resource: dict, *, reason: str) -> None:
@@ -138,7 +140,7 @@ def claim(profile_key: str, *, min_ttl: float, correlation: dict,
                 pool.record_store.patch_row(pool.RESOURCES, resource["id"], {"state": "expired"}, conn=conn)
                 pool._close_anchor(conn, resource, reason="pool_anchor_stale")
                 continue
-            if not allow_reuse and pool._children(conn, anchor["lease_id"]):
+            if not allow_reuse and _has_children(conn, anchor["lease_id"]):
                 continue
             exit_ip = str(anchor.get("exit_ip") or "").strip()
             # 排除本次动作全部已失败出口；只跳过锁内候选，不改变库存或额外探测。
@@ -246,7 +248,7 @@ def release(lease, *, reason: str, fault: bool = False, cooldown: float = 0,
                 {"state": "quarantine", "last_error_code": "transport_failure"}, conn=conn,
             )
             pool._close_anchor(conn, resource, reason="pool_fault")
-        elif resource["state"] in {"leased", "shared"} and not pool._children(conn, resource["anchor_lease_id"]):
+        elif resource["state"] in {"leased", "shared"} and not _has_children(conn, resource["anchor_lease_id"]):
             if resource.get("reuse_exhausted"):
                 pool.record_store.patch_row(pool.RESOURCES, resource["id"], {"state": "retired"}, conn=conn)
                 pool._close_anchor(conn, resource, reason="reuse_exhausted")

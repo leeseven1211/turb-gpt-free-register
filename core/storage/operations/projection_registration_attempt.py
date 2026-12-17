@@ -3,14 +3,21 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.dialects.postgresql import insert
+
 from core.operations.errors import REGISTRATION_REQUEST_UNKNOWN_CAUSE_CODES
 from core.storage.operations import common as _common
 from core.storage.operations import projection_orm as orm
-from core.storage.orm.operation_entities import OperationTask as Task
+from core.storage.orm.operation_commands import columns
+from core.storage.orm.operation_entities import OperationTask as Task, RegistrationAttempt as Attempt
 from core.storage.orm.registration_entities import RegistrationRun as Run
 
 
 def _upsert_attempt(cur, *, root_job_id: int, job: dict, account: dict | None) -> int:
+    return int(_upsert_attempt_state(cur, root_job_id=root_job_id, job=job, account=account)["id"])
+
+
+def _incoming_attempt(root_job_id, job, account):
     state = _common._account_state(account)
     extra = _common._account_extra(account)
     raw_checkpoint = str(extra.get("registration_checkpoint") or "").strip().lower()
@@ -25,71 +32,81 @@ def _upsert_attempt(cur, *, root_job_id: int, job: dict, account: dict | None) -
                 "source": "operation_projection",
             },
         })
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('registration_attempts')} (
-            attempt_uuid, source_root_job_id, email_snapshot, account_id, checkpoint,
-            remote_identity_state, remote_account_state, local_account_state, target_status,
-            created_at, updated_at, completed_at, data
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-        ON CONFLICT (source_root_job_id) DO UPDATE SET
-            email_snapshot=CASE WHEN EXCLUDED.email_snapshot <> '' THEN EXCLUDED.email_snapshot
-                ELSE {_common._table('registration_attempts')}.email_snapshot END,
-            account_id=COALESCE(EXCLUDED.account_id, {_common._table('registration_attempts')}.account_id),
-            checkpoint=CASE WHEN COALESCE(array_position(ARRAY['created','email_claimed','auth_started','password_request_started','password_confirmed','otp_started','otp_confirmed','account_request_started','account_confirmed','token_obtained','core_persisted','postprocessing','completed','manual_reconcile','failed']::text[], {_common._table('registration_attempts')}.checkpoint), 0) >= COALESCE(array_position(ARRAY['created','email_claimed','auth_started','password_request_started','password_confirmed','otp_started','otp_confirmed','account_request_started','account_confirmed','token_obtained','core_persisted','postprocessing','completed','manual_reconcile','failed']::text[], EXCLUDED.checkpoint), 0) THEN {_common._table('registration_attempts')}.checkpoint ELSE EXCLUDED.checkpoint END,
-            remote_identity_state=CASE WHEN
-                {_common._table('registration_attempts')}.remote_identity_state='confirmed'
-                AND EXCLUDED.remote_identity_state<>'confirmed'
-                THEN {_common._table('registration_attempts')}.remote_identity_state
-                WHEN {_common._table('registration_attempts')}.remote_identity_state='request_unknown'
-                AND EXCLUDED.remote_identity_state IN ('unknown','','not_started')
-                THEN {_common._table('registration_attempts')}.remote_identity_state
-                WHEN EXCLUDED.remote_identity_state IN ('unknown','')
-                THEN {_common._table('registration_attempts')}.remote_identity_state
-                ELSE EXCLUDED.remote_identity_state END,
-            remote_account_state=CASE WHEN
-                {_common._table('registration_attempts')}.remote_account_state='confirmed'
-                AND EXCLUDED.remote_account_state<>'confirmed'
-                THEN {_common._table('registration_attempts')}.remote_account_state
-                WHEN {_common._table('registration_attempts')}.remote_account_state='request_unknown'
-                AND EXCLUDED.remote_account_state IN ('unknown','','not_started')
-                THEN {_common._table('registration_attempts')}.remote_account_state
-                WHEN EXCLUDED.remote_account_state IN ('unknown','')
-                THEN {_common._table('registration_attempts')}.remote_account_state
-                ELSE EXCLUDED.remote_account_state END,
-            local_account_state=CASE WHEN {_common._table('registration_attempts')}.local_account_state IN ('persisted','saved') AND EXCLUDED.local_account_state IN ('missing','checkpoint_saved') THEN {_common._table('registration_attempts')}.local_account_state ELSE EXCLUDED.local_account_state END,
-            -- 永久失效是不可逆事实。兼容任务同步时没有 account 行，不能把
-            -- 已停用 Attempt 回写成 not_created 并重新开放注册重试。
-            target_status=CASE
-                WHEN {_common._table('registration_attempts')}.target_status='deactivated'
-                THEN {_common._table('registration_attempts')}.target_status
-                WHEN {_common._table('registration_attempts')}.target_status='request_unknown'
-                    AND (
-                        %s NOT IN ('success','partial_success')
-                        OR EXCLUDED.target_status IN ('not_created','attention_required','request_unknown')
-                    )
-                THEN {_common._table('registration_attempts')}.target_status
-                ELSE EXCLUDED.target_status END,
-            updated_at=EXCLUDED.updated_at,
-            completed_at=COALESCE(EXCLUDED.completed_at, {_common._table('registration_attempts')}.completed_at),
-            data={_common._table('registration_attempts')}.data || EXCLUDED.data
-        RETURNING id
-        """,
-        (
-            _common._uuid("attempt", root_job_id), root_job_id,
-            str((account or {}).get("email") or job.get("email") or "")[:320],
-            int(account["id"]) if account and account.get("id") is not None else None,
-            state["checkpoint"], state["remote_identity_state"], state["remote_account_state"],
-            state["local_account_state"], state["target_status"],
-            _common._legacy_registration_timestamp(job.get("created_at")) or _common._now(),
-            _common._legacy_registration_timestamp(job.get("updated_at"))
-            or _common._legacy_registration_timestamp(job.get("completed_at")) or _common._now(),
-            _common._legacy_registration_timestamp(job.get("completed_at"))
-            if state["target_status"] == "account_available" else None,
-            _common._json(attempt_data), _common._status(job.get("status")),
-        ),
-    )
-    return int(cur.fetchone()["id"])
+    completed_at = _common._legacy_registration_timestamp(job.get("completed_at"))
+    return {
+        **state,
+        "email_snapshot": str((account or {}).get("email") or job.get("email") or "")[:320],
+        "account_id": int(account["id"]) if account and account.get("id") is not None else None,
+        "updated_at": _common._legacy_registration_timestamp(job.get("updated_at")) or completed_at,
+        "completed_at": completed_at if state["target_status"] == "account_available" else None,
+        "data": _common._scrub(attempt_data),
+    }
+
+
+_CHECKPOINT_RANK = {value: index for index, value in enumerate(_common._REGISTRATION_CHECKPOINTS, 1)}
+
+
+def _attempt_delta(locked, incoming, status):
+    # 已锁行即原冲突更新所用的当前事实，先合并保护字段，再判断是否有实际变化。
+    values = dict(incoming)
+    if not values["email_snapshot"]:
+        values.pop("email_snapshot")
+    for field in ("account_id", "completed_at"):
+        if values[field] is None:
+            values.pop(field)
+    if _CHECKPOINT_RANK.get(locked["checkpoint"], 0) >= _CHECKPOINT_RANK.get(values["checkpoint"], 0):
+        values.pop("checkpoint")
+    for field in ("remote_identity_state", "remote_account_state"):
+        if (locked[field] == "confirmed" or values[field] in {"", "unknown"}
+                or (locked[field] == "request_unknown" and values[field] == "not_started")):
+            values.pop(field)
+    if (locked["local_account_state"] in {"persisted", "saved"}
+            and values["local_account_state"] in {"missing", "checkpoint_saved"}):
+        values.pop("local_account_state")
+    if locked["target_status"] == "deactivated" or (
+        locked["target_status"] == "request_unknown" and (
+            status not in {"success", "partial_success"}
+            or values["target_status"] in {"not_created", "attention_required", "request_unknown"}
+        )
+    ):
+        values.pop("target_status")
+    data = values.pop("data")
+    stamp = values.pop("updated_at")
+    changes = {key: value for key, value in values.items() if value != locked[key]}
+    previous = locked["data"]
+    if not isinstance(previous, dict) or any(
+        type(previous.get(key)) is not type(value) or previous.get(key) != value for key, value in data.items()
+    ):
+        # 保留注册域独立写入的键及历史非对象 JSONB 的拼接语义。
+        changes["data"] = Attempt.data.op("||")(data)
+    # 缺少来源时间的旧 Job 不因重放时钟推进而产生空写。
+    if changes or (stamp is not None and stamp != locked["updated_at"]):
+        changes["updated_at"] = stamp or _common._now()
+    return changes
+
+
+def _upsert_attempt_state(cur, *, root_job_id: int, job: dict, account: dict | None, locked=None) -> dict:
+    """复用调用方按来源根键锁定的映射行，首建并发冲突后按同一键重新取锁。"""
+    incoming = _incoming_attempt(root_job_id, job, account)
+    if locked is None:
+        values = {
+            **incoming, "attempt_uuid": _common._uuid("attempt", root_job_id), "source_root_job_id": root_job_id,
+            "created_at": _common._legacy_registration_timestamp(job.get("created_at")) or _common._now(),
+            "updated_at": incoming["updated_at"] or _common._now(),
+        }
+        statement = insert(Attempt).values(**values).on_conflict_do_nothing(
+            index_elements=[Attempt.source_root_job_id],
+        ).returning(*columns(Attempt))
+        created = orm.execute_rows(cur, statement)
+        if created:
+            return created[0]
+        locked = orm.first(cur, Attempt, Attempt.source_root_job_id == root_job_id, lock=True)
+    if not locked or locked["source_root_job_id"] != root_job_id:
+        raise LookupError("注册 Attempt 与来源根任务不匹配")
+    changes = _attempt_delta(locked, incoming, _common._status(job.get("status")))
+    if not changes:
+        return locked
+    return orm.change(cur, Attempt, changes, Attempt.id == locked["id"], returning=True)
 
 
 def _registration_task_type(job: dict) -> str:
@@ -163,6 +180,11 @@ def _registration_run_cause_summary(cur, job_id: int, *, job_status: str) -> dic
     if not cur.fetchone()["name"]:
         return {}
     row = orm.first(cur, Run, Run.job_id == int(job_id), fields=[Run.status, Run.result_summary])
+    return registration_cause_summary(row)
+
+
+def registration_cause_summary(row):
+    """同一快照产生投影和提交前的原因复核基线。"""
     if not row or str(row.get("status") or "") not in {"request_unknown", "failed"}:
         return {}
     source = _common._decode(row.get("result_summary"))

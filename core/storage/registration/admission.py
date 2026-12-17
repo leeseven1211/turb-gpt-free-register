@@ -16,7 +16,13 @@ def sync_job_projection(job_id):
 
 
 def record_blocked_reasons(job_id, reasons):
-    records.patch_row(records.JOBS, int(job_id), {'concurrency_blocked_by': list(reasons)})
+    # 等待提示来自较早的派发快照。已获准或取消的执行不能被迟到提示改回阻塞。
+    blocked = list(reasons)
+    records.patch_rows_where(
+        records.JOBS, changes={'concurrency_blocked_by': blocked},
+        where=lambda job: (job.id == int(job_id)) & (job.status == "pending")
+        & job.data["concurrency_blocked_by"].is_distinct_from(blocked),
+    )
 
 
 def rollback_unstarted_job(job_id, execution_id):

@@ -145,7 +145,18 @@ def _close_failed_session(session, primary, *, _reraise_control):
         _reraise_control(cleanup)
 
 
-def _network_preflight_with_retry(email: str, proxy: str | None, max_attempts: int=4, *, proxy_supplier: Callable[[int], str | None] | None=None, identity=None, context_recorder=None, on_preflight_failure: Callable[[BaseException], None] | None=None, _deps: NetworkPreflightWithRetryDependencies) -> tuple[BrowserSession, str]:
+def _network_preflight_with_retry(
+    email: str,
+    proxy: str | None,
+    max_attempts: int = 4,
+    *,
+    proxy_supplier: Callable[[int], str | None] | None = None,
+    identity=None,
+    context_recorder=None,
+    on_preflight_failure: Callable[[BaseException], None] | None = None,
+    session_initializer: Callable[[BrowserSession], None] | None = None,
+    _deps: NetworkPreflightWithRetryDependencies,
+) -> tuple[BrowserSession, str]:
     """页面/匿名态预热 → CSRF → Signin；每轮建新会话并可换新代理。
 
     /api/auth/providers 只是 NextAuth 的能力发现接口，登录流程并不依赖它；
@@ -186,6 +197,13 @@ def _network_preflight_with_retry(email: str, proxy: str | None, max_attempts: i
         if identity is not None:
             session_kwargs["identity"] = identity
         session = BrowserSession(**session_kwargs)
+        if session_initializer is not None:
+            try:
+                session_initializer(session)
+            except BaseException as exc:
+                _close_failed_session(session, exc, _reraise_control=_reraise_control)
+                _reraise_control(exc)
+                raise
         if context_recorder is not None:
             context_recorder.open_protocol_session(session, route_attempt_no=attempt)
         logger.info(

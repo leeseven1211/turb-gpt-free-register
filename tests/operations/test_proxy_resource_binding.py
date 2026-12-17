@@ -126,6 +126,23 @@ def test_account_capture_failure_retains_cleanup_ownership_without_registering_r
     assert context._settlement_obligations == {}
 
 
+def test_provider_read_failure_retains_owned_route_for_cleanup(monkeypatch):
+    class BrokenRoute:
+        lease = None
+
+        @property
+        def provider(self):
+            raise ValueError("读取供应商失败")
+
+    context = BindingContext()
+    route = BrokenRoute()
+    resources = resource_recorder(monkeypatch, context)
+    with pytest.raises(OperationSettlementPending):
+        operation_results.own_account_route(context, route, purpose="test", actor_scope="owner_process")
+    assert context.cleanups[0][0].route is route
+    assert resources == []
+
+
 def test_account_missing_child_attribute_is_rejected_after_cleanup_ownership(monkeypatch):
     context = BindingContext()
     route = pool_route()

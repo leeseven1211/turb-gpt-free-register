@@ -91,6 +91,7 @@ def _network_preflight_with_retry(
     identity=None,
     context_recorder=None,
     on_preflight_failure: Callable[[BaseException], None] | None = None,
+    session_initializer: Callable[[BrowserSession], None] | None = None,
 ) -> tuple[BrowserSession, str]:
     """绑定预检和 OTP 的明确能力，不选择刷新版本。"""
     from core.kernels.protocol.local.steps.login_bootstrap import _network_preflight_with_retry as execute, NetworkPreflightWithRetryDependencies
@@ -106,7 +107,11 @@ def _network_preflight_with_retry(
         signin_openai=signin_openai,
         _reraise_control=_reraise_control,
     )
-    return execute(email, proxy, max_attempts, proxy_supplier=proxy_supplier, identity=identity, context_recorder=context_recorder, on_preflight_failure=on_preflight_failure, _deps=dependencies)
+    return execute(
+        email, proxy, max_attempts, proxy_supplier=proxy_supplier, identity=identity,
+        context_recorder=context_recorder, on_preflight_failure=on_preflight_failure,
+        session_initializer=session_initializer, _deps=dependencies,
+    )
 
 
 def _now() -> str:

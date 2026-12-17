@@ -20,7 +20,7 @@ from core.storage.orm.operation_entities import OperationBatch as Batch, Operati
 from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
 from core.storage.orm.operation_commands import by_id, columns, first, rows
 from core.storage.orm.operation_runtime_entities import OperationBatchItem, OperationResource
-from core.storage.orm.projection_entities import OperationProjectionQueue as Queue
+from core.storage.orm.projection_entities import OperationProjectionQueue as Queue, OperationProjectionRequest as Request
 from sqlalchemy.orm import aliased
 from core.storage.orm.operation_compatibility import run_query
 
@@ -31,7 +31,9 @@ def list_batches(*, limit: int = 50, team_id: int | None = None) -> list[dict]:
     task = aliased(Task, name="t")
     lag = case((queue.requested_at.is_(None), None), else_=cast(func.greatest(0,
         extract("epoch", func.coalesce(queue.completed_at, func.now()) - queue.requested_at) * 1000), BigInteger))
-    statement = select(*columns(batch), queue.status.label("projection_queue_status"), queue.attempts.label("projection_queue_attempts"),
+    pending = select(func.min(Request.requested_at)).where(Request.batch_id == batch.id).correlate(batch)
+    statement = select(*columns(batch), pending.scalar_subquery().label("pending_since"),
+        func.now().label("observed_at"), queue.status.label("projection_queue_status"), queue.attempts.label("projection_queue_attempts"),
         case((queue.status == "failed", queue.available_at), else_=None).label("projection_queue_next_retry_at"),
         queue.last_error.label("projection_queue_error"), lag.label("projection_lag_ms")).outerjoin(queue, queue.batch_id == batch.id)
     if team_id is not None:
@@ -45,6 +47,11 @@ def list_batches(*, limit: int = 50, team_id: int | None = None) -> list[dict]:
         selected = rows(conn, statement)
         batches = []
         for raw in selected:
+            since, now = raw.pop("pending_since"), raw.pop("observed_at")
+            # 同批请求与任务同事务提交。合并前也应提示调用方继续轮询，已有失败仍保留退避信息。
+            if since is not None and raw["projection_status"] in {None, "synced", "succeeded"}:
+                raw.update(projection_status="queued", projection_queue_status="queued",
+                           projection_requested_at=since, projection_lag_ms=max(0, round((now-since).total_seconds()*1000)))
             batch = _common._row(dict(raw)) or {}
             projection_status = str(batch.get("projection_status") or "synced")
             batch["projection_delayed"] = projection_status not in {"synced", "succeeded"}

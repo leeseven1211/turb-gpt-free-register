@@ -14,13 +14,15 @@ import pytest
 from config import account as account_cfg, runtime, schema, schema_validation
 from core.accounts.email_change import execution as email_exec
 from core.accounts.liveness import service as liveness_service
-from core.accounts.liveness.protocol import v3 as liveness_v3
+from core.accounts.liveness.protocol import refresh as protocol_refresh
 from core.accounts.password_setup import session as pw_session
 from core.kernels.rust import sentinel_rs
 from core.kernels.rust.sentinel_rs import bridge
 from core.storage.accounts import device_profiles, protocol_sessions
 from tests.storage_support import account_record_access, runtime_config_editor, team_registration_records
 from tests.storage_support.device_profiles import profile_state
+from tests.storage_support import rust_profile_sources as rust_facts
+from tests.rust.refresh_profile_fixtures import RAW, PROFILE, snapshot as raw_snapshot
 from tests.support_pg import PostgresTestCase
 
 
@@ -38,6 +40,20 @@ def _full_profile(os_name: str = "Windows", major: str = "146") -> dict:
         "screen_width": 1920, "screen_height": 1080, "device_pixel_ratio": 1.0,
         "hardware_concurrency": 8, "device_memory": 8, "js_heap_size_limit": 4294967296,
     }
+
+
+def _native_snapshot(device_id: str, *, registration=False) -> dict:
+    return raw_snapshot(
+        device_id,
+        capture_kind="registration" if registration else "operation",
+        operation="registration" if registration else "refresh_at",
+        registration_driver="sentinel_rs", emulation="Chrome149",
+        kernel_build={"fingerprint": "fixture-native-build"},
+        generator_version="sentinel-rs/device-fingerprint-v1/vm-observation-v2",
+        captured_fields=list(RAW), captured_at="2026-12-16T00:00:00+00:00",
+        http_observation={"status": "not_observed"},
+        vm_observation={"status": "not_observed"}, observation_status="partial",
+    )
 
 
 def test_8b_config_defaults_preservation_and_legacy_rollback_precheck():
@@ -72,10 +88,10 @@ def test_8b_config_defaults_preservation_and_legacy_rollback_precheck():
 
     # 旧任务冻结缺键继续走 current，显式 device_profile 才走长期档案，异常回退 None
     with patch("core.accounts.device_profile_service.resolve_account_device_identity") as res:
-        assert liveness_service._resolve_protocol_identity(7, "protocol_v3", {}) is None
+        assert liveness_service._resolve_protocol_identity(7, "protocol", {}) is None
         res.assert_not_called()
     with patch.object(liveness_service.db, "get_account", side_effect=RuntimeError("db-secret")):
-        assert liveness_service._resolve_protocol_identity(7, "protocol_v2", {"auth_profile_mode": "device_profile"}) is None
+        assert liveness_service._resolve_protocol_identity(7, "protocol", {"auth_profile_mode": "device_profile"}) is None
 
 
 def test_v3_cache_passes_impersonate_and_pw_session_prefers_device_profile():
@@ -103,13 +119,13 @@ def test_v3_cache_passes_impersonate_and_pw_session_prefers_device_profile():
             return {}
 
     with (
-        patch.object(liveness_v3.db, "get_account", return_value={"id": 7, "email": "v3@example.test", "user_id": "u-1", "chatgpt_account_id": "a-1"}),
-        patch.object(liveness_v3.protocol_sessions, "load_session", return_value=cached),
-        patch.object(liveness_v3.protocol_sessions, "save_session", return_value=True),
-        patch.object(liveness_v3.device_profiles, "remember_session"),
-        patch.object(liveness_v3, "BrowserSession", side_effect=FakeBS),
+        patch.object(protocol_refresh.db, "get_account", return_value={"id": 7, "email": "v3@example.test", "user_id": "u-1", "chatgpt_account_id": "a-1"}),
+        patch.object(protocol_refresh.protocol_sessions, "load_session", return_value=cached),
+        patch.object(protocol_refresh.protocol_sessions, "save_session", return_value=True),
+        patch.object(protocol_refresh.device_profiles, "remember_session"),
+        patch.object(protocol_refresh, "BrowserSession", side_effect=FakeBS),
     ):
-        res = liveness_v3.refresh_access_token("v3@example.test", account_id=7, proxy="")
+        res = protocol_refresh.refresh_access_token("v3@example.test", account_id=7, proxy="")
     assert res["ok"] is True
     assert captured_identities[0]["impersonate"] == "chrome146"
 
@@ -157,7 +173,7 @@ class Phase2AuthAndMaintenanceStorageTests(PostgresTestCase):
         })
         # execution_auth_context 默认 device_profile 模式触发回填与 touch
         with patch.object(liveness_service.db, "get_account", return_value={"id": aid, "email": email}):
-            ident = liveness_service._resolve_protocol_identity(aid, "protocol_v3", None)
+            ident = liveness_service._resolve_protocol_identity(aid, "protocol", None)
         assert ident is not None and ident["device_id"] == "sess-backfill-did"
         assert ident["profile_tier"] == "backfilled"
         stored = device_profiles.load_profile(aid, email)
@@ -174,12 +190,13 @@ class Phase2AuthAndMaintenanceStorageTests(PostgresTestCase):
         assert getattr(legacy, "profile_ref", None)
 
     def test_rust_refresh_primary_touch_and_secondary_slot_preserve_birth_primary(self):
-        # 1) 兼容 Windows Chrome 146 主档 -> 复用主档 device_id 并 touch
+        # 1) 兼容 Windows Chrome 149 主档 -> 复用主档 device_id 并 touch
         win_email = "rust-win@example.test"
-        win_id = int(team_registration_records.create_account({"email": win_email}))
+        win_id = int(rust_facts.prepare_account(win_email))
         assert device_profiles.save_profile(win_id, win_email, {
-            "device_id": "win-birth-did", "impersonate": "chrome146", "browser_profile": _full_profile("Windows", "146"),
+            "device_id": "win-birth-did", "impersonate": "chrome149", "browser_profile": deepcopy(PROFILE),
         }, origin="registration_native", overwrite=False)
+        rust_facts.save(win_id, win_email, _native_snapshot("win-birth-did", registration=True))
         before_win = profile_state(win_id)
         seen_win = []
         with (
@@ -187,6 +204,7 @@ class Phase2AuthAndMaintenanceStorageTests(PostgresTestCase):
             patch.object(bridge, "resolve_refresh_binary", return_value="/bin/true"),
             patch.object(bridge, "run_refresh_protocol", side_effect=lambda req, **_kw: seen_win.append(req) or {
                 "ok": True, "access_token": "at-win", "device_id": "win-birth-did",
+                "browser_profile": deepcopy(PROFILE),
                 "session": {"accessToken": "at-win", "user": {"id": "u"}, "account": {"id": "a"}},
                 "cookies": [], "methods": ["password"],
             }),
@@ -194,11 +212,12 @@ class Phase2AuthAndMaintenanceStorageTests(PostgresTestCase):
             r_win = sentinel_rs.run_refresh_at(win_email, account_id=win_id, reuse_session=False, persist_session=True)
         assert r_win["ok"] is True
         assert seen_win[0].device_id == "win-birth-did"
+        assert seen_win[0].fingerprint == RAW
         assert profile_state(win_id)["used"] >= before_win["used"]
 
         # 2) 不兼容 macOS 152 主档 -> 首次不传主档 ID，写入 secondary_profiles["rust"] 不改主档，二次复用副槽
         mac_email = "rust-mac@example.test"
-        mac_id = int(team_registration_records.create_account({"email": mac_email}))
+        mac_id = int(rust_facts.prepare_account(mac_email))
         assert device_profiles.save_profile(mac_id, mac_email, {
             "device_id": "mac-birth-did", "impersonate": "chrome152", "browser_profile": _full_profile("macOS", "152"),
         }, origin="registration_roxy", overwrite=False)
@@ -209,7 +228,8 @@ class Phase2AuthAndMaintenanceStorageTests(PostgresTestCase):
             patch.object(bridge, "resolve_refresh_binary", return_value="/bin/true"),
             patch.object(bridge, "run_refresh_protocol", side_effect=lambda req, **_kw: seen_mac.append(req) or {
                 "ok": True, "access_token": "at-mac", "device_id": "rust-sec-did",
-                "browser_profile": _full_profile("Windows", "146"),
+                "browser_profile": deepcopy(PROFILE),
+                "device_snapshot": _native_snapshot("rust-sec-did"),
                 "session": {"accessToken": "at-mac", "user": {"id": "u"}, "account": {"id": "a"}},
                 "cookies": [], "methods": ["password"],
             }),
@@ -220,6 +240,8 @@ class Phase2AuthAndMaintenanceStorageTests(PostgresTestCase):
 
             r_sec1 = sentinel_rs.run_refresh_at(mac_email, account_id=mac_id, reuse_session=False, persist_session=True)
             assert r_sec1["ok"] is True and seen_mac[1].device_id == ""
+            assert seen_mac[1].fingerprint is None
+            assert "device_snapshot_diagnostic" not in r_sec1
             loaded = device_profiles.load_profile(mac_id, mac_email)
             assert loaded["device_id"] == "mac-birth-did"
             assert loaded["profile_tier"] == "birth"
@@ -227,3 +249,6 @@ class Phase2AuthAndMaintenanceStorageTests(PostgresTestCase):
 
             r_sec2 = sentinel_rs.run_refresh_at(mac_email, account_id=mac_id, reuse_session=False, persist_session=True)
             assert r_sec2["ok"] is True and seen_mac[2].device_id == "rust-sec-did"
+            assert seen_mac[2].fingerprint == RAW
+            assert loaded["secondary_profiles"]["rust"]["browser_profile"] == PROFILE
+            assert device_profiles.load_profile(mac_id, mac_email)["browser_profile"] == _full_profile("macOS", "152")

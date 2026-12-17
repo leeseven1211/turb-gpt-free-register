@@ -49,11 +49,10 @@ class AdmissionWork:
         return store.claim_task_dependency(dependency_id, initialize=initialize, conn=self.__connection)
 
     def claim_registration(self, job_id, *, execution_id):
-        from core.storage import db_legacy, records
-        if not db_legacy.claim_job_for_execution(job_id, execution_id=execution_id, conn=self.__connection):
-            return None
-        records.patch_row(records.JOBS, job_id, {'concurrency_blocked_by': []}, conn=self.__connection)
-        return records.get_row(records.JOBS, job_id, conn=self.__connection)
+        from core.storage import db_legacy
+        return db_legacy.claim_job_for_execution(
+            job_id, execution_id=execution_id, conn=self.__connection, admitted_row=True,
+        )
 
     def account_tail_isolated(self, ticket, **kwargs):
         from core.storage.operations import settlements

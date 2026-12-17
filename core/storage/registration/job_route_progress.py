@@ -103,8 +103,17 @@ def finish_job_progress(
     success: bool,
     detail: str | None = None,
     failure_state: str = "failed",
+    status: str | None = None,
+    email: str | None = None,
+    account_id: int | None = None,
+    error: str | None = None,
 ) -> None:
-    """收口任务进度：保留具体失败节点，并用“完成”节点展示任务总耗时。"""
+    """保留具体失败节点。普通结果和进度同事务收口，旧调用可单独更新进度。"""
+    if status is None:
+        if any(value is not None for value in (email, account_id, error)):
+            raise ValueError("提交注册结果需要任务终态")
+    elif status not in {"success", "partial_success", "failed", "stopped"}:
+        raise ValueError("注册进度只能与任务终态一同收口")
     with mutate_job(job_id) as mutation:
         row = mutation.row
         if row is None:
@@ -213,6 +222,11 @@ def finish_job_progress(
             "progress_contract_version": 2,
             **({"failure_stage": target_key} if not success else {}),
         }
+        if status is not None:
+            # 与 update_job 的增量规则一致，空字符串清除上条线路错误，未提供的字段原样保留。
+            result = {"status": status, "email": email, "account_id": account_id,
+                      "error_message": error, "completed_at": now}
+            mutation.changes.update({key: value for key, value in result.items() if value is not None})
         mutation.payload = {"transitions": [
             transition_payload(key, item) for key, item in steps.items()
             if isinstance(item, dict) and item.get("transition_id") != previous_ids.get(key)

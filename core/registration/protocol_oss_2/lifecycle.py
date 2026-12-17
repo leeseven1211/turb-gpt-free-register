@@ -5,7 +5,9 @@ import logging
 
 from config import openai_protocol as _upstream_config  # noqa: F401
 from core.auth.challenge import AuthCancelledError, auth_result_for_registration
-from core.auth.protocol.session import BrowserSession
+from core.registration.postprocess_session import (
+    RegistrationRunContext, extract_clean_registration_extra_device, prepare_postprocess_session,
+)
 from core.registration.profile_utils import generate_random_birthday
 from .lifecycle_failure import (
     ProtocolOssManualReconcile as ProtocolOssManualReconcile,
@@ -44,7 +46,9 @@ def run_protocol_oss_2_lifecycle(
 
     options = dict(registration_options or {})
     selected_source = validate_email_source(email_source) if email_source else resolve_email_source(email)
-    session = (_session_factory or BrowserSession)(proxy=proxy)
+    injected_session = _session_factory(proxy=proxy) if _session_factory is not None else None
+    reg_ctx = injected_session if injected_session is not None else RegistrationRunContext(proxy=proxy)
+    postprocess_session = injected_session
     account_id = None
     core_persistence_started = False
     flow_result = None
@@ -53,38 +57,27 @@ def run_protocol_oss_2_lifecycle(
     def adopt_exception_capture(error):
         capture_checkpoint_account = getattr(error, "registration_capture_account_id", None)
         if isinstance(capture_checkpoint_account, int):
-            session._registration_capture_account_id = capture_checkpoint_account
+            reg_ctx._registration_capture_account_id = capture_checkpoint_account
         failed_snapshot = getattr(error, "device_snapshot", None)
         if isinstance(failed_snapshot, dict):
-            session._registration_device_snapshot = failed_snapshot
+            reg_ctx._registration_device_snapshot = failed_snapshot
 
-    def persist_device_capture():
+    def persist_device_capture(explicit_snapshot=None):
         nonlocal capture_persist_attempted
         if capture_persist_attempted:
             return
-        capture_account_id = account_id or getattr(session, "_registration_capture_account_id", None)
-        snapshot = ((flow_result.get("device_snapshot") if isinstance(flow_result, dict) else None)
-                    or getattr(session, "_registration_device_snapshot", None))
+        capture_account_id = account_id or getattr(reg_ctx, "_registration_capture_account_id", None)
+        snapshot = (explicit_snapshot
+                    or (flow_result.get("device_snapshot") if isinstance(flow_result, dict) else None)
+                    or getattr(reg_ctx, "_registration_device_snapshot", None))
         if not isinstance(capture_account_id, int) or not isinstance(snapshot, dict):
             return
         capture_persist_attempted = True
         from .lifecycle_capture import persist_registration_capture
 
-        persist_registration_capture(session, email, capture_account_id, snapshot, _driver_name)
+        persist_registration_capture(reg_ctx, email, capture_account_id, snapshot, _driver_name)
 
     saved_token = None
-
-    def cache_session(result):
-        if _driver_name == "sentinel_rs" and isinstance(result.get("native_postprocess"), dict):
-            from core.kernels.rust.sentinel_rs.registration_postprocess import persist_native_session_cache
-
-            persist_native_session_cache(
-                int(account_id),
-                email,
-                result["native_postprocess"],
-                result["session_info"],
-                result.get("device_snapshot") or getattr(session, "_registration_device_snapshot", None),
-            )
 
     def save_core(result):
         nonlocal core_persistence_started, account_id, saved_token
@@ -94,6 +87,14 @@ def run_protocol_oss_2_lifecycle(
         registration_password = result.get("registration_password")
         from core.accounts.password_evidence import registration_password_extra
 
+        post_snapshot = (
+            (result.get("device_snapshot") if isinstance(result, dict) else None)
+            or getattr(reg_ctx, "_registration_device_snapshot", None)
+        )
+        session_target = postprocess_session or reg_ctx
+        extra_device_id, extra_browser_profile = extract_clean_registration_extra_device(
+            post_snapshot, result, session_target, driver_name=_driver_name,
+        )
         password_confirmed = result.get("password_validated") is True
         core_persistence_started = True
         account_id = persist_registration_core(
@@ -101,14 +102,14 @@ def run_protocol_oss_2_lifecycle(
             access_token=access_token,
             chatgpt_session=session_info,
             email_source=selected_source,
-            proxy_used=session.proxy or proxy,
+            proxy_used=getattr(session_target, "proxy", None) or proxy,
             extra={
                 "user": session_info.get("user"),
                 "account": session_info.get("account"),
                 "expires": session_info.get("expires"),
-                "device_id": session.device_id,
-                "sentinel_sid": getattr(session, "sentinel_sid", None),
-                "browser_profile": getattr(session, "browser_profile", None),
+                "device_id": extra_device_id,
+                "sentinel_sid": getattr(session_target, "sentinel_sid", None),
+                "browser_profile": extra_browser_profile,
                 **registration_password_extra(registration_password, confirmed=password_confirmed),
                 "registration_checkpoint": "core_persisted",
                 "registration_driver": _driver_name,
@@ -116,9 +117,11 @@ def run_protocol_oss_2_lifecycle(
         )
         saved_token = access_token
         if _driver_name == "sentinel_rs":
-            session._core_saved = True
-        persist_device_capture()
-        cache_session(result)
+            reg_ctx._core_saved = True
+        from .lifecycle_capture import cache_native_registration_session
+
+        persist_device_capture(post_snapshot)
+        cache_native_registration_session(account_id, email, result, reg_ctx, _driver_name)
         report_job_progress("token", "success", f"{_label}核心账号已写入 PostgreSQL")
         return account_id
 
@@ -132,9 +135,9 @@ def run_protocol_oss_2_lifecycle(
             return None
         from core.kernels.rust.sentinel_rs.registration import project_registration
 
-        session._salvaged_registration = True
+        reg_ctx._salvaged_registration = True
         try:
-            result = project_registration(session, candidate, email, error=error)
+            result = project_registration(reg_ctx, candidate, email, error=error)
             save_core(result)
         except OperationLeaseLost:
             raise
@@ -143,14 +146,14 @@ def run_protocol_oss_2_lifecycle(
         return saved_token
 
     if _driver_name == "sentinel_rs":
-        session._persist_registration_core = save_core
+        reg_ctx._persist_registration_core = save_core
 
     try:
         initial_stage = "authenticate" if _driver_name == "sentinel_rs" else "browser"
         initial_detail = f"正在运行{_label}注册" if _driver_name == "sentinel_rs" else f"正在启动{_label}注册"
         report_job_progress(initial_stage, "running", initial_detail)
         flow_result = _flow_runner(
-            session,
+            reg_ctx,
             email=email,
             name=name,
             birthday=birthday or generate_random_birthday(),
@@ -160,6 +163,8 @@ def run_protocol_oss_2_lifecycle(
             existing_totp_secret=existing_totp_secret,
             options=options,
         )
+        if isinstance(flow_result, dict) and flow_result.get("postprocess_session") is not None:
+            postprocess_session = flow_result["postprocess_session"]
         if existing_password and flow_result.get("password_validated") is not True:
             # 续跑场景：密码在本轮之前已被 user/register 接受并持久化为 confirmed，
             # 本轮 OTP 通过后不应再把同一密码降级成“未确认”。
@@ -180,21 +185,19 @@ def run_protocol_oss_2_lifecycle(
 
         access_token = str(flow_result["access_token"])
         session_info = dict(flow_result["session_info"])
+        post_snapshot = (
+            (flow_result.get("device_snapshot") if isinstance(flow_result, dict) else None)
+            or getattr(reg_ctx, "_registration_device_snapshot", None)
+        )
         registration_password = flow_result.get("registration_password")
         password_confirmed = flow_result.get("password_validated") is True
         if account_id is None:
             save_core(flow_result)
         else:
-            persist_device_capture()
-            cache_session(flow_result)
-        if _driver_name != "sentinel_rs":
-            from core.registration.device_profile_capture import sync_postprocess_session
+            from .lifecycle_capture import cache_native_registration_session
 
-            post_snapshot = (
-                (flow_result.get("device_snapshot") if isinstance(flow_result, dict) else None)
-                or getattr(session, "_registration_device_snapshot", None)
-            )
-            sync_postprocess_session(session, post_snapshot)
+            persist_device_capture(post_snapshot)
+            cache_native_registration_session(account_id, email, flow_result, reg_ctx, _driver_name)
         if not bool(options.get("plan_check_enabled", True)):
             try:
                 from core import db as _db
@@ -208,8 +211,16 @@ def run_protocol_oss_2_lifecycle(
             from core.registration.checkpoints import save_protocol_totp_checkpoint
 
             save_protocol_totp_checkpoint(email=email, secret=kernel_totp_secret, confirmed=True)
+        if _driver_name == "sentinel_rs":
+            postprocess_session = postprocess_session or reg_ctx
+        else:
+            postprocess_session = prepare_postprocess_session(
+                reg_ctx, proxy=proxy, snapshot=post_snapshot, flow_result=flow_result,
+                injected_session=injected_session, sync_injected=True,
+                fallback_to_base=True,
+            )
         local_result = _run_local_postprocessing(
-            session=session,
+            session=postprocess_session,
             email=email,
             access_token=access_token,
             account_id=int(account_id),
@@ -276,10 +287,7 @@ def run_protocol_oss_2_lifecycle(
             salvaged_core=bool(saved), saved_access_token=saved,
         )
     finally:
+        from .lifecycle_capture import close_registration_contexts
+
         persist_device_capture()
-        close = getattr(session, "close", None)
-        if callable(close):
-            try:
-                close()
-            except Exception as exc:
-                logger.warning("开源protocol-2 会话收口失败：%s", type(exc).__name__)
+        close_registration_contexts(postprocess_session, reg_ctx)

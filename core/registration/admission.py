@@ -50,11 +50,13 @@ def registration_admission_class(job: Mapping | None = None, *, driver: str | No
     return get_registration_driver(canonical).admission_class
 
 
-def pending_jobs() -> list[dict]:
+def pending_jobs(*, for_dispatch: bool = False) -> list[dict]:
     """读取全部可派发批次，按类型、批次轮转，避免旧大批次遮挡其他任务。"""
     from core.storage.registration.dispatch_reads import pending_jobs as read_pending_jobs
 
-    jobs = read_pending_jobs()
+    jobs = read_pending_jobs(for_dispatch=for_dispatch)
+    if not jobs:
+        return []
     for job in jobs:
         job["task_type"] = registration_admission_class(job)
         job["batch_key"] = f"registration:{job.get('batch_id') or job['id']}"

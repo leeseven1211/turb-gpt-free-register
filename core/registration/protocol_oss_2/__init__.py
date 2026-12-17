@@ -11,7 +11,6 @@ def run_protocol_oss_2_registration(
     """复用本地生命周期，认证主流程使用独立的上游引擎。"""
     from core.registration.protocol_oss_2.lifecycle import run_protocol_oss_2_lifecycle
     from core.registration.protocol_oss_2.runtime import run_upstream_protocol
-    from core.auth.protocol.session import BrowserSession
 
     options = dict(registration_options or {})
     options.update(registration_driver="protocol_oss_2", password_enabled=True, password_mode="password")
@@ -20,5 +19,4 @@ def run_protocol_oss_2_registration(
         existing_password=existing_password, existing_totp_secret=existing_totp_secret,
         profile_id=profile_id, registration_options=options, email_source=email_source,
         _flow_runner=run_upstream_protocol, _driver_name="protocol_oss_2", _label="开源protocol-2",
-        _session_factory=lambda **kwargs: BrowserSession(**kwargs, detect_exit_geo=False),
     )

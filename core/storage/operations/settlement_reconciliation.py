@@ -19,6 +19,7 @@ from core.storage.operations.settlement_write_fences import _lock_origin, _lock_
 from core.storage.operations.settlement_receipts import _read_cur, read_receipt
 from core.storage.operations.settlement_disposition import _disposition_cur, _resource_confirmation_cur, _resource_snapshot, confirm_disposition_resources, read_disposition
 from core.storage.operations.settlement_resource_cleanup import _CONFIRMED_RESOURCE_RELEASE_SQL
+from core.storage.operations._settlement_route_scope import _route_index, _route_projection, _matches_snapshot
 
 
 def _superseded_proof(disposition, intent, origin):
@@ -151,8 +152,9 @@ def _account_tail_cursor(connection, *, borrowed, deadline):
                         values[:2])
 
 
-def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadline=None, conn=None) -> bool:
-    """按同一数据库快照核实原账号执行的独占许可及资源释放情况。"""
+def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadline=None, conn=None,
+                          route_proof=None) -> bool:
+    """按同一数据库快照核实原账号独占许可；仅允许有精确证明的在途代理归还。"""
     if (not isinstance(ticket, Mapping) or type(account_id) is not int or account_id <= 0
             or not isinstance(resource_family, str) or not resource_family.strip()):
         return False
@@ -170,7 +172,25 @@ def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadli
         connection = _common._connect() if conn is None else nullcontext(conn)
         with connection as current, _account_tail_cursor(
                 current, borrowed=conn is not None, deadline=_common.postgres_store._SCOPED_DEADLINE.get()) as cur:
-            cur.execute(f'''SELECT 1 FROM {permit_schema}."operation_execution_permits" p
+            if route_proof is None:
+                projection, before, after = '1', (), (domain.domain_id,)
+                remaining = f'''
+                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_resources')}
+                      WHERE run_id=r.id AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL})
+                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_settlement_receipts')} receipt
+                      JOIN {_common._table('operation_settlement_cleanup')} job ON job.receipt_id=receipt.id
+                      WHERE receipt.domain_id=%s AND receipt.permit_id=p.permit_id
+                        AND receipt.execution_id=p.execution_id AND job.action_kind='resource_release'
+                        AND job.state NOT IN ('done','superseded'))'''
+            else:
+                routes = _route_index(route_proof, origin)
+                if not routes:
+                    return False
+                pooled = any('proxy_pool_child' in route['payload'] for route in routes.values())
+                projection = _route_projection(permit_schema, pooled=pooled)
+                before, after = (list(routes), origin['ticket_id'], domain.domain_id), ()
+                remaining = 'AND r.execution_id=p.execution_id'
+            cur.execute(f'''SELECT {projection} FROM {permit_schema}."operation_execution_permits" p
                 JOIN {_common._table('operation_runs')} r ON r.id=p.run_id
                 JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
                 WHERE p.permit_id=%s AND p.execution_id=%s AND p.execution_key=%s
@@ -191,19 +211,17 @@ def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadli
                   AND (SELECT count(*)=1 AND bool_and(scope_key=%s AND units=1 AND limit_snapshot=1)
                        FROM {permit_schema}."operation_execution_permit_scopes"
                        WHERE permit_id=p.permit_id AND scope_kind='account')
-                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_resources')}
-                      WHERE run_id=r.id AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL})
-                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_settlement_receipts')} receipt
-                      JOIN {_common._table('operation_settlement_cleanup')} job ON job.receipt_id=receipt.id
-                      WHERE receipt.domain_id=%s AND receipt.permit_id=p.permit_id
-                        AND receipt.execution_id=p.execution_id AND job.action_kind='resource_release'
-                        AND job.state NOT IN ('done','superseded'))''',
-                (origin['permit_id'], origin['execution_id'], origin['execution_key'], _json(origin),
+                  {remaining}''',
+                (*before, origin['permit_id'], origin['execution_id'], origin['execution_key'], _json(origin),
                  origin['run_id'], origin['run_uuid'], origin['task_id'], origin['task_uuid'],
                  account_id, resource_family, domain.domain_id, origin['ticket_id'],
                  domain.domain_id, domain.operation_schema, domain.permit_schema,
-                 _RECEIPT_VERSION, _json(_CAPABILITIES), f'{account_id}:{resource_family}', domain.domain_id))
-            return cur.fetchone() is not None
+                 _RECEIPT_VERSION, _json(_CAPABILITIES), f'{account_id}:{resource_family}', *after))
+            row = cur.fetchone()
+            if route_proof is None or row is None:
+                return row is not None
+            snapshot = row['route_snapshot'] if isinstance(row, Mapping) else row[0]
+            return _matches_snapshot(snapshot, routes, route_proof)
 
 
 def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadline=None):

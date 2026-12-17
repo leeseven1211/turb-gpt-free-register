@@ -1,11 +1,13 @@
 """领取和延期已有执行代际。"""
 from __future__ import annotations
-from sqlalchemy import bindparam, delete, exists, func, literal_column, or_, select, update
+from sqlalchemy import and_, bindparam, case, delete, exists, func, literal_column, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
 from core.storage.orm import runtime_access as entities
 from core.storage.orm.execution_entities import ExecutionPermit as Permit
 from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
 from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease
+from core.storage.orm.settlement_entities import SettlementReceipt as Receipt
 
 import uuid
 from collections.abc import Mapping
@@ -56,10 +58,11 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
             )
             if account_id else None
         )
+        started_at = _claim_start(run) if external_connection else func.coalesce(Run.started_at, func.now())
         if _common._account_is_deactivated(account):
             entities.change(conn, update(Run).where(Run.id == int(run_id), Run.status == 'queued').values(
                 status='settling', execution_id=str(execution_id), worker_pid=int(worker_pid), next_attempt_at=None,
-                started_at=func.coalesce(Run.started_at, func.now()), heartbeat_at=func.now(), progress_stage='preflight'))
+                started_at=started_at, heartbeat_at=func.now(), progress_stage='preflight'))
             entities.change(conn, update(Task).where(Task.id == int(run["task_id"])).values(
                 status='settling', current_stage='preflight', updated_at=func.now()))
             blocked_before_execution = True
@@ -71,7 +74,7 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
         else:
             entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id), Run.status == 'queued',
                 Run.cancel_requested_at.is_(None)).values(status='running', execution_id=str(execution_id), worker_pid=int(worker_pid),
-                next_attempt_at=None, started_at=func.coalesce(Run.started_at, func.now()), heartbeat_at=func.now(),
+                next_attempt_at=None, started_at=started_at, heartbeat_at=func.now(),
                 progress_stage='preflight').returning(*entities.columns(Run)))
             run = entity_row
             if not run:
@@ -101,6 +104,32 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
         task_id=int(result["task_id"]), run_id=int(run_id), stage="queued", event_type="run.running",
     )
     return result
+
+
+def _claim_start(run):
+    """仅在重领时撤销未开工计时，排队期间保留控制和取消判断所用的起点。"""
+    if run["started_at"] is None or run["progress_stage"] != "dispatch":
+        return func.coalesce(Run.started_at, func.now())
+
+    from core.storage.operations import permits
+
+    # 许可和首次认领在同一事务使用 now()。精确绑定该起点的许可和已提交回执，
+    # 避免重领后一次未开工回队抹掉之前已进入业务流程的时间。
+    later = aliased(Receipt)
+    business_started = exists(select(later.id).where(
+        later.domain_id == Receipt.domain_id, later.run_uuid == Receipt.run_uuid,
+        later.id > Receipt.id, later.transition_subtype != "unstarted_rollback",
+    ))
+    unstarted = exists(select(Receipt.id).join(Permit, and_(
+        Permit.permit_id == Receipt.permit_id, Permit.execution_id == Receipt.execution_id,
+        Permit.run_id == Receipt.run_id,
+    )).where(
+        Receipt.domain_id == permits._settlement_domain().domain_id,
+        Receipt.run_uuid == run["run_uuid"], Receipt.run_id == run["id"], Receipt.task_id == run["task_id"],
+        Receipt.transition_kind == "defer", Receipt.transition_subtype == "unstarted_rollback",
+        Permit.acquired_at == run["started_at"], ~business_started,
+    ))
+    return case((unstarted, func.now()), else_=Run.started_at)
 
 
 def requeue_claimed_run(

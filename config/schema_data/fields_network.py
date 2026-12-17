@@ -4,12 +4,12 @@ NETWORK_FIELDS = [
     # ---- 浏览器地区画像 ----
     {
         "key": "BROWSER_LOCALE_PROFILE", "file": "browser.py", "type": "str", "group": "浏览器画像",
-        "label": "地区画像", "help": "GeoIP 自动画像关闭或检测失败时使用的兜底地区；可选 jp/cn/us/sg/vn，应尽量与代理出口地区一致",
+        "label": "地区画像", "help": "仅用于 Python 协议模拟会话（BrowserSession）在 GeoIP 自动画像关闭或检测失败时的兜底地区；不影响 Roxy 指纹浏览器及 Rust/开源protocol-2 注册内核。可选 jp/cn/us/sg/vn，应尽量与代理出口地区一致",
     },
 
     {
         "key": "AUTO_BROWSER_LOCALE_FROM_IP", "file": "browser.py", "type": "bool", "group": "浏览器画像",
-        "label": "按出口IP自动画像", "help": "开启后每个 BrowserSession 会用当前代理出口 IP 自动选择语言/时区；失败时回退到地区画像",
+        "label": "按出口IP自动画像", "help": "开启后每个 Python 协议模拟会话（BrowserSession）会用当前代理出口 IP 自动选择语言/时区；失败时回退到地区画像（不影响 Roxy 指纹浏览器及 Rust/开源protocol-2 注册内核）",
     },
     {
         "key": "IP_GEO_TIMEOUT", "file": "browser.py", "type": "float", "group": "浏览器画像",

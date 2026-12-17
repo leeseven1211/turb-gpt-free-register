@@ -101,6 +101,7 @@
     ],
     "core.storage.accounts.device_snapshots": [
       "DeviceSnapshotConflict",
+      "list_rust_profile_sources",
       "list_snapshot_metadata",
       "load_registration_snapshot",
       "save_captured_snapshot",
@@ -206,6 +207,9 @@
     "core.storage.accounts.repository": [
       "update_account_roxy_profile",
       "update_account_roxy_profile_window_name"
+    ],
+    "core.storage.accounts.rust_profile_sources": [
+      "list_rust_profile_sources"
     ],
     "core.storage.accounts.stage_claims": [
       "claim_account_live_check",
@@ -681,6 +685,16 @@
     ],
     "core.storage.migrations.registration_attempts": [
       "database_configured"
+    ],
+    "core.storage.migrations.repair_stitched_device_payload": [
+      "manifest_contract"
+    ],
+    "core.storage.migrations.repair_stitched_device_profiles": [
+      "apply_candidates",
+      "export_backup",
+      "rollback_backup",
+      "scan_manifest",
+      "validate_manifest_scope"
     ],
     "core.storage.migrations.runtime_configuration": [
       "persist"

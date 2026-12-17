@@ -117,7 +117,8 @@ _ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION = 9
 _RETIRED_FEATURES_SCHEMA_VERSION = 10
 _SNAPSHOT_PRESENCE_ENCODING_SCHEMA_VERSION = 11
 _TOKEN_LIFECYCLE_SCHEMA_VERSION = 12
-_SCHEMA_VERSION = _TOKEN_LIFECYCLE_SCHEMA_VERSION
+_BATCH_EMAIL_INDEX_VERSION = 13
+_SCHEMA_VERSION = _BATCH_EMAIL_INDEX_VERSION
 _SCHEMA_MIGRATIONS = "record_store_schema_migrations"
 
 
@@ -217,10 +218,15 @@ def ensure_record_schema(conn) -> None:
         with conn.cursor() as cur:
             ensure_schema(cur)
 
+    if _BATCH_EMAIL_INDEX_VERSION not in applied or base_applied_now:
+        from core.storage.record_schema.indexes import ensure_batch_email_indexes
+        with conn.cursor() as cur:
+            ensure_batch_email_indexes(cur)
+
     with conn.cursor() as cur:
         cur.execute(
             f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s), "
-            "(%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
+            "(%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
             (
                 _BASE_SCHEMA_VERSION,
                 _EMAIL_INVENTORY_SCHEMA_VERSION,
@@ -234,6 +240,7 @@ def ensure_record_schema(conn) -> None:
                 _RETIRED_FEATURES_SCHEMA_VERSION,
                 _SNAPSHOT_PRESENCE_ENCODING_SCHEMA_VERSION,
                 _TOKEN_LIFECYCLE_SCHEMA_VERSION,
+                _BATCH_EMAIL_INDEX_VERSION,
             ),
         )
 
