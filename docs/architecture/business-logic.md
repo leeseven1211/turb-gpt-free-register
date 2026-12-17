@@ -32,6 +32,8 @@ ChatGPT AT 的当前状态绑定 `token_revision`。Token 实际替换、清空�
 
 凭证的个人空间显示同邮箱、同空间会话中的昵称，Team 显示精确工作区名称。Sub2API 上传以邮箱、工作区和成员身份共同匹配；新建导入禁止覆盖已有记录，并核对回执与回读身份。同邮箱不同空间不视为同一条远端账号。[名称读模型](../../core/storage/codex/workspace_metadata.py) · [身份与上传](../../core/integrations/sub2api/client.py)
 
+Token 更新后，单条同步与巡检集合入队仅在目标权限已核实、稳定凭据 ID 和邮箱一致、当前工作区与成员身份完整时，接续缺少 `credential_scope` 的旧补传行并补齐绑定。已有身份冲突、其他凭据行以及删除或取消的目标仍沿用原保护，不凭同名文件继承关联。[接续规则](../../core/storage/sub2api_repair_ownership.py) · [隔离库回归](../../tests/storage/test_sub2api_legacy_binding_continuation.py)
+
 手动选择凭证重跑会固定凭证 ID、工作区、成员与类型，执行前在账号租约内复核，最终 Token 还须匹配目标身份。[受理](../../core/codex/bulk_submission.py) · [目标核验](../../core/codex/reauthorization_target.py)
 
 当前自动巡检的 OAuth 子任务仍使用账号级工作区解析，未沿用手动重跑的精确凭证目标。同邮箱存在多个空间时可能授权失败，或被后续同步的身份校验拒绝；这一路径需要另行设计和验证。[巡检子任务](../../core/integrations/sub2api/monitor_collections.py) · [目标回退](../../core/codex/reauthorization_target.py)

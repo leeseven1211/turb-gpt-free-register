@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres as pg, records, sub2api
 from core.storage.operations import bulk_submission, common, schema
-from core.storage.sub2api_repair_ownership import job_binding_matches, locked_credentials
+from core.storage.sub2api_repair_ownership import job_binding_matches, locked_credentials, queue_binding_matches
 
 _INTERACTIVE_ACTIVE = ("queued", "running", "cancelling", "settling", "stopping")
 _CHUNK_SIZE = 500
@@ -117,8 +117,8 @@ def queue_sync_many(conn, backend, intents):
                           or row["filename"] == item["filename"]]
             foreign = set()
             if credential:
-                matching = [row for row in candidates if row["credential_id"] in (None, item["credential_id"])
-                            and job_binding_matches(row, credential)]
+                matching = [row for row in candidates
+                            if queue_binding_matches(row, credential, item["remote_account_ids"])]
                 foreign = {row["target_key"] for row in candidates if row not in matching}
                 candidates = matching
             for target in item["remote_account_ids"]:

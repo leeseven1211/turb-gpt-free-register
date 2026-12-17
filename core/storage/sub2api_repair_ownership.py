@@ -56,6 +56,23 @@ def job_binding_matches(job, credential):
     )
 
 
+def queue_binding_matches(job, credential, allowed_targets):
+    """仅在入队已核实目标权限时接续同凭据行的旧无身份绑定记录。"""
+    from core.storage.sub2api_associations import job_target
+
+    if not credential or job.get("credential_id") not in (None, credential["id"]):
+        return False
+    if job_binding_matches(job, credential):
+        return True
+    scope = credential_scope(credential)
+    return bool(
+        job.get("credential_id") == credential["id"] and job.get("credential_scope") is None
+        and scope and scope.get("account_id") and scope.get("user_id")
+        and normalized_email(job.get("email")) == scope["email"]
+        and job_target(job) in allowed_targets
+    )
+
+
 def direct_owners(backend, credentials, jobs):
     """用已确认的远端关联证明逐目标归属。"""
     from core.storage.sub2api_associations import job_target

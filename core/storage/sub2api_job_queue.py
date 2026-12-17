@@ -12,7 +12,9 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres, sub2api_associations as associations
 from core.storage.sub2api_job_model import ACTIVE, _cancelled_replacement, _public, _table, credential_generation
-from core.storage.sub2api_repair_ownership import job_binding_matches, locked_credentials, verified_monitor_targets
+from core.storage.sub2api_repair_ownership import (
+    job_binding_matches, locked_credentials, queue_binding_matches, verified_monitor_targets,
+)
 from core.storage.sub2api_schema import init
 
 
@@ -63,8 +65,7 @@ def queue(
             or_(equal(Job.filename, filename), equal(Job.credential_id, credential_id)), equal(Job.backend, backend))
             .order_by(Job.id).with_for_update())
         if credential is not None:
-            matching = [row for row in existing if row["credential_id"] in (None, credential_id)
-                        and job_binding_matches(row, credential)]
+            matching = [row for row in existing if queue_binding_matches(row, credential, owned)]
             conflicts = {row["target_key"] for row in existing if row["filename"] == filename and row not in matching}
             remote_ids = [target for target in remote_ids if target not in conflicts]
             if not remote_ids:

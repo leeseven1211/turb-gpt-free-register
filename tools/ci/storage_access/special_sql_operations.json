@@ -11456,16 +11456,16 @@
     {
       "path": "core/storage/sub2api_job_queue.py",
       "function": "queue",
-      "line": 45,
+      "line": 47,
       "kind": "raw-execution",
       "site": "body[3].body[0].value",
       "statement": "2af13d7f72ecd8720b7429b675cca2447dfe44ef3cc6c446ff54820674914636",
-      "owner": "bac7878b7b81409e4216f9a33603c0c483151a8dea3007de794f8768c3151267",
+      "owner": "7fb569d59015abbf3fa74308ac39556c537b03d5a93daaea995e7bf6c8a6e7ea",
       "category": "postgres-capability",
       "reason": "PostgreSQL目录、advisory/表锁、序列、身份探针或原事务控制；保留调用所属事务与后端所有权",
       "tables": "无实体表；PostgreSQL会话/advisory锁/通知能力",
       "transaction": "原 sub2api_job_queue.queue 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/integrations/test_sub2api_confirmation_store.py;tests/integrations/test_sub2api_monitor_storage_chunks.py"
+      "regression": "tests/integrations/test_sub2api_confirmation_store.py;tests/integrations/test_sub2api_monitor_storage_chunks.py;tests/storage/test_sub2api_legacy_binding_continuation.py"
     },
     {
       "path": "core/storage/sub2api_monitor.py",
@@ -11516,12 +11516,12 @@
       "kind": "raw-execution",
       "site": "body[3].body[0].value",
       "statement": "b2db0bab219c6c85882061def5fe01ba18134f88af50d1f087673dafa6d83abd",
-      "owner": "2913084cc4b474c247aa6433ff60445eb5e5be34706c6a6bb7ce2ca99e8f3769",
+      "owner": "7e31ab988a74d3bd70d1355024b1bc22c9c5602ac04a41e0c177d38a6c6e5d18",
       "category": "postgres-capability",
       "reason": "PostgreSQL目录、advisory/表锁、序列、身份探针或原事务控制；保留调用所属事务与后端所有权",
       "tables": "无实体表；PostgreSQL会话/advisory锁/通知能力",
       "transaction": "原 sub2api_monitor_admission.queue_sync_many 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/integrations/test_sub2api_confirmation_store.py;tests/integrations/test_sub2api_monitor_storage_chunks.py"
+      "regression": "tests/integrations/test_sub2api_confirmation_store.py;tests/integrations/test_sub2api_monitor_storage_chunks.py;tests/storage/test_sub2api_legacy_binding_continuation.py"
     },
     {
       "path": "core/storage/sub2api_monitor_admission.py",
