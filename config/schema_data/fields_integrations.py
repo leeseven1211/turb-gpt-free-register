@@ -46,7 +46,7 @@ INTEGRATION_FIELDS = [
         "key": "C2A_MONITOR_MAX_PER_CYCLE", "file": "c2a.py", "type": "int", "group": "C2A",
         "label": "每轮修复账号数上限", "help": "每轮最多调度 1–5000 个账号，默认 500。任务按已有并发限制执行。",
     },
-    {"key": "SUB2API_UPLOAD_GROUP_IDS", "file": "sub2api.py", "type": "str", "group": "Codex", "label": "目标分组 ID", "help": "多个分组用逗号分隔；留空保留远端分组。异常巡检范围在定时任务中单独配置"},
+    {"key": "SUB2API_UPLOAD_GROUP_IDS", "file": "sub2api.py", "type": "str", "group": "Codex", "label": "目标分组 ID", "help": "新建账号或远端明确无分组时使用；已有远端分组保持不变。多个分组用逗号分隔，留空不指定；异常巡检范围在定时任务中单独配置"},
     {"key": "SUB2API_UPLOAD_PROXY_ID", "file": "sub2api.py", "type": "str", "group": "Codex", "label": "上传账号代理 ID", "help": "填写 Sub2API 中的代理 ID；留空保留原代理"},
     {"key": "SUB2API_UPLOAD_CONCURRENCY", "file": "sub2api.py", "type": "str", "group": "Codex", "label": "远端账号调度并发属性", "help": "这是上传到 Sub2API 账号的远端调度属性，不控制 Turb 本地上传 worker；本地上传上限在并发控制的 Sub2API 上传与同步中维护。正整数；留空保留已有账号配置，新账号采用后端默认值。"},
     {"key": "SUB2API_UPLOAD_PRIORITY", "file": "sub2api.py", "type": "str", "group": "Codex", "label": "上传账号优先级", "help": "不小于 0 的整数；留空保留原配置"},

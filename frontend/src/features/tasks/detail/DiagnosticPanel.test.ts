@@ -34,6 +34,60 @@ function scanDiagnostic(aggregate: TaskDiagnostic['aggregate']): TaskDiagnostic 
 }
 
 describe('扫描诊断的稀疏汇总', () => {
+  it('没有子任务的跳过账号仍显示证据摘要，不生成跳转按钮', () => {
+    const wrapper = mount(DiagnosticPanel, {
+      props: {
+        state: 'ready',
+        diagnostic: scanDiagnostic({
+          reason_groups: [
+            {
+              reason_code: 'sub2api_credential_identity_mismatch',
+              count: 1,
+              samples: [{ kind: 'run_result', summary: '账号 #2010 · Sub2API #329' }],
+            },
+          ],
+        }),
+      },
+    });
+    try {
+      const aggregate = wrapper.get('[aria-label="逐项结果汇总"]');
+      expect(aggregate.text()).toContain('本地凭据身份不符：1');
+      expect(aggregate.text()).toContain('账号 #2010 · Sub2API #329');
+      expect(aggregate.find('button').exists()).toBe(false);
+      expect(wrapper.emitted('child')).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('证据摘要按纯文本转义，并保留已有任务和运行入口', async () => {
+    const summary = '账号 #2010 <img src=x onerror="alert(1)">';
+    const wrapper = mount(DiagnosticPanel, {
+      props: {
+        state: 'ready',
+        diagnostic: scanDiagnostic({
+          reason_groups: [
+            {
+              reason_code: 'sub2api_credential_identity_mismatch',
+              count: 1,
+              samples: [{ kind: 'run_result', summary, task_id: '61', run_id: '62' }],
+            },
+          ],
+        }),
+      },
+    });
+    try {
+      const aggregate = wrapper.get('[aria-label="逐项结果汇总"]');
+      expect(aggregate.text()).toContain(summary);
+      expect(aggregate.find('img').exists()).toBe(false);
+      expect(aggregate.get('button').text()).toContain('任务 #61 / 运行 #62');
+      await aggregate.get('button').trigger('click');
+      expect(wrapper.emitted('child')).toEqual([['61', '62']]);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it.each([
     ['缺失', undefined],
     ['null', null],

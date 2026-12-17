@@ -158,8 +158,9 @@ function diagnosticSummaryText() {
         <ul>
           <li v-for="group in diagnostic.aggregate.reason_groups" :key="group.reason_code">
             {{ reasonLabel(group.reason_code) }}：{{ group.count }}
-            <template v-for="(sample, index) in group.samples" :key="index"
-              ><button
+            <template v-for="(sample, index) in group.samples" :key="index">
+              <span v-if="sample.summary"> · {{ sample.summary }}</span>
+              <button
                 v-if="sample.task_id"
                 type="button"
                 class="ui-link"
@@ -167,8 +168,8 @@ function diagnosticSummaryText() {
               >
                 · 任务 #{{ sample.task_id
                 }}<template v-if="sample.run_id"> / 运行 #{{ sample.run_id }}</template>
-              </button></template
-            >
+              </button>
+            </template>
           </li>
         </ul>
         <p v-if="diagnostic.aggregate.omitted_group_count">

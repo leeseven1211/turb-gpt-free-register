@@ -16,9 +16,9 @@ import requests
 from core.codex.credential_identity import (
     CredentialIdentity,
     compare_credential_identities,
-    jwt_oauth_metadata,
     parse_credential_identity,
 )
+from core.integrations.sub2api.upload_payloads import credentials_payload
 
 
 class Sub2ApiSyncError(RuntimeError):
@@ -71,11 +71,6 @@ def _sync_http_failure(stage: str, status: int) -> Sub2ApiSyncError:
 
 _ACCOUNTS_PATH = "/api/v1/admin/accounts"
 _IMPORT_PATH = f"{_ACCOUNTS_PATH}/import/codex-session"
-_OAUTH_FIELDS = (
-    "access_token", "refresh_token", "id_token", "email", "chatgpt_account_id",
-    "chatgpt_user_id", "user_id", "expires_at", "token_type", "scope",
-    "client_id", "plan_type", "organization_id",
-)
 
 
 @dataclass(frozen=True)
@@ -128,7 +123,7 @@ def configured_backend_identity() -> str:
 
 
 def configured_upload_options() -> dict[str, Any]:
-    """只返回显式填写的上传参数；空值不覆盖远端已有设置。"""
+    """只返回显式上传参数；分组仅作为新建或远端无分组时的默认值。"""
     import config
 
     with config._RELOAD_LOCK:
@@ -473,23 +468,7 @@ def _remote_identity(remote: dict[str, Any]) -> CredentialIdentity:
 
 
 def _credentials_payload(auth_json: dict[str, Any], config: _ClientConfig, remote: dict[str, Any], identity: CredentialIdentity) -> dict[str, Any]:
-    credentials = {**remote["credentials"], **jwt_oauth_metadata(auth_json)}
-    for field in _OAUTH_FIELDS:
-        if auth_json.get(field) is not None and str(auth_json[field]).strip():
-            credentials[field] = auth_json[field]
-    if identity.workspace_id:
-        credentials["chatgpt_account_id"] = identity.workspace_id
-    if identity.user_id:
-        credentials["chatgpt_user_id"] = identity.user_id
-    if auth_json.get("expired"):
-        credentials["expires_at"] = auth_json["expired"]
-    payload = {key: value for key, value in config.options.items() if key != "model_whitelist"}
-    if "group_ids" in payload:
-        payload["confirm_mixed_channel_risk"] = True
-    if "model_whitelist" in config.options:
-        credentials["model_mapping"] = {model: model for model in config.options["model_whitelist"]}
-    payload["credentials"] = credentials
-    return payload
+    return credentials_payload(auth_json, config.options, remote, identity)
 
 
 def _load_update_target(config: _ClientConfig, account_id: int, *, checkpoint: Callable[[], None] | None, bound: bool) -> tuple[dict[str, Any], CredentialIdentity]:

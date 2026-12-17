@@ -10,10 +10,14 @@ from config import email as email_config
 from core import db
 from core.accounts.credentials import get_account_totp_secret_candidate
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.storage import sub2api
 from core.storage import sub2api_monitor as storage
 from core.storage.sub2api_repair_ownership import credential_scope as binding_scope
 from core.storage.sub2api_work import monitor_scope
+from core.integrations.sub2api.monitor_reauthorization import selected_target
+from core.codex.reauthorization_target import TARGET_KEY
+from core.codex.workspace_policy import CodexWorkspaceError
 
 
 def password(account):
@@ -221,12 +225,23 @@ class Scan:
                     summary["reasons"]["reauth_queue_failed"] = summary["reasons"].get("reauth_queue_failed", 0) + 1
                     continue
                 targets = {"backend_identity": self.backend, "remote_account_ids": list(state["remote_account_ids"])}
+                try:
+                    reference = selected_target(current, state, self.credentials)
+                except CodexWorkspaceError:
+                    self.save(account_id, state, stage="waiting_manual", last_code="sub2api_credential_identity_mismatch",
+                              manual_requested=False)
+                    code = "sub2api_credential_identity_mismatch"
+                    summary["reasons"][code] = summary["reasons"].get(code, 0) + 1
+                    if (observer := diagnostics.current_scan.get()) is not None:
+                        observer.account(code, account_id=account_id, remote_ids=state.get("remote_account_ids") or [])
+                    continue
                 key = hashlib.sha256(json.dumps([self.backend, account_id, state["source_generation"],
                                                 targets["remote_account_ids"], state["attempt_count"]],
                                                separators=(",", ":")).encode()).hexdigest()
                 specs.append({"task_type": "codex_retry", "account_id": account_id, "email": account["email"],
                               "trigger": "sub2api_monitor", "source_id": "sub2api-reauth:" + key,
-                              "data": {"sub2api_targets": targets}, "config_snapshot": snapshot,
+                              "data": {"sub2api_targets": targets, **({TARGET_KEY: reference} if reference else {})},
+                              "config_snapshot": snapshot,
                               "config_allowlist": ("oauth_driver", "auth_source", "phone_enabled", "sms_provider", "sms_country",
                                                    "account_proxy_mode", "account_proxy_modes", "auto_upload_sub2api")})
                 selected.append((account, state))
