@@ -1,6 +1,7 @@
 """离线验证调度拒收后的公平性与不同执行器的容量边界。"""
 from concurrent.futures import Future
 from contextlib import ExitStack
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -120,3 +121,42 @@ def test_full_executor_after_scan_stops_claiming_its_candidates(dispatch_state):
     assert dispatch_state.claimed == [71]
     assert dispatch_state.rolled_back == [71]
     assert not operation_run_dispatcher._RUN_DISPATCHED
+
+
+@pytest.mark.parametrize("reason", ["not_claimable", "account_busy", "batch_capacity"])
+def test_busy_scan_yields_until_real_notification(dispatch_state, reason):
+    wake = Event()
+    pool = DispatchCarrier(2)
+    denied = SimpleNamespace(admitted=False, blocked_by=(reason,))
+    with patch.object(operation_run_dispatcher, "_RUN_DISPATCH_WAKE", wake):
+        with patch.object(task_gateway, "admit_operation_run", return_value=denied) as admit:
+            assert dispatch(pool) == 0
+            assert admit.call_count == len(dispatch_state.rows)
+            assert not operation_run_dispatcher._RUN_DISPATCHED
+            assert not wake.is_set()
+        try:
+            assert dispatch(pool) == 2
+        finally:
+            pool.finish()
+        assert wake.is_set()
+
+
+def test_busy_scan_keeps_external_wake_and_checks_next_candidate(dispatch_state):
+    wake = Event()
+    pool = DispatchCarrier(1)
+    admit = task_gateway.admit_operation_run
+
+    def skip_first(row, capacity):
+        if row["id"] == 71:
+            operation_run_dispatcher.notify_dispatch()
+            return SimpleNamespace(admitted=False, blocked_by=("not_claimable",))
+        return admit(row, capacity)
+
+    with patch.object(operation_run_dispatcher, "_RUN_DISPATCH_WAKE", wake), patch.object(
+            task_gateway, "admit_operation_run", side_effect=skip_first):
+        try:
+            assert dispatch(pool) == 1
+            assert pool.accepted == [72]
+            assert wake.is_set()
+        finally:
+            pool.finish()

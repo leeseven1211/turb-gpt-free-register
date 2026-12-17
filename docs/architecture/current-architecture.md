@@ -21,7 +21,9 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 结算扫描区分清理诊断与执行阻塞：已知持久清理项明确 `blocks_permit=False` 时，失败仍保留诊断及恢复重试，但不阻断正常任务准入或健康就绪。缺少明细、扫描范围未证实、真实存储失败和占用许可的清理仍按原规则阻塞；账号 tail、执行所有权、排空及资源释放证明继续独立核验。[结算准入](../../core/operations/settlement_admission.py) · [结算状态](../../core/operations/settlement_status.py)
 
-任务网关保留提交与执行入口。任务受理保存配置快照，执行处理器使用同一个 Run 上下文写进度和结算。普通 Run 和依赖任务分别由各自的持久调度器领取，业务提交成功后唤醒相应调度器。[任务网关](../../core/operations/task_gateway.py) · [任务受理](../../core/operations/operation_submission.py) · [运行上下文](../../core/operations/operation_context.py) · [Run 调度](../../core/operations/operation_run_dispatcher.py) · [依赖调度](../../core/operations/operation_dependency_dispatcher.py)
+账号代理结算只合并与原执行、资源及子租约完全一致的重复释放任务。每轮按显式释放任务数连续处理至多四项，共用同一截止时间，遇到等待、异常或排空预算缩短时让出。原回调退出、原句柄已归还且数据库确认资源及全部释放任务已结清后，剩余日志和依赖通知只限制本账号。其他账号须属于同一资源族且通过认领事务复查。资源再写入立即撤销证明。未确认的资源、无法确定账号范围或其他阻塞义务仍阻止新认领，原许可继续持有至全部阻塞项结清。[结算推进](../../core/operations/settlement_cleanup.py) · [代理范围回归](../../tests/operations/test_settlement_route_scope.py)
+
+任务网关保留提交与执行入口。任务受理保存配置快照，执行处理器使用同一个 Run 上下文写进度和结算。普通 Run 和依赖任务分别由各自的持久调度器领取，业务提交成功后唤醒相应调度器。结算放开准入或归还许可后，只要仍可认领任务就通知 Run 调度器。准入被拒时只撤销本地预留并检查下一候选，整轮无提交则等待通知或下次轮询。[任务网关](../../core/operations/task_gateway.py) · [任务受理](../../core/operations/operation_submission.py) · [运行上下文](../../core/operations/operation_context.py) · [Run 调度](../../core/operations/operation_run_dispatcher.py) · [依赖调度](../../core/operations/operation_dependency_dispatcher.py)
 
 注册服务向 WebUI、CLI 和 Worker 提供原有入口。派发器负责选取作业并移交执行器，单作业围绕同一执行状态处理身份、线路、驱动结果和清理。重跑资格及受理共用原任务与 Attempt 事实。[注册服务](../../core/registration/service.py) · [派发器](../../core/registration/job_scheduler.py) · [单作业](../../core/registration/job_worker.py) · [重跑资格](../../core/registration/retry_policy.py) · [重跑受理](../../core/registration/retry_submission.py)
 

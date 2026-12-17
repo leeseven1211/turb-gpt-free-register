@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from . import settlement_admission
 from .settlement_contracts import (
     OperationSettlementConflict, OperationSettlementFenced, OperationSettlementPending,
 )
@@ -104,6 +105,25 @@ def _join_lease(owner, lease):
             heartbeat.join(max(0.0, deadline - owner.time.monotonic()))
 
 
+def _cleanup_receipt(owner, item, domain, releases):
+    """同一张回执最多连续推进四项，遇到等待、失败或截止时间立即交还调度。"""
+    from core.storage.operations import settlements
+
+    with owner._operation_deadline() as deadline:
+        for _ in range(max(1, min(4, releases))):
+            result = settlements.run_cleanup_once(
+                domain=domain, deadline=deadline, permit_id=item.execution.permit_id,
+                execution_id=item.execution.execution_id)
+            if (not result or result.get("state") not in {"done", "superseded"}
+                    or owner._cleanup_failure_result(result)):
+                break
+            # 排空可能在上一个动作中发布更短的预算，交还协调器重新核算期限。
+            with owner._LOCK:
+                if owner._STOP or owner._attempt_deadline() < deadline or owner.time.monotonic() >= deadline:
+                    break
+    return result
+
+
 def _progress(owner, item):
     with owner._CONDITION:
         if item.released or item.inflight or item.next_attempt > owner.time.monotonic():
@@ -168,6 +188,7 @@ def _progress(owner, item):
         owner._run_cleanups(item, before_transition=False)
         domain = getattr(item.execution, "settlement_domain", None)
         if domain is not None:
+            made_progress = False
             from core.storage.operations import settlements
             if (item._disposition is not None
                     and owner.thaw(item._disposition).get("result", {}).get("resource_disposition") == "cleanup_pending"):
@@ -185,10 +206,8 @@ def _progress(owner, item):
                     handoff = settlements.mark_cleanup_handoff(item.ticket, domain=domain, deadline=deadline)
                 if not handoff:
                     raise OperationSettlementPending("settlement_cleanup_handoff_unconfirmed")
-                with owner._operation_deadline() as deadline:
-                    cleanup_outcome = settlements.run_cleanup_once(
-                        domain=domain, deadline=deadline, permit_id=item.execution.permit_id,
-                        execution_id=item.execution.execution_id)
+                releases = sum(job.get("action_kind") == "resource_release" for job in item.intent.obligations)
+                cleanup_outcome = _cleanup_receipt(owner, item, domain, releases)
                 with owner._LOCK:
                     cleanup_result = owner._cleanup_failure_result(cleanup_outcome)
                     if (owner._record_cleanup_result(domain, cleanup_result, scoped=True)
@@ -213,6 +232,9 @@ def _progress(owner, item):
                             # loss. Its successful scoped DB read can retire a
                             # transport failure without reopening domain scans.
                             owner._clear_scan_diagnostic(domain)
+                if releases:
+                    made_progress = bool(cleanup_outcome and cleanup_outcome.get("state") in {"done", "superseded"})
+                    settlement_admission.refresh_resource_scope(owner, item)
             with owner._operation_deadline() as deadline:
                 blocks = settlements.cleanup_blocks_permit(item.execution.permit_id, item.execution.execution_id,
                                                           domain=domain, deadline=deadline)
@@ -220,9 +242,9 @@ def _progress(owner, item):
                 item._durable_pending = bool(blocks)
             if blocks:
                 with owner._CONDITION:
-                    if owner._scope_is_proven(item):
-                        # 原许可继续等待剩余回执动作，独立账号仍可按范围认领。
-                        item.next_attempt = owner.time.monotonic() + 0.05
+                    if owner._scope_is_proven(item) or made_progress:
+                        # 本轮成功推进不记作故障，未取得隔离证明时继续阻塞新准入。
+                        item.next_attempt = owner.time.monotonic() + (0 if made_progress else 0.05)
                         return
                 raise OperationSettlementPending("settlement_durable_cleanup_pending")
         with owner._CONDITION:
@@ -256,5 +278,5 @@ def _progress(owner, item):
         with owner._CONDITION:
             item.inflight = False
             item._release_inflight = False
-            owner._update_admission()
+            owner._update_admission(permit_released=item.released)
             owner._CONDITION.notify_all()

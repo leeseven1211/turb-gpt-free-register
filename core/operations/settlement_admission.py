@@ -9,6 +9,8 @@ from core.storage.operations.admission_work import AdmissionWork
 from collections.abc import Mapping
 from contextlib import contextmanager
 
+from . import operation_run_dispatcher
+
 
 @contextmanager
 def reserve_admission(owner):
@@ -84,6 +86,30 @@ def _cleanup_account_local(owner, execution, cleanup):
                 str(execution.permit_id), str(execution.execution_id)))
 
 
+def _account_obligation(owner, item, obligation):
+    kind = obligation.get("action_kind")
+    if kind in {"run_log", "dependency_ready"}:
+        return True
+    # 释放义务不能在首次移交时获得范围证明。只有原回调退出、原句柄已归还，
+    # 且下方数据库快照也确认全部资源和释放义务后，才允许降为账号级阻塞。
+    if (kind != "resource_release" or item._receipt is None or not item.callback_exited
+            or item.callback_active or obligation.get("blocks_permit") is not True):
+        return False
+    payload = obligation.get("payload")
+    if (not isinstance(payload, Mapping) or type(payload.get("run_id")) is not int
+            or payload["run_id"] != item.ticket.get("run_id")
+            or payload.get("execution_id") != item.ticket["execution_id"]
+            or not isinstance(payload.get("resource_uuid"), str) or not payload["resource_uuid"]
+            or type(payload.get("resource_id")) is not int or payload["resource_id"] <= 0
+            or obligation.get("resource_identity") != f"operation-resource:{payload['resource_uuid']}"):
+        return False
+    return any(cleanup.blocking and cleanup.key == payload.get("external_id")
+               and owner._cleanup_confirmed(cleanup)
+               and vars(cleanup.handle).get("resource_id") == payload["resource_id"]
+               and vars(cleanup.handle).get("resource_uuid") == payload["resource_uuid"]
+               for cleanup in item._cleanups)
+
+
 def _local_account_scope(owner, item, intent):
     run = getattr(item.execution, "claimed_run", None)
     if (not isinstance(run, Mapping) or getattr(item.execution, "settlement_domain", None) is None
@@ -91,8 +117,7 @@ def _local_account_scope(owner, item, intent):
             or item._disposition is not None or item._reconcile_required or item._blocked_error
             or item.error_code or item._scope_error or item._resource_mutations or intent is None
             or any(not owner._cleanup_account_local(item.execution, cleanup) for cleanup in item._cleanups)
-            or any(obligation.get("action_kind") not in {"run_log", "dependency_ready"}
-                   for obligation in intent.obligations)):
+            or any(not _account_obligation(owner, item, obligation) for obligation in intent.obligations)):
         return None
     account, family = run.get("account_id"), run.get("resource_family")
     if type(account) is not int or account <= 0 or not isinstance(family, str) or not family:
@@ -128,7 +153,29 @@ def _scope_in_storage(owner, item, scope, *, conn=None):
             raise
 
 
-def _update_admission(owner):
+def refresh_resource_scope(owner, item):
+    """仅在原回执交接后重新取证，数据库 I/O 期间不持有登记锁。"""
+    with owner._LOCK:
+        if item._account_scope is not None or item.released or owner._STOP:
+            return
+        scope = owner._local_account_scope(item, item.intent)
+        generation = item._resource_generation
+    if scope is None:
+        return
+    try:
+        if not owner._scope_in_storage(item, scope):
+            return
+    except Exception:
+        # 取证入口已发布错误。其他任务继续等待，原执行仍要完成清理和归还。
+        return
+    with owner._LOCK:
+        if (not item.released and item._resource_generation == generation
+                and scope == owner._local_account_scope(item, item.intent)):
+            item._account_scope = scope
+            owner._update_admission()
+
+
+def _update_admission(owner, *, permit_released=False):
     if owner._ADMISSION is None:
         return
     tails = owner._pending_tails()
@@ -136,6 +183,7 @@ def _update_admission(owner):
     blocked = (not owner._check_carrier_health() or (owner._THREAD is not None and owner._STOP)
                or owner._overdue_operation() or full or bool(owner._blocking_scans())
                or any(not owner._scope_is_proven(item) for item in tails))
+    before = owner._ADMISSION.reasons() if not blocked else ()
     # 先关闭旧入口，再解除全局阻塞，避免切换中旧调用绕过范围检查。
     if tails:
         owner._ADMISSION.block("settlement_scope")
@@ -145,6 +193,10 @@ def _update_admission(owner):
         owner._ADMISSION.unblock("settlement")
     if not tails:
         owner._ADMISSION.unblock("settlement_scope")
+    # 多个账号同时收尾时，归还一份许可也会腾出额度，门禁名称可能不变。
+    if permit_released or "settlement" in before or (not tails and "settlement_scope" in before):
+        if not set(owner._ADMISSION.reasons()) - {"settlement_scope"}:
+            operation_run_dispatcher.notify_dispatch()
 
 
 def _candidate_scope(execution_key, scopes, claimed):

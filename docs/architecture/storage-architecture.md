@@ -80,11 +80,15 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 跨表写入由存储层当前领域工作单元持有事务，内部仓储按已有顺序加锁、读写并复用同一连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
 
+批次控制行按操作加锁。认领使用 `FOR KEY SHARE NOWAIT`，物化和投影使用 `FOR NO KEY UPDATE`，不同目标可以并行。暂停、取消和停止仍先取 `FOR UPDATE`，同一目标的投影和认领仍互斥。认领遇到控制行或目标行锁忙时，在原准入保存点内回滚，保留排队并登记 `not_claimable`，不占用许可或推进公平游标。[批量认领](../../core/storage/operations/bulk_runtime.py) · [多连接回归](../../tests/operations/test_bulk_claim_locks.py)
+
 批量投影在同一事务中读取变更证据、写入目标增量并更新轮次和批次汇总。批量重跑先读取候选并锁定需要收口的父任务，再通过原保存点创建 Run。注册补密码交接维护子任务投影，注册收口按当前账号事实核对父 Job、Run 和批次，沿用结算事务。[批量投影](../../core/storage/operations/bulk_projection.py) · [轮次与批次汇总](../../core/storage/operations/bulk_projection_summary.py) · [批量重跑](../../core/storage/operations/bulk_retry_tasks.py) · [重跑候选](../../core/storage/operations/bulk_retry_candidates.py) · [补密码交接](../../core/storage/operations/registration_completion.py) · [注册收口](../../core/storage/operations/registration_followup.py)
 
 注册派发初筛按原顺序读取身份、容量、驱动与兼容字段，自动重试扫描只读取判断所需的字段。选中后仍复核当前完整 Job。准入在原 advisory 锁内用一次聚合核对占用与执行身份，拒绝时写入最终阻塞原因。认领用条件更新同时清除阻塞原因并返回 Job，认领、许可和对应待办共享原事务。普通结果把完成进度、终态和转换待办一次提交，提交后再同步投影。需要独立保存的注册 Run 结果与诊断继续走各自的收口入口。[派发读取](../../core/storage/registration/dispatch_reads.py) · [原子写回](../../tests/registration/test_registration_atomic_writes.py)
 
 执行许可仓储入口保留原连接配置、锁和进程状态。准入按冻结域领取许可，心跳和释放按同一执行身份处理，状态查询继续识别历史 scope。[许可入口](../../core/storage/operations/permits.py) · [准入](../../core/storage/operations/permit_admission.py) · [续租与释放](../../core/storage/operations/permit_release.py) · [状态读取](../../core/storage/operations/permit_reads.py)
+
+Run 在开工前回队期间保留原 `started_at` 和批次链的启动事实。下一次许可认领仅在同域、同 Run 的原许可起点匹配 `unstarted_rollback` 回执且之后没有业务延期时重置 `started_at`，避免将未开工等待计入终态耗时。已开工的业务延期、缺少证据的历史数据与原回执保持原样。[认领计时](../../core/storage/operations/runtime_claim.py) · [回队回归](../../tests/operations/test_unstarted_run_timing.py)
 
 任务协调器持有一份原执行责任注册簿和共享锁。准入在仓储的认领事务中复核范围，事务提交后才登记本地责任。回执与资源交接使用原执行身份，域扫描与线程启停复用协调器的状态与排空预算。[结算入口](../../core/operations/settlement.py) · [准入](../../core/operations/settlement_admission.py) · [回执与对账](../../core/operations/settlement_transitions.py) · [启停](../../core/operations/settlement_lifecycle.py)
 

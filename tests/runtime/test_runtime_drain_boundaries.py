@@ -94,21 +94,22 @@ class DrainTests(unittest.TestCase):
 
     def registration(self):
         self.job = {"id": 7, "status": "running", "execution_id": "original-execution", "attempt_id": 91}
-        self.db = types.SimpleNamespace(get_job=Mock(return_value={"id": 7, "status": "pending"}), _sync_operation_job=Mock())
-        def claim(_table, _id, *, changes, guard, guard_params):
-            self.assertIn('"status" = %s', guard)
-            self.assertIn('"execution_id" = %s', guard)
-            self.assertEqual(("running", "original-execution"), guard_params)
-            if self.job["status"] == guard_params[0] and self.job["execution_id"] == guard_params[1]:
-                self.job.update(changes)
-                return True
-            return False
-        self.records = types.SimpleNamespace(JOBS=object(), claim_row=Mock(side_effect=claim))
+        self.db = types.SimpleNamespace(get_job=Mock(return_value={"id": 7, "status": "pending"}))
+
+        def rollback(job_id, execution_id):
+            if (job_id, execution_id, "running") != (self.job["id"], self.job["execution_id"], self.job["status"]):
+                return False
+            self.job.update(status="pending", execution_id=None, started_at=None)
+            return True
+
+        self.admission_store = types.SimpleNamespace(
+            rollback_unstarted_job=Mock(side_effect=rollback), sync_job_projection=Mock(),
+        )
         context = types.SimpleNamespace(execution_key="registration_job:7", execution_id="original-execution")
         def admitted(_job):
             self.allowed = False
             return types.SimpleNamespace(context=context)
-        scope = {"concurrency": self.concurrency, "db": self.db, "records": self.records,
+        scope = {"concurrency": self.concurrency, "db": self.db, "admission_store": self.admission_store,
                  "try_admit_job": Mock(side_effect=admitted)}
         return self.product("core/registration/admission.py", ["run_job", "_rollback_unstarted_job"], scope)
 
@@ -118,6 +119,8 @@ class DrainTests(unittest.TestCase):
         callback = Mock()
         scope["run_job"](7, callback)
         callback.assert_not_called()
+        self.admission_store.rollback_unstarted_job.assert_called_once_with(7, "original-execution")
+        self.admission_store.sync_job_projection.assert_called_once_with(7)
         self.assertEqual(("pending", None, 91), (self.job["status"], self.job["execution_id"], self.job["attempt_id"]))
         self.concurrency.release_execution.assert_called_once()
 
@@ -126,14 +129,15 @@ class DrainTests(unittest.TestCase):
             scope = self.registration()
             self.job.update(status=status, execution_id=execution_id)
             self.assertFalse(scope["_rollback_unstarted_job"](7, "original-execution"))
+            self.admission_store.rollback_unstarted_job.assert_called_once_with(7, "original-execution")
             self.assertEqual((status, execution_id), (self.job["status"], self.job["execution_id"]))
-            self.db._sync_operation_job.assert_not_called()
+            self.admission_store.sync_job_projection.assert_not_called()
 
     def test_registration_closed_gate_never_claims_pending_job(self):
         scope = self.registration()
         scope["run_job"](7, Mock())
         scope["try_admit_job"].assert_not_called()
-        self.records.claim_row.assert_not_called()
+        self.admission_store.rollback_unstarted_job.assert_not_called()
 
     def test_registration_started_callback_is_not_rolled_back_when_gate_closes(self):
         scope = self.registration()
@@ -144,7 +148,7 @@ class DrainTests(unittest.TestCase):
             self.allowed = False
             return "original-result"
         self.assertEqual("original-result", scope["run_job"](7, callback))
-        self.records.claim_row.assert_not_called()
+        self.admission_store.rollback_unstarted_job.assert_not_called()
         self.concurrency.release_execution.assert_not_called()
 
     def test_runtime_recovery_loop_does_not_run_while_gate_closed(self):

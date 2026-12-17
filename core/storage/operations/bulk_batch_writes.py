@@ -193,11 +193,12 @@ def materialize_targets(batch_id: int, *, limit: int = 100) -> list[dict]:
     bulk_schema.init()
     with bulk_batches.connect() as conn, conn.cursor() as cur:
         guard(cur, batch_id)
+        # FOR NO KEY UPDATE 与控制命令互斥，允许已物化的其他目标并发认领。
         controls = require_row(
             cur,
             _mapped.select(*_mapped.columns(_mapped.Control))
             .where(_mapped.Control.batch_id == batch_id)
-            .with_for_update(),
+            .with_for_update(key_share=True),
         )
         rounds = orm.execute(
             cur,

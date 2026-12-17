@@ -85,6 +85,33 @@ def _obligations(intent):
     return result
 
 
+def _explicit_releases(obligations):
+    # 同名请求冲突时数据库保留首条，不能拿后续的阻塞请求当作已落库的证明。
+    releases = {}
+    for kind, identity, payload, blocking in obligations:
+        if kind == 'resource_release':
+            releases[identity] = payload if blocking and identity not in releases else None
+    return releases
+
+
+def _proxy_release_covered(resource, payload, origin, releases):
+    """只省略与原执行的显式阻塞义务完全等价的代理兜底。"""
+    if (resource.get('resource_type') != 'proxy_lease' or payload['resource_id'] <= 0
+            or not payload['resource_uuid'] or not payload['external_id']
+            or payload.get('execution_id') != origin['execution_id']):
+        return False
+    explicit = releases.get(f"operation-resource:{payload['resource_uuid']}")
+    if not explicit:
+        return False
+    if 'proxy_pool_child' in payload:
+        child = payload['proxy_pool_child']
+        keys = ('domain_id', 'task_id', 'run_id', 'run_uuid', 'execution_id')
+        if not isinstance(child, dict) or any(child.get(key) != origin.get(key) for key in keys):
+            return False
+    # 规范化 JSON 区分 1、1.0 和 true，同时覆盖子租约的全部字段。
+    return _digest(explicit) == _digest({**payload, 'run_id': int(origin['run_id'])})
+
+
 def _insert_cleanup(cur, receipt, obligations, *, builtin_task_type=None):
     for kind, identity, payload, blocking in obligations:
         disposition = {}
@@ -106,6 +133,7 @@ def submit_intent(intent, *, domain, deadline=None):
     from core.storage.operations import runtime
     origin = _identity(intent, domain)
     obligations = _obligations(intent)
+    releases = _explicit_releases(obligations)
     with _common.settlement_scope(domain, deadline=deadline):
         with _common._connect() as conn, conn.cursor() as cur:
             existing = _read_cur(cur, intent, origin)
@@ -207,7 +235,7 @@ def submit_intent(intent, *, domain, deadline=None):
                 confirmed = or_(Resource.state == 'released', and_(Resource.resource_type == 'sms_activation',
                     Resource.provider == 'grizzly', Resource.state == 'completed', Resource.released_at.is_not(None)))
                 entity_rows = entities.rows(conn, select(Resource.id, Resource.resource_uuid, Resource.external_id,
-                    Resource.detail).where(Resource.run_id == int(origin['run_id']), ~confirmed))
+                    Resource.resource_type, Resource.detail).where(Resource.run_id == int(origin['run_id']), ~confirmed))
                 for resource in entity_rows:
                     detail=_common._decode(resource.get('detail')) or {}
                     resource_payload={'resource_id':int(resource['id']),'resource_uuid':str(resource['resource_uuid']),
@@ -216,6 +244,8 @@ def submit_intent(intent, *, domain, deadline=None):
                         resource_payload['execution_id']=str(detail['execution_id'])
                     if 'proxy_pool_child' in detail:
                         resource_payload['proxy_pool_child']=detail['proxy_pool_child']
+                    if _proxy_release_covered(resource, resource_payload, origin, releases):
+                        continue
                     builtins.append(('resource_release',str(resource['resource_uuid']),resource_payload,True))
                 # 自定义清理请求始终全量查重，不能从请求中声明内置事件身份。
                 _insert_cleanup(cur, receipt, obligations)
