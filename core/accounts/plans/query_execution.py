@@ -24,7 +24,9 @@ def _query_account_plan(
     if account_id is not None:
         reference = capture_reference(owner.db.get_account(account_id), account_id=account_id,
                                       expected_token=access_token)
-    owner._wait_for_rate_slot(config_snapshot)
+    is_registration = str(trigger or "").startswith("registration")
+    if not is_registration:
+        owner._wait_for_rate_slot(config_snapshot)
     query_kwargs = {
         "proxy": proxy,
         "timezone_offset_min": timezone_offset_min,
@@ -76,7 +78,6 @@ def _query_account_plan(
     if should_recheck:
         owner.logger.info("[Plan] 新账号暂未发现 Plus 优惠，%.1fs 后复查一次: %s", recheck_delay, email)
         owner.time.sleep(recheck_delay)
-        owner._wait_for_rate_slot(config_snapshot)
         recheck_kwargs = {
             "proxy": proxy,
             "timezone_offset_min": timezone_offset_min,

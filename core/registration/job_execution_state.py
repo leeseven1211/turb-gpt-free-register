@@ -41,12 +41,19 @@ def _activate_job(job_id: int) -> None:
     with service._STOP_LOCK:
         service._STOP_EVENTS.setdefault(int(job_id), threading.Event())
         service._ACTIVE_JOBS.add(int(job_id))
+    from core.registration import progress_async
+
+    progress_async.activate_async_progress(int(job_id))
 
 
 def _deactivate_job(job_id: int) -> None:
-    from core.registration import service
+    from core.registration import progress_async, service
 
     mark_execution_state("cleaning")
+    try:
+        progress_async.deactivate_async_progress(int(job_id), drop_running=True, timeout=5.0)
+    except Exception:
+        logger.exception("[Job %s] 排空异步注册进度队列失败", job_id)
     try:
         from core.registration import debug as registration_debug
 

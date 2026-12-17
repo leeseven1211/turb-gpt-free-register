@@ -133,6 +133,9 @@ def _run_one_job(job_id: int, log_file: str) -> None:
             "cause_code": "remail_order_request_unknown",
             "safe_details": safe_details,
         }
+        from core.registration.progress_async import flush_job_progress
+
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         db.finish_job_progress(job_id, success=False, detail=message)
         db.update_job(
             job_id,
@@ -142,7 +145,10 @@ def _run_one_job(job_id: int, log_file: str) -> None:
         )
         log_logger.warning("[Job %s] %s", job_id, message)
     except service.StopRequested as exc:
+        from core.registration.progress_async import flush_job_progress
+
         service._retain_job_email(job.email, str(exc), source=str(current.get("email_source") or "") or None)
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         db.finish_job_progress(job_id, success=False, detail="用户手动停止", failure_state="stopped")
         log_logger.warning(f"[Job {job_id}] 已停止: {exc}")
         db.update_job(
@@ -160,12 +166,16 @@ def _run_one_job(job_id: int, log_file: str) -> None:
         except Exception:
             logger.exception("[Job %s] 保存失败诊断现场失败", job_id)
         service._retain_job_email(job.email, err_text, source=str(current.get("email_source") or "") or None)
+        from core.registration.progress_async import flush_job_progress
+
         if getattr(exc, "request_unknown", False):
+            flush_job_progress(job_id, drop_running=True, timeout=3.0)
             db.finish_job_progress(job_id, success=False, detail="Butler 邮箱领取结果待核验，保留原领取意图")
             db.update_job(job_id, status="request_unknown", error=err_text[:500], completed_at=_now_iso())
             return
         if service.is_stop_requested(job_id):
             log_logger.warning(f"[Job {job_id}] 停止中捕获异常，按停止处理: {type(exc).__name__}: {exc}")
+            flush_job_progress(job_id, drop_running=True, timeout=3.0)
             db.finish_job_progress(job_id, success=False, detail="用户手动停止", failure_state="stopped")
             db.update_job(
                 job_id,
@@ -175,6 +185,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
             )
             return
         log_logger.exception(f"[Job {job_id}] 异常")
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         db.finish_job_progress(job_id, success=False, detail=err_text[:300])
         db.update_job(
             job_id,

@@ -183,6 +183,45 @@ class RegistrationPlanCheckTests(unittest.TestCase):
         )
         enqueue.assert_not_called()
 
+    def test_registration_query_skips_global_rate_slot_on_initial_and_recheck(self):
+        free_res = {"ok": True, "current_plan_type": "free", "plus_promo_eligible": False}
+        with (
+            patch.object(plan_check_service, "_wait_for_rate_slot") as wait_slot,
+            patch.object(plan_check_service, "_registration_recheck_delay", return_value=0.01),
+            patch.object(plan_check_service.time, "sleep") as sleep_fn,
+            patch.object(plan_check_service, "check_account_plan", side_effect=[dict(free_res), dict(free_res)]) as probe,
+        ):
+            res = plan_check_service._query_account_plan(
+                account_id=None,
+                email="new@example.com",
+                access_token="token",
+                trigger="registration_auto",
+                proxy="http://proxy.example:8080",
+                timezone_offset_min="-",
+            )
+        wait_slot.assert_not_called()
+        self.assertEqual(2, probe.call_count)
+        sleep_fn.assert_called_once_with(0.01)
+        self.assertEqual(2, len(res["promotion_query_history"]))
+
+    def test_manual_query_still_waits_for_global_rate_slot(self):
+        free_res = {"ok": True, "current_plan_type": "free", "plus_promo_eligible": False}
+        with (
+            patch.object(plan_check_service, "_wait_for_rate_slot") as wait_slot,
+            patch.object(plan_check_service, "check_account_plan", return_value=dict(free_res)) as probe,
+        ):
+            res = plan_check_service._query_account_plan(
+                account_id=None,
+                email="old@example.com",
+                access_token="token",
+                trigger="manual",
+                proxy="http://proxy.example:8080",
+                timezone_offset_min="-",
+            )
+        wait_slot.assert_called_once()
+        probe.assert_called_once()
+        self.assertEqual(1, len(res["promotion_query_history"]))
+
 
 if __name__ == "__main__":
     unittest.main()

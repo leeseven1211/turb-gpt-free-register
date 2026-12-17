@@ -79,24 +79,28 @@ def registration_executor_status() -> dict:
 
 
 def shutdown_executor(wait: bool = True) -> None:
+    from core.registration import progress_async
+
     global _executor
     with _executor_lock:
         executor, _executor = _executor, None
     if executor is not None:
         executor.shutdown(wait=wait)
+    progress_async.shutdown_progress_executor(wait=wait)
 
 
 def close_runtime_executor(timeout: float = 3.0) -> bool:
     """Retain a managed executor until its real thread teardown succeeds."""
+    from core.registration import progress_async
+
     global _executor
     with _executor_lock:
         executor = _executor
-    if executor is None:
-        return True
-    if not executor.close_runtime(timeout=timeout):
-        return False
-    with _executor_lock:
-        if _executor is not executor:
+    if executor is not None:
+        if not executor.close_runtime(timeout=timeout):
             return False
-        _executor = None
-    return True
+        with _executor_lock:
+            if _executor is not executor:
+                return False
+            _executor = None
+    return progress_async.shutdown_progress_executor(wait=True, timeout=timeout)

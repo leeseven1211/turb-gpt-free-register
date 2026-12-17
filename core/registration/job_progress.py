@@ -126,6 +126,55 @@ def _progress_step_instance(stage: str, state: str) -> str:
     return str(current["id"])
 
 
+def _resolve_progress_context(service, stage: str, state: str) -> tuple[int | None, int | None, str | None]:
+    fixed = getattr(service._THREAD_CTX, "progress_context", None)
+    fixed = fixed if isinstance(fixed, dict) else {}
+    route_no = fixed.get("route_attempt_no")
+    if route_no is None:
+        route_no = getattr(service._THREAD_CTX, "route_attempt_no", None)
+    operation_run_id = fixed.get("operation_run_id")
+    if operation_run_id is None:
+        operation_run_id = getattr(service._THREAD_CTX, "operation_run_id", None)
+    step_instance_id = None if route_no is None else service._progress_step_instance(stage, state)
+    return route_no, operation_run_id, step_instance_id
+
+
+def _advance_checkpoint_fields(
+    attempt_id: int | None, checkpoint: str | None, *,
+    run_id: int | None, job_id: int | None, execution_id: str | None,
+    stage: str, state: str, detail: str | None,
+) -> None:
+    if attempt_id is None or checkpoint is None:
+        return
+    try:
+        from core.storage import registration
+
+        registration.advance_checkpoint(
+            int(attempt_id), checkpoint, run_id=run_id,
+            job_id=job_id, execution_id=execution_id, message=detail,
+        )
+    except Exception:
+        # 检查点是补充审计事实；瞬时存储异常只打日志，不覆盖主流程状态。
+        logger.exception("[Job %s] 写入 Registration checkpoint 失败: %s/%s", job_id, stage, state)
+
+
+def _execute_progress_write(item) -> None:
+    """执行单条进度落库及可选检查点推进，供同步与异步队列共用。"""
+    if item.route_attempt_no is None:
+        db.update_job_progress(int(item.job_id), item.stage, state=item.state, detail=item.detail)
+    else:
+        db.update_job_progress(
+            int(item.job_id), item.stage, state=item.state, detail=item.detail,
+            route_attempt_no=int(item.route_attempt_no), step_instance_id=item.step_instance_id,
+            operation_run_id=item.operation_run_id,
+        )
+    _advance_checkpoint_fields(
+        item.attempt_id, item.checkpoint,
+        run_id=item.run_id, job_id=int(item.job_id), execution_id=item.execution_id,
+        stage=item.stage, state=item.state, detail=item.detail,
+    )
+
+
 def _persist_job_progress(
     job_id: int,
     stage: str,
@@ -135,73 +184,75 @@ def _persist_job_progress(
     route_attempt_no: int | None = None,
     operation_run_id: int | None = None,
     step_instance_id: str | None = None,
+    sync: bool = False,
 ) -> None:
     """统一把不可变 Run/线路/步骤实例上下文写入进度事件。"""
-    from core.registration import service
+    from core.registration import progress_async, service
 
-    fixed_context = getattr(service._THREAD_CTX, "progress_context", None)
-    fixed_context = fixed_context if isinstance(fixed_context, dict) else {}
-    route_no = route_attempt_no if route_attempt_no is not None else fixed_context.get("route_attempt_no")
-    if route_no is None:
-        route_no = getattr(service._THREAD_CTX, "route_attempt_no", None)
-    operation_run_id = operation_run_id if operation_run_id is not None else fixed_context.get("operation_run_id")
-    if operation_run_id is None:
-        operation_run_id = getattr(service._THREAD_CTX, "operation_run_id", None)
-    if route_no is None:
-        db.update_job_progress(int(job_id), stage, state=state, detail=detail)
-        return
-    step_instance_id = step_instance_id or service._progress_step_instance(stage, state)
-    db.update_job_progress(
-        int(job_id), stage, state=state, detail=detail,
-        route_attempt_no=int(route_no), step_instance_id=step_instance_id,
-        operation_run_id=operation_run_id,
+    ctx_route_no, ctx_run_id, ctx_step = _resolve_progress_context(service, stage, state)
+    route_no = route_attempt_no if route_attempt_no is not None else ctx_route_no
+    operation_run_id = operation_run_id if operation_run_id is not None else ctx_run_id
+    if route_no is not None and step_instance_id is None:
+        step_instance_id = ctx_step if route_no == ctx_route_no else service._progress_step_instance(stage, state)
+    item = progress_async._ProgressItem(
+        job_id=int(job_id), stage=stage, state=state, detail=detail,
+        route_attempt_no=int(route_no) if route_no is not None else None,
+        operation_run_id=operation_run_id, step_instance_id=step_instance_id,
     )
+    if not sync and progress_async.is_job_async(int(job_id)) and progress_async.enqueue_progress(item):
+        return
+    _execute_progress_write(item)
 
 
 def _advance_registration_checkpoint(stage: str, state: str, detail: str | None = None) -> None:
     from core.registration import service
 
-    attempt_id = getattr(service._THREAD_CTX, "attempt_id", None)
-    if attempt_id is None:
-        return
     checkpoint = _PROGRESS_CHECKPOINTS.get((str(stage or "").strip().lower(), str(state or "").strip().lower()))
-    if checkpoint is None:
-        return
-    try:
-        from core.storage import registration
-
-        registration.advance_checkpoint(
-            int(attempt_id),
-            checkpoint,
-            run_id=getattr(service._THREAD_CTX, "run_id", None),
-            job_id=getattr(service._THREAD_CTX, "job_id", None),
-            execution_id=getattr(service._THREAD_CTX, "execution_id", None),
-            message=detail,
-        )
-    except Exception:
-        # Checkpoint writes are additive audit facts.  A transient storage
-        # outage should be visible in logs but cannot erase the legacy task.
-        logger.exception("[Job %s] 写入 Registration checkpoint 失败: %s/%s", getattr(service._THREAD_CTX, "job_id", None), stage, state)
+    _advance_checkpoint_fields(
+        getattr(service._THREAD_CTX, "attempt_id", None), checkpoint,
+        run_id=getattr(service._THREAD_CTX, "run_id", None),
+        job_id=getattr(service._THREAD_CTX, "job_id", None),
+        execution_id=getattr(service._THREAD_CTX, "execution_id", None),
+        stage=stage, state=state, detail=detail,
+    )
 
 
 def report_job_progress(stage: str, state: str = "running", detail: str | None = None) -> None:
     """注册驱动调用的轻量进度上报；CLI 场景没有 job_id 时自动忽略。"""
-    from core.registration import service
+    from core.registration import progress_async, service
 
     job_id = getattr(service._THREAD_CTX, "job_id", None)
     if not job_id:
         _advance_registration_checkpoint(stage, state, detail)
         return
+    jid = int(job_id)
     try:
         from core.registration import debug as registration_debug
 
         registration_debug.update_current_stage(stage, state=state, detail=detail)
     except Exception:
-        logger.exception("[Job %s] 写入调试阶段标记失败: stage=%s state=%s", job_id, stage, state)
+        logger.exception("[Job %s] 写入调试阶段标记失败: stage=%s state=%s", jid, stage, state)
+    if progress_async.is_job_async(jid):
+        if progress_async.should_skip_progress_write(stage, state):
+            return
+        route_no, operation_run_id, step_instance_id = _resolve_progress_context(service, stage, state)
+        checkpoint = _PROGRESS_CHECKPOINTS.get((str(stage or "").strip().lower(), str(state or "").strip().lower()))
+        attempt_id = getattr(service._THREAD_CTX, "attempt_id", None)
+        item = progress_async._ProgressItem(
+            job_id=jid, stage=stage, state=state, detail=detail,
+            route_attempt_no=int(route_no) if route_no is not None else None,
+            operation_run_id=operation_run_id, step_instance_id=step_instance_id,
+            attempt_id=int(attempt_id) if attempt_id is not None and checkpoint is not None else None,
+            run_id=getattr(service._THREAD_CTX, "run_id", None) if checkpoint is not None else None,
+            execution_id=getattr(service._THREAD_CTX, "execution_id", None) if checkpoint is not None else None,
+            checkpoint=checkpoint,
+        )
+        if progress_async.enqueue_progress(item):
+            return
     try:
-        service._persist_job_progress(int(job_id), stage, state=state, detail=detail)
+        service._persist_job_progress(jid, stage, state=state, detail=detail)
     except Exception:
-        logger.exception("[Job %s] 写入进度失败: stage=%s state=%s", job_id, stage, state)
+        logger.exception("[Job %s] 写入进度失败: stage=%s state=%s", jid, stage, state)
     _advance_registration_checkpoint(stage, state, detail)
 
 

@@ -38,6 +38,9 @@ def record_result(job: RegistrationJob, result) -> None:
         # run_registration 正常返回前，各注册驱动已经完成邮箱状态收口。
         # 这里不能再次释放：失败邮箱可能已经被下一任务重新领取，二次释放
         # 会把别的线程正在使用的租约错误改回 available。
+        from core.registration.progress_async import flush_job_progress
+
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         service.db.finish_job_progress(
             job_id, success=False, detail="用户手动停止", failure_state="stopped",
             status="stopped", error="用户手动停止",
@@ -78,6 +81,9 @@ def record_result(job: RegistrationJob, result) -> None:
             unusable_message,
             error_code=unusable_code or None,
         )
+        from core.registration.progress_async import flush_job_progress
+
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         service.db.finish_job_progress(
             job_id, success=False, detail=persisted_err[:300],
             status="failed",
@@ -110,6 +116,9 @@ def record_result(job: RegistrationJob, result) -> None:
             # 密码已经保存只能说明账号进入了“待邮箱验证”，不能把当前
             # 验证码节点及后续未执行节点涂成绿色。先保留真实失败节点，
             # finish_job_progress 再把从未上报的后续节点收口为 skipped。
+            from core.registration.progress_async import flush_job_progress
+
+            flush_job_progress(job_id, drop_running=False, timeout=3.0)
             progress = service.db.get_job(job_id) or {}
             failed_stage = str(progress.get("progress_stage") or "email_otp")
             if failed_stage not in {key for key, _label in service.db.JOB_PROGRESS_STAGES} or failed_stage == "complete":
@@ -119,7 +128,11 @@ def record_result(job: RegistrationJob, result) -> None:
                 failed_stage,
                 state="failed",
                 detail=(warning or "账号已保存，邮箱验证尚未完成")[:300],
+                sync=True,
             )
+        from core.registration.progress_async import flush_job_progress
+
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         final_status = "partial_success" if partial_success else "success"
         service.db.finish_job_progress(
             job_id, success=True,
@@ -164,16 +177,24 @@ def record_result(job: RegistrationJob, result) -> None:
                 detail={"next_action": "account_reconcile", "remote_identity": "existing"},
             )
         if result_is_dict and result.get("registration_pending"):
+            from core.registration.progress_async import flush_job_progress
+
+            flush_job_progress(job_id, drop_running=False, timeout=3.0)
             progress = service.db.get_job(job_id) or {}
             failed_stage = str(progress.get("progress_stage") or "email_otp")
             if failed_stage not in {key for key, _label in service.db.JOB_PROGRESS_STAGES} or failed_stage == "complete":
                 failed_stage = "email_otp"
-            service._persist_job_progress(job_id, failed_stage, state="failed", detail=persisted_err[:300])
+            service._persist_job_progress(
+                job_id, failed_stage, state="failed", detail=persisted_err[:300], sync=True,
+            )
         try:
             from core.registration.debug import capture_current_failure
             capture_current_failure(str(err)[:1000])
         except Exception:
             service.logger.exception("[Job %s] 保存失败诊断现场失败", job_id)
+        from core.registration.progress_async import flush_job_progress
+
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         service.db.finish_job_progress(
             job_id, success=False, detail=persisted_err[:300],
             status=service.registration_result_status(result),

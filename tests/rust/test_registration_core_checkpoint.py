@@ -122,8 +122,13 @@ class CoreCheckpointTests(PostgresTestCase):
         stack.enter_context(patch("core.db.update_account_codex_status"))
         stack.enter_context(patch("core.integrations.flow_trigger.trigger_flow", return_value={"status": "skipped"}))
         stack.enter_context(patch.object(plans, "TaskReporter"))
+        from core.accounts.plans import registration_execution
+
         self.plan_task = stack.enter_context(patch.object(plans.account_task_store, "create_task", return_value=91))
         self.slot = stack.enter_context(patch.object(plans, "_wait_for_rate_slot"))
+        self.plan_ref = stack.enter_context(patch.object(
+            registration_execution, "capture_native_plan_reference", wraps=registration_execution.capture_native_plan_reference,
+        ))
         self.core = stack.enter_context(patch.object(jobs, "persist_registration_core", wraps=jobs.persist_registration_core))
         self.cache = stack.enter_context(patch("core.storage.accounts.protocol_sessions.save_session", return_value=True))
         self.direct_query = stack.enter_context(patch.object(plans, "check_account_plan", side_effect=AssertionError))
@@ -222,20 +227,23 @@ class CoreCheckpointTests(PostgresTestCase):
         with self.assertRaises(jobs.StopRequested):
             self.run_fixture("after_plan")
         self.assertEqual("free", self.account()["current_plan_type"])
-        self.assertEqual(1, self.slot.call_count)
+        self.slot.assert_not_called()
+        self.assertEqual(1, self.plan_ref.call_count)
         self.assertEqual("has", token_state(self.account()))
 
     def test_duplicate_plan_slot_cannot_start_a_second_query(self):
         result = self.run_fixture("duplicate_slot")
         self.assertTrue(result["partial_success"] and result["core_persisted"])
-        self.slot.assert_called_once()
+        self.slot.assert_not_called()
+        self.assertEqual(1, self.plan_ref.call_count)
         self.plan_task.assert_not_called()
 
     def test_success_writes_plan_once_and_refreshes_cookie_cache(self):
         result = self.run_fixture("ok")
         self.assertTrue(result["postprocess_success"])
         self.assertEqual(1, self.core.call_count)
-        self.assertEqual(1, self.slot.call_count)
+        self.slot.assert_not_called()
+        self.assertEqual(1, self.plan_ref.call_count)
         self.assertEqual(1, self.plan_task.call_count)
         self.direct_query.assert_not_called()
         self.assertEqual("final", self.cache.call_args.args[2]["cookies"][0]["value"])
@@ -252,8 +260,17 @@ class CoreCheckpointTests(PostgresTestCase):
         self.assertEqual([reason], self.twofa_failures)
 
     def test_plan_slot_timeout_hides_country_query_wording(self):
-        self.slot.side_effect = TimeoutError("国家查询总期限已到")
-        result = self.run_fixture("ok")
+        from core.kernels.rust.sentinel_rs import registration_control
+
+        orig_wait = registration_control._RegistrationWait
+        with patch.object(
+            registration_control,
+            "_RegistrationWait",
+            side_effect=lambda check_cancel, _deadline: orig_wait(check_cancel, 0.0),
+        ):
+            result = self.run_fixture("ok")
+        self.slot.assert_not_called()
+        self.plan_ref.assert_not_called()
         self.assertTrue(result["core_persisted"])
         self.assertNotIn("国家查询总期限已到", result.get("error") or "")
 

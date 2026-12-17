@@ -21,21 +21,16 @@ class _RegistrationWait:
 
 
 def _wait_for_plan_slot(hooks, check_cancel, deadline):
-    from core.accounts.plans import service as plans
     from core.accounts.plans.registration_execution import capture_native_plan_reference
 
     account = hooks.get("saved_account")
     references = hooks.setdefault("plan_references", [])
     if not account or references or not hooks.get("plan_enabled"):
         raise bridge.SentinelRsResultInvalid("套餐申请与注册阶段不一致")
+    # 注册使用独立新号与独立住宅代理，不排队争抢全局批量限速锁；
+    # 此处仅捕获凭据版本围栏并核对取消/截止时间。
     wait = _RegistrationWait(check_cancel, deadline)
     wait.checkpoint()
-    try:
-        plans._wait_for_rate_slot(
-            deadline_at=time.time() + (deadline - time.monotonic()), operation_context=wait,
-        )
-    except TimeoutError as exc:
-        raise bridge.SentinelRsFailed("sentinel-rs 注册超时", exit_code=None, diagnostics="") from exc
     reference = capture_native_plan_reference(hooks["saved_account_id"], account.access_token)
     wait.checkpoint()
     references.append(reference)
