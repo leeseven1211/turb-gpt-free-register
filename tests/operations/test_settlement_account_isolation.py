@@ -1,5 +1,6 @@
 """在真实认领事务中，暂停一个账号的结算，核对其他账号能否开工。"""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from threading import Event
 from types import SimpleNamespace
@@ -15,6 +16,17 @@ from tests.storage_support import bulk_lifecycle_facts, bulk_record_facts
 
 
 class AccountIsolationTests(SettlementClaimReadinessCase):
+    @contextmanager
+    def pending_without_scan(self, *args, **kwargs):
+        # 故障断言期间暂停独立扫描，恢复后由真实扫描器归还非阻塞日志义务。
+        with ExitStack() as scanning:
+            scanning.enter_context(patch.object(settlement, "_scan_domains"))
+            with self.pending_settlement(*args, **kwargs) as original:
+                try:
+                    yield original
+                finally:
+                    scanning.close()
+
     def test_batch_expansion_replenishes_queue_during_other_account_handoff(self):
         bulk_lifecycle_facts.reset_bulk_readiness()
         bulk_lifecycle_facts.initialize_bulk_store()
@@ -35,7 +47,7 @@ class AccountIsolationTests(SettlementClaimReadinessCase):
                 request_key="expand-batch", selection_id=selection["id"], selection_revision=1,
                 operation_key="plan_check", parameters={}, config_revision="test-v1", max_concurrency=50,
             )
-        with patch.object(settlement, "_scan_domains"), self.pending_settlement(
+        with self.pending_without_scan(
             settlements, "mark_cleanup_handoff", "resource_pending", transition=self.finish_routes,
         ) as original:
             for reason in ("draining", "settlement"):
@@ -97,7 +109,7 @@ class AccountIsolationTests(SettlementClaimReadinessCase):
 
     def test_other_account_starts_while_owned_route_is_being_released(self):
         candidate = self.create_run(1)
-        with patch.object(settlement, "_scan_domains"), self.pending_settlement(
+        with self.pending_without_scan(
             settlement, "_run_cleanups", "resource_pending",
             transition=partial(self.finish_routes, held=True),
         ) as original:
@@ -109,7 +121,7 @@ class AccountIsolationTests(SettlementClaimReadinessCase):
 
     def check_pending_release(self, step):
         candidate = self.create_run(1)
-        with patch.object(settlement, "_scan_domains"), self.pending_settlement(
+        with self.pending_without_scan(
             settlements, step, "resource_pending", transition=self.finish_routes,
         ) as original:
             self.assertTrue(all(route.release_confirmed for route in self.routes))
@@ -136,7 +148,7 @@ class AccountIsolationTests(SettlementClaimReadinessCase):
             return self.finish(concurrency.current_execution())
 
         handlers = {"plan_check": (handler, None)}
-        with patch.object(settlement, "_scan_domains"), self.pending_settlement(
+        with self.pending_without_scan(
             settlements, "mark_cleanup_handoff", "resource_pending", transition=self.finish_routes,
         ) as original, patch.object(task_gateway, "_run_handler_snapshot", return_value=(handlers, {})):
             same = self.create_run(0)
@@ -155,7 +167,7 @@ class AccountIsolationTests(SettlementClaimReadinessCase):
 
     def test_new_unrelated_resource_revokes_route_isolation(self):
         candidate = self.create_run(1)
-        with patch.object(settlement, "_scan_domains"), self.pending_settlement(
+        with self.pending_without_scan(
             settlements, "mark_cleanup_handoff", "resource_pending", transition=self.finish_routes,
         ) as original:
             self.assertEqual(("settlement_scope",), settlement._ADMISSION.reasons())

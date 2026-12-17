@@ -16,6 +16,8 @@ LIFECYCLE_DEFAULTS = (
     ("_REGISTRY", {}), ("_EXPECTED", set()), ("_REGISTRY_ERROR", ""),
     ("_CARRIER_ERROR", ""), ("_DOMAINS", {}), ("_DEADLINE", None),
     ("_THREAD", None), ("_STARTED", False), ("_STOP", False),
+    ("_CLEANUP_POOL", None), ("_CLEANUP_FUTURES", {}), ("_CLEANUP_STOPPING", False),
+    ("_HANDOFF_BATCH_STATE", None),
     ("_STOP_WITH_PENDING", False), ("_ADMISSION", None),
     ("_SCAN_NEXT", {}), ("_SCAN_FAILURES", {}), ("_SCAN_ERROR", ""),
     ("_SCAN_BLOCKED", {}), ("_SCAN_INFLIGHT", 0), ("_RESERVATIONS", 0),
@@ -180,6 +182,7 @@ class NativeSettlementFixture(NativeSettlementReadback):
         assert settlement.stop_runtime(deadline), settlement.runtime_status()
         assert concurrency.stop_release_runtime(deadline), concurrency.release_runtime_status()
         assert settlement._THREAD is not None and not settlement._THREAD.is_alive()
+        assert settlement._CLEANUP_POOL is None and not settlement._CLEANUP_FUTURES
         assert all(value == 0 for value in settlement.active_counts().values()), settlement.runtime_status()
         assert not settlement._EXPECTED and not settlement._SCAN_BLOCKED
         self._assert_executor_idle()

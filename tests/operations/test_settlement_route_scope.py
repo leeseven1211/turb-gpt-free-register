@@ -37,30 +37,74 @@ class RouteScopeTests(SettlementClaimReadinessCase):
 
     def test_two_confirmed_routes_admit_other_account_before_remaining_receipt_jobs(self):
         candidate, other_family = self.create_run(1), self.create_run(2, "other")
-        with patch.object(settlement, "_scan_domains"), self.pending_settlement(
+        actual_cleanup = settlements.run_cleanup_once
+        original_permit, steps, resume = [None], [0], [False]
+
+        def pause_remaining_jobs(**kwargs):
+            if original_permit[0] is None:
+                original_permit[0] = kwargs.get("permit_id")
+            if kwargs.get("permit_id") == original_permit[0]:
+                if steps[0] >= 2 and not resume[0]:
+                    return None
+                steps[0] += 1
+            return actual_cleanup(**kwargs)
+
+        with patch.object(settlement, "_scan_domains"), \
+                patch.object(settlements, "cleanup_receipt_blocking", return_value=None), patch.object(
+            settlements, "run_cleanup_once", pause_remaining_jobs,
+        ), self.pending_settlement(
             settlements, "cleanup_blocks_permit", "resource_pending",
             transition=lambda execution: self.finish_with_routes(execution, count=2),
         ) as original:
-            item = settlement.responsibility(original)
-            self.assertFalse(original.released)
-            self.assertTrue(item._durable_pending)
-            self.assertEqual(0, item.attempts)
-            self.assertTrue(all(route.release_confirmed for route in self.routes))
-            jobs = settlements.pending_cleanup(domain=original.settlement_domain)
-            pending = [job["action_kind"] for job in jobs if job["permit_id"] == original.permit_id]
-            self.assertIn("dependency_ready", pending)
-            self.assertNotIn("resource_release", pending)
-            self.assertEqual(("settlement_scope",), settlement._ADMISSION.reasons())
-            self.probe(200)
-            self.assert_queued(self.create_run(0))
-            self.assert_queued(other_family)
-            other = task_gateway.admit_operation_run(candidate)
-            self.assertTrue(other, other.blocked_by)
-            result = task_gateway.execute_admitted(other.context, lambda: self.finish(other.context))
-            self.assertEqual("success", result["status"])
+            try:
+                item = settlement.responsibility(original)
+                self.assertFalse(original.released)
+                self.assertTrue(item._durable_pending)
+                self.assertEqual(0, item.attempts)
+                self.assertTrue(all(route.release_confirmed for route in self.routes))
+                jobs = settlements.pending_cleanup(domain=original.settlement_domain)
+                pending = [job["action_kind"] for job in jobs if job["permit_id"] == original.permit_id]
+                self.assertIn("dependency_ready", pending)
+                self.assertNotIn("resource_release", pending)
+                self.assertEqual(("settlement_scope",), settlement._ADMISSION.reasons())
+                self.probe(200)
+                self.assert_queued(self.create_run(0))
+                self.assert_queued(other_family)
+                other = task_gateway.admit_operation_run(candidate)
+                self.assertTrue(other, other.blocked_by)
+                result = task_gateway.execute_admitted(other.context, lambda: self.finish(other.context))
+                self.assertEqual("success", result["status"])
+            finally:
+                resume[0] = True
         self.fixture.wait_for_execution_released(other.context)
         for route in self.routes:
             route.route.release.assert_called_once()
+
+    def test_one_cleanup_round_finishes_blocking_jobs_before_permit_release(self):
+        actual_progress = settlement._progress
+        rounds = {}
+
+        def observe_progress(item):
+            if (item.callback_exited and item._receipt is not None and not item.inflight
+                    and not item.released and item.next_attempt <= settlement.time.monotonic()):
+                key = item.execution.permit_id
+                rounds[key] = rounds.get(key, 0) + 1
+            return actual_progress(item)
+
+        for resources in (0, 1, 3):
+            with self.subTest(resources=resources), patch.object(settlement, "_progress", observe_progress), \
+                    self.pending_settlement(
+                        settlement, "_release_execution", "permit_pending",
+                        transition=lambda execution: self.finish_with_routes(execution, count=resources),
+                    ) as original:
+                jobs = settlements.pending_cleanup(domain=original.settlement_domain)
+                remaining = [job for job in jobs if job["permit_id"] == original.permit_id]
+                self.assertFalse(any(job["blocks_permit"] for job in remaining))
+                self.assertTrue(all(job["action_kind"] == "run_log" for job in remaining))
+                self.assertEqual(1, rounds[original.permit_id])
+                self.assertFalse(original.released)
+        self.fixture.close()
+        self.assertEqual([], settlements.pending_cleanup(domain=original.settlement_domain))
 
     def test_new_resource_revokes_scope_before_permit_release(self):
         candidate = self.create_run(1)

@@ -18,6 +18,8 @@ from tests.storage_support import settlement_orm_boundary as offline_orm
 
 class CleanupScannerDiagnosticTestsPart1:
     def setUp(self):
+        self.assertIsNone(settlement._CLEANUP_POOL)
+        self.assertFalse(settlement._CLEANUP_FUTURES)
         self.stack = ExitStack()
         self.stack.enter_context(offline_orm.compiled_boundary())
         self.addCleanup(self.stack.close)
@@ -32,11 +34,18 @@ class CleanupScannerDiagnosticTestsPart1:
             ("_SCAN_DIAGNOSTICS", {}),
             ("_STOP_WITH_PENDING", False), ("_DEADLINE", None), ("_STARTED", True),
             ("_THREAD", SimpleNamespace(is_alive=lambda: True)), ("_ADMISSION", self.gate),
+            ("_CLEANUP_POOL", None), ("_CLEANUP_FUTURES", {}), ("_CLEANUP_STOPPING", False),
         ):
             self.stack.enter_context(patch.object(settlement, key, value))
         self.stack.enter_context(patch.object(settlement, "time", self.clock))
         self.stack.enter_context(patch.object(postgres, "connect", side_effect=AssertionError("offline DB forbidden")))
         self.stack.enter_context(patch.object(postgres, "database_url", side_effect=AssertionError("offline config forbidden")))
+        self.addCleanup(self.assert_no_cleanup_workers)
+
+    def assert_no_cleanup_workers(self):
+        # 本夹具手动驱动状态，恢复全局值前不允许遗留真实执行线程或 Future。
+        self.assertIsNone(settlement._CLEANUP_POOL)
+        self.assertFalse(settlement._CLEANUP_FUTURES)
 
     def _read_timeout(self):
         with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", side_effect=TimeoutError("private")), \

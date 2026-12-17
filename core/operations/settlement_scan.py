@@ -131,6 +131,23 @@ def retry_cleanup(owner, *, domain, identity):
             owner._CONDITION.notify_all()
 
 
+def _scan_pass(owner, settlements, domain, deadline):
+    """单域最多连续推进八项或一百毫秒，所有动作使用同一截止时间。"""
+    soft_deadline = min(deadline, owner.time.monotonic() + .1)
+    result = None
+    for _ in range(8):
+        with owner._LOCK:
+            if (owner._STOP or owner._owner_blocks_claiming() or owner.time.monotonic() >= deadline
+                    or owner._attempt_deadline() < deadline):
+                break
+        result = settlements.run_cleanup_once(domain=domain, deadline=deadline)
+        if (not isinstance(result, Mapping) or result.get("state") not in {"done", "superseded"}
+                or owner._cleanup_failure_result(result) is not None
+                or owner.time.monotonic() >= soft_deadline):
+            break
+    return result
+
+
 def _scan_domains(owner):
     with owner._CONDITION:
         if owner._STOP or owner._owner_blocks_claiming():
@@ -151,7 +168,7 @@ def _scan_domains(owner):
         try:
             from core.storage.operations import settlements
             with owner._operation_deadline() as deadline:
-                result = settlements.run_cleanup_once(domain=domain, deadline=deadline)
+                result = _scan_pass(owner, settlements, domain, deadline)
                 if check_unfinished and settlements.has_unfinished_blocking_cleanup(
                     domain=domain, deadline=deadline,
                 ):

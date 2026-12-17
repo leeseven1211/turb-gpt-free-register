@@ -160,7 +160,7 @@ class DrainTests(unittest.TestCase):
             "_recover_stale_runtime_runs_if_due": Mock(), "logger": Mock()})
         scope["_run_dispatch_loop"]()
         scope["_recover_stale_runtime_runs_if_due"].assert_not_called()
-        dispatch.assert_not_called()
+        dispatch.assert_called_once_with()
 
     def bulk(self):
         store = types.SimpleNamespace(

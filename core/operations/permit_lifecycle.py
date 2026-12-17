@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -11,6 +12,7 @@ from typing import Any
 from core.operations.concurrency_policy import ConcurrencyPolicyError
 from core.operations.execution_context import ExecutionContext, heartbeat_permit, release_permit
 from core.storage.operations import permits
+from . import permit_runtime
 
 logger = logging.getLogger("core.operations.concurrency")
 
@@ -114,12 +116,16 @@ def set_execution_state(context: ExecutionContext, state: str) -> bool:
                             schema=context.domain_schema, database_url=context._domain_url)
 
 
-def release_execution(context: ExecutionContext, *, reason: str = "worker_exit", deadline: float | None = None) -> bool:
+def release_execution(context: ExecutionContext, *, reason: str = "worker_exit", deadline: float | None = None,
+                      handoff: bool = False) -> bool:
     acquired = (context._release_lock.acquire() if deadline is None else
                 context._release_lock.acquire(timeout=max(0.0, deadline - time.monotonic())))
     if not acquired:
         return False
     try:
+        if handoff:
+            from .permit_handoff import release_locked
+            return release_locked(sys.modules[__name__], context, reason=reason, deadline=deadline)
         return _release_execution_locked(context, reason=reason, deadline=deadline)
     finally:
         context._release_lock.release()
@@ -202,61 +208,38 @@ def _retry_releases() -> None:
 
 def idle_for_owner_retry() -> bool:
     """只检查进程内活动，不等待锁或执行数据库操作。"""
-    if not _RELEASE_LOCK.acquire(blocking=False):
-        return False
-    try:
-        return not (_ADMISSION_INFLIGHT or _LEGACY_ADMISSIONS or _RELEASE_PENDING
-                    or _RELEASE_INFLIGHT or _PERMIT_RENEWALS
-                    or _REGISTRATION_FAILED.is_set())
-    finally:
-        _RELEASE_LOCK.release()
+    return permit_runtime.idle_for_owner_retry(sys.modules[__name__])
 
 
 def active_admissions() -> int:
     """计入进行中的认领及此 Worker 尚未归还的旧路径许可。"""
-    with _RELEASE_LOCK:
-        return _ADMISSION_INFLIGHT + len(_LEGACY_ADMISSIONS)
+    return permit_runtime.active_admissions(sys.modules[__name__])
 
 
 def release_runtime_status() -> dict[str, Any]:
     """统计旧路径的释放重试及仍需处理的许可。"""
-    with _RELEASE_LOCK:
-        handles = list(_PERMIT_RENEWALS.values())
-    for handle in handles:
-        if handle._start_complete and not handle.thread.is_alive():
-            handle.release()
-    with _RELEASE_LOCK:
-        return {"pending": len(_RELEASE_PENDING), "inflight": _RELEASE_INFLIGHT,
-                "alive": bool(_RELEASE_RETRY_THREAD and _RELEASE_RETRY_THREAD.is_alive()),
-                "registration_pending": int(_REGISTRATION_FAILED.is_set()),
-                "renewal_pending": sum(int(not handle.participating) for handle in _PERMIT_RENEWALS.values())}
+    return permit_runtime.release_runtime_status(sys.modules[__name__])
 
 
 def stop_release_runtime(deadline: float) -> bool:
     """按同一截止时间等待现有释放线程，保留失败记录。"""
-    with _RELEASE_LOCK:
-        thread = _RELEASE_RETRY_THREAD
-        renewals = list(_PERMIT_RENEWALS.values())
-    for handle in renewals:
-        handle.release(deadline=deadline)
-    if thread is not None and thread is not threading.current_thread():
-        thread.join(timeout=max(0.0, float(deadline) - time.monotonic()))
-    status = release_runtime_status()
-    return (not any(status.values()) and active_admissions() == 0
-            and all(handle.release_confirmed for handle in renewals))
+    return permit_runtime.stop_release_runtime(sys.modules[__name__], deadline)
 
 
 @contextmanager
 def execution_scope(context: ExecutionContext):
     """同步内部步骤继承当前许可，心跳只证明所有者存活，不触发业务重跑。"""
-    if not validate_execution(context):
+    if context.released:
         raise ConcurrencyPolicyError("permit_owner_lost", "当前执行许可已失效")
     existing = current_execution()
     if existing is not None:
+        if not validate_execution(context):
+            raise ConcurrencyPolicyError("permit_owner_lost", "当前执行许可已失效")
         if existing.permit_id != context.permit_id or existing.execution_id != context.execution_id:
             raise ConcurrencyPolicyError("concurrency_policy_invalid", "禁止在已有许可下嵌套另一个执行许可")
         yield context
         return
+    # 首次心跳按同一许可代际和未释放条件更新，更新结果同时完成归属核验。
     if not permits.heartbeat(context.permit_id, context.execution_id, state="executing", thread_id=threading.get_ident(),
                              schema=context.domain_schema, database_url=context._domain_url):
         raise ConcurrencyPolicyError("permit_owner_lost", "当前执行许可已失效")

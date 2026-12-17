@@ -55,8 +55,11 @@ def heartbeat_permit(permit_id: str, execution_id: str, *, state: str | None = N
 
 def release_permit(permit_id: str, execution_id: str, reason: str = "worker_exit", *,
                    schema: str | None = None, database_url: str | None = None,
-                   settlement_verified: bool = False, deadline: float | None = None) -> bool:
+                   settlement_verified: bool = False, deadline: float | None = None,
+                   handoff_ticket: Mapping | None = None) -> bool:
     options = {"settlement_verified": True} if settlement_verified else {}
     if deadline is not None:
         options["deadline"] = deadline
+    if handoff_ticket is not None:
+        options["handoff_ticket"] = handoff_ticket
     return permits.release(permit_id, execution_id, reason=reason, schema=schema, database_url=database_url, **options)

@@ -158,9 +158,6 @@ class OperationContextSettlement:
             intent = self._settlement_intent
 
             def submit(frozen, deadline):
-                if self._execution is not None and getattr(self._execution, "settlement_ticket", None):
-                    from core.storage.operations.settlements import submit_intent
-                    return submit_intent(frozen, domain=self._domain, deadline=deadline)
                 # Nonparticipants keep the native repository contract. Only
                 # these local storage operations can run again on confirmation.
                 values = settlement_thaw(frozen.payload)
@@ -172,6 +169,10 @@ class OperationContextSettlement:
                 if row is None:
                     raise OperationSettlementFenced("original execution no longer owns transition")
                 return row
+
+            if self._execution is not None and getattr(self._execution, "settlement_ticket", None):
+                from core.operations.native_terminal_submit import NativeTerminalSubmit
+                submit = NativeTerminalSubmit.for_execution(self._execution, domain=self._domain)
 
             try:
                 if self._execution is not None and getattr(self._execution, "settlement_ticket", None):

@@ -1,7 +1,7 @@
 """测试共用替身与夹具；保留原隔离和断言语义。"""
 from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -13,7 +13,7 @@ from core.runtime import assembly, process, readiness
 from core.runtime.composition import ComponentHooks, RuntimeController
 from core.runtime.context import RuntimeContext
 from core.runtime.manifest import COMPONENTS
-from core.storage.operations import legacy_task_store, permits, store
+from core.storage.operations import legacy_task_store, permits, settlements, store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from webui.routes import health
@@ -102,7 +102,11 @@ class SettlementClaimReadinessCase(PostgresTestCase):
             result = task_gateway.execute_admitted(execution, lambda: self.finish(execution))
             self.assertEqual("success", result["status"])
 
-        with patch.object(owner, method, pause_once), ThreadPoolExecutor(max_workers=1) as pool:
+        with ExitStack() as boundaries, ThreadPoolExecutor(max_workers=1) as pool:
+            # 只有指定逐项边界的故障用例回退，其他用例保留真实集合清理。
+            if owner is settlements and method == "run_cleanup_once":
+                boundaries.enter_context(patch.object(settlements, "cleanup_receipt_blocking", return_value=None))
+            boundaries.enter_context(patch.object(owner, method, pause_once))
             finished = pool.submit(transition or complete, execution)
             try:
                 self.assertTrue(entered.wait(5), method)

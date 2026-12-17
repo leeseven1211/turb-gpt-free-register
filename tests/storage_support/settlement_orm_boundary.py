@@ -177,9 +177,12 @@ def cleanup_insert_observations(statements):
         if 'INSERT INTO' not in str(query) or 'operation_settlement_cleanup' not in str(query):
             continue
         if isinstance(parameters, dict):
-            if parameters['action_kind'] == 'run_log':
-                result.append(tuple(json.dumps(parameters[field], ensure_ascii=False)
-                    if field in {'payload', 'disposition'} else parameters[field] for field in fields))
+            suffixes = [''] if 'action_kind' in parameters else [
+                f'_m{index}' for index in range(len(parameters)) if f'action_kind_m{index}' in parameters]
+            for suffix in suffixes:
+                if parameters['action_kind' + suffix] == 'run_log':
+                    result.append(tuple(json.dumps(parameters[field + suffix], ensure_ascii=False)
+                        if field in {'payload', 'disposition'} else parameters[field + suffix] for field in fields))
         elif parameters[6] == 'run_log':
             result.append(parameters)
     return result

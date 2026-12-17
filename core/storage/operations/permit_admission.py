@@ -57,6 +57,36 @@ def _record_request(cur, *, execution_key, task_type, batch_key, scopes, reasons
         permit_schema=permit_schema)
 
 
+def _write_observations(conn, changed, cleared):
+    """按执行键升序加写锁；连续提示保留集合写入，删除与更新共同排序。"""
+    def upsert(rows):
+        if not rows:
+            return
+        source = entities.recordset(json.loads(json.dumps(rows)), text='execution_key task_type batch_key',
+                                    json_fields='scopes blocked_by')
+        statement = insert(Request).from_select(
+            ['execution_key', 'task_type', 'batch_key', 'scopes', 'blocked_by', 'observed_only'],
+            select(source.c.execution_key, source.c.task_type, source.c.batch_key, source.c.scopes,
+                   source.c.blocked_by, literal(True)).order_by(source.c.execution_key.collate('C')),
+            include_defaults=False,
+        )
+        entities.change(conn, statement.on_conflict_do_update(index_elements=[Request.execution_key],
+            set_={**{key: getattr(statement.excluded, key) for key in ('task_type', 'batch_key', 'scopes', 'blocked_by')},
+                  'seen_at': func.now()}, where=Request.observed_only.is_(True)))
+
+    writes = {row['execution_key']: row for row in changed}
+    writes.update((key, None) for key in cleared)
+    pending = []
+    for key, row in sorted(writes.items()):
+        if row is not None:
+            pending.append(row)
+            continue
+        upsert(pending)
+        pending = []
+        entities.change(conn, delete(Request).where(Request.execution_key == key, Request.observed_only.is_(True)))
+    upsert(pending)
+
+
 def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[tuple[list[dict], int, list[str]]]]) -> list[dict]:
     """一次只读容量快照观察有界候选；仅原因变化或15秒续期才集合写入。"""
     from core.storage.operations import permits as repository
@@ -68,7 +98,6 @@ def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[t
     if len(keys) != len(set(keys)):
         raise ValueError("同一次等待观察的执行标识不能重复")
     with repository.postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        repository.admission_lock(conn)
         policies = policy(conn)
         if len(policies) != len(requests):
             raise ValueError("等待观察策略未覆盖全部执行")
@@ -97,16 +126,7 @@ def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[t
                     (previous["renew"] or any(previous[field] != value for field, value in row.items()))):
                 changed.append(row)
             results.append({"blocked_by": reasons})
-        if cleared:
-            entities.change(conn, delete(Request).where(entities.any_values(Request.execution_key, cleared), Request.observed_only.is_(True)))
-        if changed:
-            source = entities.recordset(json.loads(json.dumps(changed)), text='execution_key task_type batch_key', json_fields='scopes blocked_by')
-            statement = insert(Request).from_select(['execution_key', 'task_type', 'batch_key', 'scopes', 'blocked_by', 'observed_only'],
-                select(source.c.execution_key, source.c.task_type, source.c.batch_key, source.c.scopes, source.c.blocked_by, literal(True)),
-                include_defaults=False)
-            entities.change(conn, statement.on_conflict_do_update(index_elements=[Request.execution_key],
-                set_={**{key: getattr(statement.excluded, key) for key in ('task_type', 'batch_key', 'scopes', 'blocked_by')},
-                      'seen_at': func.now()}, where=Request.observed_only.is_(True)))
+        _write_observations(conn, changed, cleared)
         return results
 
 

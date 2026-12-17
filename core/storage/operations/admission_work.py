@@ -4,9 +4,10 @@ from core.storage import runtime_config
 
 
 class AdmissionWork:
-    def __init__(self, connection):
+    def __init__(self, connection, *, managed_limits=None):
         self.__handle = connection
         self.__children = []
+        self.__managed_limits = managed_limits
 
     @property
     def __connection(self):
@@ -18,6 +19,7 @@ class AdmissionWork:
         for child in self.__children:
             child.close()
         self.__children.clear()
+        self.__managed_limits = None
         self.__handle = None
 
     def email_import_scope(self, batch_id):
@@ -36,9 +38,14 @@ class AdmissionWork:
         return runtime_config.read_snapshot(conn=self.__connection, keys=keys)
 
     def managed_batch_limit(self, run_id):
+        if self.__managed_limits is not None:
+            return self.__managed_limits.get(int(run_id))
         return admission_reads.read_managed_batch_limit(self.__connection, run_id)
 
     def managed_batch_limits(self, run_ids):
+        if self.__managed_limits is not None:
+            return {int(key): self.__managed_limits[int(key)] for key in run_ids
+                    if int(key) in self.__managed_limits}
         return admission_reads.read_managed_batch_limits(self.__connection, run_ids)
 
     def claim_operation(self, run_id, *, execution_id, worker_pid):
@@ -58,6 +65,10 @@ class AdmissionWork:
         from core.storage.operations import settlements
         return settlements.account_tail_isolated(ticket, **kwargs, conn=self.__connection)
 
+    def account_tails_isolated(self, checks, **kwargs):
+        from core.storage.operations import settlements
+        return settlements.account_tails_isolated(checks, **kwargs, conn=self.__connection)
+
 
 def admission_work(value):
     return value if isinstance(value, AdmissionWork) else AdmissionWork(value)
@@ -70,6 +81,19 @@ def observe_waiting_many(requests, *, policy):
 def try_admit(*, policy, claim, **kwargs):
     return permits.try_admit(**kwargs, policy=lambda connection: _callback(policy, connection),
         claim=lambda connection, execution_id: _callback(claim, connection, execution_id))
+
+
+def try_admit_managed_many(requests, *, prepare_policies, verify_scope, deadline,
+                           owner, domain=None, soft_seconds=0.1, verify_group=None):
+    from core.storage.operations import managed_admission
+    return managed_admission._try_many(requests, prepare_policies=prepare_policies,
+        verify_scope=verify_scope, deadline=deadline, owner=owner, domain=domain,
+        soft_seconds=soft_seconds, verify_group=verify_group)
+
+
+def resolve_managed_admission_outcome(results, *, deadline, domain=None):
+    from core.storage.operations.managed_admission_recovery import _resolve
+    return _resolve(results, deadline=deadline, domain=domain)
 
 
 def policy_snapshot(*, conn=None, keys):
@@ -95,6 +119,13 @@ def account_tail_isolated(ticket, *, conn=None, **kwargs):
     if conn is None:
         return settlements.account_tail_isolated(ticket, **kwargs)
     return admission_work(conn).account_tail_isolated(ticket, **kwargs)
+
+
+def account_tails_isolated(checks, *, conn=None, **kwargs):
+    from core.storage.operations import settlements
+    if conn is None:
+        return settlements.account_tails_isolated(checks, **kwargs)
+    return admission_work(conn).account_tails_isolated(checks, **kwargs)
 
 
 def dispatch_snapshot(keys, *, normalize):

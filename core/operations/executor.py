@@ -12,13 +12,17 @@ from typing import Any, Callable
 
 _MIN_WORKERS = 1
 from core.operations.executor_logging import operation_log_context
+from core.operations.executor_submission import AdmittedCapacity, capacity_for
 
 
 class ScopedClaimWork(partial):
     """回调进入业务前必须经过带账号及资源范围检查的许可入口。"""
 
-
-
+    @classmethod
+    def for_execution(cls, callback, execution):
+        work = cls(callback)
+        work.admitted_capacity = capacity_for(execution)
+        return work
 
 def configured_workers() -> int:
     """本地承载容量跟随全局策略，不再存在账号任务公共隐藏预算。"""
@@ -96,9 +100,16 @@ class AccountOperationExecutor:
                     self._accepted -= 1
                 self._condition.notify_all()
 
-    def _current_executor(self) -> ThreadPoolExecutor:
+    def _current_executor(self, *, admitted_capacity=None) -> ThreadPoolExecutor:
         from core.runtime.execution_access import require_execution_component
         require_execution_component()
+        if type(admitted_capacity) is AdmittedCapacity:
+            with self._condition:
+                if self._runtime_closed:
+                    raise RuntimeError("runtime_executor_closed")
+                # 只复用已经按实时配置建立的承载；旧票据绝不能抬高已观察到的新预算。
+                if self._executor is not None and self._workers == self._budget_limit == admitted_capacity.limit:
+                    return self._executor
         requested = self.workers()
         with self._condition:
             if self._runtime_closed:
@@ -170,8 +181,11 @@ class AccountOperationExecutor:
         allowed = scoped_claim_allowed if isinstance(fn, ScopedClaimWork) else execution_allowed
         if not allowed():
             return None
-        executor = self._current_executor()
+        capacity = getattr(fn, "admitted_capacity", None) if isinstance(fn, ScopedClaimWork) else None
+        executor = self._current_executor(admitted_capacity=capacity)
         with self._condition:
+            if self._runtime_closed:
+                raise RuntimeError("runtime_executor_closed")
             limit = self._refresh_budget_locked()
             if self._accepted >= limit:
                 return None

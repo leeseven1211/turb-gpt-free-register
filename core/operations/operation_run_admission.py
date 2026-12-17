@@ -8,6 +8,8 @@ from typing import Any
 from core.operations.operation_config_snapshot import _thaw
 from core.operations.operation_registry import _DISPATCH_CAPACITY_HANDLERS, _DISPATCH_HANDLER_LOCK
 from core.operations.settlement_contracts import seal_intent
+from core.operations.managed_admission_candidates import _wide_group
+from core.operations.managed_admission_contracts import COMPAT_LIMIT, GROUP_LIMIT
 
 
 def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None, *, observation=False) -> dict:
@@ -63,6 +65,58 @@ def admit_operation_run(run: Mapping[str, Any], capacity_handler=None):
     )
 
 
+def admit_operation_runs(runs):
+    """一组已按顺序预留的受管候选，先登记全部已提交执行再返回。"""
+    if not 1 <= len(runs) <= GROUP_LIMIT:
+        raise ValueError("集合准入候选数量必须在1到64之间")
+    arguments = [_operation_admission_arguments(run, observation=True) for run in runs]
+    if len(runs) <= COMPAT_LIMIT:
+        return _admit_operation_group(runs, arguments)
+    results = []
+    try:
+        if _wide_group(runs, arguments):
+            wide = _admit_operation_group(runs, arguments)
+            if wide is not None:
+                return wide
+        for start in range(0, len(runs), COMPAT_LIMIT):
+            end = start + COMPAT_LIMIT
+            results.extend(_admit_operation_group(runs[start:end], arguments[start:end]))
+    except BaseException as error:
+        from core.operations import managed_admission_recovery as recovery
+        contexts = [item.context for item in results if item.admitted]
+        recovery.retain_contexts(contexts)
+        error.execution_contexts = tuple(contexts) + tuple(getattr(error, "execution_contexts", ()))
+        raise
+    return results
+
+
+def _admit_operation_group(runs, arguments):
+    from core.operations.concurrency_admission_batch import admit_managed_many
+
+    results = admit_managed_many(arguments, worker_pid=os.getpid())
+    contexts = [item["admission"].context for item in results if item["admission"].admitted]
+    try:
+        if any(item.get("retry_small") for item in results):
+            if (len(runs) > COMPAT_LIMIT and len(results) == len(runs) and all(
+                    set(item) == {"admission", "attempted", "retry_small"}
+                    and item["retry_small"] is True and item["attempted"] is False
+                    and item["admission"].context is None and not item["admission"].blocked_by for item in results)):
+                return None
+            raise ValueError("集合准入兼容重试必须由整组无许可回滚标记确认")
+        for index, item in enumerate(results):
+            if item.get("fallback"):
+                result = admit_operation_run(runs[index])
+                results[index] = {"admission": result}
+                if result.admitted:
+                    contexts.append(result.context)
+    except BaseException as error:
+        from core.operations import managed_admission_recovery as recovery
+        recovery.retain_contexts(contexts)
+        error.execution_contexts = tuple(contexts) + tuple(getattr(error, "execution_contexts", ()))
+        raise
+    return [item["admission"] for item in results]
+
+
 def observe_operation_runs(runs: list[Mapping[str, Any]], capacity_handlers=None):
     """满载候选集合观察，批次约束也在同一只读配置快照内一次定位。"""
     from core.operations import concurrency
@@ -114,6 +168,7 @@ def execute_admitted(execution, callback: Callable[[], Any]):
 
     participant = _participates(execution)
     callback_started = False
+    callback_completed = False
     rolled_back = False
     try:
         with concurrency.execution_scope(execution):
@@ -125,8 +180,11 @@ def execute_admitted(execution, callback: Callable[[], Any]):
                 if not settlement.callback_started(execution):
                     return None
                 callback_started = True
-            return callback()
+            result = callback()
+            callback_completed = True
+            return result
     except Exception:
+        callback_completed = False
         if participant and not callback_started and not rolled_back:
             # Scope validation and its first permit heartbeat occur before the
             # business start barrier. They may fail after durable admission,
@@ -139,9 +197,16 @@ def execute_admitted(execution, callback: Callable[[], Any]):
             settlement.callback_exited(execution)
         if not rolled_back:
             task_gateway._handoff_execution(execution)
+            from core.operations.execution_context import ExecutionContext
+            item = getattr(execution, "_settlement_responsibility", None)
+            if (callback_completed and type(execution) is ExecutionContext and participant
+                    and getattr(item, "execution", None) is execution
+                    and getattr(item, "ticket", None) == execution.settlement_ticket
+                    and getattr(item, "release_requested", False) is True):
+                execution._gateway_exit_handed_off = True
 
 
-def rollback_admission(execution, *, reason: str = "executor_submit_failed") -> None:
+def rollback_admission(execution, *, reason: str = "executor_submit_failed", deadline=None) -> None:
     """Rollback only before callback start; retain original receipt responsibility."""
     from core.operations import task_gateway
 
@@ -165,7 +230,7 @@ def rollback_admission(execution, *, reason: str = "executor_submit_failed") -> 
             return submit_intent(intent, domain=execution.settlement_domain, deadline=deadline)
 
         try:
-            settlement.settle(execution, frozen, submit)
+            settlement.settle(execution, frozen, submit, **({"deadline": deadline} if deadline is not None else {}))
         finally:
             # settle owns the unstarted/start barrier and the exit fact; a
             # racing callback must never be marked exited by this caller.

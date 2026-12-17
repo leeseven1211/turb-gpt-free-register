@@ -17,13 +17,41 @@
 
 PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同一运行时装配入口，进程角色决定启动哪些组件。[运行时装配](../../core/runtime/assembly.py) · [存储架构](storage-architecture.md)
 
-共享并发入口按任务类型解析额度，等待观察与原子认领分别处理。认领、许可、结算凭据及公平游标在同次事务提交。Worker 使用同一组许可状态续期、释放和排空。[并发入口](../../core/operations/concurrency.py) · [额度策略](../../core/operations/concurrency_policy.py) · [原子认领](../../core/operations/concurrency_admission.py) · [许可生命周期](../../core/operations/permit_lifecycle.py)
+共享并发入口按任务类型解析额度，等待观察与原子认领分别处理。派发每轮读取全局与类型占用提示，满额候选集合观察等待原因，最终容量及公平仍由认领事务裁决。通过容量和公平判断后，再执行认领前后的结算范围复核，避免满额时反复查询其他账号。认领、许可、结算凭据及公平游标在同次事务提交。Worker 使用同一组许可状态续期、释放和排空。[并发入口](../../core/operations/concurrency.py) · [派发容量提示](../../core/operations/operation_dispatch_budget.py) · [额度策略](../../core/operations/concurrency_policy.py) · [原子认领](../../core/operations/concurrency_admission.py) · [许可生命周期](../../core/operations/permit_lifecycle.py)
+
+连续、同批同类型同资源族且没有自定义容量处理器的普通全新受管 Run，可在内部最多六十四项的准入事务内共享策略、占用和公平读取，实际数量仍受执行器空位及原业务容量约束，立即消费已有候选而不等待凑组；特殊首项最多八项，普通前缀遇到特殊候选即停止扩组。按层级集合取锁并重新核对归属。普通新候选在原容量和公平规则下逐项模拟，再以同一保存点内的集合写入完成认领、事件、目标、投影待办、许可、作用域和请求删除；所有返回事实完整后才采用结果。账号忙或已存在精确投影事件时，先回滚集合写，再沿用逐项保存点；必需写入缺失或身份不符使整个准入事务失败。组前和组末分别取得全新数据库证明。结果在整笔事务提交、全部执行责任登记后才交给执行器。特殊状态及其他兼容路径按原序以最多八项的小组沿用原入口；宽组锁后不适用时，先确认整个准备事务回滚再重试小组，提交未知或已有票据的结果绝不拆组重领。[有界准入](../../core/operations/concurrency_admission_batch.py) · [集合写入](../../core/storage/operations/managed_admission_writes.py) · [存储事务](../../core/storage/operations/managed_admission.py)
+
+集合准入的提交结果不明或提交后登记失败时，进程保留整组原票据并关闭本模块的新准入。恢复读取先有界取得原域的准入事务锁，确认原事务已结束，再精确判断提交或回滚；已提交的执行只进入原未启动补偿，不运行原业务。未确认责任计入运行时排空，停止认领后先处理这类责任，再排空结算和关闭连接；恢复只解除本模块拥有的门禁。[恢复责任](../../core/operations/managed_admission_recovery.py) · [原域结果核验](../../core/storage/operations/managed_admission_recovery.py) · [停机顺序](../../tests/runtime/test_managed_admission_drain.py)
+
+公共准入事务锁仅用于新增许可和原子认领。许可归还对准确的许可与执行身份取行锁，再核对续期、原回执及未结资源，不等待无关账号的准入事务。归还只减少占用，未提交的释放仍计入并发额度。等待观察不取公共准入锁，其删除与提示更新按执行键统一升序写入，集合内部固定 C 排序，不能覆盖真实准入请求的身份与等待事实。[许可归还](../../core/storage/operations/permit_release.py) · [归还并发回归](../../tests/operations/test_permit_release_row_lock.py) · [等待观察并发](../../tests/operations/test_waiting_observation_lock.py)
 
 结算扫描区分清理诊断与执行阻塞：已知持久清理项明确 `blocks_permit=False` 时，失败仍保留诊断及恢复重试，但不阻断正常任务准入或健康就绪。缺少明细、扫描范围未证实、真实存储失败和占用许可的清理仍按原规则阻塞；账号 tail、执行所有权、排空及资源释放证明继续独立核验。[结算准入](../../core/operations/settlement_admission.py) · [结算状态](../../core/operations/settlement_status.py)
 
 账号提交终态时，若本进程持有的线路与原执行、资源、子租约和释放任务一一对应，结算期间仅限制该账号。同一资源族的其他账号可继续认领，认领事务在领取前后复核原许可和资源。已创建的批次可以继续补充持久队列，每条任务开工前仍须通过账号和额度检查。资源新增或重新占用会撤销证明。外部线路或缺少归属证据时，仍须等原回调退出、句柄归还且数据库确认释放完成。存储异常、清理失败、未知阻塞义务及排空仍阻止新认领。[线路归属](../../core/operations/settlement_route_scope.py) · [跨账号派发回归](../../tests/operations/test_settlement_account_isolation.py)
 
-原账号的许可一直保留到所有阻塞项结清。代理结算只合并与原执行、资源及子租约完全一致的重复释放任务。每轮按显式释放任务数连续处理至多四项，共用同一截止时间，遇到等待、异常或排空预算缩短时让出。[结算推进](../../core/operations/settlement_cleanup.py) · [代理范围回归](../../tests/operations/test_settlement_route_scope.py)
+普通全新同批受管任务在内部最多六十四项的边界内共享一次准入事务，业务并发额度不变。在任何认领写入前，先证明待收尾账号的隔离范围；逐项认领前后保留内存中的健康、账号冲突及资源代次围栏；全部写入后，对固定的成功集合重新取得数据库证明，才允许提交。组末证明失败会回滚整组许可、认领、事件和公平账本，提交成功后才登记责任、启动业务。单项入口沿用逐项前后取证。同一结算域的尾项在一个快照中集合核验，新增项或资源代次变化仍须增量重查，组末绝不复用组前通过位。整个增量过程共用原截止时间。[集合认领复核](../../core/operations/settlement_claim.py) · [增量回归](../../tests/operations/test_settlement_incremental_claim.py) · [组末重新证明](../../tests/operations/test_settlement_group_claim.py)
+
+原账号的许可一直保留到所有阻塞项结清。新终态回执的内置依赖通知不阻塞许可归还，仍由持久清理队列重试并核对原 Run 代次；历史作业和显式阻塞义务保持原值。代理结算只合并与原执行、资源及子租约完全一致的重复释放任务。单次推进预算覆盖显式义务及可能追加的日志、终态依赖通知，最多连续处理八项，共用同一截止时间。清理队列为空或遇到等待、异常、排空预算缩短时让出。[结算推进](../../core/operations/settlement_cleanup.py) · [代理范围回归](../../tests/operations/test_settlement_route_scope.py)
+
+回调退出后，不同账号的清理与补偿最多由八个受管理的工作槽并行推进。移交与归还请求立即尝试调度，工作槽完成后接续明确待办，不依赖协调线程完成域扫描后补队。同一执行只有一份排队或运行中的 Future，需求位避免无进展重复调度；原责任及归还阶段继续互斥。未提交回执的重试和域扫描仍由协调线程处理。排队项、在途调用及真实线程都纳入排空，停止共用原截止时间，超时保留责任与工作池，不能提前关闭数据库或启动新代。[结算工作槽](../../core/operations/settlement_workers.py) · [事件补槽回归](../../tests/operations/test_settlement_immediate_workers.py) · [并行及生命周期回归](../../tests/operations/test_settlement_parallel_workers.py)
+
+原终态回执已经持久移交，且首次待处理的阻塞义务仅有已物理释放的资源确认和依赖通知时，可在原许可、Task、清理记录及资源的准确身份围栏内集合认领、更新与完成。同一事务提交后才唤醒依赖调度，日志继续由原扫描器在锁外处理。未知义务、重试、错误、未确认资源或竞争失败回到逐项清理，许可归还前仍再次核验全部阻塞义务和资源。[同回执清理](../../core/storage/operations/settlement_receipt_cleanup.py) · [竞争与回滚回归](../../tests/operations/test_settlement_receipt_cleanup.py)
+
+同回执的一组清理义务按输入顺序集合插入，每块最多一千条，使用原事务且不限制总义务数。显式义务仍先于内置义务，同键冲突保留首条，Team 日志检查点仍逐项捕获；任一块失败由原事务回滚。[清理义务插入回归](../../tests/operations/test_settlement_cleanup_insert.py)
+
+首次正常终态回执的空阻塞提示只用于跳过空清理。此时持久 handoff 与阻塞状态读取复用同一连接和事务，发现新阻塞时移除提示并恢复原清理。许可释放仍在精确 Permit 锁内重新核对真实阻塞作业和资源，不能以先前快照授权释放。[同事务移交快照](../../tests/operations/test_settlement_handoff_snapshot.py)
+
+普通受管套餐查询首次成功结算时，可复用原事务已锁定的 Run、Task 和唯一 final lease，集合写入 Run、Task、终态事件、资源状态和精确租约删除。缺少必需返回事实时整事务回滚。回执仍使用原 Python 摘要与同步持久化；诊断、父链、远端写入、注册关联和历史多租约等路径沿用原编排。[终态集合写入](../../core/storage/operations/settlement_terminal_write.py) · [终态及历史回归](../../tests/operations/test_managed_terminal_write.py)
+
+标准原生提交器可将同域、同批、不同账号的最多八项正常成功终态放入一次集合事务。最多收集两毫秒，同一批次最多八组由各组原调用线程并行提交，不建立新的提交线程池；单项标量事务也占用自己的组槽位。选择器不跨数据库 I/O 持有，同批在途集合不能共享 Run、Task、Account 或 Target，各组分别保留发布、异常及排空责任；每个调用者仍等待自己的持久回执。存储分层锁定完整集合，锁后先重读回执，再核对新鲜租约与资源，集合更新终态、账号链、投影事件及回执和清理义务。业务阶段错误证据按原线路规则一次集合读取。准备阶段不适用或锁忙时回滚全部部分锁，明确未写的成员由原调用者以原意图和期限重新取得标量槽位；写后缺少必需事实则整事务失败，提交结果不明时保留原意图和许可，不转为标量重试。[有限集合入口](../../core/storage/operations/managed_terminal_batch.py) · [提交责任](../../core/operations/terminal_submit_batch.py)
+
+正常终态的回调和全部本地演员真正停止后，可在精确 Permit 锁内用一笔事务持久移交、读取最新阻塞事实并归还许可。新快路不把本地空提示作为授权；完整票据、原回执、实际 handoff 与 Permit 返回事实必须匹配。提交结果不明时保留本地冻结，禁止新增清理义务或重新占用资源，直到原票据取得确切 ACK 或确认许可仍活跃；真实心跳线程和原责任仍纳入排空。[原事务归还](../../core/storage/operations/settlement_permit_handoff.py) · [冻结与精确重试](../../core/operations/permit_handoff.py)
+
+正常回执的归还核验在同一数据库快照内读取精确许可、回执、未完成阻塞作业及未确认资源，减少逐项往返。票据版本与身份继续由存储核对，历史字符串元数据和无回执处置沿用原解码、摘要及资源确认路径。[许可归还读模型](../../core/storage/operations/settlement_reconciliation.py) · [单快照及历史回归](../../tests/operations/test_settlement_release_read_model.py)
+
+独立清理扫描每个域最多连续推进八项正常作业，达到一百毫秒软预算后让出，整轮共用原截止时间。无作业、等待、错误、诊断、停止或排空预算缩短时立即退出，不以较晚的成功覆盖先前诊断，保留原完整域恢复核查。[扫描器](../../core/operations/settlement_scan.py) · [预算与诊断回归](../../tests/operations/test_settlement_scan_budget.py)
+
+持续并发回归使用真实 PostgreSQL、批次后台供给、Run 派发和结算协调器，250 个合成账号各自执行固定时长业务，不调用外部服务。许可均设为 50，核对实际回调并发、队列供给、多人结算期间开工、补位延迟及最终资源归还。该用例验证调度承载，真实套餐和 AT 刷新网络表现另行观察。[持续并发验收](../../tests/operations/test_settlement_sustained_fifty.py)
 
 任务网关保留提交与执行入口。任务受理保存配置快照，执行处理器使用同一个 Run 上下文写进度和结算。普通 Run 和依赖任务分别由各自的持久调度器领取，业务提交成功后唤醒相应调度器。结算放开准入或归还许可后，只要仍可认领任务就通知 Run 调度器。准入被拒时只撤销本地预留并检查下一候选，整轮无提交则等待通知或下次轮询。[任务网关](../../core/operations/task_gateway.py) · [任务受理](../../core/operations/operation_submission.py) · [运行上下文](../../core/operations/operation_context.py) · [Run 调度](../../core/operations/operation_run_dispatcher.py) · [依赖调度](../../core/operations/operation_dependency_dispatcher.py)
 
