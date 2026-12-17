@@ -45,6 +45,8 @@ def bulk_prefetch_preserves_existing_attempt_email_identity_fixture(root):
 def missing_projection_is_backfilled_without_single_item_fallback_fixture():
     require_isolated()
     with postgres.connect() as conn, conn.cursor() as cur:
+        # 模拟整套投影缺失，先移除引用任务的汇总请求，保留来源 Job 和 Attempt。
+        cur.execute(f"DELETE FROM {postgres.qualified('operation_projection_requests')}")
         cur.execute(f"DELETE FROM {postgres.qualified('operation_tasks')}")
         cur.execute(f"DELETE FROM {postgres.qualified('operation_batches')}")
 
