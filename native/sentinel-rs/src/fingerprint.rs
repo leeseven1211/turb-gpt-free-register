@@ -864,6 +864,14 @@ impl DeviceFingerprint {
         format!("{}x{}", self.viewport_w, self.viewport_h)
     }
 
+    /// 返回 JS `Date.getTimezoneOffset()` 语义偏移（`UTC - local`，分钟）。
+    /// 例如 `Asia/Shanghai` → `-480`，`Asia/Tokyo` → `-540`，`America/New_York` → `300`，`UTC` → `0`。
+    pub fn timezone_offset_min(&self) -> i32 {
+        crate::token::tz_table(&self.timezone)
+            .map(|tz| -tz.offset)
+            .unwrap_or(0)
+    }
+
     /// 一行摘要（人工核对用）：
     /// `149.0.0.0(tls=Chrome149) / Win32 / Asia/Tokyo / 1920x1080/1.0 / ja-JP / 8c/8g / fp=...`
     ///

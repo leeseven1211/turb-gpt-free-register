@@ -74,6 +74,7 @@ class RegistrationPlanCheckTests(unittest.TestCase):
         claim.assert_called_once_with(acc_id=7, trigger="registration_auto")
         mark.assert_called_once_with(7)
         query.assert_called_once_with(
+            account_id=7,
             email="new@example.com",
             access_token="token",
             trigger="registration_auto",

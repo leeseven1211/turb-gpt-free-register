@@ -31,7 +31,7 @@ parsed=urlsplit(code_url)
 assert parsed.scheme == "https" and parsed.hostname == "127.0.0.1" and parsed.port == 1
 assert parsed.path == "/managed-otp"
 # In protocol mode the URL is parsed as pool metadata, never fetched.
-emit("ready",{})
+emit("ready",{"v":1,"capabilities":["checkpoint","landing","session","bootstrap","plan_check","totp_checkpoint","core_checkpoint","plan_slot"]})
 assert recv()["type"] == "start"
 emit("checkpoint_prepare",{"email":email,"password":"fixture-native-password","challenge_id":"candidate-1"})
 assert recv()["data"]["persisted"] is True
@@ -71,13 +71,14 @@ def _invoke(*, source, binary="/bin/false"):
     return result, saved
 
 
-def test_managed_butler_uses_real_protocol_child_and_python_provider(tmp_path, monkeypatch):
+@pytest.mark.parametrize("protocol", ["0", "1"])
+def test_managed_butler_uses_real_protocol_child_and_python_provider(tmp_path, monkeypatch, protocol):
     binary = tmp_path / "native-protocol-child"
     binary.write_text(_PROTOCOL_CHILD)
     binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
     trace = tmp_path / "protocol-events"
     monkeypatch.setenv("MANAGED_OTP_TRACE", str(trace))
-    monkeypatch.setenv("SENTINEL_PROTOCOL", "1")
+    monkeypatch.setenv("SENTINEL_PROTOCOL", protocol)
     calls = []
     with mock.patch("core.db.get_generic_api_email_by_email", side_effect=AssertionError("Butler must not read generic inbox")), \
         mock.patch("core.email.provider.wait_for_otp", side_effect=lambda email, **kw: calls.append((email, kw)) or "123456"):
@@ -89,7 +90,7 @@ def test_managed_butler_uses_real_protocol_child_and_python_provider(tmp_path, m
     assert trace.read_text().splitlines() == ["start", "checkpoint_ack", "otp_response"]
 
 
-@pytest.mark.parametrize("source,protocol", [("email_butler", "0"), ("unknown_source", "1")])
+@pytest.mark.parametrize("source,protocol", [("unknown_source", "0"), ("unknown_source", "1")])
 def test_unsupported_source_is_a_structured_capability_failure(monkeypatch, source, protocol):
     monkeypatch.setenv("SENTINEL_PROTOCOL", protocol)
     with mock.patch.object(bridge.subprocess, "Popen") as launch:
@@ -127,10 +128,7 @@ def test_generic_api_keeps_its_real_code_url_and_mailbox_route(monkeypatch, prot
         result, _ = _invoke(source="generic_api")
     assert result["access_token"] == "fixture-at"
     assert captured["request"].code_url == "https://mailbox.invalid/actual-code-route"
-    if protocol == "1":
-        assert captured["hooks"]["email_source"] == "generic_api"
-    else:
-        assert captured["hooks"] is None
+    assert captured["hooks"]["email_source"] == "generic_api"
 
 
 @pytest.mark.parametrize("mode", ["wrong-email", "missing-email", "nan-anchor", "zero-anchor"])

@@ -65,6 +65,9 @@ def _sentinel_rs_error_cause(raw: str) -> dict[str, str] | None:
     text = str(raw or "")
     if not text:
         return None
+    if ("RegistrationProtocolIncompatible" in text or "注册协议版本不兼容" in text
+            or "注册协议能力不兼容" in text or "未完成注册协议握手" in text):
+        return _specific_error_cause({"cause_code": "sentinel_rs_protocol_incompatible"})
     if ("SentinelRsUnavailable" in text or "未找到 sentinel-rs 二进制" in text
             or "sentinel-rs 无法启动" in text):
         return _specific_error_cause({"cause_code": "sentinel_rs_binary_unavailable"})

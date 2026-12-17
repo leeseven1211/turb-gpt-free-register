@@ -25,7 +25,7 @@
 //! Location），所以这里**手动逐跳跟随**并把落地 URL 记下来 —— 等价且更可控。
 
 use super::auth::{self, AuthRequestBuilder};
-use super::http;
+use super::{http, remote_error};
 use anyhow::{bail, Context, Result};
 use std::time::Duration;
 use tracing::{debug, info, warn};
@@ -58,10 +58,11 @@ pub async fn warmup(http: &http::Client, builder: &AuthRequestBuilder) -> Result
             Ok(resp) => {
                 let status = resp.status;
                 if !(200..300).contains(&status) {
-                    last_error = format!(
-                        "HTTP {status}: {}",
-                        resp.body.chars().take(160).collect::<String>()
-                    );
+                    last_error = if attempt == WARMUP_ATTEMPTS {
+                        remote_error::auth_failure("authenticate", &resp)
+                    } else {
+                        remote_error::describe(status, &resp.body)
+                    };
                     warn!("[warmup] 第 {attempt}/{WARMUP_ATTEMPTS} 次失败: {last_error}");
                 } else {
                     match auth::parse_csrf_token(&resp.body) {
@@ -109,9 +110,7 @@ pub async fn warmup(http: &http::Client, builder: &AuthRequestBuilder) -> Result
     }
 
     bail!(
-        "warmup 失败：{WARMUP_ATTEMPTS} 次都没拿到 chatgpt.com 的 oai-did cookie（最后错误: {last_error}）。\
-         没有 oai-did 的会话在 signin 阶段拿不到 authorize URL，继续注册必然 409 invalid_state；\
-         多为代理出口 IP 不通或被 CF 拦，请检查代理后重试"
+        "warmup 失败：{WARMUP_ATTEMPTS} 次都没拿到 chatgpt.com 的 oai-did cookie（最后错误: {last_error}）"
     )
 }
 
@@ -133,9 +132,8 @@ pub async fn fetch_authorize_url(
     let resp = http.execute(&spec).await.context("signin/openai 请求失败")?;
     if !resp.is_success() {
         bail!(
-            "signin/openai 返回 HTTP {}: {}",
-            resp.status,
-            resp.body.chars().take(400).collect::<String>()
+            "signin/openai 返回 {}",
+            remote_error::auth_failure("auth_redirect", &resp)
         );
     }
     let raw = auth::parse_signin_url(&resp.body)?;
@@ -214,10 +212,9 @@ pub async fn auth_oauth_init(
 
         if resp.status >= 400 {
             warn!(
-                "[authorize] 落地非 2xx：{}（{}）body={}",
-                resp.status,
-                url_path(&current),
-                resp.body.chars().take(300).collect::<String>()
+                "[authorize] 落地非 2xx：{}（{}）",
+                remote_error::describe(resp.status, &resp.body),
+                url_path(&current)
             );
         }
         final_body = resp.body.clone();

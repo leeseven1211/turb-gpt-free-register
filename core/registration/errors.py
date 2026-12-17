@@ -63,6 +63,7 @@ def _safe_protocol_registration_error(exc: BaseException, cause_code: str) -> st
         "registration_route_close_failed": "旧连接关闭失败，未交还当前线路",
         "sentinel_rs_binary_unavailable": "Rust 内核二进制不可用",
         "sentinel_rs_email_source_unsupported": "当前 Rust 交付模式不支持所选邮箱来源",
+        "sentinel_rs_protocol_incompatible": "Rust 内核注册协议版本或能力不兼容，请更新二进制",
         "sentinel_rs_result_invalid": "Rust 内核未写回可核验的账号结果",
         "sentinel_rs_otp_timeout": "Rust 内核在等待窗口内未收到邮箱验证码",
         "sentinel_rs_registration_failed": "Rust 内核注册进程失败",

@@ -24,7 +24,7 @@ db = args[args.index("--db") + 1]
 line = open(os.environ["REG_MAIL_EMAIL_FILE"], encoding="utf-8").read().strip()
 email, _ = line.split("----", 1)
 
-emit({"v": 1, "seq": 1, "type": "ready", "data": {"v": 1, "capabilities": ["checkpoint", "landing"]}})
+emit({"v": 1, "seq": 1, "type": "ready", "data": {"v": 1, "capabilities": ["checkpoint", "landing", "session", "bootstrap", "plan_check", "totp_checkpoint", "core_checkpoint", "plan_slot"]}})
 start = recv()
 assert start["type"] == "start", start
 emit({"v": 1, "seq": 2, "type": "landing", "data": {"verdict": "new", "host": "auth.openai.com"}})

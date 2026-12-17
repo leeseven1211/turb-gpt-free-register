@@ -13,9 +13,14 @@ use super::SentinelToken;
 use anyhow::{bail, Context, Result};
 use base32::Alphabet;
 use hmac::{Hmac, Mac};
-use serde::Deserialize;
 use serde_json::json;
 use sha1::Sha1;
+
+mod response;
+pub use response::{
+    already_enrolled, parse_activate_success, parse_enroll, parse_mfa_info, EnrollResponse, Factor,
+    MfaFactors, MfaInfoResponse,
+};
 
 pub const MFA_BASE: &str = "https://chatgpt.com/backend-api/accounts";
 pub const OTP_DIGITS: u32 = 6;
@@ -36,7 +41,7 @@ pub fn decode_secret(secret: &str) -> Result<Vec<u8>> {
     let padded = format!("{}{}", cleaned, "=".repeat((8 - cleaned.len() % 8) % 8));
     base32::decode(Alphabet::Rfc4648 { padding: true }, &padded)
         .or_else(|| base32::decode(Alphabet::Rfc4648 { padding: false }, &cleaned))
-        .with_context(|| format!("TOTP secret 不是合法 base32: {secret}"))
+        .context("TOTP secret 不是合法 base32")
 }
 
 /// RFC 4226 HOTP。
@@ -54,7 +59,11 @@ pub fn hotp(secret_b32: &str, counter: u64, digits: u32) -> Result<String> {
         | (u32::from(digest[offset + 2]) << 8)
         | u32::from(digest[offset + 3]);
     let modulo = 10u32.pow(digits);
-    Ok(format!("{:0width$}", code % modulo, width = digits as usize))
+    Ok(format!(
+        "{:0width$}",
+        code % modulo,
+        width = digits as usize
+    ))
 }
 
 /// RFC 6238 TOTP（自定义时间点，便于用已知向量测试）。
@@ -94,68 +103,13 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-// ─────────────────────────── 响应模型 ───────────────────────────
-
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-pub struct Factor {
-    #[serde(default)]
-    pub id: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-pub struct EnrollResponse {
-    #[serde(default)]
-    pub secret: String,
-    #[serde(default)]
-    pub session_id: String,
-    #[serde(default)]
-    pub factor: Option<Factor>,
-}
-
-impl EnrollResponse {
-    pub fn factor_id(&self) -> &str {
-        self.factor.as_ref().map(|f| f.id.as_str()).unwrap_or("")
-    }
-}
-
-/// `GET mfa_info` 响应。
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-pub struct MfaInfoResponse {
-    #[serde(default)]
-    pub mfa_enabled: bool,
-    #[serde(default)]
-    pub factors: Option<MfaFactors>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-pub struct MfaFactors {
-    #[serde(default)]
-    pub totp: Option<Factor>,
-}
-
-/// 解析 enroll 响应；`secret`/`session_id` 缺一即报错（与 Python 一致）。
-pub fn parse_enroll(body: &str) -> Result<EnrollResponse> {
-    let parsed: EnrollResponse =
-        serde_json::from_str(body).context("mfa/enroll 响应不是合法 JSON")?;
-    if parsed.secret.trim().is_empty() || parsed.session_id.trim().is_empty() {
-        bail!("mfa/enroll 响应缺 secret/session_id");
-    }
-    Ok(parsed)
-}
-
-/// 解析 `mfa_info` 响应。
-pub fn parse_mfa_info(body: &str) -> Result<MfaInfoResponse> {
-    serde_json::from_str(body).context("mfa_info 响应不是合法 JSON")
-}
-
-/// 已经绑过 TOTP 就不要再 enroll（secret 取不回来）。
-pub fn already_enrolled(info: &MfaInfoResponse) -> bool {
-    info.mfa_enabled && info.factors.as_ref().and_then(|f| f.totp.as_ref()).is_some()
-}
-
 // ─────────────────────────── 请求构造 ───────────────────────────
 
-fn mfa_headers(builder: &AuthRequestBuilder, referer: &str, access_token: &str) -> Vec<(String, String)> {
+fn mfa_headers(
+    builder: &AuthRequestBuilder,
+    referer: &str,
+    access_token: &str,
+) -> Vec<(String, String)> {
     vec![
         ("accept".to_string(), "application/json".to_string()),
         (
@@ -217,6 +171,59 @@ pub fn activate_spec(
         "2fa.activate",
         url.clone(),
         Some(mfa_headers(builder, &url, access_token)),
+        Some(json!({
+            "code": code,
+            "factor_type": "totp",
+            "session_id": session_id,
+        })),
+    )
+}
+
+/// 构造带完整 ChatGPT 前端头的 `POST /accounts/mfa/enroll` 请求（支持独立 `api_base`）。
+pub fn enroll_request(
+    builder: &AuthRequestBuilder,
+    ctx: &super::chatgpt::ChatgptContext,
+    access_token: &str,
+    api_base: &str,
+) -> RequestSpec {
+    let url = format!("{}/accounts/mfa/enroll", api_base.trim_end_matches('/'));
+    let headers = ctx.api_headers(
+        builder,
+        super::chatgpt::CHATGPT_HOME_REFERER,
+        Some(access_token),
+        None,
+    );
+    RequestSpec::post_json(
+        "2fa.enroll",
+        url,
+        Some(headers),
+        Some(json!({ "factor_type": "totp" })),
+    )
+}
+
+/// 构造带完整 ChatGPT 前端头的 `POST /accounts/mfa/user/activate_enrollment` 请求。
+pub fn activate_request(
+    builder: &AuthRequestBuilder,
+    ctx: &super::chatgpt::ChatgptContext,
+    access_token: &str,
+    code: &str,
+    session_id: &str,
+    api_base: &str,
+) -> RequestSpec {
+    let url = format!(
+        "{}/accounts/mfa/user/activate_enrollment",
+        api_base.trim_end_matches('/')
+    );
+    let headers = ctx.api_headers(
+        builder,
+        super::chatgpt::CHATGPT_HOME_REFERER,
+        Some(access_token),
+        None,
+    );
+    RequestSpec::post_json(
+        "2fa.activate",
+        url,
+        Some(headers),
         Some(json!({
             "code": code,
             "factor_type": "totp",

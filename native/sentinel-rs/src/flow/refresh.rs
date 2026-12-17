@@ -185,7 +185,9 @@ fn request_error(code: &str, error: anyhow::Error) -> RefreshError {
     if http::is_device_id_changed(&error) {
         return err("strict_replay_device_id_changed", "response").no_roxy();
     }
-    err(code, "network").retryable(true).detail(error.to_string())
+    err(code, "network")
+        .retryable(true)
+        .detail(error.to_string())
 }
 
 // ─────────────────────────── 入口 ───────────────────────────
@@ -218,7 +220,11 @@ pub async fn refresh_once_prepared(
     let now = now_ts();
     let mut injected = 0usize;
     for item in &cfg.cookies {
-        let domain = item.domain.trim().trim_start_matches('.').to_ascii_lowercase();
+        let domain = item
+            .domain
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
         if !COOKIE_HOSTS.contains(&domain.as_str()) {
             continue;
         }
@@ -228,7 +234,15 @@ pub async fn refresh_once_prepared(
             }
         }
         client
-            .add_refresh_cookie(&item.name, &item.value, &item.domain, &item.path, item.secure, item.host_only, item.expires)
+            .add_refresh_cookie(
+                &item.name,
+                &item.value,
+                &item.domain,
+                &item.path,
+                item.secure,
+                item.host_only,
+                item.expires,
+            )
             .ok();
         injected += 1;
     }
@@ -240,9 +254,8 @@ pub async fn refresh_once_prepared(
         client.pin_device_id(&device_id);
     }
     let builder = AuthRequestBuilder::new(&ua, &lang, &device_id).with_fingerprint(&fp);
-    let capture = crate::device::DeviceCapture::new(
-        prepared, &client, sentinel, "refresh_at", "operation",
-    );
+    let capture =
+        crate::device::DeviceCapture::new(prepared, &client, sentinel, "refresh_at", "operation");
 
     // 2) 快路径：只读会话，不登录。
     if injected > 0 {
@@ -250,14 +263,30 @@ pub async fn refresh_once_prepared(
         match read_session(&client, &builder, true).await {
             Ok(Some(info)) => {
                 verify_identity(&info, &email, cfg)?;
-                let mut outcome = build_outcome(&client, &builder, info, true, vec!["session_cookie".into()], &device_id, &fp);
+                let mut outcome = build_outcome(
+                    &client,
+                    &builder,
+                    info,
+                    true,
+                    vec!["session_cookie".into()],
+                    &device_id,
+                    &fp,
+                );
                 outcome.device_snapshot = capture.snapshot();
-                crate::protocol::progress("session_cache", "success", Some("会话有效，已取得新 AT"));
+                crate::protocol::progress(
+                    "session_cache",
+                    "success",
+                    Some("会话有效，已取得新 AT"),
+                );
                 crate::protocol::progress("token", "success", Some("已取得并核验最新 AT"));
                 return Ok(outcome);
             }
             Ok(None) => {
-                crate::protocol::progress("session_cache", "failed", Some("会话已失效，转入重新登录"));
+                crate::protocol::progress(
+                    "session_cache",
+                    "failed",
+                    Some("会话已失效，转入重新登录"),
+                );
             }
             Err(error) => {
                 if error.code == "cached_session_network_failed"
@@ -266,20 +295,38 @@ pub async fn refresh_once_prepared(
                 {
                     return Err(error.into());
                 }
-                crate::protocol::progress("session_cache", "failed", Some("会话不可用，转入重新登录"));
+                crate::protocol::progress(
+                    "session_cache",
+                    "failed",
+                    Some("会话不可用，转入重新登录"),
+                );
             }
         }
     }
 
     // 3) 重登：warmup → signin → authorize。
     crate::protocol::progress("authenticate", "running", Some("开始重新登录"));
-    let probe = AuthRequestBuilder::new(&ua, &lang, if prepared.strict_replay { &device_id } else { "" });
-    let probe = if prepared.legacy_refresh_policy { probe } else { probe.with_fingerprint(fp) };
+    let probe = AuthRequestBuilder::new(
+        &ua,
+        &lang,
+        if prepared.strict_replay {
+            &device_id
+        } else {
+            ""
+        },
+    );
+    let probe = if prepared.legacy_refresh_policy {
+        probe
+    } else {
+        probe.with_fingerprint(fp)
+    };
     let warm = super::authorize::warmup(&client, &probe)
         .await
         .map_err(|error| request_error("network_preflight_failed", error))?;
     if prepared.strict_replay && device_id != warm.device_id {
-        return Err(err("strict_replay_device_id_changed", "response").no_roxy().into());
+        return Err(err("strict_replay_device_id_changed", "response")
+            .no_roxy()
+            .into());
     }
     if !prepared.strict_replay && (device_id.is_empty() || device_id != warm.device_id) {
         device_id = warm.device_id.clone();
@@ -348,7 +395,11 @@ fn filtered_cookies(client: &http::Client) -> Vec<CookieSnapshot> {
         .cookie_snapshot(&COOKIE_HOSTS)
         .into_iter()
         .filter(|item| {
-            let domain = item.domain.trim().trim_start_matches('.').to_ascii_lowercase();
+            let domain = item
+                .domain
+                .trim()
+                .trim_start_matches('.')
+                .to_ascii_lowercase();
             COOKIE_HOSTS.contains(&domain.as_str())
                 && item.expires.map(|expires| expires > now).unwrap_or(true)
         })
@@ -389,14 +440,22 @@ async fn authenticate(
             && !password_probe_attempted
         {
             password_probe_attempted = true;
-            let offered = follow(client, builder, &format!("{AUTH_BASE}/log-in/password"), &url).await;
+            let offered = follow(
+                client,
+                builder,
+                &format!("{AUTH_BASE}/log-in/password"),
+                &url,
+            )
+            .await;
             match offered {
                 Ok(final_url) if url_path(&final_url) == "/log-in/password" => {
                     payload = json!({"continue_url": final_url});
                     continue;
                 }
                 Ok(_) => {}
-                Err(error) if error.code == "auth_navigation_failed" && error.http_status == Some(404) => {}
+                Err(error)
+                    if error.code == "auth_navigation_failed" && error.http_status == Some(404) => {
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -441,9 +500,8 @@ async fn authenticate(
                         after_ts,
                         std::time::Duration::from_secs(wait_secs),
                     )
-                    .map_err(|error| {
-                        err("email_otp_failed", "email").detail(error.to_string())
-                    })? {
+                    .map_err(|error| err("email_otp_failed", "email").detail(error.to_string()))?
+                    {
                         Some(code) => {
                             received = Some(code);
                             break;
@@ -465,10 +523,8 @@ async fn authenticate(
                     }
                 }
                 let code = received.ok_or_else(|| {
-                    err("email_otp_failed", "email").detail(format!(
-                        "等待邮箱验证码超时（已重发 {} 次）",
-                        attempts - 1
-                    ))
+                    err("email_otp_failed", "email")
+                        .detail(format!("等待邮箱验证码超时（已重发 {} 次）", attempts - 1))
                 })?;
                 let spec = builder.otp_validate(&code);
                 payload = post_json(client, &spec, "email_otp_validate").await?;
@@ -484,11 +540,24 @@ async fn authenticate(
                 if factor.is_empty() {
                     return Err(err("mfa_factor_missing", "response"));
                 }
-                let _ = post_json(client, &builder.mfa_issue_challenge(&factor), "mfa_issue_challenge").await?;
+                let _ = post_json(
+                    client,
+                    &builder.mfa_issue_challenge(&factor),
+                    "mfa_issue_challenge",
+                )
+                .await?;
                 wait_totp_window().await;
-                let code = twofa::totp_now(&cfg.totp_secret)
-                    .map_err(|error| err("mfa_secret_invalid", "configuration").no_roxy().detail(error.to_string()))?;
-                payload = post_json(client, &builder.mfa_verify_login(&factor, &code), "mfa_verify").await?;
+                let code = twofa::totp_now(&cfg.totp_secret).map_err(|error| {
+                    err("mfa_secret_invalid", "configuration")
+                        .no_roxy()
+                        .detail(error.to_string())
+                })?;
+                payload = post_json(
+                    client,
+                    &builder.mfa_verify_login(&factor, &code),
+                    "mfa_verify",
+                )
+                .await?;
                 methods.push("mfa".into());
                 crate::protocol::progress("mfa_challenge", "success", None);
             }
@@ -534,9 +603,13 @@ async fn authenticate(
 }
 
 fn classify_stage(kind: &str, path: &str) -> Result<String, RefreshError> {
-    if matches!(kind, "about_you" | "about-you" | "create_account" | "create-account")
-        || matches!(path, "/about-you" | "/create-account/password" | "/create-account")
-    {
+    if matches!(
+        kind,
+        "about_you" | "about-you" | "create_account" | "create-account"
+    ) || matches!(
+        path,
+        "/about-you" | "/create-account/password" | "/create-account"
+    ) {
         return Ok("account_profile_required".into());
     }
     if kind.contains("mfa") || path.starts_with("/mfa-challenge") {
@@ -567,7 +640,9 @@ async fn post_json(
     spec: &RequestSpec,
     operation: &str,
 ) -> Result<Value, RefreshError> {
-    let response = client.execute(spec).await
+    let response = client
+        .execute(spec)
+        .await
         .map_err(|error| request_error(&format!("{operation}_failed"), error))?;
     if !(200..300).contains(&response.status) {
         // 密码被明确拒绝/要求改密：这是账号凭据决定，不是网络故障，也不该自动回落浏览器。
@@ -583,21 +658,21 @@ async fn post_json(
             return Err(err("password_change_required", "auth")
                 .no_roxy()
                 .status(response.status)
-                .detail(snippet(&response.body)));
+                .detail("响应正文已隐藏"));
         }
         if operation == "password_verify" && matches!(response.status, 400 | 401) {
             return Err(err("password_rejected", "auth")
                 .no_roxy()
                 .status(response.status)
-                .detail(snippet(&response.body)));
+                .detail("响应正文已隐藏"));
         }
         return Err(err(&format!("{operation}_failed"), "network")
             .retryable(matches!(response.status, 403 | 429) || response.status >= 500)
             .status(response.status)
-            .detail(snippet(&response.body)));
+            .detail("响应正文已隐藏"));
     }
     let value: Value = serde_json::from_str(&response.body).map_err(|_| {
-        err(&format!("{operation}_invalid_response"), "response").detail(snippet(&response.body))
+        err(&format!("{operation}_invalid_response"), "response").detail("响应正文已隐藏")
     })?;
     if !value.is_object() {
         return Err(err(&format!("{operation}_invalid_response"), "response"));
@@ -617,7 +692,9 @@ async fn follow(
     let mut referer = referer.to_string();
     for _ in 0..MAX_REDIRECTS {
         let spec = builder.navigation_from(&current, &referer);
-        let response = client.execute(&spec).await
+        let response = client
+            .execute(&spec)
+            .await
             .map_err(|error| request_error("auth_navigation_failed", error))?;
         if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
             let location = response
@@ -634,7 +711,7 @@ async fn follow(
             return Err(err("auth_navigation_failed", "network")
                 .retryable(matches!(response.status, 403 | 429) || response.status >= 500)
                 .status(response.status)
-                .detail(snippet(&response.body)));
+                .detail("响应正文已隐藏"));
         }
         return Ok(current);
     }
@@ -650,30 +727,49 @@ async fn read_session(
     let response = client
         .execute(&builder.chat_session_nextauth())
         .await
-        .map_err(|error| request_error(
-            if cached { "cached_session_network_failed" } else { "session_fetch_failed" }, error,
-        ))?;
+        .map_err(|error| {
+            request_error(
+                if cached {
+                    "cached_session_network_failed"
+                } else {
+                    "session_fetch_failed"
+                },
+                error,
+            )
+        })?;
     if cached && response.status == 401 {
         return Ok(None);
     }
     if !(200..300).contains(&response.status) {
         return Err(err(
-            if cached { "cached_session_http_failed" } else { "session_fetch_failed" },
+            if cached {
+                "cached_session_http_failed"
+            } else {
+                "session_fetch_failed"
+            },
             "network",
         )
         .retryable(matches!(response.status, 403 | 429) || response.status >= 500)
         .status(response.status)
-        .detail(snippet(&response.body)));
+        .detail("响应正文已隐藏"));
     }
     let info: Value = serde_json::from_str(&response.body).map_err(|_| {
         err(
-            if cached { "cached_session_invalid_response" } else { "session_invalid_response" },
+            if cached {
+                "cached_session_invalid_response"
+            } else {
+                "session_invalid_response"
+            },
             "response",
         )
     })?;
     if !info.is_object() {
         return Err(err(
-            if cached { "cached_session_invalid_response" } else { "session_invalid_response" },
+            if cached {
+                "cached_session_invalid_response"
+            } else {
+                "session_invalid_response"
+            },
             "response",
         ));
     }
@@ -711,7 +807,10 @@ fn verify_identity(info: &Value, email: &str, cfg: &RefreshConfig) -> Result<(),
         return Err(err("identity_mismatch", "account").no_roxy());
     }
     let user_id = user.get("id").and_then(Value::as_str).unwrap_or_default();
-    let account_id = account.get("id").and_then(Value::as_str).unwrap_or_default();
+    let account_id = account
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if (!cfg.user_id.trim().is_empty() && user_id != cfg.user_id.trim())
         || (!cfg.account_id.trim().is_empty() && account_id != cfg.account_id.trim())
     {
@@ -839,11 +938,11 @@ fn factor_id(payload: &Value, url: &str) -> String {
 
 fn workspace_id(payload: &Value, expected_account: &str) -> Result<String, RefreshError> {
     let page = payload.get("page").cloned().unwrap_or(Value::Null);
-    let context = payload.get("oai-client-auth-session").cloned().unwrap_or(Value::Null);
-    let mut candidates = context
-        .get("workspaces")
+    let context = payload
+        .get("oai-client-auth-session")
         .cloned()
         .unwrap_or(Value::Null);
+    let mut candidates = context.get("workspaces").cloned().unwrap_or(Value::Null);
     if candidates.is_null() {
         candidates = page
             .get("payload")
@@ -864,7 +963,10 @@ fn workspace_id(payload: &Value, expected_account: &str) -> Result<String, Refre
             .iter()
             .filter(|item| {
                 let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
-                let account = item.get("account_id").and_then(Value::as_str).unwrap_or_default();
+                let account = item
+                    .get("account_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 id == expected || account == expected
             })
             .filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_string))
@@ -885,7 +987,11 @@ fn workspace_id(payload: &Value, expected_account: &str) -> Result<String, Refre
         return Ok(unique[0].clone());
     }
     Err(err(
-        if unique.is_empty() { "workspace_missing" } else { "workspace_ambiguous" },
+        if unique.is_empty() {
+            "workspace_missing"
+        } else {
+            "workspace_ambiguous"
+        },
         "response",
     ))
 }
@@ -943,9 +1049,7 @@ fn url_host(url: &str) -> String {
 
 fn trusted_url(value: &str, base: &str) -> Result<String, RefreshError> {
     let target = auth::absolute_url(value, base);
-    let parsed = target
-        .split("://")
-        .collect::<Vec<_>>();
+    let parsed = target.split("://").collect::<Vec<_>>();
     if parsed.len() != 2 || parsed[0] != "https" {
         return Err(err("untrusted_auth_url", "response"));
     }
@@ -985,16 +1089,30 @@ fn base64url_decode(text: &str) -> Result<Vec<u8>, ()> {
         .map_err(|_| ())
 }
 
-fn snippet(body: &str) -> String {
-    body.chars().take(300).collect()
-}
-
 /// 供 CLI 打印的请求计划（dry-run 不联网）。
 pub fn plan_lines(cfg: &RefreshConfig) -> Vec<String> {
     vec![
-        format!("快路径    : GET {}/api/auth/session（Cookie {} 条）", CHAT_BASE, cfg.cookies.len()),
-        "重登      : warmup → signin → authorize → password/email_otp/mfa/workspace → session".to_string(),
-        format!("身份核验  : email={} user_id={} account_id={}", cfg.email, if cfg.user_id.is_empty() { "-" } else { &cfg.user_id }, if cfg.account_id.is_empty() { "-" } else { &cfg.account_id }),
+        format!(
+            "快路径    : GET {}/api/auth/session（Cookie {} 条）",
+            CHAT_BASE,
+            cfg.cookies.len()
+        ),
+        "重登      : warmup → signin → authorize → password/email_otp/mfa/workspace → session"
+            .to_string(),
+        format!(
+            "身份核验  : email={} user_id={} account_id={}",
+            cfg.email,
+            if cfg.user_id.is_empty() {
+                "-"
+            } else {
+                &cfg.user_id
+            },
+            if cfg.account_id.is_empty() {
+                "-"
+            } else {
+                &cfg.account_id
+            }
+        ),
     ]
 }
 
@@ -1026,7 +1144,6 @@ pub fn error_payload(error: &anyhow::Error) -> Option<Value> {
         })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1042,21 +1159,22 @@ mod tests {
     }
 
     fn b64(value: &Value) -> String {
-        base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(serde_json::to_vec(value).unwrap())
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(value).unwrap())
     }
 
     #[test]
     fn strict_device_failure_keeps_non_retryable_response_classification() {
-        let source = anyhow::Error::new(http::StrictDeviceIdChanged)
-            .context("fixture navigation");
+        let source = anyhow::Error::new(http::StrictDeviceIdChanged).context("fixture navigation");
         let error = request_error("network_preflight_failed", source);
         assert_eq!(error.code, "strict_replay_device_id_changed");
         assert_eq!(error.category, "response");
         assert!(!error.retryable);
         assert!(!error.roxy_fallback_allowed);
         assert!(error.detail.is_empty());
-        let ordinary = request_error("network_preflight_failed", anyhow::anyhow!("fixture network"));
+        let ordinary = request_error(
+            "network_preflight_failed",
+            anyhow::anyhow!("fixture network"),
+        );
         assert_eq!(ordinary.code, "network_preflight_failed");
         assert_eq!(ordinary.category, "network");
         assert!(ordinary.retryable);
@@ -1065,19 +1183,31 @@ mod tests {
 
     #[tokio::test]
     async fn strict_device_failure_stops_before_warmup_retry_or_otp_wait() {
-        let mut client = http::Client::build("fixture-UA", None, http::RetryPolicy::default()).unwrap();
+        let mut client =
+            http::Client::build("fixture-UA", None, http::RetryPolicy::default()).unwrap();
         client.pin_device_id("saved-device");
         let builder = AuthRequestBuilder::new("fixture-UA", "en-US", "saved-device");
-        let failure = super::super::authorize::warmup(&client, &builder).await.unwrap_err();
+        let failure = super::super::authorize::warmup(&client, &builder)
+            .await
+            .unwrap_err();
         assert!(http::is_device_id_changed(&failure));
         let config = RefreshConfig {
-            email: "fixture@example.test".into(), strict_replay: true, ..Default::default()
+            email: "fixture@example.test".into(),
+            strict_replay: true,
+            ..Default::default()
         };
         let sentinel = super::super::MissingSentinelSource;
         let failure = authenticate(
-            &client, &builder, "https://auth.openai.com/email-verification",
-            &config.email, &config, &sentinel, "saved-device",
-        ).await.unwrap_err();
+            &client,
+            &builder,
+            "https://auth.openai.com/email-verification",
+            &config.email,
+            &config,
+            &sentinel,
+            "saved-device",
+        )
+        .await
+        .unwrap_err();
         assert_eq!(failure.code, "strict_replay_device_id_changed");
         assert!(!failure.retryable);
     }
@@ -1086,13 +1216,31 @@ mod tests {
     fn stage_classification_matches_v3() {
         assert_eq!(classify_stage("", "/log-in/password").unwrap(), "password");
         assert_eq!(classify_stage("password", "").unwrap(), "password");
-        assert_eq!(classify_stage("", "/email-verification").unwrap(), "email_otp");
+        assert_eq!(
+            classify_stage("", "/email-verification").unwrap(),
+            "email_otp"
+        );
         assert_eq!(classify_stage("", "/mfa-challenge/abc").unwrap(), "mfa");
-        assert_eq!(classify_stage("workspace", "/workspace").unwrap(), "workspace");
-        assert_eq!(classify_stage("", "/about-you").unwrap(), "account_profile_required");
-        assert_eq!(classify_stage("", "/create-account").unwrap(), "account_profile_required");
-        assert_eq!(classify_stage("", "/api/auth/callback/openai").unwrap(), "callback");
-        assert_eq!(classify_stage("", "").unwrap_err().code, "auth_page_unknown");
+        assert_eq!(
+            classify_stage("workspace", "/workspace").unwrap(),
+            "workspace"
+        );
+        assert_eq!(
+            classify_stage("", "/about-you").unwrap(),
+            "account_profile_required"
+        );
+        assert_eq!(
+            classify_stage("", "/create-account").unwrap(),
+            "account_profile_required"
+        );
+        assert_eq!(
+            classify_stage("", "/api/auth/callback/openai").unwrap(),
+            "callback"
+        );
+        assert_eq!(
+            classify_stage("", "").unwrap_err().code,
+            "auth_page_unknown"
+        );
     }
 
     #[test]
@@ -1105,17 +1253,32 @@ mod tests {
             trusted_url("/workspace", AUTH_BASE).unwrap(),
             "https://auth.openai.com/workspace"
         );
-        assert_eq!(trusted_url("http://auth.openai.com/x", AUTH_BASE).unwrap_err().code, "untrusted_auth_url");
-        assert_eq!(trusted_url("https://evil.example/x", AUTH_BASE).unwrap_err().code, "untrusted_auth_url");
         assert_eq!(
-            trusted_url("https://user:pass@auth.openai.com/x", AUTH_BASE).unwrap_err().code,
+            trusted_url("http://auth.openai.com/x", AUTH_BASE)
+                .unwrap_err()
+                .code,
+            "untrusted_auth_url"
+        );
+        assert_eq!(
+            trusted_url("https://evil.example/x", AUTH_BASE)
+                .unwrap_err()
+                .code,
+            "untrusted_auth_url"
+        );
+        assert_eq!(
+            trusted_url("https://user:pass@auth.openai.com/x", AUTH_BASE)
+                .unwrap_err()
+                .code,
             "untrusted_auth_url"
         );
     }
 
     #[test]
     fn path_and_host_are_normalized() {
-        assert_eq!(url_path("https://AUTH.openai.com/Log-In/Password/?x=1"), "/log-in/password");
+        assert_eq!(
+            url_path("https://AUTH.openai.com/Log-In/Password/?x=1"),
+            "/log-in/password"
+        );
         assert_eq!(url_path("https://chatgpt.com/"), "/");
         assert_eq!(url_host("https://auth.openai.com:443/x"), "auth.openai.com");
         assert_eq!(url_host("https://chatgpt.com/x"), "chatgpt.com");
@@ -1124,7 +1287,10 @@ mod tests {
     #[test]
     fn continue_url_prefers_top_level_and_keeps_absolute() {
         let payload = json!({"continue_url": "/email-verification", "page": {"url": "/ignored"}});
-        assert_eq!(continue_url(&payload), "https://auth.openai.com/email-verification");
+        assert_eq!(
+            continue_url(&payload),
+            "https://auth.openai.com/email-verification"
+        );
         let nested = json!({"page": {"payload": {"url": "https://auth.openai.com/workspace"}}});
         assert_eq!(continue_url(&nested), "https://auth.openai.com/workspace");
         assert_eq!(continue_url(&json!({})), "");
@@ -1149,15 +1315,24 @@ mod tests {
         assert!(verify_identity(&info, "user@example.com", &config).is_ok());
 
         assert_eq!(
-            verify_identity(&info, "other@example.com", &config).unwrap_err().code,
+            verify_identity(&info, "other@example.com", &config)
+                .unwrap_err()
+                .code,
             "identity_mismatch"
         );
         let mut wrong = info.clone();
         wrong["user"]["id"] = json!("u-2");
-        assert_eq!(verify_identity(&wrong, "user@example.com", &config).unwrap_err().code, "identity_mismatch");
+        assert_eq!(
+            verify_identity(&wrong, "user@example.com", &config)
+                .unwrap_err()
+                .code,
+            "identity_mismatch"
+        );
         let missing = json!({"accessToken": token, "user": {}, "account": {}});
         assert_eq!(
-            verify_identity(&missing, "user@example.com", &config).unwrap_err().code,
+            verify_identity(&missing, "user@example.com", &config)
+                .unwrap_err()
+                .code,
             "identity_unconfirmed"
         );
     }
@@ -1181,32 +1356,58 @@ mod tests {
             ]},
         });
         assert_eq!(workspace_id(&payload, "a-2").unwrap(), "w-2");
-        assert_eq!(workspace_id(&payload, "a-9").unwrap_err().code, "workspace_ambiguous");
+        assert_eq!(
+            workspace_id(&payload, "a-9").unwrap_err().code,
+            "workspace_ambiguous"
+        );
         let single = json!({"oai-client-auth-session": {"workspaces": [{"id": "w-9"}]}});
         assert_eq!(workspace_id(&single, "").unwrap(), "w-9");
         let empty = json!({});
-        assert_eq!(workspace_id(&empty, "").unwrap_err().code, "workspace_missing");
+        assert_eq!(
+            workspace_id(&empty, "").unwrap_err().code,
+            "workspace_missing"
+        );
     }
 
     #[test]
     fn factor_id_reads_payload_then_url() {
         let payload = json!({"page": {"payload": {"factor_id": "f-1"}}});
-        assert_eq!(factor_id(&payload, "https://auth.openai.com/mfa-challenge/x"), "f-1");
+        assert_eq!(
+            factor_id(&payload, "https://auth.openai.com/mfa-challenge/x"),
+            "f-1"
+        );
         let empty = json!({});
         assert_eq!(
             factor_id(&empty, "https://auth.openai.com/mfa-challenge/f-2"),
             "f-2"
         );
-        assert_eq!(factor_id(&empty, "https://auth.openai.com/mfa-challenge"), "");
+        assert_eq!(
+            factor_id(&empty, "https://auth.openai.com/mfa-challenge"),
+            ""
+        );
     }
 
     #[test]
     fn cookie_snapshot_filters_expired_and_foreign() {
-        let client = http::Client::build(super::super::DEFAULT_USER_AGENT, None, http::RetryPolicy::default()).unwrap();
-        client.add_cookie("keep", "1", "auth.openai.com", "/", true).unwrap();
-        client.add_cookie("chat", "2", "chatgpt.com", "/", true).unwrap();
-        client.add_cookie("other", "3", "example.com", "/", false).unwrap();
-        let names: Vec<String> = filtered_cookies(&client).into_iter().map(|item| item.name).collect();
+        let client = http::Client::build(
+            super::super::DEFAULT_USER_AGENT,
+            None,
+            http::RetryPolicy::default(),
+        )
+        .unwrap();
+        client
+            .add_cookie("keep", "1", "auth.openai.com", "/", true)
+            .unwrap();
+        client
+            .add_cookie("chat", "2", "chatgpt.com", "/", true)
+            .unwrap();
+        client
+            .add_cookie("other", "3", "example.com", "/", false)
+            .unwrap();
+        let names: Vec<String> = filtered_cookies(&client)
+            .into_iter()
+            .map(|item| item.name)
+            .collect();
         assert!(names.contains(&"keep".to_string()));
         assert!(names.contains(&"chat".to_string()));
         assert!(!names.contains(&"other".to_string()));
@@ -1217,7 +1418,8 @@ mod tests {
         let seed: CookieSeed = serde_json::from_value(json!({
             "name": "auth-session", "value": "fixture-auth", "domain": "auth.openai.com",
             "path": "/", "secure": true, "host_only": true,
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(serde_json::to_value(seed).unwrap()["host_only"], true);
     }
 
@@ -1226,7 +1428,8 @@ mod tests {
         let seed: CookieSeed = serde_json::from_value(json!({
             "name": "auth-session", "value": "fixture-auth", "domain": "auth.openai.com",
             "path": "/", "secure": true,
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(serde_json::to_value(seed).unwrap()["host_only"], false);
     }
 

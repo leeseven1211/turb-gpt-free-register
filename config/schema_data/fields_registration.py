@@ -79,6 +79,10 @@ REGISTRATION_FIELDS = [
         "key": "REGISTRATION_PLAN_CHECK_ENABLED", "file": "register.py", "type": "bool", "group": "注册主链路",
         "label": "注册后自动查套餐", "help": "注册核心保存后独立查询套餐；关闭后不影响账号落库，之后可在账号管理中手动查询或补全",
     },
+    {
+        "key": "CHATGPT_AUTH_BOOTSTRAP_ENABLED", "file": "openai_protocol.py", "type": "bool", "group": "注册主链路",
+        "label": "登录后首屏预热", "help": "协议与 Rust 注册取得登录态后预热首屏。Rust 预热不请求套餐接口，注册后自动查套餐由单独开关控制。",
+    },
     # ---- 账号补全策略 ----
     {
         "key": "ACCOUNT_COMPLETION_PASSWORD_ENABLED", "file": "account.py", "type": "bool", "group": "账号补全",

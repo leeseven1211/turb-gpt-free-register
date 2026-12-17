@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from core.registration import auto_retry, service
-from core.storage import records
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import other_records
 
@@ -48,3 +47,28 @@ class AutoRetryStorageTests(PostgresTestCase):
         broken_row = other_records.snapshot_registration_job( broken)
         self.assertEqual(1, broken_row["auto_retry_count"])
         self.assertEqual("RuntimeError: retry unavailable", broken_row["auto_retry_last_error"])
+
+    def test_automatic_retry_limit_counts_rounds_and_only_scans_failed_leaves(self):
+        now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+
+        def job(name, retry_attempt, *, parent=None, status="failed", seconds=600):
+            return other_records.create_registration_job({
+                "job_uuid": name, "status": status, "retry_attempt": retry_attempt,
+                "job_type": "registration_resume" if retry_attempt else "registration",
+                "parent_job_id": parent, "email": f"{name}@example.test",
+                "completed_at": (now - timedelta(seconds=seconds)).isoformat(),
+            })
+
+        original = job("original", 0)
+        first = job("first", 1, parent=original)
+        new = job("new", 0)
+        job("partial", 0, status="partial_success")
+        job("too-early", 0, seconds=60)
+        job("too-old", 0, seconds=90000)
+
+        def candidates():
+            return {row["id"] for row in auto_retry._candidates(now, 180, 2)}
+
+        self.assertEqual({first, new}, candidates())
+        job("second", 2, parent=first)
+        self.assertEqual({new}, candidates())

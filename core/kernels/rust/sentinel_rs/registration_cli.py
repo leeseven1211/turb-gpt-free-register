@@ -16,12 +16,17 @@ def run_registration(
     check_cancel: Callable[[], None] | None = None,
     protocol_hooks: dict | None = None,
     enable_2fa: bool = True,
+    env_overrides: dict[str, str] | None = None,
 ) -> bridge.BridgeAccount:
     """运行一次真实注册并返回已落库账号；任何成功判断都必须有 AT 和身份证据。"""
-    if bridge.protocol_enabled():
+    # 业务入口始终提供协议 hooks。即使部署忘记打开全局开关，也必须走双向
+    # JSONL，才能在原生内核发出远端写请求前完成密码/TOTP 等检查点。保留
+    # ``hooks is None`` 的旧分支，供 CLI 和直接调用方继续使用单向进程。
+    if bridge.protocol_enabled() or protocol_hooks is not None:
+        kwargs = {} if env_overrides is None else {"env_overrides": env_overrides}
         return bridge.run_registration_protocol(
             request, on_progress=on_progress, check_cancel=check_cancel,
-            hooks=protocol_hooks or {}, enable_2fa=enable_2fa,
+            hooks=protocol_hooks, enable_2fa=enable_2fa, **kwargs,
         )
     email_pool = bridge._write_email_pool(request)
     db_path = request.workdir / "accounts.db"
@@ -31,6 +36,7 @@ def run_registration(
     ]
     env = {
         **os.environ,
+        **{k: str(v) for k, v in (env_overrides or {}).items()},
         "REG_MAIL_EMAIL_FILE": str(email_pool),
         "REG_MAIL_ALLOW_INSECURE": "1",
         "SENTINEL_DB_PATH": str(db_path),

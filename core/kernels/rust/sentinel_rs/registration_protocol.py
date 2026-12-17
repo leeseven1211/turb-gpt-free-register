@@ -1,7 +1,6 @@
 """Rust registration_protocol：沿用原协议、进程时序与门面依赖注入。"""
 from __future__ import annotations
 
-import json
 import math
 import os
 import queue
@@ -11,6 +10,12 @@ import time
 from dataclasses import replace
 from typing import Callable
 from . import bridge
+from .remote_error import progress_failure
+from .registration_postprocess import (
+    apply_native_twofa_failure, attach_native_postprocess, record_native_event, terminate_process,
+)
+from .registration_control import dispatch_registration_checkpoint, persist_plan_event, matches_delivery
+from .registration_stream import RegistrationProtocolIncompatible, read_registration_output, validate_ready
 
 
 def run_registration_protocol(
@@ -20,9 +25,11 @@ def run_registration_protocol(
     check_cancel: Callable[[], None] | None = None,
     hooks: dict | None = None,
     enable_2fa: bool = True,
+    env_overrides: dict[str, str] | None = None,
 ) -> bridge.BridgeAccount:
     """协议模式：JSON Lines 双向通信，密码落库后才允许内核发 user/register。"""
-    hooks = hooks or {}
+    business = hooks is not None
+    hooks = hooks if hooks is not None else {}
     managed_otp = hooks.get("email_source") == "email_butler"
     email_pool = bridge._write_email_pool(request)
     db_path = request.workdir / "accounts.db"
@@ -32,6 +39,7 @@ def run_registration_protocol(
     ]
     env = {
         **os.environ,
+        **{k: str(v) for k, v in (env_overrides or {}).items()},
         "REG_MAIL_EMAIL_FILE": str(email_pool),
         "REG_MAIL_ALLOW_INSECURE": "1",
         "SENTINEL_DB_PATH": str(db_path),
@@ -43,6 +51,8 @@ def run_registration_protocol(
         "OTP_MAX_WAIT": str(min(request.timeout_seconds, bridge._otp_settings()[0])),
         "OTP_RESEND_COUNT": str(bridge._otp_settings()[1]),
     }
+    # 只有业务生命周期提供了核心落库回调时才启用核心检查点和套餐限流。
+    env["SENTINEL_REGISTRATION_CHECKPOINTS"] = "1" if callable(hooks.get("persist_core")) else "0"
     bridge.logger.info("sentinel-rs 协议模式启动：binary=%s timeout=%ss", request.binary.name, request.timeout_seconds)
     try:
         process = subprocess.Popen(
@@ -54,7 +64,7 @@ def run_registration_protocol(
         raise bridge.SentinelRsUnavailable(f"sentinel-rs 无法启动: {type(exc).__name__}") from exc
     assert process.stdin is not None and process.stdout is not None
 
-    incoming: "queue.Queue[dict]" = queue.Queue()
+    incoming: "queue.Queue[dict | BaseException | None]" = queue.Queue()
     raw_lines: list[str] = []
     send_lock = threading.Lock()
     otp_threads: list[threading.Thread] = []
@@ -66,7 +76,7 @@ def run_registration_protocol(
     def fetch_otp(challenge: str, address: str, after_ts: float) -> None:
         """Python 侧用现有邮箱服务等待验证码，避免内核空转 300 秒。"""
         status, code, note = "malformed", "", ""
-        bridge.logger.info("sentinel-rs 协议取码：email=%s after_ts=%s", address or request.email, after_ts)
+        bridge.logger.info("sentinel-rs 协议取码开始")
         try:
             from core.email.provider import wait_for_otp
 
@@ -93,7 +103,7 @@ def run_registration_protocol(
                 code = ""
             text = str(exc)
             status = "timeout" if ("超时" in text or "timeout" in text.lower() or "no_mail" in text) else "malformed"
-            note = text[:200]
+            note = "验证码等待超时" if status == "timeout" else "邮箱服务未返回可用验证码"
             bridge.logger.warning("sentinel-rs 协议取码失败：status=%s detail=%s", status, note)
         try:
             send_protocol({
@@ -109,47 +119,32 @@ def run_registration_protocol(
         except BaseException as exc:
             # Preserve cancellation/fence identity on the owner thread. A
             # failed observer never sends an OTP receipt to the native child.
-            incoming.put({"callback_exception": exc})
+            incoming.put(exc)
 
-    def reader() -> None:
-        assert process.stdout is not None
-        for raw in process.stdout:
-            line = raw.rstrip("\n")
-            raw_lines.append(bridge._protocol_line_for_diagnostics(line))
-            if len(raw_lines) > 400:
-                del raw_lines[:100]
-            text = line.strip()
-            if text.startswith("{"):
-                try:
-                    incoming.put(json.loads(text))
-                    continue
-                except ValueError:
-                    pass
-            # 非协议输出按 CLI 阶段日志处理，保持进度可见。
-            for marker_text, stage, detail in bridge._STAGES:
-                if marker_text in line and on_progress is not None:
-                    try:
-                        on_progress(stage, "running", detail)
-                    except Exception:
-                        bridge.logger.exception("sentinel-rs 协议进度上报失败")
-                    break
-
-    reader_thread = threading.Thread(target=reader, name="sentinel-rs-protocol", daemon=True)
+    reader_thread = threading.Thread(
+        target=read_registration_output, args=(process.stdout, incoming, raw_lines),
+        name="sentinel-rs-protocol", daemon=True,
+    )
     reader_thread.start()
 
     deadline = time.monotonic() + request.timeout_seconds
     started = False
     landing_verdict = ""
     device_snapshot = None
-    cancelled = False
+    native_post: dict = {
+        "session": None,
+        "cookies": (),
+        "device_id": "",
+        "bootstrap": None,
+        "plan_check": None,
+        "twofa": None,
+        "progress_reported": set(),
+    }
+    eof_seen = False
     try:
         while True:
             if check_cancel is not None:
-                try:
-                    check_cancel()
-                except BaseException:
-                    cancelled = True
-                    raise
+                check_cancel()
             if time.monotonic() >= deadline:
                 bridge.logger.error("sentinel-rs 协议超时：diagnostics=%s", bridge._tail_diagnostics(raw_lines))
                 raise bridge.SentinelRsFailed(
@@ -158,14 +153,22 @@ def run_registration_protocol(
             try:
                 message = incoming.get(timeout=0.25)
             except queue.Empty:
+                if eof_seen and process.poll() is not None:
+                    break
+                continue
+            if message is None:
+                eof_seen = True
                 if process.poll() is not None:
                     break
                 continue
-            if "callback_exception" in message:
-                raise message["callback_exception"]
+            if isinstance(message, BaseException):
+                raise message
             kind = str(message.get("type") or "")
             data = message.get("data") if isinstance(message.get("data"), dict) else {}
             if kind == "ready":
+                if started:
+                    raise RegistrationProtocolIncompatible("sentinel-rs 重复发送注册握手")
+                validate_ready(message, env, business=business)
                 send_protocol({
                     "v": 1, "seq": 1, "type": "start",
                     "data": {"email": request.email, "proxy_requested": True},
@@ -175,9 +178,19 @@ def run_registration_protocol(
                 stage = str(data.get("stage") or "")
                 if stage and on_progress is not None:
                     try:
-                        on_progress(stage, str(data.get("state") or "running"), data.get("detail"))
+                        state = str(data.get("state") or "running")
+                        detail = data.get("detail")
+                        if stage == "twofa" and state == "failed":
+                            detail = apply_native_twofa_failure(native_post)
+                        elif state == "failed":
+                            detail = progress_failure(stage, detail)
+                        on_progress(stage, state, detail)
+                        if state in {"success", "failed", "skipped"}:
+                            native_post["progress_reported"].add(stage)
                     except Exception:
                         bridge.logger.exception("sentinel-rs 协议进度上报失败")
+            elif not started:
+                raise RegistrationProtocolIncompatible("sentinel-rs 注册握手前收到业务事件")
             elif kind == "landing":
                 landing_verdict = str(data.get("verdict") or "")
                 bridge.logger.info("sentinel-rs 授权落地判定：%s", landing_verdict or "unknown")
@@ -210,21 +223,25 @@ def run_registration_protocol(
                 otp_threads.append(thread)
                 thread.start()
             elif kind == "checkpoint_prepare":
-                challenge = str(data.get("challenge_id") or "")
-                persisted = False
-                attempt_id = None
-                persist = hooks.get("persist_password")
-                if callable(persist):
-                    try:
-                        saved = persist(str(data.get("email") or ""), str(data.get("password") or ""))
-                        persisted = bool(saved and saved.get("persisted") is True)
-                        attempt_id = (saved or {}).get("attempt_id")
-                    except Exception:
-                        bridge.logger.exception("sentinel-rs 密码落库失败")
                 send_protocol({
                     "v": 1, "seq": 2, "type": "checkpoint_ack",
-                    "data": {"challenge_id": challenge, "persisted": persisted, "attempt_id": attempt_id},
+                    "data": dispatch_registration_checkpoint(
+                        data,
+                        hooks,
+                        request=request,
+                        native_post=native_post,
+                        device_snapshot=device_snapshot,
+                        check_cancel=check_cancel,
+                        deadline=deadline,
+                    ),
                 })
+            elif kind in {"session", "bootstrap", "plan_check", "twofa"}:
+                record_native_event(native_post, kind, data)
+                if kind == "plan_check":
+                    persist_plan_event(data, hooks, request)
+                if kind == "session" and hooks.get("saved_account"):
+                    if not matches_delivery(native_post["session"], hooks["saved_account"]):
+                        raise bridge.SentinelRsResultInvalid("结束会话与已保存的账号不一致")
             elif kind == "submission":
                 endpoint = str(data.get("endpoint") or "")
                 if endpoint == "user/register" and str(data.get("receipt") or "") == "confirmed":
@@ -237,52 +254,40 @@ def run_registration_protocol(
             else:
                 bridge.logger.debug("sentinel-rs 协议消息未处理：%s", kind)
     except BaseException as exc:
-        if device_snapshot is not None:
-            setattr(exc, "device_snapshot", device_snapshot)
+        attach_native_postprocess(exc, native_post, device_snapshot)
         raise
     finally:
-        if process.poll() is None:
-            try:
-                os.killpg(os.getpgid(process.pid), 15)
-            except (ProcessLookupError, PermissionError):
-                pass
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(os.getpgid(process.pid), 9)
-                except (ProcessLookupError, PermissionError):
-                    pass
-                process.wait(timeout=5)
-        for thread in otp_threads:
-            thread.join(timeout=3)
-        reader_thread.join(timeout=3)
-        try:
-            process.stdin.close()
-        except Exception:
-            pass
+        terminate_process(process, reader_thread, otp_threads)
 
     exit_code = process.returncode
     diagnostics = bridge._tail_diagnostics(raw_lines)
-    if cancelled:
-        bridge.logger.warning("sentinel-rs 协议取消：exit=%s diagnostics=%s", exit_code, diagnostics)
-        raise bridge.SentinelRsFailed("sentinel-rs 注册已取消", exit_code=exit_code, diagnostics=diagnostics)
     if exit_code != 0:
         bridge.logger.error("sentinel-rs 协议失败：exit=%s diagnostics=%s", exit_code, diagnostics)
         failure = bridge.SentinelRsFailed(
             f"sentinel-rs 退出码 {exit_code}", exit_code=exit_code, diagnostics=diagnostics,
         )
-        if device_snapshot is not None:
-            failure.device_snapshot = device_snapshot
+        attach_native_postprocess(failure, native_post, device_snapshot)
         raise failure
     if not started:
-        raise bridge.SentinelRsResultInvalid("sentinel-rs 未完成协议握手")
+        raise RegistrationProtocolIncompatible("sentinel-rs 未完成注册协议握手")
+    if callable(hooks.get("persist_core")) and not hooks.get("saved_account"):
+        raise bridge.SentinelRsResultInvalid("Rust 内核未完成核心账号检查点")
     account = bridge._read_account(db_path, request.email)
-    if account is not None and account.device_snapshot is None and device_snapshot is not None:
-        account = replace(account, device_snapshot=device_snapshot)
+    if account is not None:
+        account = replace(
+            account,
+            device_snapshot=device_snapshot or account.device_snapshot,
+            native_session=native_post["session"],
+            native_cookies=native_post["cookies"],
+            native_device_id=native_post["device_id"],
+            native_bootstrap=native_post["bootstrap"],
+            native_plan_check=native_post["plan_check"],
+            native_twofa=native_post["twofa"],
+            native_progress_reported=tuple(sorted(native_post["progress_reported"])),
+        )
     bridge.logger.info(
-        "sentinel-rs 协议完成：exit=0 account=%s landing=%s",
-        account.email if account else "missing", landing_verdict or "unknown",
+        "sentinel-rs 协议完成：exit=0 account_present=%s landing=%s",
+        bool(account), landing_verdict or "unknown",
     )
     if account is None:
         raise bridge.SentinelRsResultInvalid("sentinel-rs 未写回账号记录")

@@ -190,8 +190,8 @@ pub struct Challenge {
 impl Challenge {
     /// 从响应正文解析；必须是 JSON 对象（对齐 Python 的 `不是 JSON 对象` 报错）。
     pub fn from_body(body: &str) -> Result<Self> {
-        let raw: JsonValue = serde_json::from_str(body)
-            .with_context(|| format!("sentinel challenge 不是合法 JSON: {}", snippet(body)))?;
+        let raw: JsonValue =
+            serde_json::from_str(body).with_context(|| "sentinel challenge 不是合法 JSON")?;
         Self::from_json(raw)
     }
 
@@ -305,7 +305,9 @@ fn snippet(body: &str) -> String {
 /// `Fn(&ChallengeRequest) -> Result<Challenge>` 有 blanket impl）。
 pub trait ChallengeTransport: Send + Sync {
     fn fetch(&self, request: &ChallengeRequest) -> Result<Challenge>;
-    fn device_http_observation(&self) -> Option<JsonValue> { None }
+    fn device_http_observation(&self) -> Option<JsonValue> {
+        None
+    }
 }
 
 impl<F> ChallengeTransport for F
@@ -413,7 +415,9 @@ impl SoMint {
 ///
 /// 抽成 trait 是为了让单测能断言"调用顺序 + 入参"，不用真跑 dx 程序。
 pub trait MintEngine: Send + Sync {
-    fn device_vm_observation(&self) -> Option<JsonValue> { None }
+    fn device_vm_observation(&self) -> Option<JsonValue> {
+        None
+    }
     /// 跑 `turnstile.dx`，得到 `t`（`p` 同时是 XOR key）。
     fn mint_t(&self, dx: &str, p: &str, profile: &Profile) -> Result<String>;
     /// 跑 SO 的 collector + snapshot，得到 so blob。
@@ -438,7 +442,10 @@ pub struct ObservedVmMintEngine {
 
 impl ObservedVmMintEngine {
     fn new(context: crate::device::PreparedDeviceContext) -> Self {
-        Self { context, observation: Mutex::new(None) }
+        Self {
+            context,
+            observation: Mutex::new(None),
+        }
     }
 
     fn machine(&self, profile: &Profile) -> Result<crate::vm::Vm> {
@@ -460,7 +467,10 @@ impl ObservedVmMintEngine {
 
 impl MintEngine for ObservedVmMintEngine {
     fn device_vm_observation(&self) -> Option<JsonValue> {
-        self.observation.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.observation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn mint_t(&self, dx: &str, p: &str, profile: &Profile) -> Result<String> {
@@ -470,7 +480,13 @@ impl MintEngine for ObservedVmMintEngine {
         result.map_err(|error| anyhow!("mint_t 失败: {error}"))
     }
 
-    fn mint_so(&self, collector_dx: &str, snapshot_dx: Option<&str>, p: &str, profile: &Profile) -> SoMint {
+    fn mint_so(
+        &self,
+        collector_dx: &str,
+        snapshot_dx: Option<&str>,
+        p: &str,
+        profile: &Profile,
+    ) -> SoMint {
         if collector_dx.trim().is_empty() {
             return SoMint::Skipped;
         }
@@ -480,7 +496,12 @@ impl MintEngine for ObservedVmMintEngine {
         };
         let window = machine.window.clone();
         let result = crate::so::mint_so_full_in(
-            collector_dx, snapshot_dx.unwrap_or(""), p, profile, &mut Rng::system(), machine,
+            collector_dx,
+            snapshot_dx.unwrap_or(""),
+            p,
+            profile,
+            &mut Rng::system(),
+            machine,
         );
         self.observe(&window, "collector_snapshot_executed");
         match result {
@@ -814,9 +835,13 @@ pub fn live_source(
     };
     let transport = Arc::new(HttpTransport::new(client, accept_language.to_string()));
     let source = match fp {
-        Some(fp) => SentinelSource::with_engine(profile, transport, Arc::new(
-            ObservedVmMintEngine::new(crate::device::PreparedDeviceContext::for_registration(fp, "")),
-        )),
+        Some(fp) => SentinelSource::with_engine(
+            profile,
+            transport,
+            Arc::new(ObservedVmMintEngine::new(
+                crate::device::PreparedDeviceContext::for_registration(fp, ""),
+            )),
+        ),
         None => SentinelSource::new(profile, transport),
     };
     Ok(source.with_accept_language(accept_language.to_string()))
@@ -841,7 +866,8 @@ pub fn live_source_prepared(
         },
         transport,
         Arc::new(ObservedVmMintEngine::new(context.clone())),
-    ).with_accept_language(context.accept_language.clone()))
+    )
+    .with_accept_language(context.accept_language.clone()))
 }
 
 // ─────────────────────────── 单测（模块内小工具） ───────────────────────────

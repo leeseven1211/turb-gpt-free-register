@@ -32,14 +32,21 @@
 
 pub mod auth;
 pub mod authorize;
+pub mod bootstrap;
+pub mod chatgpt;
 pub mod email;
 pub mod http;
 pub mod otp;
 pub mod password_reset;
+pub mod plan;
 pub mod refresh;
+pub mod register_postprocess;
+mod remote_error;
 pub mod sentinel;
+pub mod session;
 pub mod store;
 pub mod twofa;
+pub mod twofa_flow;
 
 use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
@@ -306,11 +313,8 @@ impl RegisterConfig {
 
     /// 按配置造 auth 请求构造器（有指纹就把 client hints 一并对齐）。
     fn auth_builder(&self, device_id: &str) -> auth::AuthRequestBuilder {
-        let builder = auth::AuthRequestBuilder::new(
-            &self.user_agent,
-            &self.accept_language,
-            device_id,
-        );
+        let builder =
+            auth::AuthRequestBuilder::new(&self.user_agent, &self.accept_language, device_id);
         match &self.fingerprint {
             Some(fp) => builder.with_fingerprint(fp),
             None => builder,
@@ -336,7 +340,11 @@ impl RegisterConfig {
             return format!(
                 "静态池 {}（明文 http {}）",
                 pool.path().display(),
-                if pool.allow_insecure() { "已放行" } else { "拒绝" }
+                if pool.allow_insecure() {
+                    "已放行"
+                } else {
+                    "拒绝"
+                }
             );
         }
         match &self.email_api {
@@ -386,8 +394,12 @@ pub struct SentinelToken {
 /// 能跨线程共享，否则 future 不是 `Send`，`tokio::spawn` 用不了。
 pub trait SentinelTokenSource: Send + Sync {
     fn token(&self, flow: &str, device_id: &str) -> Result<SentinelToken>;
-    fn device_vm_observation(&self) -> Option<serde_json::Value> { None }
-    fn device_http_observation(&self) -> Option<serde_json::Value> { None }
+    fn device_vm_observation(&self) -> Option<serde_json::Value> {
+        None
+    }
+    fn device_http_observation(&self) -> Option<serde_json::Value> {
+        None
+    }
 }
 
 /// 占位实现：`sentinel_rs::mint::mint_t` 由 mint 代理实现中。
@@ -466,7 +478,11 @@ pub async fn register_once(cfg: &RegisterConfig) -> Result<RegistrationOutcome> 
     log_fingerprint(&cfg);
     log_geo_mapping(&cfg);
     if let Some(proxy) = &cfg.proxy {
-        debug!("[proxy] 账号 #{} 使用 {}", cfg.account_index + 1, mask_proxy(proxy));
+        debug!(
+            "[proxy] 账号 #{} 使用 {}",
+            cfg.account_index + 1,
+            mask_proxy(proxy)
+        );
     }
     if cfg.dry_run {
         return register_once_with(&cfg, &MissingSentinelSource).await;
@@ -500,7 +516,12 @@ fn log_geo_mapping(cfg: &RegisterConfig) {
     let Some(fp) = &cfg.fingerprint else {
         return;
     };
-    match cfg.fp_country.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+    match cfg
+        .fp_country
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
         Some(country) => info!(
             "[fp] 出口国家={country} → 时区={} / 语言={}",
             fp.timezone, fp.lang
@@ -696,14 +717,9 @@ pub async fn preflight_authorize(cfg: &RegisterConfig) -> Result<Vec<String>> {
     let email = format!("preflight+{tag}@example.com");
     let builder = cfg.auth_builder(&warm.device_id);
 
-    let auth_url = authorize::fetch_authorize_url(
-        &http,
-        &builder,
-        &email,
-        &warm.csrf_token,
-        &warm.device_id,
-    )
-    .await?;
+    let auth_url =
+        authorize::fetch_authorize_url(&http, &builder, &email, &warm.csrf_token, &warm.device_id)
+            .await?;
     let init = authorize::auth_oauth_init(&http, &builder, &auth_url, &warm.device_id).await?;
 
     let landing = init
@@ -715,7 +731,11 @@ pub async fn preflight_authorize(cfg: &RegisterConfig) -> Result<Vec<String>> {
     let verdict = auth::classify_landing(&init.landing_url, auth::Intent::Signup);
 
     Ok(vec![
-        format!("warmup          : ok（第 {} 次）oai-did={}…", warm.attempts, &warm.device_id[..warm.device_id.len().min(8)]),
+        format!(
+            "warmup          : ok（第 {} 次）oai-did={}…",
+            warm.attempts,
+            &warm.device_id[..warm.device_id.len().min(8)]
+        ),
         format!("authorize hops  : {}", init.hops.join(" → ")),
         format!("authorize 落地  : {landing}"),
         format!("判定            : {verdict:?}"),
@@ -759,11 +779,18 @@ async fn live_register(
     let warm = authorize::warmup(&http, &probe).await?;
 
     // 不改变注册步骤；warmup 已取得真实 DID 时立即保留设备事实。
-    let device_context = cfg.fingerprint.as_ref().map(|fp| {
-        crate::device::PreparedDeviceContext::for_registration(fp, &warm.device_id)
-    });
+    let device_context = cfg
+        .fingerprint
+        .as_ref()
+        .map(|fp| crate::device::PreparedDeviceContext::for_registration(fp, &warm.device_id));
     let device_capture = device_context.as_ref().map(|context| {
-        crate::device::DeviceCapture::new(context, &http, sentinel, "registration_attempt", "operation")
+        crate::device::DeviceCapture::new(
+            context,
+            &http,
+            sentinel,
+            "registration_attempt",
+            "operation",
+        )
     });
 
     // 1) 建/领邮箱：静态池优先（用户给的固定邮箱 + 取码链接），否则调 POST /mailboxes
@@ -794,10 +821,7 @@ async fn live_register(
 
     // 3) authorize init：整套浏览器头 GET + 跟随重定向 → 建立后续步骤要用的 state
     let init = authorize::auth_oauth_init(&http, &builder, &auth_url, &identity.device_id).await?;
-    info!(
-        "[authorize] 状态码序列: {}",
-        init.hops.join(" → ")
-    );
+    info!("[authorize] 状态码序列: {}", init.hops.join(" → "));
 
     // 4) 判定新账号 / 已有账号：**只看 authorize 落地 URL**
     //    （Python `_classify_authorize_landing`；authorize/continue 的 page.type 已失效）
@@ -809,11 +833,7 @@ async fn live_register(
         let spec = builder.authorize_continue(&identity.email, &st.token, "signup");
         let resp = http.execute(&spec).await?;
         if resp.status >= 400 {
-            warn!(
-                "authorize/continue 探测返回 {}: {}",
-                resp.status,
-                http::body_string(&resp).chars().take(300).collect::<String>()
-            );
+            warn!("authorize/continue 探测返回 {}", resp.status);
         } else {
             let landing = auth::parse_authorize_continue(&http::body_string(&resp))?;
             if let Some(page) = landing.page.as_ref() {
@@ -847,11 +867,7 @@ async fn live_register(
     //    一次文档 GET 等价；这次导航之后要铸新的 document-navigation-id）
     let page = builder.create_account_password_page();
     let resp = http.execute(&page).await?;
-    info!(
-        "[4/10] create-account/password 页面 status={}（Location: {}）",
-        resp.status,
-        resp.header("location").map(str::trim).unwrap_or("-")
-    );
+    info!("[4/10] create-account/password 页面 status={}", resp.status);
     builder.new_document_navigation();
 
     // 6) user/register 设密码 —— 服务端账号在这一步真正建立
@@ -862,11 +878,8 @@ async fn live_register(
     let resp = http.execute(&spec).await?;
     crate::protocol::submission("user/register", resp.status);
     if resp.status != 200 {
-        bail!(
-            "user/register 失败: HTTP {} body={}（会话 state 没建立时这里必 409 invalid_state）",
-            resp.status,
-            http::body_string(&resp).chars().take(600).collect::<String>()
-        );
+        remote_error::report_failure("login_password", &resp);
+        bail!("user/register 失败: HTTP {}", resp.status);
     }
     info!("[5/10] 密码注册成功（账号已在服务端建立）");
     if let Some(capture) = &device_capture {
@@ -897,11 +910,8 @@ async fn live_register(
     let spec = builder.send_otp(&st);
     let resp = http.execute(&spec).await?;
     if resp.status != 200 {
-        bail!(
-            "发送 OTP 失败: HTTP {} body={}",
-            resp.status,
-            http::body_string(&resp).chars().take(600).collect::<String>()
-        );
+        remote_error::report_failure("email_otp", &resp);
+        bail!("发送 OTP 失败: HTTP {}", resp.status);
     }
     info!("[6/10] OTP 已发送");
 
@@ -927,9 +937,7 @@ async fn live_register(
                 }
                 None => {
                     if attempt < attempts {
-                        info!(
-                            "[6/10] 等待验证码超时，重发验证码（{attempt}/{attempts}）"
-                        );
+                        info!("[6/10] 等待验证码超时，重发验证码（{attempt}/{attempts}）");
                         match sentinel.token(sentinel::FLOW_EMAIL_OTP, &identity.device_id) {
                             Ok(st) => {
                                 if let Err(error) = http.execute(&builder.resend_otp(&st)).await {
@@ -943,7 +951,10 @@ async fn live_register(
             }
         }
         received.ok_or_else(|| {
-            anyhow::anyhow!("等待邮箱验证码超时（Python 侧，已重发 {} 次）", attempts - 1)
+            anyhow::anyhow!(
+                "等待邮箱验证码超时（Python 侧，已重发 {} 次）",
+                attempts - 1
+            )
         })?
     } else {
         email::poll_otp_url(
@@ -962,11 +973,8 @@ async fn live_register(
     let spec = builder.verify_otp(&code, &st);
     let resp = http.execute(&spec).await?;
     if resp.status != 200 {
-        bail!(
-            "email-otp/validate 失败: HTTP {} body={}",
-            resp.status,
-            http::body_string(&resp).chars().take(600).collect::<String>()
-        );
+        remote_error::report_failure("email_otp", &resp);
+        bail!("email-otp/validate 失败: HTTP {}", resp.status);
     }
     info!("[7/10] OTP 验证成功");
 
@@ -975,16 +983,17 @@ async fn live_register(
     let spec = builder.create_account(&st);
     let resp = http.execute(&spec).await?;
     if resp.status != 200 {
-        bail!(
-            "create_account 失败: HTTP {} body={}",
-            resp.status,
-            http::body_string(&resp).chars().take(600).collect::<String>()
-        );
+        remote_error::report_failure("profile", &resp);
+        bail!("create_account 失败: HTTP {}", resp.status);
     }
     let created = auth::parse_create_account(&http::body_string(&resp))?;
     info!(
         "[8/10] create_account ok（continue_url={}）",
-        if created.continue_url.is_empty() { "空" } else { "有" }
+        if created.continue_url.is_empty() {
+            "空"
+        } else {
+            "有"
+        }
     );
     if created.continue_url.is_empty() {
         warn!("create_account 未返回 continue_url，改用 cookie 里的 workspace id 自行 select");
@@ -992,10 +1001,10 @@ async fn live_register(
 
     // 9) workspace select → 跟随重定向 → callback code → session → token 交换
     //    （对齐 auth_flow.create_account() 之后的 9/10 步；尽力而为，失败不丢号）
-    let handoff = complete_oauth(&http, &builder, &created.continue_url).await;
+    let chatgpt_ctx = chatgpt::ChatgptContext::new();
+    let handoff = complete_oauth(&http, &builder, &chatgpt_ctx, &created.continue_url).await;
 
     // 10) 先落库 AT/会话：2FA 失败也不能丢掉已创建的账号
-    let mut totp_secret = None;
     let mut account = store::Account {
         email: identity.email.clone(),
         password: identity.password.clone(),
@@ -1018,24 +1027,22 @@ async fn live_register(
         store_handle.init()?;
         store_handle.save_account(&account)?;
     }
-
-    // 11) 可选 2FA：enroll → 用 TOTP 激活（现在有真 access_token 了）
-    if cfg.enable_2fa {
-        if handoff.access_token.is_empty() {
-            warn!("2FA：未拿到 access_token（oauth 交换失败），跳过 enroll/activate");
-        } else {
-            let access_token = handoff.access_token.as_str();
-            let st = sentinel.token(sentinel::FLOW_CREATE_ACCOUNT, &identity.device_id)?;
-            let spec = twofa::enroll_spec(&builder, access_token, &st);
-            let resp = http.execute(&spec).await?;
-            let enrolled = twofa::parse_enroll(&http::body_string(&resp))?;
-            let code = twofa::totp_now(&enrolled.secret)?;
-            let st = sentinel.token(sentinel::FLOW_CREATE_ACCOUNT, &identity.device_id)?;
-            let spec = twofa::activate_spec(&builder, access_token, &code, &enrolled.session_id, &st);
-            http.execute(&spec).await?;
-            totp_secret = Some(enrolled.secret);
-        }
+    if let Some(capture) = &device_capture {
+        // 核心检查点会立刻写库不可变设备快照，提前发布含注册后半段及 SO 观测的完整快照。
+        capture.publish();
     }
+
+    // 11) 同会话登录后处理：上报 session/cookies → 可选预热 → 可选查套餐 → 可选 2FA（失败只降级不丢号）
+    let totp_secret = register_postprocess::run_registration_postprocess(
+        &http,
+        &builder,
+        &chatgpt_ctx,
+        &identity.email,
+        &handoff,
+        cfg.fingerprint.as_ref(),
+        cfg.enable_2fa,
+    )
+    .await;
 
     // 12) 2FA 成功后再更新 totp；失败时上一步落库的 AT 仍在
     account.totp_secret = totp_secret.clone().unwrap_or_default();
@@ -1088,6 +1095,7 @@ pub(crate) fn merge_cookie_headers(headers: &[String]) -> String {
 async fn complete_oauth(
     http: &http::Client,
     builder: &auth::AuthRequestBuilder,
+    chatgpt_ctx: &chatgpt::ChatgptContext,
     continue_url: &str,
 ) -> auth::OAuthHandoff {
     let mut out = auth::OAuthHandoff::default();
@@ -1136,7 +1144,9 @@ async fn complete_oauth(
                 info!("捕获 callback（未消费）: code={}", !out.code.is_empty());
                 // 3) 主动消费 callback：让 chatgpt.com 种 __Secure-next-auth.session-token
                 let spec = builder.navigation_from(&callback, &format!("{}/", auth::AUTH_BASE));
-                let _ = http.execute(&spec).await;
+                if let Ok(resp) = http.execute(&spec).await {
+                    chatgpt_ctx.observe_document(&resp.body);
+                }
             }
         }
         Err(err) => warn!("跟随重定向链失败: {err:#}"),
@@ -1153,6 +1163,7 @@ async fn complete_oauth(
                 if !session.session_token.is_empty() {
                     out.session_token = session.session_token;
                 }
+                out.session_json = Some(session.raw_json);
                 debug!(
                     "chatgpt session: at={} st={}",
                     !out.access_token.is_empty(),
@@ -1214,7 +1225,6 @@ async fn follow_redirect_chain(
     builder: &auth::AuthRequestBuilder,
     start: &str,
 ) -> Result<(String, String)> {
-
     // 逐跳 GET 跟随 3xx，返回 `(callback_url, final_url)`。
     const MAX_HOPS: usize = 12;
     let mut current = start.to_string();
@@ -1285,10 +1295,7 @@ pub enum PlanStep {
     /// 一个待发送的 HTTP 请求。
     Http(http::RequestSpec),
     /// 本地计算 / 本地动作（不联网）。
-    Local {
-        label: &'static str,
-        detail: String,
-    },
+    Local { label: &'static str, detail: String },
 }
 
 impl PlanStep {
@@ -1404,16 +1411,12 @@ pub fn build_plan_steps(cfg: &RegisterConfig, identity: &RegisterIdentity) -> Ve
         did,
         builder.auth_session_logging_id(),
     )));
-    steps.push(PlanStep::Http(
-        builder.authorize_init_spec("<authorize URL from signin（已补 login_hint/ccaps）>"),
-    ));
+    steps.push(PlanStep::Http(builder.authorize_init_spec(
+        "<authorize URL from signin（已补 login_hint/ccaps）>",
+    )));
 
     // 2) authorize/continue（**仅**落地 URL 判不出时的兜底探测；Python 主链路 0 次调用）
-    steps.extend(sentinel_steps(
-        sentinel::FLOW_AUTHORIZE_CONTINUE,
-        did,
-        lang,
-    ));
+    steps.extend(sentinel_steps(sentinel::FLOW_AUTHORIZE_CONTINUE, did, lang));
     steps.push(PlanStep::Http(builder.authorize_continue(
         &identity.email,
         &st.token,
@@ -1451,19 +1454,11 @@ pub fn build_plan_steps(cfg: &RegisterConfig, identity: &RegisterIdentity) -> Ve
     ));
 
     // 7) 验证 OTP（sentinel: email_otp_validate，服务端要求 SO token）
-    steps.extend(sentinel_steps(
-        sentinel::FLOW_EMAIL_OTP_VALIDATE,
-        did,
-        lang,
-    ));
+    steps.extend(sentinel_steps(sentinel::FLOW_EMAIL_OTP_VALIDATE, did, lang));
     steps.push(PlanStep::Http(builder.verify_otp("<6 位邮箱验证码>", &st)));
 
     // 8) 创建账户（sentinel: oauth_create_account，要求 SO token）
-    steps.extend(sentinel_steps(
-        sentinel::FLOW_CREATE_ACCOUNT,
-        did,
-        lang,
-    ));
+    steps.extend(sentinel_steps(sentinel::FLOW_CREATE_ACCOUNT, did, lang));
     steps.push(PlanStep::Http(builder.create_account(&st)));
 
     // 9) workspace select → 跟随重定向 → callback → session → oauth/token
@@ -1472,9 +1467,7 @@ pub fn build_plan_steps(cfg: &RegisterConfig, identity: &RegisterIdentity) -> Ve
         "取 create_account.continue_url；为空或落在 /workspace 时用 cookie \
          oai-client-auth-session（或页面 HTML）里的 workspace_id 调 workspace/select",
     ));
-    steps.push(PlanStep::Http(
-        builder.select_workspace("<workspace_id>"),
-    ));
+    steps.push(PlanStep::Http(builder.select_workspace("<workspace_id>")));
     steps.push(PlanStep::local(
         "auth.follow_redirect",
         "从 continue_url 逐跳 GET（最多 12 跳），捕获 /api/auth/callback/openai?code=…（不主动消费）",

@@ -51,7 +51,7 @@ class ReasonDefinition:
 _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
     ("configuration", "identified", """
         browser_unavailable_on_deployment configuration.invalid configuration.missing
-        plan_config_invalid roxy_not_configured sentinel_rs_binary_unavailable
+        plan_config_invalid roxy_not_configured sentinel_rs_binary_unavailable sentinel_rs_protocol_incompatible
         butler_configuration_invalid butler_credentials_missing
         refresh_protocol_snapshot_retired password_verification_requires_fresh_session
     """),

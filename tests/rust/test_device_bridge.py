@@ -59,7 +59,8 @@ def test_protocol_failure_keeps_snapshot_when_sidecar_has_not_flushed(tmp_path):
     script = tmp_path / "native"
     script.write_text(
         "#!/usr/bin/env python3\nimport json,sys\n"
-        "print(json.dumps({'type':'ready','data':{}}),flush=True)\n"
+        "caps=['checkpoint','landing','session','bootstrap','plan_check','totp_checkpoint','core_checkpoint','plan_slot']\n"
+        "print(json.dumps({'v':1,'type':'ready','data':{'v':1,'capabilities':caps}}),flush=True)\n"
         "sys.stdin.readline()\n"
         f"print(json.dumps({{'type':'device_snapshot','data':{snapshot!r}}}),flush=True)\n"
         "raise SystemExit(3)\n",

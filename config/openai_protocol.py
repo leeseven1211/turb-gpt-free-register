@@ -47,8 +47,8 @@ SEND_SENTINEL_ON_EMAIL_OTP_VALIDATE = True
 
 # 是否补齐 HAR 中 ChatGPT Web 首屏 bootstrap 预热链路。
 CHATGPT_ANON_BOOTSTRAP_ENABLED = True
-CHATGPT_AUTH_BOOTSTRAP_ENABLED = True
-# True 时预热失败会中断主流程；默认 False，仅记录日志并继续。
+CHATGPT_AUTH_BOOTSTRAP_ENABLED = schema_default("CHATGPT_AUTH_BOOTSTRAP_ENABLED")
+# 注册预热失败时，严格模式标记后处理未完成，默认仅记录日志。
 CHATGPT_BOOTSTRAP_STRICT = False
 
 # 纯协议注册遇到代理连接、TLS、超时、连接重置等临时网络故障时的重试配置。
@@ -64,6 +64,8 @@ OPENAI_CF_PREFLIGHT_ENABLED = schema_default("OPENAI_CF_PREFLIGHT_ENABLED")
 
 
 apply_env_overrides(globals(), {
+    "CHATGPT_AUTH_BOOTSTRAP_ENABLED": "bool",
+    "CHATGPT_BOOTSTRAP_STRICT": "bool",
     "OPENAI_PROXY_RETRY_MAX_ATTEMPTS": "int",
     "OPENAI_PROXY_RETRY_DELAY": "float",
     "OPENAI_PREFLIGHT_TIMEOUT": "float",

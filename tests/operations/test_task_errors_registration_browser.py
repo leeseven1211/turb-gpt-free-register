@@ -202,6 +202,8 @@ class RegistrationBrowserFailureCauseTests(unittest.TestCase):
              "sentinel_rs_registration_failed", "SYS-KERNEL-004", "complete"),
             ("SentinelRsUnavailable: 未找到 sentinel-rs 二进制",
              "sentinel_rs_binary_unavailable", "SYS-KERNEL-001", "complete"),
+            ("RegistrationProtocolIncompatible: sentinel-rs 注册协议能力不兼容，缺少 core_checkpoint",
+             "sentinel_rs_protocol_incompatible", "SYS-KERNEL-008", "complete"),
         )
         for message, code, display, stage in cases:
             with self.subTest(code=code):

@@ -12,13 +12,9 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
-import queue
 import re
 import subprocess
-import threading
-import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
@@ -151,6 +147,13 @@ class BridgeAccount:
     status: str
     account_id: int | None = None
     device_snapshot: dict | None = None
+    native_session: dict | None = None
+    native_cookies: tuple[dict, ...] = ()
+    native_device_id: str = ""
+    native_bootstrap: dict | None = None
+    native_plan_check: dict | None = None
+    native_twofa: dict | None = None
+    native_progress_reported: tuple[str, ...] = ()
 
 
 def _write_email_pool(request: BridgeRequest) -> Path:
@@ -191,17 +194,19 @@ def _read_account(db_path: Path, email: str) -> BridgeAccount | None:
 
 
 def protocol_enabled() -> bool:
-    """协议模式开关；未开启时完全走原有 CLI 路径。"""
+    """无注册回调时的底层协议开关，业务注册始终使用双向协议。"""
     return os.getenv("SENTINEL_PROTOCOL", "").strip() == "1"
 
 
-_SENSITIVE_PROTOCOL_FIELDS = ("password", "candidate", "code", "access_token", "cookies", "totp_secret")
+_SENSITIVE_PROTOCOL_FIELDS = ("password", "candidate", "code", "access_token", "cookies", "totp_secret", "secret", "session")
 
 
 def _protocol_line_for_diagnostics(line: str) -> str:
     """协议消息只保留类型；密码/验证码/凭据绝不能进入诊断或任务错误。"""
     text = str(line or "").strip()
     if not text.startswith("{"):
+        if "[http]" in text.lower():
+            return "<http>"
         return line
     try:
         message = json.loads(text)
@@ -231,15 +236,13 @@ def _protocol_send(stream, message: dict) -> None:
 
 
 def run_registration_protocol(
-    request: BridgeRequest,
-    *,
-    on_progress: Callable[[str, str, str | None], None] | None = None,
-    check_cancel: Callable[[], None] | None = None,
-    hooks: dict | None = None,
-    enable_2fa: bool = True,
+    request: BridgeRequest, *, on_progress: Callable[[str, str, str | None], None] | None = None,
+    check_cancel: Callable[[], None] | None = None, hooks: dict | None = None,
+    enable_2fa: bool = True, env_overrides: dict[str, str] | None = None,
 ) -> BridgeAccount:
     from .registration_protocol import run_registration_protocol as execute
-    return execute(request, on_progress=on_progress, check_cancel=check_cancel, hooks=hooks, enable_2fa=enable_2fa)
+    kwargs = {} if env_overrides is None else {"env_overrides": env_overrides}
+    return execute(request, on_progress=on_progress, check_cancel=check_cancel, hooks=hooks, enable_2fa=enable_2fa, **kwargs)
 
 
 @dataclass(frozen=True)
@@ -265,27 +268,21 @@ class RefreshBridgeRequest:
 
 
 def run_refresh_protocol(
-    request: RefreshBridgeRequest,
-    *,
-    on_progress: Callable[[str, str, str | None], None] | None = None,
-    check_cancel: Callable[[], None] | None = None,
-    otp_wait_seconds: int | None = None,
-    email_source: str | None = None,
+    request: RefreshBridgeRequest, *, on_progress: Callable[[str, str, str | None], None] | None = None,
+    check_cancel: Callable[[], None] | None = None, otp_wait_seconds: int | None = None, email_source: str | None = None,
 ) -> dict:
     from .refresh_protocol import run_refresh_protocol as execute
     return execute(request, on_progress=on_progress, check_cancel=check_cancel, otp_wait_seconds=otp_wait_seconds, email_source=email_source)
 
 
 def run_registration(
-    request: BridgeRequest,
-    *,
-    on_progress: Callable[[str, str, str | None], None] | None = None,
-    check_cancel: Callable[[], None] | None = None,
-    protocol_hooks: dict | None = None,
-    enable_2fa: bool = True,
+    request: BridgeRequest, *, on_progress: Callable[[str, str, str | None], None] | None = None,
+    check_cancel: Callable[[], None] | None = None, protocol_hooks: dict | None = None,
+    enable_2fa: bool = True, env_overrides: dict[str, str] | None = None,
 ) -> BridgeAccount:
     from .registration_cli import run_registration as execute
-    return execute(request, on_progress=on_progress, check_cancel=check_cancel, protocol_hooks=protocol_hooks, enable_2fa=enable_2fa)
+    kwargs = {} if env_overrides is None else {"env_overrides": env_overrides}
+    return execute(request, on_progress=on_progress, check_cancel=check_cancel, protocol_hooks=protocol_hooks, enable_2fa=enable_2fa, **kwargs)
 
 
 __all__ = [

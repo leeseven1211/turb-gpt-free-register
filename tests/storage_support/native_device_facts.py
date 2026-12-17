@@ -17,7 +17,8 @@ def create_native_accounts(path):
 def write_native_executable(script, snapshot):
     script.write_text(
         "#!/usr/bin/env python3\nimport json,os,sys,sqlite3\n"
-        "print(json.dumps({'type':'ready','data':{}}),flush=True)\n"
+        "caps=['checkpoint','landing','session','bootstrap','plan_check','totp_checkpoint','core_checkpoint','plan_slot']\n"
+        "print(json.dumps({'v':1,'type':'ready','data':{'v':1,'capabilities':caps}}),flush=True)\n"
         "sys.stdin.readline()\n"
         f"print(json.dumps({{'type':'device_snapshot','data':{snapshot!r}}}),flush=True)\n"
         "db=sys.argv[sys.argv.index('--db')+1]\n"

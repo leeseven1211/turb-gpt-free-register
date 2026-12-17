@@ -254,6 +254,8 @@ DISPLAY_CODE_ALIASES = {
     'SYS-KERNEL-004': 'sentinel_rs_registration_failed',
     'SYS-KERNEL-005': 'sentinel_rs_remote_account_exists',
     'SYS-KERNEL-006': 'sentinel_rs_twofa_failed',
+    'SYS-KERNEL-007': 'sentinel_rs_email_source_unsupported',
+    'SYS-KERNEL-008': 'sentinel_rs_protocol_incompatible',
     'SYS-PWD-REC-001': 'password_recovery_credential_context_invalid',
     'SYS-PWD-REC-002': 'password_recovery_credential_decryption_failed',
     'SYS-PWD-REC-003': 'password_recovery_candidate_generation_failed',

@@ -213,6 +213,7 @@ CAUSE_CODE_LABELS = {
     'service_not_found': '目标邮箱服务未配置',
     'service_unavailable': '邮箱暂停新租用',
     'sentinel_rs_binary_unavailable': '内核不可用',
+    'sentinel_rs_protocol_incompatible': '内核协议不兼容',
     'sentinel_rs_email_source_unsupported': '邮箱来源不支持',
     'sentinel_rs_otp_timeout': '内核验证码超时',
     'sentinel_rs_remote_account_exists': '远端已有账号',

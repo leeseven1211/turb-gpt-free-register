@@ -79,7 +79,8 @@ mod device_header_tests {
 
     #[test]
     fn observation_preserves_absent_empty_values_and_omits_credentials() {
-        let client = Client::build_strict("test-ua", None, RetryPolicy::default(), "Chrome149").unwrap();
+        let client =
+            Client::build_strict("test-ua", None, RetryPolicy::default(), "Chrome149").unwrap();
         let mut spec = RequestSpec::get("device-test", "https://auth.openai.com/?email=private");
         spec.headers = vec![
             ("user-agent".into(), "saved-ua".into()),
@@ -89,7 +90,10 @@ mod device_header_tests {
         ];
         let mut headers = HeaderMap::new();
         for (name, value) in &spec.headers {
-            headers.insert(HeaderName::from_bytes(name.as_bytes()).unwrap(), HeaderValue::from_str(value).unwrap());
+            headers.insert(
+                HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                HeaderValue::from_str(value).unwrap(),
+            );
         }
         client.record_device_headers(&spec, &headers);
         let observed = client.observations();
@@ -110,34 +114,48 @@ mod device_header_tests {
     }
 
     #[tokio::test]
-    async fn execute_once_does_not_retry_server_failure() {
-        use std::io::{Read, Write};
-        use std::sync::atomic::{AtomicUsize, Ordering};
+    async fn execute_once_with_timeout_aborts_stalled_response() {
+        use std::io::Read;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let count = Arc::new(AtomicUsize::new(0));
+        let done = Arc::new(AtomicBool::new(false));
         let observed_count = count.clone();
+        let server_done = done.clone();
         let server = std::thread::spawn(move || {
-            let deadline = std::time::Instant::now() + Duration::from_millis(600);
-            while std::time::Instant::now() < deadline {
+            let mut held = Vec::new();
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while !server_done.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         observed_count.fetch_add(1, Ordering::SeqCst);
-                        let mut bytes = [0; 8192];
-                        stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+                        let mut bytes = [0; 4096];
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(50)));
                         let _ = stream.read(&mut bytes);
-                        stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                        held.push(stream);
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
                     Err(error) => panic!("{error}"),
                 }
             }
         });
-        let client = Client::build_strict("test", None, RetryPolicy::default(), "Chrome149").unwrap();
-        let response = client.execute_once(&RequestSpec::post_json("device-test", format!("http://{address}/"), None, Some(serde_json::json!({"test": true})))).await.unwrap();
-        assert_eq!(response.status, 503);
+        let client =
+            Client::build_strict("test", None, RetryPolicy::default(), "Chrome149").unwrap();
+        let spec = RequestSpec::get("bootstrap-timeout-test", format!("http://{address}/"));
+        let err = client
+            .execute_once_with_timeout(&spec, Duration::from_millis(80))
+            .await
+            .unwrap_err();
+        done.store(true, Ordering::SeqCst);
         server.join().unwrap();
+        assert!(
+            err.to_string().contains("请求超时"),
+            "unexpected error: {err:#}"
+        );
         assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 }
@@ -149,11 +167,21 @@ mod strict_refresh_device_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn client() -> Client {
-        let mut client = Client::build_strict("fixture-UA", None, RetryPolicy {
-            max_attempts: 2, base_delay_ms: 1, ..RetryPolicy::default()
-        }, "Chrome149").unwrap();
+        let mut client = Client::build_strict(
+            "fixture-UA",
+            None,
+            RetryPolicy {
+                max_attempts: 2,
+                base_delay_ms: 1,
+                ..RetryPolicy::default()
+            },
+            "Chrome149",
+        )
+        .unwrap();
         for domain in [".auth.openai.com", ".chatgpt.com", "127.0.0.1"] {
-            client.add_cookie("oai-did", "saved-device", domain, "/", false).unwrap();
+            client
+                .add_cookie("oai-did", "saved-device", domain, "/", false)
+                .unwrap();
         }
         client.pin_device_id("saved-device");
         client
@@ -162,13 +190,21 @@ mod strict_refresh_device_tests {
     #[tokio::test]
     async fn strict_refresh_rejects_changed_cookie_before_dispatch() {
         let client = client();
-        client.add_cookie("oai-did", "changed-device", ".auth.openai.com", "/", true).unwrap();
+        client
+            .add_cookie("oai-did", "changed-device", ".auth.openai.com", "/", true)
+            .unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
-        let spec = RequestSpec::get("fixture", format!("http://{}/", listener.local_addr().unwrap()));
+        let spec = RequestSpec::get(
+            "fixture",
+            format!("http://{}/", listener.local_addr().unwrap()),
+        );
         let error = client.execute(&spec).await.unwrap_err();
         assert_eq!(error.to_string(), "strict_replay_device_id_changed");
-        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 
     #[tokio::test]
@@ -187,31 +223,55 @@ mod strict_refresh_device_tests {
                         received.fetch_add(1, Ordering::SeqCst);
                         let mut bytes = Vec::new();
                         stream.set_nonblocking(false).unwrap();
-                        stream.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_millis(100)))
+                            .unwrap();
                         while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
                             let mut chunk = [0; 8192];
                             let size = stream.read(&mut chunk).unwrap();
-                            if size == 0 { break; }
+                            if size == 0 {
+                                break;
+                            }
                             bytes.extend_from_slice(&chunk[..size]);
                         }
                         stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nSet-Cookie: oai-did=changed-device; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::yield_now(),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::yield_now()
+                    }
                     Err(error) => panic!("{error}"),
                 }
             }
         });
-        let error = client.execute(&RequestSpec::get("fixture", format!("http://{address}/"))).await.unwrap_err();
+        let error = client
+            .execute(&RequestSpec::get("fixture", format!("http://{address}/")))
+            .await
+            .unwrap_err();
         server.join().unwrap();
-        assert_eq!(error.to_string(), "strict_replay_device_id_changed", "{error:#}; count={}", count.load(Ordering::SeqCst));
+        assert_eq!(
+            error.to_string(),
+            "strict_replay_device_id_changed",
+            "{error:#}; count={}",
+            count.load(Ordering::SeqCst)
+        );
         assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 
     #[test]
     fn strict_refresh_rejects_missing_or_path_conflicting_cookie() {
         let client = client();
-        client.add_cookie("oai-did", "changed-device", ".auth.openai.com", "/api/accounts", true).unwrap();
-        assert!(client.check_device_id("https://auth.openai.com/api/accounts/password/verify").is_err());
+        client
+            .add_cookie(
+                "oai-did",
+                "changed-device",
+                ".auth.openai.com",
+                "/api/accounts",
+                true,
+            )
+            .unwrap();
+        assert!(client
+            .check_device_id("https://auth.openai.com/api/accounts/password/verify")
+            .is_err());
         let deleted = self::client();
         deleted.jar.add(
             "oai-did=; Domain=chatgpt.com; Path=/; Max-Age=0",
@@ -225,9 +285,17 @@ mod strict_refresh_device_tests {
 
     #[tokio::test]
     async fn default_clients_preserve_request_and_retry_after_cookie_change() {
-        let client = Client::build_strict("fixture-UA", None, RetryPolicy {
-            max_attempts: 2, base_delay_ms: 1, ..RetryPolicy::default()
-        }, "Chrome149").unwrap();
+        let client = Client::build_strict(
+            "fixture-UA",
+            None,
+            RetryPolicy {
+                max_attempts: 2,
+                base_delay_ms: 1,
+                ..RetryPolicy::default()
+            },
+            "Chrome149",
+        )
+        .unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -238,23 +306,30 @@ mod strict_refresh_device_tests {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         stream.set_nonblocking(false).unwrap();
-                        stream.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_millis(500)))
+                            .unwrap();
                         let mut bytes = Vec::new();
                         while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
                             let mut chunk = [0; 8192];
                             let size = stream.read(&mut chunk).unwrap();
-                            if size == 0 { break; }
+                            if size == 0 {
+                                break;
+                            }
                             bytes.extend_from_slice(&chunk[..size]);
                         }
                         requests.push(String::from_utf8(bytes).unwrap());
                         let response = if requests.len() == 1 {
                             b"HTTP/1.1 503 Service Unavailable\r\nSet-Cookie: oai-did=changed-device; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice()
                         } else {
-                            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice()
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .as_slice()
                         };
                         stream.write_all(response).unwrap();
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::yield_now(),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::yield_now()
+                    }
                     Err(error) => panic!("{error}"),
                 }
             }
@@ -267,7 +342,9 @@ mod strict_refresh_device_tests {
         assert_eq!(requests.len(), 2);
         for request in &requests {
             assert!(request.starts_with("GET /fixture?scope=same HTTP/1.1\r\n"));
-            assert!(request.to_ascii_lowercase().contains("x-fixture: same-parameter\r\n"));
+            assert!(request
+                .to_ascii_lowercase()
+                .contains("x-fixture: same-parameter\r\n"));
         }
         assert!(requests[1].contains("oai-did=changed-device"));
     }
@@ -278,7 +355,9 @@ mod strict_refresh_device_tests {
             Client::build("fixture-UA", None, RetryPolicy::default()).unwrap(),
             Client::build_strict("fixture-UA", None, RetryPolicy::default(), "Chrome149").unwrap(),
         ] {
-            client.add_cookie("oai-did", "changed-device", ".auth.openai.com", "/", true).unwrap();
+            client
+                .add_cookie("oai-did", "changed-device", ".auth.openai.com", "/", true)
+                .unwrap();
             assert!(client.check_device_id("https://auth.openai.com/").is_ok());
         }
         assert!(client().check_device_id("https://auth.openai.com/").is_ok());
@@ -458,10 +537,7 @@ impl RequestSpec {
             out.push_str(&format!("\n    body: {body}"));
         }
         if let Some(raw) = &self.raw_body {
-            out.push_str(&format!(
-                "\n    body[{}]: {}",
-                raw.content_type, raw.text
-            ));
+            out.push_str(&format!("\n    body[{}]: {}", raw.content_type, raw.text));
         }
         out
     }
@@ -545,10 +621,15 @@ mod refresh_cookie_snapshot_tests {
             "auth-session=fixture-auth; Secure; HttpOnly; Path=/",
             "https://auth.openai.com/api/accounts/password/verify",
         );
-        assert!(client.cookie_header_for("https://auth.openai.com/api/accounts/authorize").contains("auth-session=fixture-auth"));
+        assert!(client
+            .cookie_header_for("https://auth.openai.com/api/accounts/authorize")
+            .contains("auth-session=fixture-auth"));
 
         let cookies = snapshot(&client);
-        let cookie = cookies.iter().find(|cookie| cookie.name == "auth-session").unwrap();
+        let cookie = cookies
+            .iter()
+            .find(|cookie| cookie.name == "auth-session")
+            .unwrap();
         assert_eq!(cookie.domain, "auth.openai.com");
         assert_eq!(cookie.path, "/");
         assert!(cookie.secure);
@@ -559,38 +640,93 @@ mod refresh_cookie_snapshot_tests {
     fn snapshot_isolates_same_name_values_and_effective_paths() {
         let client = client();
         for (raw, origin) in [
-            ("session=shared; Secure; Path=/", "https://auth.openai.com/login"),
-            ("session=shared; Secure; Path=/", "https://chatgpt.com/login"),
-            ("session=auth-api; Secure; Path=/api/accounts", "https://auth.openai.com/api/accounts/password/verify"),
-            ("default-path=fixture; Secure", "https://auth.openai.com/api/accounts/password/verify"),
+            (
+                "session=shared; Secure; Path=/",
+                "https://auth.openai.com/login",
+            ),
+            (
+                "session=shared; Secure; Path=/",
+                "https://chatgpt.com/login",
+            ),
+            (
+                "session=auth-api; Secure; Path=/api/accounts",
+                "https://auth.openai.com/api/accounts/password/verify",
+            ),
+            (
+                "default-path=fixture; Secure",
+                "https://auth.openai.com/api/accounts/password/verify",
+            ),
         ] {
             client.jar.add(raw, origin);
         }
         let cookies = snapshot(&client);
-        let mut scopes = cookies.iter().map(|cookie| (
-            cookie.domain.as_str(), cookie.name.as_str(), cookie.path.as_str(), cookie.value.as_str(),
-        )).collect::<Vec<_>>();
+        let mut scopes = cookies
+            .iter()
+            .map(|cookie| {
+                (
+                    cookie.domain.as_str(),
+                    cookie.name.as_str(),
+                    cookie.path.as_str(),
+                    cookie.value.as_str(),
+                )
+            })
+            .collect::<Vec<_>>();
         scopes.sort_unstable();
-        assert_eq!(scopes, vec![
-            ("auth.openai.com", "default-path", "/api/accounts/password", "fixture"),
-            ("auth.openai.com", "session", "/", "shared"),
-            ("auth.openai.com", "session", "/api/accounts", "auth-api"),
-            ("chatgpt.com", "session", "/", "shared"),
-        ]);
+        assert_eq!(
+            scopes,
+            vec![
+                (
+                    "auth.openai.com",
+                    "default-path",
+                    "/api/accounts/password",
+                    "fixture"
+                ),
+                ("auth.openai.com", "session", "/", "shared"),
+                ("auth.openai.com", "session", "/api/accounts", "auth-api"),
+                ("chatgpt.com", "session", "/", "shared"),
+            ]
+        );
     }
 
     #[test]
     fn snapshot_keeps_domain_scope_distinct_and_omits_unknown_host_only_origins() {
         let client = client();
-        client.jar.add("session=shared; Secure; Path=/", "https://auth.openai.com/login");
-        client.jar.add("session=shared; Domain=auth.openai.com; Secure; Path=/", "https://auth.openai.com/login");
-        client.jar.add("foreign=fixture; Secure; Path=/", "https://example.test/login");
-        client.jar.add("expired=fixture; Secure; Path=/; Max-Age=0", "https://auth.openai.com/login");
+        client.jar.add(
+            "session=shared; Secure; Path=/",
+            "https://auth.openai.com/login",
+        );
+        client.jar.add(
+            "session=shared; Domain=auth.openai.com; Secure; Path=/",
+            "https://auth.openai.com/login",
+        );
+        client.jar.add(
+            "foreign=fixture; Secure; Path=/",
+            "https://example.test/login",
+        );
+        client.jar.add(
+            "expired=fixture; Secure; Path=/; Max-Age=0",
+            "https://auth.openai.com/login",
+        );
 
         let cookies = snapshot(&client);
-        assert_eq!(cookies.iter().filter(|cookie| cookie.name == "session").count(), 2);
-        assert!(!cookies.iter().any(|cookie| matches!(cookie.name.as_str(), "foreign" | "expired")));
-        let mut flags = cookies.iter().map(|cookie| serde_json::to_value(cookie).unwrap()["host_only"].as_bool().unwrap()).collect::<Vec<_>>();
+        assert_eq!(
+            cookies
+                .iter()
+                .filter(|cookie| cookie.name == "session")
+                .count(),
+            2
+        );
+        assert!(!cookies
+            .iter()
+            .any(|cookie| matches!(cookie.name.as_str(), "foreign" | "expired")));
+        let mut flags = cookies
+            .iter()
+            .map(|cookie| {
+                serde_json::to_value(cookie).unwrap()["host_only"]
+                    .as_bool()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
         flags.sort_unstable();
         assert_eq!(flags, vec![false, true]);
     }
@@ -598,20 +734,49 @@ mod refresh_cookie_snapshot_tests {
     #[test]
     fn refresh_import_preserves_host_scope_without_changing_legacy_domain_import() {
         let client = client();
-        client.add_refresh_cookie("session", "auth-only", "auth.openai.com", "/api/accounts", true, true, None).unwrap();
-        client.add_refresh_cookie("session", "chat-only", "chatgpt.com", "/", true, true, None).unwrap();
-        client.add_refresh_cookie("legacy", "domain", "auth.openai.com", "/api/accounts", true, false, None).unwrap();
+        client
+            .add_refresh_cookie(
+                "session",
+                "auth-only",
+                "auth.openai.com",
+                "/api/accounts",
+                true,
+                true,
+                None,
+            )
+            .unwrap();
+        client
+            .add_refresh_cookie("session", "chat-only", "chatgpt.com", "/", true, true, None)
+            .unwrap();
+        client
+            .add_refresh_cookie(
+                "legacy",
+                "domain",
+                "auth.openai.com",
+                "/api/accounts",
+                true,
+                false,
+                None,
+            )
+            .unwrap();
 
         let auth = client.cookie_header_for("https://auth.openai.com/api/accounts/authorize");
         assert!(auth.contains("session=auth-only"));
         assert!(auth.contains("legacy=domain"));
         assert!(!auth.contains("chat-only"));
-        let child = client.cookie_header_for("https://child.auth.openai.com/api/accounts/authorize");
+        let child =
+            client.cookie_header_for("https://child.auth.openai.com/api/accounts/authorize");
         assert!(!child.contains("session=auth-only"));
         assert!(child.contains("legacy=domain"));
-        assert!(!client.cookie_header_for("https://auth.openai.com/other").contains("auth-only"));
-        assert!(!client.cookie_header_for("http://auth.openai.com/api/accounts/authorize").contains("auth-only"));
-        assert!(!client.cookie_header_for("https://chatgpt.com/").contains("auth-only"));
+        assert!(!client
+            .cookie_header_for("https://auth.openai.com/other")
+            .contains("auth-only"));
+        assert!(!client
+            .cookie_header_for("http://auth.openai.com/api/accounts/authorize")
+            .contains("auth-only"));
+        assert!(!client
+            .cookie_header_for("https://chatgpt.com/")
+            .contains("auth-only"));
 
         let cookies = snapshot(&client);
         assert_eq!(cookies.iter().filter(|cookie| cookie.host_only).count(), 2);
@@ -622,7 +787,11 @@ mod refresh_cookie_snapshot_tests {
     fn refresh_import_keeps_absolute_expiry_from_the_exported_cookie() {
         for host_only in [false, true] {
             let source = client();
-            let domain = if host_only { "" } else { "; Domain=auth.openai.com" };
+            let domain = if host_only {
+                ""
+            } else {
+                "; Domain=auth.openai.com"
+            };
             source.jar.add(
                 format!("persistent=fixture; Path=/; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT{domain}"),
                 "https://auth.openai.com/login",
@@ -630,9 +799,22 @@ mod refresh_cookie_snapshot_tests {
             let seed = snapshot(&source).pop().unwrap();
             assert_eq!(seed.expires, Some(4_102_444_800));
             let target = client();
-            target.add_refresh_cookie(&seed.name, &seed.value, &seed.domain, &seed.path, seed.secure, seed.host_only, seed.expires).unwrap();
+            target
+                .add_refresh_cookie(
+                    &seed.name,
+                    &seed.value,
+                    &seed.domain,
+                    &seed.path,
+                    seed.secure,
+                    seed.host_only,
+                    seed.expires,
+                )
+                .unwrap();
             let restored = snapshot(&target).pop().unwrap();
-            assert_eq!(restored.expires, seed.expires, "刷新不能把持久 Cookie 改成无限期会话 Cookie");
+            assert_eq!(
+                restored.expires, seed.expires,
+                "刷新不能把持久 Cookie 改成无限期会话 Cookie"
+            );
         }
     }
 
@@ -640,19 +822,40 @@ mod refresh_cookie_snapshot_tests {
     fn refresh_import_does_not_revive_expired_cookies() {
         for host_only in [false, true] {
             let client = client();
-            client.add_refresh_cookie("expired", "fixture", "auth.openai.com", "/", true, host_only, Some(1)).unwrap();
-            assert!(!client.cookie_header_for("https://auth.openai.com/").contains("expired="));
+            client
+                .add_refresh_cookie(
+                    "expired",
+                    "fixture",
+                    "auth.openai.com",
+                    "/",
+                    true,
+                    host_only,
+                    Some(1),
+                )
+                .unwrap();
+            assert!(!client
+                .cookie_header_for("https://auth.openai.com/")
+                .contains("expired="));
             assert!(snapshot(&client).is_empty());
         }
     }
 }
 
 /// 响应：与传输库解耦，方便上层/测试断言。
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct HttpResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: String,
+}
+
+impl std::fmt::Debug for HttpResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpResponse")
+            .field("status", &self.status)
+            .field("body_bytes", &self.body.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpResponse {
@@ -668,23 +871,22 @@ impl HttpResponse {
     }
 
     pub fn json<T: DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_str(&self.body)
-            .with_context(|| format!("响应 JSON 解析失败（status={}）: {}", self.status, truncate(&self.body, 300)))
+        // serde 的类型错误也可能回显原值，仅记录位置和错误分类。
+        serde_json::from_str(&self.body).map_err(|err| {
+            anyhow::anyhow!(
+                "响应 JSON 解析失败（status={}，位置={}:{}，类型={:?}）",
+                self.status,
+                err.line(),
+                err.column(),
+                err.classify()
+            )
+        })
     }
 }
 
 /// 便捷：拿响应正文。
 pub fn body_string(resp: &HttpResponse) -> &str {
     &resp.body
-}
-
-fn truncate(text: &str, limit: usize) -> String {
-    let head: String = text.chars().take(limit).collect();
-    if text.chars().count() > limit {
-        format!("{head}…")
-    } else {
-        head
-    }
 }
 
 /// 把 `host:port` 补成 `http://host:port`；非法输入报错。
@@ -701,12 +903,10 @@ pub fn normalize_proxy_url(raw: &str) -> Result<String> {
     } else {
         format!("http://{raw}")
     };
-    let uri: wreq::Uri = with_scheme
-        .parse()
-        .with_context(|| format!("代理地址不是合法 URL: {with_scheme}"))?;
+    let uri: wreq::Uri = with_scheme.parse().context("代理地址不是合法 URL")?;
     let host = uri.host().unwrap_or_default();
     if host.is_empty() {
-        bail!("代理地址缺少 host/port: {with_scheme}");
+        bail!("代理地址缺少 host/port");
     }
     Ok(with_scheme)
 }
@@ -785,10 +985,10 @@ impl ProxyPool {
         let user = parts.next().map(str::trim);
         let pass = parts.next().map(str::trim);
         if host.is_empty() || port.is_empty() {
-            bail!("需要 host:port 前缀: {trimmed:?}");
+            bail!("需要 host:port 前缀");
         }
         if port.parse::<u16>().is_err() {
-            bail!("端口不是合法数字: {trimmed:?}");
+            bail!("端口不是合法数字");
         }
         let url = match (user, pass) {
             (Some(user), pass) if !user.is_empty() => {
@@ -907,7 +1107,9 @@ impl Client {
     }
 
     fn check_device_id(&self, url: &str) -> Result<()> {
-        let Some(expected) = self.pinned_device_id.as_deref() else { return Ok(()) };
+        let Some(expected) = self.pinned_device_id.as_deref() else {
+            return Ok(());
+        };
         // 当前路径包括同名多路径 Cookie；基址保证两认证站点的设备没有被删除或替换。
         for target in ["https://chatgpt.com/", "https://auth.openai.com/", url] {
             let header = self.cookie_header_for(target);
@@ -936,7 +1138,10 @@ impl Client {
         policy: RetryPolicy,
         emulation_name: &str,
     ) -> Result<Self> {
-        if !matches!(emulation_name, "Chrome140" | "Chrome145" | "Chrome146" | "Chrome149") {
+        if !matches!(
+            emulation_name,
+            "Chrome140" | "Chrome145" | "Chrome146" | "Chrome149"
+        ) {
             bail!("strict_replay_unsupported_emulation: {emulation_name}");
         }
         let emulation = parse_emulation(emulation_name)
@@ -962,13 +1167,7 @@ impl Client {
         policy: RetryPolicy,
         emulation: Option<Profile>,
     ) -> Result<Self> {
-        Self::build_with_timeout(
-            user_agent,
-            proxy,
-            policy,
-            emulation,
-            DEFAULT_TIMEOUT_SECS,
-        )
+        Self::build_with_timeout(user_agent, proxy, policy, emulation, DEFAULT_TIMEOUT_SECS)
     }
 
     /// 指定超时的构造入口：出口国家探测用它（Python 侧 `timeout=10`，比注册链的
@@ -987,40 +1186,41 @@ impl Client {
         let default_device_headers = emulation_config.headers.clone();
 
         let build_transport = |single_attempt: bool| -> Result<wreq::Client> {
-        let mut builder = wreq::Client::builder()
-            // Chrome TLS(JA3/JA4) + HTTP/2 (SETTINGS/窗口/伪头顺序) + 默认头。
-            // 注意：emulation 必须在 http1/http2/tls 细调之前设置（会覆盖）。
-            .emulation(emulation_config.clone())
-            .cookie_provider(jar.clone())
-            .timeout(Duration::from_secs(timeout_secs))
-            // 手动跟随重定向，注册链需要看 302 的 Location。
-            .redirect(wreq::redirect::Policy::none());
+            let mut builder = wreq::Client::builder()
+                // Chrome TLS(JA3/JA4) + HTTP/2 (SETTINGS/窗口/伪头顺序) + 默认头。
+                // 注意：emulation 必须在 http1/http2/tls 细调之前设置（会覆盖）。
+                .emulation(emulation_config.clone())
+                .cookie_provider(jar.clone())
+                .timeout(Duration::from_secs(timeout_secs))
+                // 手动跟随重定向，注册链需要看 302 的 Location。
+                .redirect(wreq::redirect::Policy::none());
 
-        // 上层显式给的 UA 覆盖 profile 自带的那条（`SENTINEL_USER_AGENT` 仍然生效），
-        // 其余 profile 头（sec-ch-ua / accept / accept-language …）保持不变。
-        if !user_agent.trim().is_empty() {
-            builder = builder.user_agent(user_agent);
-        }
-
-        if let Some(raw) = proxy {
-            if !raw.trim().is_empty() {
-                let url = normalize_proxy_url(raw)?;
-                let proxy = wreq::Proxy::all(url.as_str())
-                    .with_context(|| format!("代理初始化失败: {url}"))?;
-                builder = builder.proxy(proxy);
+            // 上层显式给的 UA 覆盖 profile 自带的那条（`SENTINEL_USER_AGENT` 仍然生效），
+            // 其余 profile 头（sec-ch-ua / accept / accept-language …）保持不变。
+            if !user_agent.trim().is_empty() {
+                builder = builder.user_agent(user_agent);
             }
-        }
 
-        if single_attempt {
-            builder = builder.retry(wreq::retry::Policy::never());
-        }
-        builder.build().context("构建 wreq HTTP client 失败")
+            if let Some(raw) = proxy {
+                if !raw.trim().is_empty() {
+                    let url = normalize_proxy_url(raw)?;
+                    let proxy = wreq::Proxy::all(url.as_str())
+                        .map_err(wreq::Error::without_uri)
+                        .context("代理初始化失败")?;
+                    builder = builder.proxy(proxy);
+                }
+            }
+
+            if single_attempt {
+                builder = builder.retry(wreq::retry::Policy::never());
+            }
+            builder.build().context("构建 wreq HTTP client 失败")
         };
         let single_attempt_inner = build_transport(true)?;
         let inner = build_transport(false)?;
         debug!(
             "[http] client 就绪：emulation={emulation:?} proxy={} timeout={timeout_secs}s",
-            proxy.map(str::trim).filter(|p| !p.is_empty()).unwrap_or("<直连>")
+            proxy.is_some_and(|value| !value.trim().is_empty())
         );
         Ok(Self {
             inner,
@@ -1054,7 +1254,11 @@ impl Client {
             bail!("cookie 缺少 name/domain");
         }
         let host = domain.trim_start_matches('.');
-        let path = if path.trim().is_empty() { "/" } else { path.trim() };
+        let path = if path.trim().is_empty() {
+            "/"
+        } else {
+            path.trim()
+        };
         let mut raw = format!("{name}={value}; Domain={domain}; Path={path}");
         if secure {
             raw.push_str("; Secure");
@@ -1083,8 +1287,14 @@ impl Client {
         if name.is_empty() || host.is_empty() {
             bail!("刷新 Cookie 缺少 name/domain");
         }
-        let path = if path.trim().is_empty() { "/" } else { path.trim() };
-        let mut raw = cookie::Cookie::build((name, value)).path(path).secure(secure);
+        let path = if path.trim().is_empty() {
+            "/"
+        } else {
+            path.trim()
+        };
+        let mut raw = cookie::Cookie::build((name, value))
+            .path(path)
+            .secure(secure);
         if !host_only {
             raw = raw.domain(domain.trim());
         }
@@ -1112,18 +1322,26 @@ impl Client {
                 vec![(domain.to_string(), false)]
             } else {
                 let raw = item.to_string();
-                trusted_hosts.iter().filter_map(|host| {
-                    let url = format!("https://{host}{}", item.path().unwrap_or("/"));
-                    let matched = self.jar.matches(url.as_str()).any(|candidate| {
-                        candidate.domain().is_none() && candidate.to_string() == raw
-                    });
-                    matched.then(|| ((*host).to_string(), true))
-                }).collect()
+                trusted_hosts
+                    .iter()
+                    .filter_map(|host| {
+                        let url = format!("https://{host}{}", item.path().unwrap_or("/"));
+                        let matched = self.jar.matches(url.as_str()).any(|candidate| {
+                            candidate.domain().is_none() && candidate.to_string() == raw
+                        });
+                        matched.then(|| ((*host).to_string(), true))
+                    })
+                    .collect()
             };
             for (domain, host_only) in scopes {
                 // 两个来源可有完全相同的 Cookie；同一来源的 host-only 和 Domain
                 // 条目也可共存，因此来源域和 scope 都必须进入去重键。
-                if !seen.insert((domain.clone(), item.name().to_string(), item.path().unwrap_or("/").to_string(), host_only)) {
+                if !seen.insert((
+                    domain.clone(),
+                    item.name().to_string(),
+                    item.path().unwrap_or("/").to_string(),
+                    host_only,
+                )) {
                     continue;
                 }
                 cookies.push(CookieSnapshot {
@@ -1205,9 +1423,33 @@ impl Client {
         self.send_once_with(spec, &self.single_attempt_inner).await
     }
 
+    /// 单次发送并附加独立超时（用于可选预热等非关键链路，避免慢代理拖慢注册主流程）。
+    pub async fn execute_once_with_timeout(
+        &self,
+        spec: &RequestSpec,
+        timeout: Duration,
+    ) -> Result<HttpResponse> {
+        tokio::time::timeout(
+            timeout,
+            self.send_once_with(spec, &self.single_attempt_inner),
+        )
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "请求超时（{}ms）: {} ({})",
+                timeout.as_millis(),
+                spec.method,
+                spec.label
+            )
+        })?
+    }
+
     /// 这里只报告本进程发送边界的设备头，不承诺代理之后的线上头或握手一致。
     pub fn observations(&self) -> JsonValue {
-        let observations = self.device_observations.lock().unwrap_or_else(|e| e.into_inner());
+        let observations = self
+            .device_observations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         serde_json::json!({
             "scope": "transport_dispatch_effective_device_headers",
             "observation_scope": "execute_boundary_effective_device_headers",
@@ -1226,10 +1468,17 @@ impl Client {
         }
         let mut values = serde_json::Map::new();
         for name in [
-            "user-agent", "accept-language", "sec-ch-ua", "sec-ch-ua-mobile",
-            "sec-ch-ua-platform", "sec-ch-ua-platform-version",
-            "sec-ch-ua-full-version-list", "sec-ch-ua-arch", "sec-ch-ua-bitness",
-            "sec-ch-ua-model", "sec-ch-ua-full-version",
+            "user-agent",
+            "accept-language",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "sec-ch-ua-platform-version",
+            "sec-ch-ua-full-version-list",
+            "sec-ch-ua-arch",
+            "sec-ch-ua-bitness",
+            "sec-ch-ua-model",
+            "sec-ch-ua-full-version",
         ] {
             let value = match effective.get(name) {
                 Some(value) => {
@@ -1241,9 +1490,15 @@ impl Client {
             values.insert(name.to_string(), value);
         }
         // URL 只保留站点；路径、查询和标签可能包含邮箱或授权资料。
-        let site = spec.url.parse::<wreq::Uri>().ok()
+        let site = spec
+            .url
+            .parse::<wreq::Uri>()
+            .ok()
             .and_then(|uri| uri.host().map(str::to_string));
-        let mut observations = self.device_observations.lock().unwrap_or_else(|e| e.into_inner());
+        let mut observations = self
+            .device_observations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         observations.push(serde_json::json!({
             "site": site,
             "scope": "transport_dispatch_effective_device_headers",
@@ -1265,14 +1520,17 @@ impl Client {
         self.send_once_with(spec, transport).await
     }
 
-    async fn send_once_with(&self, spec: &RequestSpec, transport: &wreq::Client) -> Result<HttpResponse> {
+    async fn send_once_with(
+        &self,
+        spec: &RequestSpec,
+        transport: &wreq::Client,
+    ) -> Result<HttpResponse> {
         self.check_device_id(&spec.url)?;
         let mut headers = HeaderMap::new();
         for (name, value) in &spec.headers {
             let name = HeaderName::from_bytes(name.as_bytes())
                 .with_context(|| format!("非法 header 名: {name}"))?;
-            let value =
-                HeaderValue::from_str(value).with_context(|| format!("非法 header 值: {value}"))?;
+            let value = HeaderValue::from_str(value).context("非法 header 值")?;
             headers.insert(name, value);
         }
         if spec
@@ -1301,13 +1559,14 @@ impl Client {
             {
                 headers.insert(
                     CONTENT_TYPE,
-                    HeaderValue::from_str(raw.content_type).context("raw body content-type 非法")?,
+                    HeaderValue::from_str(raw.content_type)
+                        .context("raw body content-type 非法")?,
                 );
             }
         }
 
         self.record_device_headers(spec, &headers);
-        debug!("[http] {} {}", spec.method, spec.url);
+        debug!("[http] {} ({})", spec.method, spec.label);
         let mut request = transport
             .request(spec.method.to_wreq(), spec.url.as_str())
             .headers(headers);
@@ -1317,9 +1576,11 @@ impl Client {
             request = request.body(body.to_string());
         }
 
-        let resp = request.send().await.with_context(|| {
-            format!("请求失败: {} {} ({})", spec.method, spec.url, spec.label)
-        })?;
+        let resp = request
+            .send()
+            .await
+            .map_err(wreq::Error::without_uri)
+            .with_context(|| format!("请求失败: {} ({})", spec.method, spec.label))?;
         // wreq 在返回响应前同步完成 Set-Cookie 入 jar；这里读取已经生效的 Cookie。
         self.check_device_id(&spec.url)?;
         let status = resp.status().as_u16();
@@ -1333,14 +1594,19 @@ impl Client {
                 )
             })
             .collect::<Vec<_>>();
-        let body = resp.text().await.context("读取响应正文失败")?;
-        if matches!(
-            std::env::var("SENTINEL_LOG").unwrap_or_default().as_str(),
-            "debug" | "trace"
-        ) {
-            let preview: String = body.chars().take(200).collect();
-            eprintln!("[http] <- {} {} ({}) {}", status, spec.method, spec.label, preview);
-        }
+        let body = resp
+            .text()
+            .await
+            .map_err(wreq::Error::without_uri)
+            .context("读取响应正文失败")?;
+        // 正文和头中可能包含密钥及会话凭据，调试日志也只保留传输摘要。
+        debug!(
+            "[http] <- {} {} ({}) bytes={}",
+            status,
+            spec.method,
+            spec.label,
+            body.len()
+        );
         Ok(HttpResponse {
             status,
             headers,

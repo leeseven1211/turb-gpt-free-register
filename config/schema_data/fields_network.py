@@ -227,7 +227,7 @@ NETWORK_FIELDS = [
     },
     {
         "key": "PLAN_CHECK_REGISTRATION_RECHECK_DELAY", "file": "proxy.py", "type": "float", "group": "代理与网络",
-        "label": "新账号资格复查延迟(秒)", "help": "新注册 free 账号未发现试用资格或首次查询失败时复查一次；0 表示关闭",
+        "label": "新账号资格复查延迟(秒)", "help": "Python 协议注册首次查到 free 且无 Plus 优惠时延迟复查一次；Rust 注册在查套餐前等待该延迟后只查一次；0 表示不等待/关闭复查",
     },
     {
         "key": "PLAN_CHECK_MIN_INTERVAL", "file": "proxy.py", "type": "float", "group": "代理与网络",

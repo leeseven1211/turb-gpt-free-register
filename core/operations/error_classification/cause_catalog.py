@@ -262,6 +262,7 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "sentinel_rs_otp_timeout": ("SYS-KERNEL-003", "Rust 内核在等待窗口内未收到邮箱验证码"),
     "sentinel_rs_registration_failed": ("SYS-KERNEL-004", "Rust 内核注册进程失败，详见内核诊断"),
     "sentinel_rs_email_source_unsupported": ("SYS-KERNEL-007", "Rust 内核不支持当前邮箱来源"),
+    "sentinel_rs_protocol_incompatible": ("SYS-KERNEL-008", "Rust 内核注册协议版本或能力不兼容，请更新二进制"),
     **_DEVICE_REPLAY_CAUSE_DETAILS,
     "refresh_confirmation_missing": ("SYS-BULK-AT-RECEIPT", "AT 刷新成功记录缺少本轮认证或写回凭据"),
     "plan_result_confirmation_missing": ("SYS-BULK-PLAN-RESULT", "套餐查询成功记录缺少完整查询结果"),

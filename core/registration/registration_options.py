@@ -69,9 +69,6 @@ def _apply_registration_driver_snapshot(snapshot: dict[str, object], driver: str
     if canonical in REGISTRATION_DRIVERS and get_registration_driver(canonical).password_required:
         snapshot["password_enabled"] = True
         snapshot["password_mode"] = "password"
-    if canonical == "sentinel_rs":
-        # Rust 内核没有套餐/优惠查询；不要为它安排 Python 套餐检查。
-        snapshot["plan_check_enabled"] = False
     return snapshot
 
 
@@ -104,6 +101,7 @@ def registration_config_snapshot(proxy_wait_timeout: int | float | None = None) 
     """
     from config import codex as codex_cfg
     from config import register as register_cfg
+    from config import openai_protocol as protocol_cfg
     from config import roxybrowser as roxy_cfg
     from config import twofa as twofa_cfg
     from core.email.derivation import policy_snapshot
@@ -126,6 +124,8 @@ def registration_config_snapshot(proxy_wait_timeout: int | float | None = None) 
         "twofa_driver": twofa_cfg.get_twofa_mode(),
         "codex_enabled": bool(getattr(codex_cfg, "ENABLE_CODEX_AUTO", False)),
         "codex_driver": str(getattr(codex_cfg, "CODEX_OAUTH_DRIVER", "same_as_registration") or "same_as_registration").strip().lower(),
+        "bootstrap_enabled": bool(protocol_cfg.CHATGPT_AUTH_BOOTSTRAP_ENABLED),
+        "bootstrap_strict": bool(protocol_cfg.CHATGPT_BOOTSTRAP_STRICT),
         "plan_check_enabled": bool(getattr(register_cfg, "REGISTRATION_PLAN_CHECK_ENABLED", True)),
         "proxy_wait_timeout": _normalize_proxy_wait_timeout(proxy_wait_timeout),
         "email_derivation": policy_snapshot(),
@@ -145,12 +145,11 @@ def registration_deployment_unavailable(options: dict | None = None) -> dict | N
     from config import codex as codex_cfg, twofa as twofa_cfg
 
     snapshot = options if isinstance(options, dict) else service.registration_config_snapshot()
-    unavailable = browser_operation_unavailable(
-        normalize_registration_driver(snapshot.get("registration_driver") or configured_registration_driver()),
-    )
+    reg_driver = normalize_registration_driver(snapshot.get("registration_driver") or configured_registration_driver())
+    unavailable = browser_operation_unavailable(reg_driver)
     if unavailable:
         return unavailable
-    if bool(snapshot.get("twofa_enabled", twofa_cfg.ENABLE_2FA)):
+    if reg_driver != "sentinel_rs" and bool(snapshot.get("twofa_enabled", twofa_cfg.ENABLE_2FA)):
         unavailable = browser_operation_unavailable(twofa_cfg.get_twofa_driver_for_options(snapshot))
         if unavailable:
             return unavailable

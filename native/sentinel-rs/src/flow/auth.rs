@@ -56,7 +56,8 @@ pub const CALLBACK_PATH: &str = "/api/auth/callback/openai";
 /// chatgpt 主页 Referer。
 pub const CHATGPT_BASE_REFERER: &str = "https://chatgpt.com/";
 /// workspace/select 与 oauth/token 的 Referer（对齐 Python）。
-pub const REFERER_CODEX_CONSENT: &str = "https://auth.openai.com/sign-in-with-chatgpt/codex/consent";
+pub const REFERER_CODEX_CONSENT: &str =
+    "https://auth.openai.com/sign-in-with-chatgpt/codex/consent";
 /// OAuth `redirect_uri` 默认值（对齐 Python `_oauth_redirect_uri`）。
 pub const DEFAULT_REDIRECT_URI: &str = "https://chatgpt.com/api/auth/callback/openai";
 /// OAuth `client_id` 占位（Python 侧同样回退到 `YOUR_OPENAI_WEB_CLIENT_ID`）。
@@ -145,10 +146,13 @@ impl ClientHints {
     }
 
     /// 写进请求头的三元组（顺序对齐 Python：ua / mobile / platform）。
-    fn header_pairs(&self) -> Vec<(String, String)> {
+    pub(crate) fn header_pairs(&self) -> Vec<(String, String)> {
         vec![
             ("sec-ch-ua".to_string(), self.sec_ch_ua.clone()),
-            ("sec-ch-ua-mobile".to_string(), self.sec_ch_ua_mobile.clone()),
+            (
+                "sec-ch-ua-mobile".to_string(),
+                self.sec_ch_ua_mobile.clone(),
+            ),
             (
                 "sec-ch-ua-platform".to_string(),
                 self.sec_ch_ua_platform.clone(),
@@ -381,9 +385,8 @@ impl AuthRequestBuilder {
     /// 这条 cookie 是后面 authorize 会话能否建立的前提：没有它 signin 会返回
     /// NextAuth 页而不是 auth.openai.com 的 authorize URL，后续必 409。
     pub fn warmup_spec(&self) -> RequestSpec {
-        RequestSpec::get("chatgpt.warmup", EP_CHATGPT_CSRF).with_headers(
-            self.navigation_headers_for(CHATGPT_BASE_REFERER, FetchSite::None, true),
-        )
+        RequestSpec::get("chatgpt.warmup", EP_CHATGPT_CSRF)
+            .with_headers(self.navigation_headers_for(CHATGPT_BASE_REFERER, FetchSite::None, true))
     }
 
     /// `POST https://chatgpt.com/api/auth/signin/openai?...` —— 换 authorize URL。
@@ -439,11 +442,7 @@ impl AuthRequestBuilder {
             label: "auth.authorize_init",
             method: super::http::Method::Get,
             url: authorize_url.to_string(),
-            headers: self.navigation_headers_for(
-                CHATGPT_BASE_REFERER,
-                FetchSite::CrossSite,
-                false,
-            ),
+            headers: self.navigation_headers_for(CHATGPT_BASE_REFERER, FetchSite::CrossSite, false),
             body: None,
             raw_body: None,
         }
@@ -791,6 +790,8 @@ pub struct OAuthHandoff {
     pub refresh_token: String,
     /// `/api/auth/session` 拿到的 `sessionToken`（cookie 兜底）。
     pub session_token: String,
+    /// `/api/auth/session` 返回的完整 JSON（透传给 Python 落库，避免二次请求）。
+    pub session_json: Option<JsonValue>,
 }
 
 impl OAuthHandoff {
@@ -831,7 +832,7 @@ fn parse_json_lenient(label: &str, body: &str) -> Result<JsonValue> {
     if body.trim().is_empty() {
         return Ok(JsonValue::Object(Default::default()));
     }
-    serde_json::from_str(body).with_context(|| format!("{label} 响应不是合法 JSON: {}", snippet(body)))
+    serde_json::from_str(body).with_context(|| format!("{label} 响应不是合法 JSON"))
 }
 
 /// 解析 `authorize/continue` 响应；空响应视为 `{}`（Python 侧同样容错）。
@@ -863,33 +864,20 @@ pub struct ApiErrorDetail {
     pub code: String,
 }
 
-/// 把非 2xx 响应转成一句人话（日志/报错用）。
+/// OAuth 交换和工作区选择只保留已知错误码与过滤后的解释。
 pub fn describe_api_error(status: u16, body: &str) -> String {
-    match serde_json::from_str::<ApiErrorBody>(body) {
-        Ok(parsed) => {
-            let detail = parsed.error.as_ref().map(|e| {
-                if e.code.is_empty() {
-                    e.message.clone()
-                } else {
-                    format!("{} (code={})", e.message, e.code)
-                }
-            });
-            let text = detail
-                .filter(|s| !s.trim().is_empty())
-                .or_else(|| Some(parsed.detail).filter(|s| !s.trim().is_empty()))
-                .unwrap_or_else(|| snippet(body));
-            format!("HTTP {status}: {text}")
+    let message = super::remote_error::describe(status, body);
+    let code = serde_json::from_str::<ApiErrorBody>(body)
+        .ok()
+        .and_then(|error| error.error)
+        .map(|error| if error.code.is_empty() { error.message } else { error.code })
+        .unwrap_or_default();
+    match code.as_str() {
+        "invalid_state" | "invalid_grant" | "invalid_client" | "invalid_request"
+        | "access_denied" | "session_expired" | "rate_limit_exceeded" => {
+            format!("{message}（{code}）")
         }
-        Err(_) => format!("HTTP {status}: {}", snippet(body)),
-    }
-}
-
-fn snippet(body: &str) -> String {
-    let head: String = body.chars().take(200).collect();
-    if body.chars().count() > 200 {
-        format!("{head}…")
-    } else {
-        head
+        _ => message,
     }
 }
 
@@ -946,7 +934,7 @@ pub fn parse_csrf_token(body: &str) -> Result<String> {
         .trim()
         .to_string();
     if token.is_empty() {
-        bail!("csrfToken 缺失（响应={}）", snippet(body));
+        bail!("csrfToken 缺失（响应={}）", "响应正文已隐藏");
     }
     Ok(token)
 }
@@ -961,7 +949,7 @@ pub fn parse_signin_url(body: &str) -> Result<String> {
         .trim()
         .to_string();
     if url.is_empty() {
-        bail!("signin 响应缺少 authorize url（响应={}）", snippet(body));
+        bail!("signin 响应缺少 authorize url（响应={}）", "响应正文已隐藏");
     }
     Ok(url)
 }
@@ -1086,14 +1074,43 @@ pub fn random_password(len: usize) -> String {
 }
 
 const FIRST_NAMES: &[&str] = &[
-    "James", "John", "Robert", "Michael", "William", "David", "Richard", "Joseph", "Thomas",
-    "Charles", "Mary", "Patricia", "Jennifer", "Linda", "Elizabeth", "Barbara", "Susan", "Jessica",
-    "Sarah", "Karen",
+    "James",
+    "John",
+    "Robert",
+    "Michael",
+    "William",
+    "David",
+    "Richard",
+    "Joseph",
+    "Thomas",
+    "Charles",
+    "Mary",
+    "Patricia",
+    "Jennifer",
+    "Linda",
+    "Elizabeth",
+    "Barbara",
+    "Susan",
+    "Jessica",
+    "Sarah",
+    "Karen",
 ];
 
 const LAST_NAMES: &[&str] = &[
-    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez",
-    "Martinez", "Wilson", "Anderson", "Taylor", "Thomas",
+    "Smith",
+    "Johnson",
+    "Williams",
+    "Brown",
+    "Jones",
+    "Garcia",
+    "Miller",
+    "Davis",
+    "Rodriguez",
+    "Martinez",
+    "Wilson",
+    "Anderson",
+    "Taylor",
+    "Thomas",
 ];
 
 /// 随机英文姓名（对齐 Python 的 `_FIRST`/`_LAST` 列表）。
@@ -1232,9 +1249,9 @@ pub fn parse_token_exchange(status: u16, body: &str) -> Result<TokenExchangeResp
         bail!("OAuth token 交换失败: {}", describe_api_error(status, body));
     }
     let parsed: TokenExchangeResponse = serde_json::from_str(body)
-        .with_context(|| format!("oauth/token 响应结构不符: {}", snippet(body)))?;
+        .with_context(|| format!("oauth/token 响应结构不符: {}", "响应正文已隐藏"))?;
     if parsed.access_token.is_empty() {
-        bail!("oauth/token 响应缺少 access_token: {}", snippet(body));
+        bail!("oauth/token 响应缺少 access_token: {}", "响应正文已隐藏");
     }
     Ok(parsed)
 }
@@ -1249,20 +1266,24 @@ pub struct WorkspaceSelectResponse {
 /// 解析 `workspace/select` 响应（关键字段 `continue_url`）。
 pub fn parse_workspace_select(status: u16, body: &str) -> Result<WorkspaceSelectResponse> {
     if !(200..300).contains(&status) {
-        bail!("workspace/select 失败: {}", describe_api_error(status, body));
+        bail!(
+            "workspace/select 失败: {}",
+            describe_api_error(status, body)
+        );
     }
     let value = parse_json_lenient("workspace/select", body)?;
     serde_json::from_value(value).context("workspace/select 响应结构不符")
 }
 
-/// `GET https://chatgpt.com/api/auth/session` 的响应（只关心两个 token）。
+/// `GET https://chatgpt.com/api/auth/session` 的响应（保留完整 JSON 与常用 token）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatSession {
     pub access_token: String,
     pub session_token: String,
+    pub raw_json: JsonValue,
 }
 
-/// 解析 chatgpt 会话响应（camelCase 与 snake_case 都认）。
+/// 解析 chatgpt 会话响应（camelCase 与 snake_case 都认，并保留完整原始 JSON）。
 pub fn parse_chat_session(body: &str) -> Result<ChatSession> {
     let value = parse_json_lenient("chatgpt session", body)?;
     let pick = |camel: &str, snake: &str| {
@@ -1273,9 +1294,12 @@ pub fn parse_chat_session(body: &str) -> Result<ChatSession> {
             .unwrap_or_default()
             .to_string()
     };
+    let access_token = pick("accessToken", "access_token");
+    let session_token = pick("sessionToken", "session_token");
     Ok(ChatSession {
-        access_token: pick("accessToken", "access_token"),
-        session_token: pick("sessionToken", "session_token"),
+        access_token,
+        session_token,
+        raw_json: value,
     })
 }
 
@@ -1472,13 +1496,11 @@ fn quoted_value_after(haystack: &str, key: &str) -> Option<String> {
 
 fn looks_like_workspace_id(value: &str) -> bool {
     value.len() == 36
-        && value
-            .chars()
-            .all(|c| c.is_ascii_hexdigit() || c == '-')
+        && value.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
         && value.chars().filter(|c| *c == '-').count() == 4
 }
 
-fn base64url_decode(text: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn base64url_decode(text: &str) -> Result<Vec<u8>, String> {
     use base64::Engine as _;
     let normalized: String = text
         .chars()
