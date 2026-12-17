@@ -124,6 +124,113 @@ class RetentionRacesCases:
         self.assertEqual([normal], [r["id"] for r in archives[0]["tasks"]])
         self.assertEqual((2, 1), self._retained_rows())
 
+    def test_event_of_non_candidate_keeps_its_run_owner(self):
+        owner, active, normal = self._seed_tasks(3)
+        fixture.mark_history_task_running(active)
+        fixture.cross_link_event(active, self._seed_run(owner))
+        archives = []
+        result = store.cleanup_terminal_history(retention_days=7, archive=archives.append)
+        self.assertEqual(1, result["inconsistent_tasks"])
+        self.assertEqual([normal], [r["id"] for r in archives[0]["tasks"]])
+        self.assertEqual((2, 1), self._retained_rows())
+
+    def test_batch_items_protect_both_directions_across_candidate_boundary(self):
+        first, second, active, normal = self._seed_tasks(4)
+        fixture.mark_history_task_running(active)
+        batch_id = self._seed_batch()
+        fixture.cross_link_batch_item(batch_id, active, self._seed_run(first))
+        fixture.cross_link_batch_item(batch_id, second, self._seed_run(active, number=2))
+        archives = []
+        result = store.cleanup_terminal_history(retention_days=7, archive=archives.append)
+        self.assertEqual(2, result["inconsistent_tasks"])
+        self.assertEqual([normal], [r["id"] for r in archives[0]["tasks"]])
+        self.assertEqual((3, 0), self._retained_rows())
+        self.assertEqual(1, fixture.remaining_batch_count())
+
+    def test_event_appended_during_archive_rolls_back_deletion_of_original_events(self):
+        task_id = self._seed_task()
+        run_id = self._seed_run(task_id)
+        result = store.cleanup_terminal_history(
+            retention_days=7, archive=lambda _: fixture.cross_link_event(task_id, run_id),
+        )
+        self.assertTrue(result["retry"])
+        self.assertEqual((1, 6), self._retained_rows())
+
+    def test_pending_projection_preserves_task_and_old_batch_until_consumed(self):
+        task_id = self._seed_task()
+        batch_id = self._seed_batch()
+        fixture.add_projection_request(task_id, batch_id)
+        result = store.cleanup_terminal_history(retention_days=7, archive=self.fail)
+        self.assertEqual((0, 0), (result["deleted_tasks"], result["deleted_batches"]))
+        self.assertEqual((1, 5), self._retained_rows())
+        self.assertEqual(1, fixture.remaining_batch_count())
+        fixture.consume_projection_request(task_id)
+        result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertEqual((1, 1), (result["deleted_tasks"], result["deleted_batches"]))
+
+    def test_request_created_during_event_only_archive_prevents_partial_cleanup(self):
+        task_id = self._seed_task()
+        batch_id = self._seed_batch()
+        with patch.object(history, "_EVENT_ROWS", 2):
+            result = store.cleanup_terminal_history(
+                retention_days=7, archive=lambda _: fixture.add_projection_request(task_id, batch_id),
+            )
+        self.assertTrue(result["retry"])
+        self.assertEqual((1, 5), self._retained_rows())
+
+    def test_request_created_during_archive_prevents_empty_batch_cleanup(self):
+        task_id = self._seed_task()
+        fixture.mark_history_task_running(task_id)
+        batch_id = self._seed_batch()
+        result = store.cleanup_terminal_history(
+            retention_days=7, archive=lambda _: fixture.add_projection_request(task_id, batch_id),
+        )
+        self.assertTrue(result["retry"])
+        self.assertEqual(1, fixture.remaining_batch_count())
+
+    def test_non_fk_writes_are_blocked_only_after_event_recheck(self):
+        self._seed_run(self._seed_task())
+        with fixture.observe_archive_writers() as allowed:
+            result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertEqual(1, result["deleted_tasks"])
+        self.assertEqual({"events": (True, True), "delete": (False, False)}, allowed)
+
+    def test_archive_without_dependencies_never_upgrades_shared_table_lock(self):
+        self._seed_task()
+        with fixture.hold_archive_dependency_reader():
+            result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertEqual(1, result["deleted_tasks"])
+
+    def test_deleting_dependencies_requires_write_lock_before_first_delete(self):
+        self._seed_task()
+        fixture.add_completed_archive_dependency()
+        with fixture.hold_archive_dependency_reader(), fixture.observe_archive_writers() as observed:
+            result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertTrue(result["retry"])
+        self.assertNotIn("delete", observed)
+        self.assertEqual((1, 5), self._retained_rows())
+        self.assertEqual(1, fixture.remaining_dependency_count())
+        result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertEqual(1, result["deleted_tasks"])
+        self.assertEqual(0, fixture.remaining_dependency_count())
+
+    def test_event_only_archive_never_upgrades_shared_lock_even_with_dependencies(self):
+        self._seed_task()
+        fixture.add_completed_archive_dependency()
+        with fixture.hold_archive_dependency_reader(), patch.object(history, "_EVENT_ROWS", 2):
+            result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertEqual(2, result["deleted_events"])
+        self.assertEqual((1, 3), self._retained_rows())
+        self.assertEqual(1, fixture.remaining_dependency_count())
+
+    def test_busy_permit_writer_retries_without_deleting_any_events(self):
+        self._seed_run(self._seed_task())
+        with fixture.hold_archive_permit_writes():
+            result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertTrue(result["retry"])
+        self.assertEqual((1, 5), self._retained_rows())
+        self.assertEqual(1, store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)["deleted_tasks"])
+
 
     def test_busy_run_releases_task_and_future_cycle_completes(self):
         task_id = self._seed_task()

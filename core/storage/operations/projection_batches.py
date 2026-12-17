@@ -8,7 +8,8 @@ from core.storage.operations import common as _common
 from core.storage.operations import projection_orm as orm
 from core.storage.orm.operation_entities import OperationBatch as Batch
 from core.storage.orm.operation_bulk_models import OperationBatchControl as Control
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 
 
 def _upsert_batch(
@@ -23,6 +24,7 @@ def _upsert_batch(
     created_at: Any,
     completed_at: Any = None,
     data: dict | None = None,
+    preserve_identity: bool = False,
 ) -> int:
     values = {
         'batch_uuid': _common._uuid('batch', f'{source_system}:{source_id}'),
@@ -31,14 +33,29 @@ def _upsert_batch(
         'created_by': created_by, 'created_at': created_at or _common._now(), 'completed_at': completed_at,
         'data': _common._decode(_common._json(data or {})),
     }
-    return int(orm.upsert(cur, Batch, values, lambda excluded: {
-        'batch_type': excluded.batch_type, 'title': excluded.title,
+    statement = insert(Batch).values(**values)
+    excluded = statement.excluded
+    changes = {
         'requested_count': func.greatest(Batch.requested_count, excluded.requested_count),
         # 来源缺失时的当前时间仅用于插入，后到 Job 只能提供更早的起点。
         'created_at': func.least(Batch.created_at, excluded.created_at) if created_at else Batch.created_at,
         'completed_at': func.coalesce(Batch.completed_at, excluded.completed_at),
         'data': Batch.data.op('||')(excluded.data),
-    }))
+    }
+    # 同批补跑仅补充元数据，不能用子任务的类型、标题覆盖建批来源。
+    if not preserve_identity:
+        changes.update(batch_type=excluded.batch_type, title=excluded.title)
+    statement = statement.on_conflict_do_update(
+        index_elements=[Batch.source_system, Batch.source_id], set_=changes,
+        where=or_(*(getattr(Batch, key).is_distinct_from(value) for key, value in changes.items())),
+    ).returning(Batch.id)
+    result = orm.execute_rows(cur, statement)
+    if result:
+        return int(result[0]["id"])
+    # 冲突行已锁定，同值时 RETURNING 没有行。新语句也能看到刚提交的并发插入。
+    row = orm.first(cur, Batch, Batch.source_system == source_system, Batch.source_id == source_id,
+                    fields=[Batch.id])
+    return int(row["id"])
 
 
 def _lock_projection_batch(cur, batch_id: int) -> None:

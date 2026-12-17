@@ -16,12 +16,13 @@ from sqlalchemy.dialects.postgresql import insert
 _PROJECTED_FIELDS = ('checkpoint', 'remote_identity_state', 'remote_account_state', 'local_account_state', 'target_status')
 
 
-def _project_changed_attempt(cur, before, *, job_id, run_id):
-    """重复事件也可能推进目标状态，同一事务通知当前来源，避免重放旧 Job。"""
-    attempt_id = int(before['id'])
-    current = registration._attempt_from_cursor(cur, attempt_id) or {}
-    if not current or all(current.get(key) == before.get(key) for key in _PROJECTED_FIELDS):
+def _project_changed_attempt(cur, before, updated, *, job_id, run_id, execution_id):
+    """重复事件也可能推进目标状态。同一事务通知当前来源，避免重放旧 Job。"""
+    current = registration._row(updated) or {}
+    changed = {key for key in _PROJECTED_FIELDS if current.get(key) != before.get(key)}
+    if not current or not changed:
         return current
+    attempt_id = int(before['id'])
     job = MODELS['registration_jobs']
     direct = [int(value) for value in (job_id, current.get('root_job_id'), current.get('source_root_job_id'))
               if value is not None]
@@ -30,12 +31,30 @@ def _project_changed_attempt(cur, before, *, job_id, run_id):
         fallback.append(job.id == select(Run.job_id).where(
             Run.id == int(run_id), Run.attempt_id == attempt_id,
         ).scalar_subquery())
+    fields = [job.id]
+    execution = str(execution_id or '').strip()
+    root = current.get('root_job_id')
+    # 只有同代运行中且投影状态未变的检查点可走局部路径。与最新归属同一快照判断，
+    # 不在 Attempt 锁内额外锁 Job 或 Run。消费时还要复核目标、状态与来源版本。
+    if (changed == {'checkpoint'} and job_id is not None and run_id is not None
+            and execution and before.get('active_execution_id') == current.get('active_execution_id') == execution
+            and before.get('account_id') == current.get('account_id')
+            and root and root == current.get('source_root_job_id')
+            and not before.get('terminal_at') and not current.get('completed_at') and not current.get('terminal_at')):
+        fields.append(select(Run.id).where(
+            job.id == int(job_id), job.attempt_id == attempt_id, job.status == 'running',
+            job.job_uuid != '', job.execution_id == execution, func.coalesce(job.root_job_id, job.id) == root,
+            job.account_id.is_not_distinct_from(current.get('account_id')),
+            Run.id == int(run_id), Run.attempt_id == attempt_id, Run.job_id == job.id,
+            Run.status == 'running', Run.execution_id == execution, Run.completed_at.is_(None),
+        ).exists().label('metadata'))
     owner = orm.first(
         cur, job, or_(job.attempt_id == attempt_id, job.attempt_id.is_(None) & or_(*fallback)),
-        fields=[job.id], order=(job.id.desc(),), limit=1,
+        fields=fields, order=(job.id.desc(),), limit=1,
     )
     if owner:
-        projection_pending.enqueue(cur.connection, 'job', owner['id'])
+        payload = {'metadata': True} if owner.get('metadata') else {}
+        projection_pending.enqueue(cur.connection, 'job', owner['id'], payload)
     return current
 
 
@@ -120,7 +139,10 @@ def advance_checkpoint(
         raise ValueError(f"未知本地账号状态: {local_account_state!r}")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        current = registration._row(orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True))
+        # 锁内只读取推进所需字段，完整且脱敏的返回值来自后续 UPDATE RETURNING。
+        fields = [Attempt.id, Attempt.active_execution_id, Attempt.account_id, Attempt.completed_at,
+                  Attempt.terminal_at, *(getattr(Attempt, key) for key in _PROJECTED_FIELDS)]
+        current = orm.first(cur, Attempt, Attempt.id == int(attempt_id), fields=fields, lock=True)
         if current is None:
             raise LookupError(f"注册 Attempt 不存在: {attempt_id}")
         current_checkpoint = str(current.get("checkpoint") or "created").lower()
@@ -132,17 +154,17 @@ def advance_checkpoint(
                 "attempt_checkpoint_preserved": current_checkpoint,
                 "run_checkpoint": target,
             })
-            orm.change(cur, Attempt, {
+            updated = orm.change(cur, Attempt, {
                 'updated_at': registration._now(),
                 'active_execution_id': func.coalesce(str(execution_id or '').strip() or None, Attempt.active_execution_id),
                 'heartbeat_at': registration._now(),
-            }, Attempt.id == int(attempt_id))
+            }, Attempt.id == int(attempt_id), returning=True)
             registration._insert_event(
                 cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id, checkpoint=target,
                 event_type=event_type, level=level, message=message, detail=preserved_detail,
                 execution_id=execution_id, event_uuid=event_uuid,
             )
-            return registration._attempt_from_cursor(cur, int(attempt_id)) or {}
+            return registration._row(updated) or {}
         current_identity = str(current.get("remote_identity_state") or "not_started")
         current_identity = current_identity if current_identity in registration.REMOTE_STATES else "not_started"
         current_account = str(current.get("remote_account_state") or "not_started")
@@ -156,19 +178,21 @@ def advance_checkpoint(
         if status is None:
             status = "completed" if target == "completed" else ("manual_reconcile" if target == "manual_reconcile" else str(current.get("target_status") or "pending"))
         completed_at = registration._now() if target in {"completed", "failed", "manual_reconcile"} else current.get("completed_at")
-        orm.change(cur, Attempt, {
+        updated = orm.change(cur, Attempt, {
             'checkpoint': target, 'remote_identity_state': remote_identity, 'remote_account_state': remote_account,
             'local_account_state': local_state, 'target_status': status, 'updated_at': registration._now(),
             'completed_at': completed_at, 'terminal_at': completed_at,
             'active_execution_id': func.coalesce(str(execution_id or '').strip() or None, Attempt.active_execution_id),
             'heartbeat_at': registration._now(),
-        }, Attempt.id == int(attempt_id))
+        }, Attempt.id == int(attempt_id), returning=True)
         registration._insert_event(
             cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id, checkpoint=target,
             event_type=event_type, level=level, message=message, detail=detail,
             execution_id=execution_id, event_uuid=event_uuid,
         )
-        return _project_changed_attempt(cur, current, job_id=job_id, run_id=run_id)
+        return _project_changed_attempt(
+            cur, current, updated, job_id=job_id, run_id=run_id, execution_id=execution_id,
+        )
 
 
 
@@ -200,7 +224,7 @@ def mark_request_unknown(
         if field == "remote_identity_state":
             # user/register 的明确成功响应是不可逆事实；后续邮箱验证未知
             # 只影响账号完成状态，不能把已确认的身份重新写成未知。
-            orm.change(cur, Attempt, {
+            updated = orm.change(cur, Attempt, {
                 'remote_identity_state': case(
                     (or_(Attempt.remote_identity_state == 'confirmed', identity_response_confirmed is True), 'confirmed'),
                     else_='request_unknown'),
@@ -209,16 +233,19 @@ def mark_request_unknown(
                      'request_unknown' if identity_response_confirmed is True else Attempt.remote_account_state),
                     else_=Attempt.remote_account_state),
                 'target_status': 'request_unknown', 'updated_at': registration._now(),
-            }, Attempt.id == int(attempt_id))
+            }, Attempt.id == int(attempt_id), returning=True)
         else:
-            orm.change(cur, Attempt, {field: 'request_unknown', 'target_status': 'request_unknown',
-                                     'updated_at': registration._now()}, Attempt.id == int(attempt_id))
+            updated = orm.change(cur, Attempt, {
+                field: 'request_unknown', 'target_status': 'request_unknown', 'updated_at': registration._now(),
+            }, Attempt.id == int(attempt_id), returning=True)
         registration._insert_event(
             cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id, checkpoint=checkpoint,
             event_type="request_unknown", level="WARNING", message=message or "远端请求结果未知",
             detail={**(detail or {}), "target": target}, execution_id=execution_id, event_uuid=None,
         )
-        return _project_changed_attempt(cur, row, job_id=job_id, run_id=run_id)
+        return _project_changed_attempt(
+            cur, row, updated, job_id=job_id, run_id=run_id, execution_id=execution_id,
+        )
 
 
 

@@ -36,9 +36,7 @@ def admit(*, occupied=0, policy_blocks=(), last_type='', active=False):
             sql = sql.replace("execution_key, task_type, batch_key", "execution_key,task_type,batch_key")
             statements.append((sql, params))
             if sql.startswith(('SELECT s.scope_kind', 'SELECT scope_kind')):
-                self.result = [{'scope_kind': 'global', 'scope_key': 'deployment', 'occupied': occupied}]
-            elif sql.startswith(('SELECT 1 FROM operation_execution_permits', 'SELECT permit_id FROM operation_execution_permits')):
-                self.result = [{'one': 1}] if active else []
+                self.result = [{'scope_kind': 'global', 'scope_key': 'deployment', 'occupied': occupied, 'active': active}]
             elif sql.startswith('SELECT task_type, batches'):
                 self.result = [{'task_type': last_type, 'batches': {}}]
             elif sql.startswith('SELECT execution_key,task_type,batch_key'):

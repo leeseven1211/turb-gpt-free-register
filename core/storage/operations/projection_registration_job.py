@@ -18,11 +18,10 @@ from core.storage.operations.projection_registration_attempt import (
     _next_registration_actions,
     _registration_run_cause_summary,
     _registration_task_type,
-    _upsert_attempt,
+    _upsert_attempt_state,
 )
 from core.storage.operations.projection_registration_run import (
     _refresh_registration_task_latest_run,
-    _upsert_registration_progress_events,
 )
 
 
@@ -32,7 +31,8 @@ class ProjectionChanged(RuntimeError):
 
 def _current_task(cur, source_system, source_id, *, lock=False):
     statement = (
-        select(Task.id, Task.attempt_id, Task.last_run_id, Run.source_system, Run.source_id, Run.run_no, Run.status)
+        select(Task.id, Task.attempt_id, Task.last_run_id, Task.root_task_id,
+               Run.source_system, Run.source_id, Run.run_no, Run.status)
         .select_from(Task).outerjoin(Run, Run.id == Task.last_run_id)
         .where(Task.source_system == source_system, Task.source_id == source_id)
     )
@@ -75,6 +75,7 @@ def _other_live_source(cur, current, job, *, lock=False):
 
 def _upsert_registration_job(
     cur, job: dict, accounts_by_id: dict[int, dict], accounts_by_email: dict[str, dict], *, pending=None,
+    stable_batch_id=None, cause_summary=None,
 ) -> int:
     job_id = int(job["id"])
     root_job_id = int(job.get("root_job_id") or job_id)
@@ -87,8 +88,7 @@ def _upsert_registration_job(
         account = accounts_by_email.get(str(job.get("email") or "").strip().lower())
     # 保持 Attempt → Batch → Task → Run 锁序。先锁住共享事实再预判来源，
     # 历史 Job 仅借用它的 ID，不能先更新后才发现自己已经过期。
-    shared_attempt = orm.first(cur, Attempt, Attempt.source_root_job_id == root_job_id,
-                               fields=[Attempt.id], lock=True)
+    shared_attempt = orm.first(cur, Attempt, Attempt.source_root_job_id == root_job_id, lock=True)
     planned = _current_task(cur, "registration_chains", task_source_id)
     existing_run = orm.first(cur, Run, Run.source_system == 'registration_jobs', Run.source_id == str(job_id))
     other_live = _other_live_source(cur, planned, job)
@@ -96,14 +96,10 @@ def _upsert_registration_job(
     existing_attempt_id = shared_attempt["id"] if shared_attempt else (planned or {}).get("attempt_id")
     if stale_callback and existing_attempt_id is not None:
         attempt_id = int(existing_attempt_id)
+        state = shared_attempt or orm.first(cur, Attempt, Attempt.id == attempt_id) or _common._account_state(account)
     else:
-        attempt_id = _upsert_attempt(cur, root_job_id=root_job_id, job=job, account=account)
-    # Attempt 是已确认远端事实的来源。兼容旧 job 的 account=None 推断
-    # 不能覆盖 confirmed/request_unknown/deactivated 等持久化状态。
-    persisted_attempt = orm.first(cur, Attempt, Attempt.id == attempt_id,
-        fields=[Attempt.checkpoint, Attempt.remote_identity_state, Attempt.remote_account_state,
-                Attempt.local_account_state, Attempt.target_status])
-    state = dict(persisted_attempt) if persisted_attempt else _common._account_state(account)
+        state = _upsert_attempt_state(cur, root_job_id=root_job_id, job=job, account=account, locked=shared_attempt)
+        attempt_id = int(state["id"])
     projection_data = {
         "legacy_root_job_id": root_job_id,
         "latest_legacy_job_id": job_id,
@@ -115,15 +111,16 @@ def _upsert_registration_job(
         projection_data["config_snapshot"] = dict(job["config_snapshot"])
     # A separate projection schema owns a different Attempt sequence. The
     # registration Job must retain the link written by the registration store.
-    if _common._schema_name() == postgres_store.schema_name():
+    if job.get("attempt_id") is None and _common._schema_name() == postgres_store.schema_name():
         Job = MODELS['registration_jobs']
         orm_facts.change(cur, Job, {'attempt_id': attempt_id}, Job.id == job_id, Job.attempt_id.is_(None))
-    batch_id = None
+    batch_id = stable_batch_id
     legacy_batch_id = str(job.get("batch_id") or "").strip()
-    if legacy_batch_id and not stale_callback:
+    if legacy_batch_id and not stale_callback and batch_id is None:
         batch_id = _upsert_batch(
             cur,
             source_system="registration_batches",
+            preserve_identity=bool(job.get("parent_job_id") or root_job_id != job_id),
             source_id=legacy_batch_id,
             batch_type="registration" if task_type == "registration" else "retry",
             title="注册批次" if task_type == "registration" else "注册补跑批次",
@@ -136,7 +133,8 @@ def _upsert_registration_job(
     if task_type != "registration":
         parent_task_id = _lookup_task(cur, "registration_chains", f"{root_job_id}:registration")
     status = _common._status(job.get("status"))
-    safe_run_summary = _registration_run_cause_summary(cur, job_id, job_status=status)
+    safe_run_summary = (cause_summary if cause_summary is not None else
+                        _registration_run_cause_summary(cur, job_id, job_status=status))
     error_category, error_code, error_message = _common._error_fields(
         job.get("error_message"), stage=str(job.get("progress_stage") or ""), task_type=task_type,
         result_summary=safe_run_summary, task_status=status,
@@ -152,7 +150,7 @@ def _upsert_registration_job(
     task_uuid = _common._uuid("task", f"{source_system}:{task_source_id}")
     # 在原来的 Task → Run 锁序内确定有效来源。旧 Job 可以首次补入历史，
     # 但不能用到达顺序取代已经选中的新 Job。
-    current = _lock_current_task(cur, source_system, task_source_id)
+    current = planned if stable_batch_id is not None else _lock_current_task(cur, source_system, task_source_id)
     if current != planned:
         raise ProjectionChanged("注册任务在来源判定后切换当前 Run")
     if other_live != _other_live_source(cur, current, job, lock=True):
@@ -185,26 +183,27 @@ def _upsert_registration_job(
         'email_snapshot': case((excluded.email_snapshot != '', excluded.email_snapshot), else_=Task.email_snapshot),
         'data': Task.data.op('||')(excluded.data),
     }
-    changes['updated_at'] = case(
-        (or_(*(getattr(Task, key).is_distinct_from(value) for key, value in changes.items())), func.now()),
-        else_=Task.updated_at)
+    changed = or_(*(getattr(Task, key).is_distinct_from(value) for key, value in changes.items()))
     if stale_callback:
         task_id = int(current["id"])
     else:
         statement = statement.on_conflict_do_update(
-            index_elements=[Task.source_system, Task.source_id], set_=changes,
-            where=Task.last_run_id.is_not_distinct_from(expected_run_id),
+            index_elements=[Task.source_system, Task.source_id], set_={**changes, "updated_at": func.now()},
+            where=Task.last_run_id.is_not_distinct_from(expected_run_id) & changed,
         ).returning(Task.id)
         written = orm.execute_rows(cur, statement)
-        if not written:
+        # 已经持锁复核的同一行可直接复用。首次插入冲突时必须重新定位当前 Run。
+        if not written and not current:
             raise ProjectionChanged("注册任务当前 Run 已切换")
-        task_id = int(written[0]['id'])
+        task_id = int((written[0] if written else current)['id'])
+        root = (current or {}).get("root_task_id")
         if task_type == "registration":
-            orm.change(cur, Task, {'root_task_id': Task.id}, Task.id == task_id, Task.root_task_id.is_(None))
-            orm.change(cur, Attempt, {'root_task_id': task_id}, Attempt.id == attempt_id)
-        else:
-            root_task_id = parent_task_id or task_id
-            orm.change(cur, Task, {'root_task_id': root_task_id}, Task.id == task_id)
+            if root is None:
+                orm.change(cur, Task, {'root_task_id': Task.id}, Task.id == task_id, Task.root_task_id.is_(None))
+            if state.get("root_task_id") != task_id:
+                orm.change(cur, Attempt, {'root_task_id': task_id}, Attempt.id == attempt_id)
+        elif root != (parent_task_id or task_id):
+            orm.change(cur, Task, {'root_task_id': parent_task_id or task_id}, Task.id == task_id)
     run_no = max(1, int(job.get("retry_attempt") or 0) + 1)
     run_uuid = _common._uuid("run", f"registration_jobs:{job_id}")
     progress_steps = job.get("progress_steps") if isinstance(job.get("progress_steps"), dict) else {}
@@ -238,22 +237,26 @@ def _upsert_registration_job(
         })),
     )
     excluded = statement.excluded
-    statement = statement.on_conflict_do_update(index_elements=[Run.source_system, Run.source_id], set_={
+    changes = {
         **{key: getattr(excluded, key) for key in ('task_id', 'status', 'progress_stage', 'progress_steps',
             'started_at', 'completed_at', 'duration_ms', 'error_category', 'error_code', 'error_message',
             'result_summary', 'log_file')},
         'run_no': Run.run_no if existing_run else excluded.run_no, 'data': Run.data.op('||')(excluded.data),
-    }).returning(*columns(Run))
-    projected_run = orm.execute_rows(cur, statement)[0]
-    run_id = int(projected_run["id"])
-    if pending:
-        from core.storage.operations.projection_progress import project_pending_events
-
-        project_pending_events(cur, job_id, task_id, run_id, task_type, pending)
-    _upsert_registration_progress_events(
-        cur, job_id=job_id, task_id=task_id, run_id=run_id, task_type=task_type,
-        progress_steps=progress_steps, updated_at=updated_at,
+    }
+    statement = statement.on_conflict_do_update(
+        index_elements=[Run.source_system, Run.source_id], set_=changes,
+        where=or_(*(getattr(Run, key).is_distinct_from(value) for key, value in changes.items())),
+    ).returning(*columns(Run))
+    written = orm.execute_rows(cur, statement)
+    projected_run = written[0] if written else (
+        existing_run if stable_batch_id is not None else
+        orm.first(cur, Run, Run.source_system == 'registration_jobs', Run.source_id == str(job_id))
     )
+    run_id = int(projected_run["id"])
+    from core.storage.operations.projection_progress import project_pending_events
+
+    project_pending_events(cur, job_id, task_id, run_id, task_type, pending or [],
+                           progress_steps=progress_steps, updated_at=updated_at)
     if (existing_run and existing_run.get("diagnostic") is not None
             and projected_run["status"] in _common._TERMINAL_STATUSES | {"request_unknown", "manual_reconcile"}
             and any(existing_run.get(key) != projected_run.get(key) for key in (
@@ -266,9 +269,10 @@ def _upsert_registration_job(
             cur, run=projected_run, observation=None, legacy={}, only_if_source_changed=True,
             rule_id="registration_result_sync", reason="注册正式结果同步后维护已保存诊断",
         )
-    if not stale_callback and not _refresh_registration_task_latest_run(
+    # 稳定路径已持有同一 Task、Run 的锁并排除了原生 Run 和交接。
+    if stable_batch_id is None and not stale_callback and not _refresh_registration_task_latest_run(
         cur, job=job, job_id=job_id, account=account, state=state, task_id=task_id,
-        task_type=task_type, status=status, expected_run_id=expected_run_id,
+        task_type=task_type, status=status, expected_run_id=expected_run_id, projected_id=run_id,
     ):
         raise ProjectionChanged("注册任务当前 Run 已切换")
     return task_id

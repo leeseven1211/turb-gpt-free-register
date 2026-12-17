@@ -1,6 +1,11 @@
 """流式归档并发回归的有限事实变更和真实行锁。"""
 from contextlib import contextmanager
+from unittest.mock import patch
+
+from psycopg.errors import LockNotAvailable
+
 from core.storage import postgres
+from core.storage.operations import history
 from tests.storage_support.isolation import require_isolated
 
 
@@ -105,6 +110,90 @@ def cross_link_event(task_id, run_id):
         conn.execute(f"INSERT INTO {postgres.qualified('operation_events')} "
                      "(event_uuid,task_id,run_id,source_system,source_id,stage,message) "
                      "VALUES ('cross-link',%s,%s,'legacy','legacy','test','legacy')", (task_id, run_id))
+
+
+def cross_link_batch_item(batch_id, task_id, run_id):
+    require_isolated()
+    with postgres.connect() as conn:
+        conn.execute(f"INSERT INTO {postgres.qualified('operation_batch_items')} "
+                     "(batch_id,task_id,run_id,ordinal) VALUES (%s,%s,%s,%s)", (batch_id, task_id, run_id, run_id))
+
+
+def add_projection_request(task_id, batch_id):
+    require_isolated()
+    with postgres.connect() as conn:
+        conn.execute(f"INSERT INTO {postgres.qualified('operation_projection_requests')} "
+                     "(batch_id,task_id,job_id) VALUES (%s,%s,1)", (batch_id, task_id))
+
+
+def consume_projection_request(task_id):
+    require_isolated()
+    with postgres.connect() as conn:
+        conn.execute(f"DELETE FROM {postgres.qualified('operation_projection_requests')} WHERE task_id=%s", (task_id,))
+
+
+def _writers_allowed():
+    result = []
+    for table in ('operation_task_dependencies', 'operation_execution_permits'):
+        try:
+            with postgres.connect() as probe:
+                probe.execute(f"LOCK TABLE {postgres.qualified(table)} IN ROW EXCLUSIVE MODE NOWAIT")
+        except LockNotAvailable:
+            result.append(False)
+        else:
+            result.append(True)
+    return tuple(result)
+
+
+@contextmanager
+def observe_archive_writers():
+    """由独立连接在行版本复核结束和首次删除前探测两张表能否写入。"""
+    require_isolated()
+    observed = {}
+    check, remove = history.Piece._check, history._delete_rows
+
+    def after_check(piece, cur, name, **options):
+        check(piece, cur, name, **options)
+        if name == 'events':
+            observed['events'] = _writers_allowed()
+
+    def before_delete(*args):
+        if 'delete' not in observed:
+            observed['delete'] = _writers_allowed()
+        return remove(*args)
+
+    with patch.object(history.Piece, '_check', after_check), patch.object(history, '_delete_rows', before_delete):
+        yield observed
+
+
+@contextmanager
+def hold_archive_permit_writes():
+    require_isolated()
+    with postgres.connect() as holder:
+        holder.execute(f"LOCK TABLE {postgres.qualified('operation_execution_permits')} IN ROW EXCLUSIVE MODE")
+        yield
+
+
+@contextmanager
+def hold_archive_dependency_reader():
+    require_isolated()
+    with postgres.connect() as holder:
+        holder.execute(f"LOCK TABLE {postgres.qualified('operation_task_dependencies')} IN SHARE MODE")
+        yield
+
+
+def add_completed_archive_dependency():
+    require_isolated()
+    with postgres.connect() as conn:
+        conn.execute(f"INSERT INTO {postgres.qualified('operation_task_dependencies')} "
+                     "(parent_source_system,parent_source_id,child_source_system,child_source_id,dependency_type,status) "
+                     "VALUES ('retention-test','task','other','2','wait','completed')")
+
+
+def remaining_dependency_count():
+    require_isolated()
+    with postgres.connect() as conn:
+        return conn.execute(f"SELECT count(*) FROM {postgres.qualified('operation_task_dependencies')}").fetchone()[0]
 
 
 class BusyArchiveRun:

@@ -14,10 +14,14 @@ from core.storage.registration import orm_facts
 from core.storage.operations.projection_registration_attempt import _next_registration_actions
 
 
-def _upsert_registration_progress_events(
-    cur, *, job_id: int, task_id: int, run_id: int, task_type: str,
+def _upsert_registration_progress_events(cur, **kwargs) -> None:
+    write_events(cur, registration_progress_events(**kwargs))
+
+
+def registration_progress_events(
+    *, job_id: int, task_id: int, run_id: int, task_type: str,
     progress_steps: dict | list[tuple[str, dict]], updated_at,
-) -> None:
+) -> list[dict]:
     pending = []
     steps = progress_steps.items() if isinstance(progress_steps, dict) else progress_steps
     for raw_stage, current_step in steps:
@@ -51,12 +55,12 @@ def _upsert_registration_progress_events(
                     'step_instance_id': step.get('step_instance_id') or step.get('transition_id'),
                 })),
             })
-    write_events(cur, pending)
+    return pending
 
 
 def _refresh_registration_task_latest_run(
     cur, *, job: dict, job_id: int, account: dict | None, state: dict, task_id: int, expected_run_id: int | None,
-    task_type: str, status: str,
+    task_type: str, status: str, projected_id: int,
 ) -> bool:
     # 历史注册来源的迟到活动状态不能重新占据当前 Task。其他类型的
     # 原生 Run 沿用原来的活动优先规则。
@@ -88,11 +92,13 @@ def _refresh_registration_task_latest_run(
         'error_message': latest['error_message'], 'completed_at': latest['completed_at'],
         'next_actions': _common._decode(_common._json(latest_next_actions)),
     }
-    values['updated_at'] = case(
-        (or_(*(getattr(Task, key).is_distinct_from(value) for key, value in values.items())), func.now()),
-        else_=Task.updated_at)
-    if not orm.change(cur, Task, values, Task.id == task_id, Task.last_run_id.is_not_distinct_from(expected_run_id)):
-        return False
+    # 当前 Job 的状态和错误已随 Task 落库。切换指针或选中原生 Run 才需要第二次写。
+    if latest["id"] != projected_id or expected_run_id != projected_id:
+        changed = or_(*(getattr(Task, key).is_distinct_from(value) for key, value in values.items()))
+        expected = Task.last_run_id.is_not_distinct_from(expected_run_id)
+        if not orm.change(cur, Task, {**values, "updated_at": func.now()}, Task.id == task_id, expected, changed):
+            if not orm.first(cur, Task, Task.id == task_id, expected, fields=[Task.id]):
+                return False
     if task_type == "registration_resume" and (_common._decode(latest.get("data")) or {}).get("completion_handoff"):
         from core.storage.operations import registration_completion
 

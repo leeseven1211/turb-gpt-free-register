@@ -42,7 +42,9 @@ def dispatch_pending_once() -> int:
         slots = pool.available_slots()
         if slots <= 0:
             return 0
-        jobs = pending_jobs()
+        jobs = pending_jobs(for_dispatch=True)
+        if not jobs:
+            return 0
         with _DISPATCH_LOCK:
             in_flight = list(_DISPATCHING_JOBS.values())
         candidates = dispatch_candidates(jobs, in_flight=in_flight, limit=slots)

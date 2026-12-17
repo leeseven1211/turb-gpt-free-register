@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from typing import Any
+from sqlalchemy import and_, delete, or_, select
 
 from core.storage import records as record_store
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.session import orm_session
 from core.storage.proxy.lease_correlation import _optional_int
 from core.storage.proxy.lease_facets import _invalidate_summary_caches
 from core.storage.proxy.lease_reuse import (
@@ -17,6 +20,26 @@ from core.storage.proxy.lease_reuse import (
 
 PROXY_LEASES = record_store.PROXY_LEASES
 ACTIVE_STATES = ("pending", "leased", "recent", "shared_pending", "shared_leased", "pool_leased")
+
+
+def _occupied(conn, *, endpoint=None, exit_ip=None, exclude_id=None):
+    """调用方持有端点或出口锁，合并检查独占索引覆盖行和未到期的共享租约。"""
+    lease = record_model(PROXY_LEASES)
+    if endpoint is not None:
+        condition = and_(lease.endpoint == endpoint, lease.endpoint_owner.is_(True))
+        exclusive = ("pending", "leased", "recent")
+        shared = ("shared_pending", "shared_leased", "pool_leased")
+    else:
+        condition = and_(lease.exit_ip == exit_ip, lease.id != exclude_id)
+        exclusive = ("leased", "recent")
+        shared = ("shared_leased", "pool_leased")
+    # 独占状态按部分唯一索引的实际条件判断，到期但未清理时仍占位。
+    statement = select(lease.id).where(condition, or_(
+        lease.state.in_(exclusive),
+        and_(lease.state.in_(shared), or_(lease.expires_at.is_(None), lease.expires_at > _now())),
+    )).limit(1)
+    with orm_session(conn) as session:
+        return session.scalar(statement) is not None
 
 
 def _cleanup_expired() -> None:
@@ -72,13 +95,7 @@ def reserve_pending(
         with record_store.transaction() as conn:
             # 两类租约按端点串行检查和创建；严格模式不能绕过已活跃的共享查询。
             record_store.advisory_xact_lock(conn, f"proxy-endpoint:{endpoint}")
-            if not allow_reuse and record_store.count_rows(
-                PROXY_LEASES,
-                where='"endpoint" = %s AND "endpoint_owner" = TRUE AND "state" IN (\'shared_pending\', \'shared_leased\', \'pool_leased\') '
-                      'AND ("expires_at" IS NULL OR "expires_at" > %s)',
-                params=(endpoint, _now()),
-                conn=conn,
-            ):
+            if not allow_reuse and _occupied(conn, endpoint=endpoint):
                 raise DuplicateProxyLeaseError(f"端点已被其他进程占用: {endpoint}")
             record_store.insert_row(
                 PROXY_LEASES,
@@ -155,13 +172,7 @@ def activate(
                 # 出口尚未被唯一索引保护的共享租约也参与严格模式的重复检查。
                 if shared and plan_check_exit_ip_count(conn, exit_ip, now=now) >= int(limit):
                     raise ProxyReuseLimitError(exit_ip, int(limit))
-                if not shared and record_store.count_rows(
-                    PROXY_LEASES,
-                    where='"exit_ip" = %s AND "id" <> %s AND "state" IN (\'shared_leased\', \'pool_leased\') '
-                          'AND ("expires_at" IS NULL OR "expires_at" > %s)',
-                    params=(exit_ip, int(row["id"]), _now()),
-                    conn=conn,
-                ):
+                if not shared and _occupied(conn, exit_ip=exit_ip, exclude_id=int(row["id"])):
                     raise DuplicateProxyLeaseError(f"出口 IP 已被其他进程占用: {exit_ip}")
             if not record_store.patch_row(
                 PROXY_LEASES,
@@ -212,9 +223,11 @@ def release(
 
 def abort(lease_id: str) -> None:
     """Remove a validation reservation after a failed candidate."""
-    row_id = _find_lease_row_id(lease_id)
-    if row_id is not None:
-        record_store.delete_rows(PROXY_LEASES, [row_id])
+    record_store.init()
+    lease = record_model(PROXY_LEASES)
+    with record_store.transaction() as conn, orm_session(conn) as session:
+        removed = session.scalar(delete(lease).where(lease.lease_id == str(lease_id)).returning(lease.id))
+    if removed is not None:
         _invalidate_summary_caches()
 
 
@@ -224,15 +237,3 @@ def active_rows() -> list[dict]:
         where='"state" IN (\'pending\', \'leased\', \'recent\', \'shared_pending\', \'shared_leased\', \'pool_leased\')',
         order_by='"id" DESC',
     )
-
-
-def _find_lease_row_id(lease_id: str) -> int | None:
-    row = record_store.get_row_by(PROXY_LEASES, "lease_id", str(lease_id))
-    return int(row["id"]) if row else None
-
-
-def _lease_row_id(lease_id: str) -> int:
-    row_id = _find_lease_row_id(lease_id)
-    if row_id is None:
-        raise RuntimeError(f"代理租约不存在: {lease_id}")
-    return row_id

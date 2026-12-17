@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from sqlalchemy import bindparam, func, select, update
+from sqlalchemy import bindparam, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import aliased
-from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.record_statements import trusted_clause
 from core.storage.orm.registration_entities import RegistrationFact
 from core.storage.orm.session import orm_session
@@ -31,11 +31,11 @@ def lock_claimed_pool_row(source: str, pool_id: int, *, conn) -> dict | None:
 def lock_available_pool_row(source: str, *, batch: str, conn) -> tuple[int, dict, str] | None:
     """按原顺序锁库存行和完整地址，并在地址锁内重查资格。"""
     spec = table_for_source(source)
-    table = postgres_store.qualified(spec.name)
     eligible, params = inventory_eligibility(source, batch_id=batch)
+    predicate = trusted_clause(eligible, params)
     model = aliased(record_model(spec), name='p')
     while True:
-        statement = select(model.id, model.email).where(trusted_clause(eligible, params)).order_by(model.id).limit(
+        statement = select(model.id, model.email).where(predicate).order_by(model.id).limit(
             1).with_for_update(of=model, skip_locked=True)
         with orm_session(conn) as session:
             candidate = session.execute(statement).mappings().first()
@@ -43,11 +43,12 @@ def lock_available_pool_row(source: str, *, batch: str, conn) -> tuple[int, dict
             return None
         address = str(candidate['email']).strip().lower()
         record_store.advisory_xact_lock(conn, 'registered-account:' + address)
-        statement = select(model.id).where(model.id == candidate['id'], trusted_clause(eligible, params))
+        statement = select(model).where(model.id == candidate['id'], predicate)
         with orm_session(conn) as session:
-            if session.scalar(statement) is None:
+            locked = session.scalar(statement)
+            if locked is None:
                 continue
-        return candidate['id'], record_store.get_row(spec, candidate['id'], conn=conn), address
+            return candidate['id'], record_store.merge_row(spec, entity_row(spec, locked)), address
 
 
 def save_claim(source: str, pool_id: int, original: dict, address: str, *,
@@ -60,13 +61,32 @@ def save_claim(source: str, pool_id: int, original: dict, address: str, *,
         'source': source, 'pool_id': pool_id, 'address_norm': address, 'status': 'claimed',
         'inbox_profile_id': profile_id,
     }, conn=conn)
-    record_store.patch_row(spec, pool_id, {
+    rows = record_store.patch_rows_where_returning(spec, where=lambda pool: pool.id == pool_id, changes={
         'status': 'used', 'used_at': datetime.now().isoformat(), 'local_acquisition_id': stable_id,
         'local_owner_kind': owner_kind, 'local_owner_id': owner_id,
         'local_inbox_profile_id': profile_id,
     }, conn=conn)
-    row = record_store.get_row(spec, pool_id, conn=conn)
-    return claim_id, row
+    if not rows:
+        raise LocalEmailInventoryError('local_email_identity_unavailable', '领取时原本地完整邮箱已不存在')
+    return claim_id, rows[0]
+
+
+def _bind_attempt(conn, root_id: int, changes: dict) -> None:
+    """保留原 UPDATE 的行锁，同一意图重入时只修复已变化的字段。"""
+    model = RegistrationFact
+    locked = select(model.id, model.email, model.email_snapshot, model.email_source, model.data).where(
+        model.root_job_id == root_id,
+    ).with_for_update(key_share=True).cte('locked_attempt')
+    values = {
+        'email': changes['email'], 'email_snapshot': changes['email'], 'email_source': changes['email_source'],
+        'data': locked.c.data.op('||')(bindparam('local_claim_changes', changes, type_=JSONB)),
+    }
+    changed = or_(*(getattr(locked.c, key).is_distinct_from(value) for key, value in values.items()))
+    statement = update(model).where(model.id == locked.c.id, changed).values(
+        **values, updated_at=func.now(),
+    ).execution_options(synchronize_session=False)
+    with orm_session(conn) as session:
+        session.execute(statement)
 
 
 def bind_job(conn, row: dict, source: str, claim_id: int, batch_id: str, job_id: int | None) -> None:
@@ -77,25 +97,20 @@ def bind_job(conn, row: dict, source: str, claim_id: int, batch_id: str, job_id:
             raise LocalEmailInventoryError('local_email_job_missing', '领取所属注册任务不存在')
         if job.get('email') and str(job['email']).lower() != str(row['email']).lower():
             raise LocalEmailInventoryError('email_derivation_identity_conflict', '注册任务已绑定其他完整邮箱')
-        record_store.patch_row(record_store.JOBS, job['id'], changes, conn=conn)
+        if any(job.get(key) != value for key, value in changes.items()):
+            record_store.patch_row(record_store.JOBS, job['id'], changes, conn=conn)
         root_id = int(job.get('root_job_id') or job['id'])
         if root_id != int(job_id):
             root = record_store.get_row(record_store.JOBS, root_id, conn=conn, for_update=True)
             if root and root.get('email') and str(root['email']).lower() != str(row['email']).lower():
                 raise LocalEmailInventoryError('email_derivation_identity_conflict', '根任务已绑定其他完整邮箱')
-            if root:
+            if root and any(root.get(key) != value for key, value in changes.items()):
                 record_store.patch_row(record_store.JOBS, root_id, changes, conn=conn)
         attempts = postgres_store.qualified('registration_attempts')
         with conn.cursor() as cursor:
             cursor.execute('SELECT to_regclass(%s) AS relation', (attempts,))
             if cursor.fetchone()['relation']:
-                model = RegistrationFact
-                statement = update(model).where(model.root_job_id == root_id).values(email=row['email'],
-                    email_snapshot=row['email'], email_source=source,
-                    data=model.data.op('||')(bindparam('local_claim_changes', changes, type_=JSONB)),
-                    updated_at=func.now()).execution_options(synchronize_session=False)
-                with orm_session(conn) as session:
-                    session.execute(statement)
+                _bind_attempt(conn, root_id, changes)
         batch_id = batch_id or str(job.get('batch_id') or '')
     if batch_id:
         key = batch_id + '\x1f' + str(row['email']).lower()

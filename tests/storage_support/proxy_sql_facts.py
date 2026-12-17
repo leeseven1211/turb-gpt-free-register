@@ -1,10 +1,37 @@
 """代理迁移、触发器故障和独立 SQL 观测，限定隔离 schema。"""
 from contextlib import contextmanager
+from collections import Counter
 from unittest.mock import patch
 
 import psycopg
 from core.storage import postgres as postgres_store
 from tests.storage_support.isolation import require_isolated
+from tests.storage_support.account_statement_capture import observe_statements
+
+
+@contextmanager
+def capture_pool_queries():
+    """只向测试暴露真实语句分类计数，覆盖跨连接竞争。"""
+    require_isolated()
+    counts = Counter()
+
+    def record(statement):
+        query = statement.strip().lower().replace('"', '')
+        if 'proxy_pool_resources' in query:
+            if query.startswith('insert'):
+                counts['预留'] += 1
+            elif query.startswith('select'):
+                counts['库存'] += 1
+        elif 'proxy_leases' in query:
+            if query.startswith('update'):
+                counts['租约更新'] += 1
+            elif query.startswith('delete'):
+                counts['租约删除'] += 1
+            elif query.startswith(('select', 'with')):
+                counts['租约读取'] += 1
+
+    with observe_statements(record):
+        yield counts
 
 
 def correlation_columns(schema):

@@ -20,11 +20,11 @@ def finish_registration_and_abort(run_id):
         raise RuntimeError("故意回滚")
 
 
-def registration_chain_task_id(job_id):
+def registration_chain_task_id(job_id, task_type="registration"):
     require_isolated()
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute(f"SELECT id FROM {postgres.qualified('operation_tasks')} "
-                    "WHERE source_system='registration_chains' AND source_id=%s", (f"{job_id}:registration",))
+                    "WHERE source_system='registration_chains' AND source_id=%s", (f"{job_id}:{task_type}",))
         return int(cur.fetchone()[0])
 
 

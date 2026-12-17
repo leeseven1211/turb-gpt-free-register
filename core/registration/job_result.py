@@ -38,12 +38,9 @@ def record_result(job: RegistrationJob, result) -> None:
         # run_registration 正常返回前，各注册驱动已经完成邮箱状态收口。
         # 这里不能再次释放：失败邮箱可能已经被下一任务重新领取，二次释放
         # 会把别的线程正在使用的租约错误改回 available。
-        service.db.finish_job_progress(job_id, success=False, detail="用户手动停止", failure_state="stopped")
-        service.db.update_job(
-            job_id,
-            status="stopped",
-            error="用户手动停止",
-            completed_at=service._now_iso(),
+        service.db.finish_job_progress(
+            job_id, success=False, detail="用户手动停止", failure_state="stopped",
+            status="stopped", error="用户手动停止",
         )
         log_logger.warning(f"[Job {job_id}] 已按用户请求停止")
         return
@@ -81,14 +78,12 @@ def record_result(job: RegistrationJob, result) -> None:
             unusable_message,
             error_code=unusable_code or None,
         )
-        service.db.finish_job_progress(job_id, success=False, detail=persisted_err[:300])
-        service.db.update_job(
-            job_id,
+        service.db.finish_job_progress(
+            job_id, success=False, detail=persisted_err[:300],
             status="failed",
             email=result.get("email"),
             account_id=result.get("account_id"),
             error=persisted_err,
-            completed_at=service._now_iso(),
         )
         log_logger.error("[Job %s] Codex 明确确认账号永久失效: %s", job_id, unusable_reason)
     elif registration_succeeded:
@@ -125,17 +120,14 @@ def record_result(job: RegistrationJob, result) -> None:
                 state="failed",
                 detail=(warning or "账号已保存，邮箱验证尚未完成")[:300],
             )
-        service.db.finish_job_progress(job_id, success=True)
         final_status = "partial_success" if partial_success else "success"
-        service.db.update_job(
-            job_id,
+        service.db.finish_job_progress(
+            job_id, success=True,
             status=final_status,
             email=result.get("email"),
             account_id=result.get("account_id"),
-            # A successful later route must not retain the transient
-            # proxy/browser error that triggered its automatic retry.
+            # 后续线路成功后清除触发自动重试的临时错误。
             error=warning,
-            completed_at=service._now_iso(),
         )
         if partial_success:
             if registration_pending:
@@ -182,14 +174,12 @@ def record_result(job: RegistrationJob, result) -> None:
             capture_current_failure(str(err)[:1000])
         except Exception:
             service.logger.exception("[Job %s] 保存失败诊断现场失败", job_id)
-        service.db.finish_job_progress(job_id, success=False, detail=persisted_err[:300])
-        service.db.update_job(
-            job_id,
+        service.db.finish_job_progress(
+            job_id, success=False, detail=persisted_err[:300],
             status=service.registration_result_status(result),
             email=result_email,
             account_id=(result or {}).get("account_id") if isinstance(result, dict) else None,
             error=persisted_err,
-            completed_at=service._now_iso(),
         )
         email_to_handle = str(result_email or job.email or "").strip()
         service._retain_job_email(

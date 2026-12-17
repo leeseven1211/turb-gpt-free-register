@@ -46,6 +46,28 @@ class BatchProjectionTimeTests(OperationStoreFixture):
             sync_legacy_batch()
         self.assertEqual(START, records.projection_batch(batch)["created_at"])
 
+    def test_replaying_same_batch_does_not_create_a_row_version(self):
+        batch = sync_legacy_batch(created_at=START)
+        before = refresh_snapshot(batch)
+        self.assertEqual(batch, sync_legacy_batch(created_at=START))
+        self.assertEqual(before, refresh_snapshot(batch))
+
+    def test_child_replay_keeps_creation_type_and_title(self):
+        root, batch = self.sync_job("failed")
+        for source, expected in (("registration-time", "registration"), ("retry-only", "retry")):
+            child = record_fixtures.create_registration_job({
+                "job_uuid": str(uuid4()), "batch_id": source, "job_type": "registration_resume",
+                "root_job_id": root, "parent_job_id": root, "status": "success",
+                "created_at": FIRST_END.isoformat(),
+            })
+            operation_task_store.sync_registration_job(child)
+            operation_task_store.sync_registration_job(child)
+            task = records.projection_task(registration_chain_task_id(root, "registration_resume"))
+            row = records.projection_batch(task["batch_id"])
+            self.assertEqual(expected, row["batch_type"])
+            self.assertEqual("注册批次" if expected == "registration" else "注册补跑批次", row["title"])
+            self.assertEqual(expected == "registration", task["batch_id"] == batch)
+
     def test_refresh_skips_physical_write_when_running_and_terminal_totals_are_unchanged(self):
         job, batch = self.sync_job("running")
         running = refresh_snapshot(batch)

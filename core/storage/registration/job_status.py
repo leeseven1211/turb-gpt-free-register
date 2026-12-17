@@ -109,21 +109,28 @@ def transition_job_status(
 
 def claim_job_for_execution(
     job_id: int, *, started_at: str | None = None,
-    execution_id: str | None = None, conn=None,
-) -> bool:
-    """原子领取排队任务；准入调用在同一事务中写入执行身份。"""
+    execution_id: str | None = None, conn=None, admitted_row: bool = False,
+) -> bool | dict | None:
+    """旧入口返回布尔值。准入事务一次领取、清除等待原因并返回实际命中的业务行。"""
     if conn is not None:
         changes = {"status": "running", "started_at": started_at or _registration_now()}
         if execution_id is not None:
             changes["execution_id"] = str(execution_id)
-        # 准入锁内不能再开连接同步投影；获准 worker 启动后统一刷新读模型。
-        changed = record_store.claim_row(
-            record_store.JOBS, int(job_id), changes=changes,
-            guard='"status" = %s', guard_params=("pending",), conn=conn,
+        if admitted_row:
+            changes["concurrency_blocked_by"] = []
+        # 准入锁内不另开连接，返回的行与待办在同一个保存点内接受账号复核。
+        rows = record_store.patch_rows_where_returning(
+            record_store.JOBS, changes=changes,
+            where=lambda job: (job.id == int(job_id)) & (job.status == "pending"),
+            id_only=not admitted_row, conn=conn,
         )
-        if changed:
+        if rows:
             queue_job(conn, job_id)
-        return changed
+        if admitted_row:
+            return rows[0] if rows else None
+        return bool(rows)
+    if admitted_row:
+        raise ValueError("返回领取记录需要已有准入事务")
     return transition_job_status(
         job_id,
         ("pending",),

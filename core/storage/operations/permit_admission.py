@@ -21,15 +21,40 @@ def _capacity_reasons(scopes, counts) -> list[str]:
                              if counts.get((scope["kind"], scope["key"]), 0) + int(scope.get("units", 1)) > int(scope["limit"])))
 
 
-def _record_request(cur, *, execution_key, task_type, batch_key, scopes, reasons=(), observed_only=False):
-    from core.storage.operations import permits as repository
+def _admission_usage(conn, execution_key, schema):
+    """在同一快照内复核作用域占用与执行身份。无作用域的活动许可也会阻止重复领取。"""
+    rows = entities.rows(
+        conn, select(
+            Scope.scope_kind, Scope.scope_key, func.sum(Scope.units).label("occupied"),
+            func.bool_or(Permit.execution_key == execution_key).label("active"),
+        ).select_from(Permit).outerjoin(Scope, Scope.permit_id == Permit.permit_id)
+        .where(Permit.released_at.is_(None)).group_by(Scope.scope_kind, Scope.scope_key),
+        permit_schema=schema,
+    )
+    counts = {(row["scope_kind"], row["scope_key"]): int(row["occupied"]) for row in rows
+              if row["scope_kind"] is not None}
+    return counts, any(row["active"] for row in rows)
 
+
+def _fairness_cursor(conn, schema):
+    """初始化时已建游标，仅在历史数据或重置后缺行时补建。"""
+    statement = select(Cursor.task_type, Cursor.batches).where(Cursor.id == 1)
+    row = entities.first(conn, statement, permit_schema=schema)
+    if row is not None:
+        return row
+    entities.change(conn, insert(Cursor).values(id=1).on_conflict_do_nothing(), permit_schema=schema)
+    return entities.first(conn, statement, permit_schema=schema)
+
+
+def _record_request(cur, *, execution_key, task_type, batch_key, scopes, reasons=(), observed_only=False,
+                    permit_schema=None):
     statement = insert(Request).values(execution_key=execution_key, task_type=task_type, batch_key=batch_key,
         scopes=json.loads(json.dumps(scopes)), blocked_by=list(dict.fromkeys(reasons)), observed_only=bool(observed_only))
     entities.change(cur.connection, statement.on_conflict_do_update(index_elements=[Request.execution_key],
         set_={**{key: getattr(statement.excluded, key) for key in
         ('task_type', 'batch_key', 'scopes', 'blocked_by', 'observed_only')}, 'seen_at': func.now()},
-        where=or_(Request.observed_only.is_(True), statement.excluded.observed_only.is_(False))))
+        where=or_(Request.observed_only.is_(True), statement.excluded.observed_only.is_(False))),
+        permit_schema=permit_schema)
 
 
 def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[tuple[list[dict], int, list[str]]]]) -> list[dict]:
@@ -110,37 +135,35 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
     connection = repository.postgres.connect(domain.database_url, row_factory=dict_row) if domain else repository.postgres.connect(row_factory=dict_row)
     with connection as conn, conn.cursor(row_factory=dict_row) as cur:
         repository.admission_lock(conn, schema=target_schema)
-        entities.change(conn, insert(Cursor).values(id=1).on_conflict_do_nothing(), permit_schema=target_schema)
         scopes, revision, policy_blocks = policy(conn)
-        repository._record_request(cur,execution_key=execution_key,task_type=task_type,batch_key=batch_key,
-                        scopes=scopes)
-        counts = repository.occupied(cur)
+        counts, active_key = _admission_usage(conn, execution_key, target_schema)
         reasons = list(policy_blocks) + repository._capacity_reasons(scopes, counts)
-        entity_row = entities.first(conn, select(Permit.permit_id).where(Permit.execution_key == execution_key,
-            Permit.released_at.is_(None)), permit_schema=target_schema)
-        if entity_row:
+        if active_key:
             reasons.append("execution_active")
-        if not reasons:
-            entity_row = entities.first(conn, select(Cursor.task_type, Cursor.batches).where(Cursor.id == 1), permit_schema=target_schema)
-            cursor = entity_row
-            # 失去调度器的候选仅退出公平竞争，绝不据此回收活动许可。
-            active = exists(select(Permit.permit_id).where(Permit.execution_key == Request.execution_key, Permit.released_at.is_(None)))
-            entity_rows = entities.rows(conn, select(Request.execution_key, Request.task_type, Request.batch_key, Request.scopes,
-                Request.blocked_by).where(Request.seen_at > func.now() - timedelta(seconds=5), Request.observed_only.is_(False),
-                ~active).order_by(Request.created_at, Request.execution_key), permit_schema=target_schema)
-            ready = [row for row in entity_rows if not repository._capacity_reasons(row["scopes"], counts)
-                     and (row["execution_key"] == execution_key or not set(row["blocked_by"]) & {"account_busy", "not_claimable", "batch_paused"})]
-            types = sorted({row["task_type"] for row in ready})
-            last_type = str(cursor["task_type"] or "")
-            next_type = next((item for item in types if item > last_type), types[0] if types else task_type)
-            if task_type != next_type:
+        # 容量拒绝一次写入最终等待原因。可竞争时仍先登记本请求，再按原游标裁决。
+        repository._record_request(cur, execution_key=execution_key, task_type=task_type, batch_key=batch_key,
+                                   scopes=scopes, reasons=reasons, permit_schema=target_schema)
+        if reasons:
+            return {"blocked_by": list(dict.fromkeys(reasons))}
+        cursor = _fairness_cursor(conn, target_schema)
+        # 失去调度器的候选仅退出公平竞争，绝不据此回收活动许可。
+        active = exists(select(Permit.permit_id).where(Permit.execution_key == Request.execution_key, Permit.released_at.is_(None)))
+        entity_rows = entities.rows(conn, select(Request.execution_key, Request.task_type, Request.batch_key, Request.scopes,
+            Request.blocked_by).where(Request.seen_at > func.now() - timedelta(seconds=5), Request.observed_only.is_(False),
+            ~active).order_by(Request.created_at, Request.execution_key), permit_schema=target_schema)
+        ready = [row for row in entity_rows if not repository._capacity_reasons(row["scopes"], counts)
+                 and (row["execution_key"] == execution_key or not set(row["blocked_by"]) & {"account_busy", "not_claimable", "batch_paused"})]
+        types = sorted({row["task_type"] for row in ready})
+        last_type = str(cursor["task_type"] or "")
+        next_type = next((item for item in types if item > last_type), types[0] if types else task_type)
+        if task_type != next_type:
+            reasons.append("fairness_turn")
+        else:
+            batches = sorted({row["batch_key"] for row in ready if row["task_type"] == task_type})
+            last_batch = str((cursor["batches"] or {}).get(task_type, ""))
+            next_batch = next((item for item in batches if item > last_batch), batches[0] if batches else batch_key)
+            if batch_key != next_batch:
                 reasons.append("fairness_turn")
-            else:
-                batches = sorted({row["batch_key"] for row in ready if row["task_type"] == task_type})
-                last_batch = str((cursor["batches"] or {}).get(task_type, ""))
-                next_batch = next((item for item in batches if item > last_batch), batches[0] if batches else batch_key)
-                if batch_key != next_batch:
-                    reasons.append("fairness_turn")
         if reasons:
             entities.change(conn, update(Request).where(Request.execution_key == execution_key).values(
                 blocked_by=list(dict.fromkeys(reasons))), permit_schema=target_schema)
@@ -201,8 +224,10 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
                 for scope in scopes
             ]
             entities.change(conn, insert(Scope).values(granted), permit_schema=target_schema)
-        entities.change(conn, update(Cursor).where(Cursor.id == 1).values(task_type=task_type,
-            batches=Cursor.batches.op('||')({task_type: batch_key})), permit_schema=target_schema)
+        # 仍在同一准入锁内，同类型同批连续获准时游标不移动。
+        if cursor["task_type"] != task_type or (cursor["batches"] or {}).get(task_type) != batch_key:
+            entities.change(conn, update(Cursor).where(Cursor.id == 1).values(task_type=task_type,
+                batches=Cursor.batches.op('||')({task_type: batch_key})), permit_schema=target_schema)
         entities.change(conn, delete(Request).where(Request.execution_key == execution_key), permit_schema=target_schema)
         return {"permit_id": permit_id, "execution_id": execution_id, "policy_revision": revision,
                 "claimed_run": dict(claimed), "blocked_by": [],

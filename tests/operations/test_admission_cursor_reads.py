@@ -17,8 +17,10 @@ class AdmissionCursorChecks(unittest.TestCase):
         result, statements = self.admit(occupied=4)
         self.assertEqual({'blocked_by': ['global_capacity']}, result)
         self.assertEqual(1, sum(sql.startswith('INSERT INTO operation_execution_requests') for sql, _ in statements))
-        self.assertIn(('UPDATE operation_execution_requests SET blocked_by=%s::jsonb WHERE execution_key=%s',
-                       ('["global_capacity"]', 'request:live_check')), statements)
+        request = next(params for sql, params in statements if sql.startswith('INSERT INTO operation_execution_requests'))
+        self.assertIn('["global_capacity"]', request)
+        self.assertFalse(any(sql.startswith('UPDATE operation_execution_requests') for sql, _ in statements))
+        self.assertFalse(any('operation_execution_dispatch_cursor' in sql for sql, _ in statements))
         self.assertFalse(any(sql.startswith('SELECT task_type, batches') for sql, _ in statements))
         self.assertFalse(any(sql.startswith('SELECT execution_key,task_type,batch_key') for sql, _ in statements))
 
@@ -50,3 +52,5 @@ class AdmissionCursorChecks(unittest.TestCase):
         self.assertEqual(1, sum(sql.startswith('INSERT INTO operation_execution_permits') for sql, _ in statements))
         self.assertEqual(1, sum(sql.startswith('UPDATE operation_execution_dispatch_cursor') for sql, _ in statements))
         self.assertEqual(1, sum(sql.startswith('SELECT task_type, batches') for sql, _ in statements))
+        self.assertFalse(any(sql.startswith('INSERT INTO operation_execution_dispatch_cursor') for sql, _ in statements))
+        self.assertEqual(1, sum('bool_or(' in sql and 'sum(' in sql for sql, _ in statements))

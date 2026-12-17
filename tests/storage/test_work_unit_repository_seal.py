@@ -66,18 +66,16 @@ def test_admission_fixed_repositories_preserve_connection_and_registration_order
         events.operation.assert_called_once_with(7, execution_id='owner', worker_pid=1, conn=connection)
         assert work.claim_dependency(8) is events.dependency.return_value
         events.dependency.assert_called_once_with(8, initialize=False, conn=connection)
-        assert work.claim_registration(9, execution_id='owner') is events.read.return_value
-    assert [call[0] for call in events.mock_calls] == [
-        'operation', 'dependency', 'registration', 'project', 'read',
-    ]
-    events.registration.assert_called_once_with(9, execution_id='owner', conn=connection)
-    events.project.assert_called_once_with(records.JOBS, 9, {'concurrency_blocked_by': []}, conn=connection)
-    events.read.assert_called_once_with(records.JOBS, 9, conn=connection)
+        assert work.claim_registration(9, execution_id='owner') is events.registration.return_value
+    assert [call[0] for call in events.mock_calls] == ['operation', 'dependency', 'registration']
+    events.registration.assert_called_once_with(9, execution_id='owner', conn=connection, admitted_row=True)
+    events.project.assert_not_called()
+    events.read.assert_not_called()
 
 
 def test_failed_registration_claim_never_projects_or_reads():
     work = admission_work.AdmissionWork(MagicMock())
-    with patch.object(db_legacy, 'claim_job_for_execution', return_value=False), \
+    with patch.object(db_legacy, 'claim_job_for_execution', return_value=None), \
             patch.object(records, 'patch_row') as project, patch.object(records, 'get_row') as read:
         assert work.claim_registration(7, execution_id='owner') is None
     project.assert_not_called()

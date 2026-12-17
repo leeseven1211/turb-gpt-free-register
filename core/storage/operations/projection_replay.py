@@ -18,6 +18,7 @@ class _ReplaySuperseded(RuntimeError):
 def _project_sources(rows: list[dict]) -> set[int]:
     from core.runtime.execution_access import execution_owner_valid
     from core.storage.operations import projection
+    from core.storage.operations.projection_fact_targets import FactTargetChanged, replay_stable_targets
     from core.storage.operations.projection_events import fact_projection_jobs, project_fact_ids
 
     grouped = defaultdict(list)
@@ -27,18 +28,26 @@ def _project_sources(rows: list[dict]) -> set[int]:
     projected_jobs = set()
     facts = [source for kind, source in grouped if kind == "fact"]
     if facts:
+        fact_rows = [row for row in rows if row["kind"] == "fact"]
         try:
-            with common._connect() as conn, conn.cursor() as cur:
-                jobs = fact_projection_jobs(cur, facts)
+            try:
+                with common._connect() as conn, conn.cursor() as cur:
+                    jobs = fact_projection_jobs(cur, facts)
+                    stable = replay_stable_targets(cur, jobs)
+                    if stable and (not execution_owner_valid() or not pending.owns(conn, fact_rows)):
+                        raise _ReplaySuperseded("阶段事件提交前的事实待办领取已经失效")
+            except FactTargetChanged:
+                stable = set()
             for job_id in jobs:
+                if job_id in stable:
+                    continue
                 if not execution_owner_valid():
                     raise _ReplaySuperseded("投影执行权已经失效")
                 projection.sync_registration_job(job_id)
                 projected_jobs.add(job_id)
             with common._connect() as conn, conn.cursor() as cur:
                 projected = project_fact_ids(cur, facts)
-                if (not execution_owner_valid()
-                        or not pending.owns(conn, [row for row in rows if row["kind"] == "fact"])):
+                if not execution_owner_valid() or not pending.owns(conn, fact_rows):
                     raise _ReplaySuperseded("事实待办领取已经失效")
             done.update(row["id"] for row in rows if row["kind"] == "fact" and row["source_id"] in projected)
         except Exception as exc:
