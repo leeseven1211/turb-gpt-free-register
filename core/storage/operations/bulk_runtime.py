@@ -6,14 +6,12 @@ from __future__ import annotations
 from core.storage.orm import closing_job_access as _mapped
 
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import and_, exists, func, or_, select
-from sqlalchemy.orm import aliased
+from sqlalchemy import select
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_bulk_models import (
     OperationBatchRound as Round,
     OperationTargetRound as Target,
     OperationRunLink as Link,
-    OperationSelectionTarget as Member,
 )
 from core.storage.orm.bulk_target_queries import earlier_chain
 
@@ -72,35 +70,34 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
     if not _enabled():
         return None
     with conn.cursor() as cur:
+        orm_result = orm.execute(
+            cur,
+            select(Target.id, Target.batch_id)
+            .select_from(Link)
+            .join(Target, Target.id == Link.target_round_id)
+            .where(Link.run_id == run_id, Link.relation.in_(OWNED)),
+        )
+        identity = orm_result.fetchone()
+        if not identity:
+            return None
         try:
             # KEY SHARE 允许投影、物化和公平游标更新，控制命令仍先取 FOR UPDATE。
-            controls = orm.execute(
+            controls = require_row(
                 cur,
-                select(Target.id, _mapped.Control.is_paused)
-                .select_from(Link).join(Target, Target.id == Link.target_round_id)
-                .join(_mapped.Control, _mapped.Control.batch_id == Target.batch_id)
-                .where(Link.run_id == run_id, Link.relation.in_(OWNED))
-                .with_for_update(of=_mapped.Control, read=True, key_share=True, nowait=True),
-            ).fetchone()
-            if not controls:
-                # 损坏的历史归属不能绕过控制检查退回普通任务准入。
-                identity = orm.execute(cur, select(Target.id).select_from(Link)
-                    .join(Target, Target.id == Link.target_round_id)
-                    .where(Link.run_id == run_id, Link.relation.in_(OWNED))).fetchone()
-                if identity:
-                    raise BulkError("not_found", "请求的批量资源不存在", 404)
-                return None
+                _mapped.select(_mapped.Control.batch_id, _mapped.Control.is_paused)
+                .where(_mapped.Control.batch_id == identity["batch_id"])
+                .with_for_update(read=True, key_share=True, nowait=True),
+            )
             target = require_row(
                 cur,
-                select(*_mapped.columns(Target), Round.control_action,
-                       _earlier_chain_exists().label("_earlier_chain_open"))
-                .join(Round, Round.id == Target.round_id)
-                .where(Target.id == controls["id"])
-                .with_for_update(of=Target, nowait=True),
+                _mapped.select(*_mapped.columns(_mapped.Target))
+                .where(_mapped.Target.id == identity["id"])
+                .with_for_update(nowait=True),
             )
         except LockNotAvailable as exc:
             raise ClaimUnavailable("not_claimable") from exc
-        action = target.pop("control_action")
+        orm_result = orm.execute(cur, select(Round.control_action).where(Round.id == target["round_id"]))
+        action = orm_result.fetchone()["control_action"]
         if action == "request_stop" or (
             action == "cancel_not_started" and target["chain_started_at"] is None
         ):
@@ -116,22 +113,5 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
 
 
 def _earlier_chain_open(cur, target: dict) -> bool:
-    if "_earlier_chain_open" in target:
-        return bool(target.pop("_earlier_chain_open"))
     orm_result = orm.execute(cur, earlier_chain(target))
     return bool(orm_result.fetchone())
-
-
-def _earlier_chain_exists():
-    """当前目标只读相关更早轮次；不扩大准入行锁范围。"""
-    earlier, current, member, old = (aliased(Round), aliased(Round), aliased(Member), aliased(Target))
-    return exists(select(earlier.id).select_from(earlier)
-        .join(current, current.id == Target.round_id)
-        .join(member, member.selection_id == earlier.member_selection_id)
-        .outerjoin(old, and_(old.round_id == earlier.id,
-                            old.canonical_target_id == func.coalesce(member.canonical_target_id, member.id)))
-        .where(earlier.batch_id == current.batch_id, earlier.round_no < current.round_no,
-               func.coalesce(member.canonical_target_id, member.id) == Target.canonical_target_id,
-               or_(and_(old.id.is_(None), earlier.unmaterialized_bucket != "cancelled"),
-                   and_(old.id.is_not(None), old.chain_state != "closed")))
-        .correlate(Target))

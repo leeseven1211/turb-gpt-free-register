@@ -167,33 +167,13 @@ def test_durable_cleanup_is_exact_and_cannot_claim_before_physical_handoff(regis
     assert calls[-1] == "permit"
 
 
-def test_final_lease_thread_must_really_exit_before_permit_can_release(registry, monkeypatch):
-    from core.storage import postgres
-    import core.storage.operations as storage_package
-
-    def forbidden_checkout(*args, **kwargs):
-        raise AssertionError("租约线程离线用例禁止真实数据库连接")
-
-    storage = ModuleType("core.storage.operations.settlements")
-    storage.mark_cleanup_handoff = lambda *args, **kwargs: {"handoff": "confirmed"}
-    storage.cleanup_blocks_permit = lambda *args, **kwargs: False
-    storage.run_cleanup_once = lambda **kwargs: None
-    monkeypatch.setitem(sys.modules, "core.storage.operations.settlements", storage)
-    monkeypatch.setattr(storage_package, "settlements", storage, raising=False)
-    monkeypatch.setattr(postgres, "connect", forbidden_checkout)
-    monkeypatch.setattr(coordinator, "_scan_domains", lambda: None)
+def test_final_lease_thread_must_really_exit_before_permit_can_release(registry):
     job = execution("lease-thread")
     job.settlement_domain = domain_for("lease-thread")
     coordinator.register_execution(job, {"permit_id": job.permit_id, "execution_id": job.execution_id})
     finish_thread = threading.Event()
-    thread = threading.Thread(target=lambda: finish_thread.wait(3))
+    thread = threading.Thread(target=lambda: finish_thread.wait(1))
     thread.start()
-
-    def release_original(found, reason, deadline):
-        assert found is job and not thread.is_alive()
-        found.released = True
-
-    monkeypatch.setattr(coordinator, "_release_execution", release_original)
 
     class Lease:
         def __init__(self):
@@ -204,29 +184,21 @@ def test_final_lease_thread_must_really_exit_before_permit_can_release(registry,
             self._state = "release_confirmed"
             return True
 
-    try:
-        coordinator.register_lease(job, Lease())
-        coordinator.settle(job, intent_for(job, status="success"),
-                           lambda item, deadline: {"transition_id": item.transition_id})
-        coordinator.callback_exited(job)
-        coordinator.request_release(job)
-        assert coordinator.start_runtime()
-        deadline = time.monotonic() + .02
-        assert not coordinator.drain_runtime(deadline)
-        assert not coordinator.release_eligible(job)
-        assert not job.released
-        assert coordinator.end_shutdown(deadline)
-        finish_thread.set()
-        thread.join(1)
-        assert not thread.is_alive()
-        assert coordinator.drain_runtime(time.monotonic() + 1)
-        assert job.released
-    finally:
-        finish_thread.set()
-        thread.join(1)
-        coordinator.stop_runtime(time.monotonic() + 1)
-        coordinator._THREAD.join(1)
-        assert not coordinator._THREAD.is_alive()
+    lease = Lease()
+    coordinator.register_lease(job, lease)
+    coordinator.settle(job, intent_for(job, status="success"),
+                       lambda item, deadline: {"transition_id": item.transition_id})
+    coordinator.callback_exited(job)
+    coordinator.request_release(job)
+    coordinator.start_runtime()
+    assert not coordinator.drain_runtime(time.monotonic() + .02)
+    assert not coordinator.release_eligible(job)
+    assert not job.released
+    finish_thread.set()
+    thread.join(1)
+    coordinator.stop_runtime(time.monotonic() + 1)
+    coordinator._THREAD.join(1)
+    assert not coordinator._THREAD.is_alive()
 
 
 def test_mismatched_authoritative_receipt_is_a_conflict_and_preserves_intent(registry):

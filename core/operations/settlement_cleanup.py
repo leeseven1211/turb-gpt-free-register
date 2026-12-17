@@ -3,14 +3,50 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from . import settlement_admission, settlement_workers, settlement_fast_release
-from .settlement_handoff import (
-    cleanup_handoff_ready as cleanup_handoff_ready,
-    superseded_handoff_ready as superseded_handoff_ready,
-)
+from . import settlement_admission
 from .settlement_contracts import (
     OperationSettlementConflict, OperationSettlementFenced, OperationSettlementPending,
 )
+
+
+def cleanup_handoff_ready(owner, ticket):
+    """Prove local ownership transfer for this exact persisted obligation."""
+    if not isinstance(ticket, Mapping):
+        return False
+    identity = owner.SimpleNamespace(permit_id=ticket.get("permit_id", ""),
+                               execution_id=ticket.get("execution_id", ""),
+                               settlement_domain=owner.SimpleNamespace(domain_id=ticket.get("domain_id", "")))
+    with owner._LOCK:
+        item = owner._find(identity)
+        if item is None or not owner._has_authority(item) or not item.callback_exited or item.callback_active:
+            return False
+        if ticket.get("ticket_id") and ticket.get("ticket_id") != item.ticket.get("ticket_id"):
+            return False
+        return (all(owner._lease_confirmed(lease) for lease, _ in item._leases)
+                and all(not cleanup.blocking or owner._cleanup_confirmed(cleanup) for cleanup in item._cleanups))
+
+
+def superseded_handoff_ready(owner, origin):
+    """Prove actors stopped while leaving final-token authority to storage."""
+    if not isinstance(origin, Mapping):
+        return False
+    identity = owner.SimpleNamespace(
+        permit_id=origin.get("permit_id", ""), execution_id=origin.get("execution_id", ""),
+        settlement_domain=owner.SimpleNamespace(domain_id=origin.get("domain_id", "")))
+    with owner._LOCK:
+        item = owner._find(identity)
+        if item is None or item.intent is None or not item.callback_exited or item.callback_active:
+            return False
+        if origin.get("ticket_id") != item.ticket.get("ticket_id"):
+            return False
+        for key in ("run_uuid", "run_id", "task_id", "domain_id"):
+            if key in item.intent.origin and origin.get(key) != item.intent.origin[key]:
+                return False
+        if origin.get("transition_id", item.intent.transition_id) != item.intent.transition_id:
+            return False
+        if origin.get("request_digest", item.intent.request_digest) != item.intent.request_digest:
+            return False
+        return all(not cleanup.blocking or owner._cleanup_confirmed(cleanup) for cleanup in item._cleanups)
 
 
 def _run_cleanups(owner, item, *, before_transition):
@@ -49,8 +85,6 @@ def request_release(owner, execution, *, reason="worker_exit"):
         item.reason = str(reason)
         owner._update_admission()
         owner._CONDITION.notify_all()
-    settlement_workers.request_progress(owner, item)
-    with owner._LOCK:
         return item.released
 
 
@@ -71,12 +105,12 @@ def _join_lease(owner, lease):
             heartbeat.join(max(0.0, deadline - owner.time.monotonic()))
 
 
-def _cleanup_receipt(owner, item, domain, jobs):
-    """同一回执最多推进八项，等待、失败或期限变化时立即交还调度。"""
+def _cleanup_receipt(owner, item, domain, releases):
+    """同一张回执最多连续推进四项，遇到等待、失败或截止时间立即交还调度。"""
     from core.storage.operations import settlements
 
     with owner._operation_deadline() as deadline:
-        for _ in range(max(1, min(8, jobs))):
+        for _ in range(max(1, min(4, releases))):
             result = settlements.run_cleanup_once(
                 domain=domain, deadline=deadline, permit_id=item.execution.permit_id,
                 execution_id=item.execution.execution_id)
@@ -92,8 +126,7 @@ def _cleanup_receipt(owner, item, domain, jobs):
 
 def _progress(owner, item):
     with owner._CONDITION:
-        if ((owner._STOP and settlement_workers.managed_progress()) or item.released
-                or item.inflight or item._release_inflight or item.next_attempt > owner.time.monotonic()):
+        if item.released or item.inflight or item.next_attempt > owner.time.monotonic():
             return
         if item._blocked_error:
             return
@@ -153,8 +186,6 @@ def _progress(owner, item):
             if not owner._lease_confirmed(lease):
                 raise OperationSettlementPending("settlement_scope_unconfirmed")
         owner._run_cleanups(item, before_transition=False)
-        if settlement_fast_release.progress(owner, item):
-            return
         domain = getattr(item.execution, "settlement_domain", None)
         if domain is not None:
             made_progress = False
@@ -171,27 +202,15 @@ def _progress(owner, item):
                     with owner._LOCK:
                         item._disposition = owner._freeze(refreshed)
             if item._receipt is not None:
-                hint = item._receipt.get("blocking_count_hint")
-                empty_hint = item.intent.kind == "terminal" and type(hint) is int and hint == 0
                 with owner._operation_deadline() as deadline:
-                    handoff = settlements.mark_cleanup_handoff(item.ticket, domain=domain, deadline=deadline,
-                        **({"check_blocking": True} if empty_hint else {}))
+                    handoff = settlements.mark_cleanup_handoff(item.ticket, domain=domain, deadline=deadline)
                 if not handoff:
                     raise OperationSettlementPending("settlement_cleanup_handoff_unconfirmed")
                 releases = sum(job.get("action_kind") == "resource_release" for job in item.intent.obligations)
-                # 预算包括显式义务及可能追加的日志、终态依赖通知，空队列会提前结束。
-                jobs = len(item.intent.obligations) + 1 + int(item.intent.kind == "terminal")
-                fast_cleanup = getattr(settlements, "cleanup_receipt_blocking", None)
-                cleanup_outcome = None
-                if not empty_hint:
-                    with owner._operation_deadline() as deadline:
-                        cleanup_outcome = (fast_cleanup(item.ticket, domain=domain, deadline=deadline)
-                                           if fast_cleanup is not None else None)
-                if cleanup_outcome is None and not empty_hint:
-                    cleanup_outcome = _cleanup_receipt(owner, item, domain, jobs)
+                cleanup_outcome = _cleanup_receipt(owner, item, domain, releases)
                 with owner._LOCK:
                     cleanup_result = owner._cleanup_failure_result(cleanup_outcome)
-                    if (cleanup_result is not None and owner._record_cleanup_result(domain, cleanup_result, scoped=True)
+                    if (owner._record_cleanup_result(domain, cleanup_result, scoped=True)
                             and cleanup_result.get("blocks_permit", True)):
                         item._durable_pending = True
                         item.error_code = cleanup_result.get("error_code") or "settlement_storage_unavailable"
@@ -201,7 +220,7 @@ def _progress(owner, item):
                         item.attempts += 1
                         item.next_attempt = owner.time.monotonic() + float(cleanup_result.get("retry_after_seconds") or .2)
                         return
-                    if cleanup_result is None and not empty_hint:
+                    if cleanup_result is None:
                         detail = owner._SCAN_DIAGNOSTICS.get(domain.domain_id, {})
                         identity = detail.get("identity") or {}
                         if (not detail.get("requires_domain_scan")
@@ -217,16 +236,12 @@ def _progress(owner, item):
                     made_progress = bool(cleanup_outcome and cleanup_outcome.get("state") in {"done", "superseded"})
                     settlement_admission.refresh_resource_scope(owner, item)
             with owner._operation_deadline() as deadline:
-                blocks = (handoff["blocking_cleanup"] if item._receipt is not None and empty_hint else
-                    settlements.cleanup_blocks_permit(item.execution.permit_id, item.execution.execution_id,
-                                                     domain=domain, deadline=deadline))
+                blocks = settlements.cleanup_blocks_permit(item.execution.permit_id, item.execution.execution_id,
+                                                          domain=domain, deadline=deadline)
             with owner._LOCK:
                 item._durable_pending = bool(blocks)
             if blocks:
                 with owner._CONDITION:
-                    if item._receipt is not None and empty_hint:
-                        item._receipt = owner._freeze({key: value for key, value in item._receipt.items()
-                                                       if key != "blocking_count_hint"})
                     if owner._scope_is_proven(item) or made_progress:
                         # 本轮成功推进不记作故障，未取得隔离证明时继续阻塞新准入。
                         item.next_attempt = owner.time.monotonic() + (0 if made_progress else 0.05)

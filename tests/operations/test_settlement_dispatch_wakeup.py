@@ -96,7 +96,7 @@ def test_sleeping_dispatcher_resumes_before_poll_timeout(owner, monkeypatch):
     monkeypatch.setattr(dispatcher, "_RUN_DISPATCH_INTERVAL_SECONDS", 30)
     monkeypatch.setattr(execution_access, "scoped_claim_allowed", gate.is_open)
     monkeypatch.setattr(execution_access, "execution_allowed", lambda: False)
-    monkeypatch.setattr(task_gateway, "dispatch_registered_once", lambda: resumed.set() if gate.is_open() else 0)
+    monkeypatch.setattr(task_gateway, "dispatch_registered_once", resumed.set)
     thread = Thread(target=dispatcher._run_dispatch_loop, daemon=True)
     thread.start()
     try:

@@ -28,37 +28,11 @@ _CLEANUP_IDENTITY_FIELDS = (
 )
 
 
-def _mark_cleanup_handoff_conn(conn, ticket, domain, required):
-    receipt = entities.first(conn, select(Receipt.id, Receipt.origin).where(*(
-        getattr(Receipt, key) == str(ticket[key]) for key in required)))
-    if not receipt:
-        raise _protocol().OperationSettlementFenced('cleanup handoff requires a durable receipt')
-    existing = entities.first(conn, select(*entities.columns(Handoff)).where(
-        Handoff.receipt_id == int(receipt['id'])))
-    if existing:
-        return _common._row(dict(existing))
-    origin = _common._decode(receipt.get('origin')) or {}
-    from core.operations import settlement
-    if not settlement.cleanup_handoff_ready(origin):
-        raise _protocol().OperationSettlementFenced('original cleanup handles have not been handed off')
-    owner = origin.get('owner') or ticket.get('owner') or {}
-    row = entities.first(conn, insert(Handoff).values(receipt_id=int(receipt['id']),
-        domain_id=str(domain.domain_id), run_uuid=str(ticket['run_uuid']), execution_id=str(ticket['execution_id']),
-        permit_id=str(ticket['permit_id']), ticket_id=str(ticket['ticket_id']), owner=json.loads(_json(owner)),
-        callback_exited=True, actors_stopped=True, handoff_uuid=uuid.uuid4().hex).on_conflict_do_update(
-        index_elements=[Handoff.receipt_id], set_={'callback_exited': True, 'actors_stopped': True},
-    ).returning(*entities.columns(Handoff)))
-    if row is None:
-        raise _protocol().OperationSettlementFenced('cleanup handoff write was not confirmed')
-    return _common._row(dict(row))
-
-
-def mark_cleanup_handoff(ticket, *, domain, deadline=None, check_blocking=False):
+def mark_cleanup_handoff(ticket, *, domain, deadline=None):
     """Persist the coordinator's irreversible callback/actor transfer proof.
 
     The execution coordinator's exact registry/ticket is the authority;
     callers cannot supply their own boolean proof or executable handler.
-    可选地复用本次连接读取清理状态；该快照不能授权后续事务释放许可。
     """
     _verify_domain_identity(domain)
     ticket = _thaw(ticket)
@@ -67,13 +41,28 @@ def mark_cleanup_handoff(ticket, *, domain, deadline=None, check_blocking=False)
             or any(not ticket.get(key) for key in required)):
         raise _protocol().OperationSettlementFenced('invalid cleanup handoff proof')
     with _common.settlement_scope(domain, deadline=deadline):
-        with _common._connect() as conn:
-            result = _mark_cleanup_handoff_conn(conn, ticket, domain, required)
-            if check_blocking:
-                from .settlement_reconciliation import cleanup_blocks_permit
-                result['blocking_cleanup'] = bool(cleanup_blocks_permit(
-                    ticket['permit_id'], ticket['execution_id'], domain=domain, conn=conn, deadline=deadline))
-            return result
+        with _common._connect() as conn, conn.cursor() as cur:
+            entity_row = entities.first(conn, select(Receipt.id, Receipt.origin).where(*(
+                getattr(Receipt, key) == str(ticket[key]) for key in required)))
+            receipt = entity_row
+            if not receipt:
+                raise _protocol().OperationSettlementFenced('cleanup handoff requires a durable receipt')
+            entity_row = entities.first(conn, select(*entities.columns(Handoff)).where(Handoff.receipt_id == int(receipt['id'])))
+            existing = entity_row
+            if existing:
+                return _common._row(dict(existing))
+            origin = _common._decode(receipt.get('origin')) or {}
+            from core.operations import settlement
+            if not settlement.cleanup_handoff_ready(origin):
+                raise _protocol().OperationSettlementFenced('original cleanup handles have not been handed off')
+            owner = origin.get('owner') or ticket.get('owner') or {}
+            entity_row = entities.first(conn, insert(Handoff).values(receipt_id=int(receipt['id']),
+                domain_id=str(domain.domain_id), run_uuid=str(ticket['run_uuid']), execution_id=str(ticket['execution_id']),
+                permit_id=str(ticket['permit_id']), ticket_id=str(ticket['ticket_id']), owner=json.loads(_json(owner)),
+                callback_exited=True, actors_stopped=True, handoff_uuid=uuid.uuid4().hex).on_conflict_do_update(
+                index_elements=[Handoff.receipt_id], set_={'callback_exited': True, 'actors_stopped': True},
+            ).returning(*entities.columns(Handoff)))
+            return _common._row(dict(entity_row))
 
 
 def pending_cleanup(*, domain, limit=32, deadline=None):
@@ -117,12 +106,6 @@ def _claim_cleanup(*, domain, deadline=None, permit_id=None, execution_id=None):
     # Never hold a database lock while checking local registry/liveness. Callback
     # exit is irreversible; the final claim is a bounded exact-row CAS.
     _verify_domain_identity(domain)
-
-    def advance(identifier):
-        if permit_id is None:
-            with _CLEANUP_SCAN_LOCK:
-                _CLEANUP_SCAN_CURSORS[str(domain.domain_id)] = identifier
-
     with _CLEANUP_SCAN_LOCK:
         after_id=_CLEANUP_SCAN_CURSORS.get(str(domain.domain_id),0) if permit_id is None else 0
     with _common.settlement_scope(domain, deadline=deadline):
@@ -136,12 +119,13 @@ def _claim_cleanup(*, domain, deadline=None, permit_id=None, execution_id=None):
                 or_(Cleanup.state == 'pending', and_(Cleanup.state == 'claimed', Cleanup.claim_until <= func.now())),
             ).order_by(Cleanup.id).limit(32))
             candidates = [dict(row) for row in entity_rows]
-        if not candidates:
-            # 空页才回绕，让此前未移交的低 id 项在移交后仍可被发现。
-            advance(0)
+        if permit_id is None:
+            with _CLEANUP_SCAN_LOCK:
+                # Keyset scan wraps after the high-water mark; otherwise a
+                # newly handoff-confirmed low-id job could remain starved.
+                _CLEANUP_SCAN_CURSORS[str(domain.domain_id)]=int(candidates[-1]['id']) if candidates else 0
         for candidate in candidates:
             if not candidate.get('handoff_receipt_id') and not _cleanup_handoff_ready(_common._decode(candidate['origin']) or {}):
-                advance(int(candidate['id']))
                 continue
             token = uuid.uuid4().hex
             with _common._connect() as conn, conn.cursor() as cur:
@@ -151,10 +135,8 @@ def _claim_cleanup(*, domain, deadline=None, permit_id=None, execution_id=None):
                 ).values(state='claimed', claim_token=token, claim_until=func.now() + timedelta(seconds=30),
                     attempts=Cleanup.attempts + 1).returning(*entities.columns(Cleanup)))
                 row = entity_row
-            # 只越过实际检查且认领事务已确认结束的候选，不能跳过整页未检查项。
-            advance(int(candidate['id']))
-            if row:
-                return {**dict(row), 'settlement_actual_result': candidate['settlement_actual_result']}
+                if row:
+                    return {**dict(row), 'settlement_actual_result': candidate['settlement_actual_result']}
         return None
 
 

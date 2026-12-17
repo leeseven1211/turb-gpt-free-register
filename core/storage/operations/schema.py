@@ -38,8 +38,6 @@ def reset_operation_ready() -> None:
     with _LOCK:
         _READY_KEY = ""
         _FORCE_SCHEMA_CHECK = True
-        from core.storage.operations import permits
-        permits._reset_ready()
     from core.storage.operations import store as _store
 
     _store.clear_facet_cache()

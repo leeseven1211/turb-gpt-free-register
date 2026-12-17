@@ -4,7 +4,7 @@ from __future__ import annotations
 import atexit
 import os
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from core.runtime.request_timing import current_request_timing
 
 
@@ -134,22 +134,6 @@ class _DeadlineConnection:
         return owner._DeadlineCursor(self, self._connection.cursor(*args, **kwargs), self._deadline)
 
 
-def _deadline_pipeline(cursor, args, kwargs):
-    """标准参数指令合并两次发送；未知游标及既有执行模式沿用原路。"""
-    from psycopg import Connection, Cursor, Pipeline
-    from psycopg.pq import PipelineStatus
-
-    if type(cursor) is not Cursor:
-        return nullcontext()
-    connection = cursor.connection
-    params = args[1] if len(args) > 1 else kwargs.get("params")
-    if (type(connection) is Connection and not connection.autocommit
-            and type(params) in (dict, list, tuple) and len(params) > 0
-            and connection.pgconn.pipeline_status == PipelineStatus.OFF and Pipeline.is_supported()):
-        return connection.pipeline()
-    return nullcontext()
-
-
 class _DeadlineCursor:
     def __init__(self, connection, cursor, deadline):
         self.connection = connection
@@ -170,9 +154,8 @@ class _DeadlineCursor:
         return iter(self._cursor)
 
     def execute(self, *args, **kwargs):
-        with _deadline_pipeline(self._cursor, args, kwargs):
-            owner._apply_deadline(self._cursor, self._deadline)
-            self._cursor.execute(*args, **kwargs)
+        owner._apply_deadline(self._cursor, self._deadline)
+        self._cursor.execute(*args, **kwargs)
         return self
 
     def executemany(self, *args, **kwargs):

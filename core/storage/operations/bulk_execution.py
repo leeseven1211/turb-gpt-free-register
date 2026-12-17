@@ -61,7 +61,7 @@ def managed_links(conn, run_ids: set[int], *, initialized: bool) -> dict[int, di
         return {int(row["run_id"]): row for row in orm_result.fetchall()}
 
 
-def lock_run_account_then_task(conn, run_id: int, *, claim: bool) -> tuple[dict | None, dict | None]:
+def lock_run_account_then_task(conn, run_id: int, *, claim: bool) -> None:
     from core.storage.operations import store
 
     with conn.cursor() as cur:
@@ -71,17 +71,15 @@ def lock_run_account_then_task(conn, run_id: int, *, claim: bool) -> tuple[dict 
         orm_result = orm.execute(cur, select(Run.account_id, Run.task_id).where(Run.id == int(run_id)))
         identity = orm_result.fetchone()
         if identity:
-            account = None
             if identity.get("account_id"):
-                account = records.get_row(records.ACCOUNTS, int(identity["account_id"]), conn=conn, for_update=True)
+                records.get_row(records.ACCOUNTS, int(identity["account_id"]), conn=conn, for_update=True)
             _mapped_result = _mapped.operation(
                 cur,
-                _mapped.select(Task.task_uuid, Task.task_type, Task.email_snapshot, Task.trigger, Task.parent_task_id)
+                _mapped.select(_mapped.Task.id)
                 .where(_mapped.Task.id == identity["task_id"])
                 .with_for_update(),
             )
-            return account, _mapped_result.fetchone()
-        return None, None
+            _mapped_result.fetchone()
 
 
 def release_queued_refresh(conn, account_id: int, queued_at: str, checked_at: str) -> None:

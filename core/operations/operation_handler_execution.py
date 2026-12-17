@@ -10,28 +10,11 @@ from core.operations.operation_context_settlement import OperationResourceCleanu
 from core.operations.operation_lease import OperationLeaseLost, OperationLeaseUnavailable
 from core.operations.operation_registry import _DISPATCH_HANDLER_LOCK
 from core.operations.operation_result import OperationResult, _coerce_operation_result
-from core.operations.runtime import OperationAccountDeactivated, OperationCancelled, current_token
+from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.operations.settlement_contracts import SETTLEMENT_CONTROL_ERRORS
 
 
 logger = logging.getLogger("core.operations.task_gateway")
-
-
-def _confirmed_managed_success(context, execution):
-    """只读确认原正常回执；清理演员仍由回调退出后的原结算责任持有。"""
-    from . import permit_handoff, settlement
-    from .execution_context import ExecutionContext
-    from .native_terminal_submit import NativeTerminalSubmit
-    if type(execution) is not ExecutionContext or context._execution is not execution or not context.finished:
-        return False
-    with settlement._LOCK:
-        item = settlement._find(execution)
-        return bool(item is not None and item.execution is execution and not (item.released or execution.released
-            or item.inflight or item.error_code or item._blocked_error or item._reconcile_required
-            or item._disposition is not None or item._resource_mutations or item._scope_error)
-            and context._settlement_intent is item.intent and permit_handoff._normal_receipt(item, execution)
-            and permit_handoff._same_receipt(context._settlement_receipt, item._receipt)
-            and NativeTerminalSubmit.for_execution(execution, domain=execution.settlement_domain).eligible(item.intent))
 
 
 def _execute_operation_handler(task_type: str, run_id: int) -> dict[str, Any]:
@@ -66,7 +49,6 @@ def _execute_operation_handler(task_type: str, run_id: int) -> dict[str, Any]:
     from core.operations.executor import operation_log_context
     from core.storage.email.address_allocations import OtpLeaseBusy
 
-    nested = current_token() is not None
     with operation_log_context(context):
         try:
             from core.auth.email_guard import email_auth_session
@@ -205,8 +187,7 @@ def _execute_operation_handler(task_type: str, run_id: int) -> dict[str, Any]:
             return task_gateway._operation_handler_result_payload(context, result)
         finally:
             try:
-                if nested or not _confirmed_managed_success(context, execution):
-                    concurrency.set_execution_state(execution, "cleaning")
+                concurrency.set_execution_state(execution, "cleaning")
             except Exception:
                 logger.exception("执行清理状态暂未同步，许可继续保留：run_id=%s", run_id)
             # Participating final scopes belong to their immutable transition;

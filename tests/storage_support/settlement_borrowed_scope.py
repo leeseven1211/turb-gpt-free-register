@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from time import monotonic
 from unittest.mock import patch
-from psycopg import Cursor, Error  # noqa: F401
+from psycopg import Error  # noqa: F401
 from psycopg.errors import QueryCanceled  # noqa: F401
 from psycopg.pq import TransactionStatus
 from core.storage import postgres
@@ -68,29 +68,6 @@ class BorrowedProbe:
         connection = postgres._DeadlineConnection(self.__connection, monotonic() + .05) if earlier_deadline else self.__connection
         with settlements._account_tail_cursor(connection, borrowed=True, deadline=monotonic() + .5) as cur:
             cur.execute("SELECT pg_sleep(.15)" if earlier_deadline else "SELECT pg_sleep(.08)")
-
-    def combined_budget_configuration(self):
-        with self.__connection.cursor() as cur:
-            cur.execute("SELECT set_config('statement_timeout','2s',true), "
-                        "set_config('lock_timeout','100ms',true), txid_current()")
-            original = cur.fetchone()
-        execute, commands = Cursor.execute, []
-
-        def measured(cursor, query, params=None, **kwargs):
-            if "set_config(" in str(query):
-                commands.append(str(query))
-            return execute(cursor, query, params, **kwargs)
-
-        with patch.object(Cursor, "execute", measured):
-            with settlements._account_tail_cursor(
-                    self.__connection, borrowed=True, deadline=monotonic() + .5) as cur:
-                cur.execute("SELECT current_setting('statement_timeout')::interval, "
-                            "current_setting('lock_timeout')::interval")
-                active = cur.fetchone()
-        return {"configuration_commands": len(commands),
-                "active_statement_ms": active[0].total_seconds() * 1000,
-                "active_lock_ms": active[1].total_seconds() * 1000,
-                "restored": original == self.timeouts(transaction=True)}
 
 
 @contextmanager

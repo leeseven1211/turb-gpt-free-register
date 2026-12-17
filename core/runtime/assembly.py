@@ -137,9 +137,7 @@ def _active_counts(*, draining=False):
     result.update(legacy_release_pending=release_status.get('pending'),
                   legacy_release_inflight=release_status.get('inflight'),
                   legacy_renewal_pending=release_status.get('renewal_pending'),
-                  registration_pending=release_status.get('registration_pending'),
-                  batch_admission_pending=release_status.get('batch_admission_pending'),
-                  batch_admission_inflight=release_status.get('batch_admission_inflight'))
+                  registration_pending=release_status.get('registration_pending'))
     if draining:
         result['active_admissions'] = concurrency.active_admissions()
     return result
@@ -267,8 +265,6 @@ def install(bootstrap: RuntimeBootstrap, *, logger=None):
         close_releases=(lambda deadline: import_module(
             'core.operations.concurrency').stop_release_runtime(deadline))
             if context.executes else None,
-        drain_admissions=(lambda deadline: import_module(
-            'core.operations.permit_runtime').drain_admissions(deadline)) if context.executes else None,
         close_executors=_close_executors if context.executes else lambda _budget: True)
     installed = InstalledRuntime(bootstrap=bootstrap, controller=controller, observer=observer,
                                   owner=owner, manager=manager, heartbeat=heartbeat)

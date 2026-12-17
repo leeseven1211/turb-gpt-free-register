@@ -41,10 +41,8 @@ def release_dispatch(run_id: int) -> None:
 def dispatch_registered_once(*, limit: int | None = None) -> int:
     """所有类型共享持久公平游标、数据库业务预算与账号任务承载。"""
     from core.operations import task_gateway as gateway
-    from core.operations import managed_admission_recovery as recovery
 
     from core.runtime.execution_access import scoped_claim_allowed
-    recovery.resolve_pending()
     if not scoped_claim_allowed():
         return 0
     handlers, capacity_handlers = gateway._run_handler_snapshot()
@@ -57,7 +55,6 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
     from core.operations import task_gateway as gateway
 
     from core.operations.executor import ScopedClaimWork
-    from core.operations.execution_context import ExecutionContext
     from core.runtime.execution_access import scoped_claim_allowed
 
     # 每轮只读一次承载配置；最终许可和try_submit仍在实际提交时校验。
@@ -90,91 +87,69 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
     from core.operations.concurrency import order_dispatch_candidates
 
     runs = order_dispatch_candidates(runs)
-    from core.operations.operation_dispatch_budget import DispatchBudget
-
-    budget = DispatchBudget.read() if runs and available_slots > 0 else None
     submitted = 0
     waiting_observations = []
-    from core.operations.operation_dispatch_batch import ManagedDispatchClaims
+    for run in runs:
+        task_type = str(run.get("task_type") or "")
+        entry = handlers.get(task_type)
+        if entry is None:
+            continue
+        handler, allowed_sources = entry
+        source_system = str(run.get("source_system") or "")
+        if allowed_sources is not None and source_system not in allowed_sources:
+            continue
+        if available_slots <= 0:
+            waiting_observations.append(run)
+            continue
+        if submitted >= slots:
+            continue
+        # 前一个回调或回滚可能刚关闭门禁，不能再用本轮开始时的状态领取。
+        if not scoped_claim_allowed():
+            break
+        if not reserve_dispatch(int(run["id"])):
+            continue
+        try:
+            admission = gateway.admit_operation_run(run, capacity_handlers.get(task_type))
+        except Exception:
+            release_dispatch(int(run["id"]))
+            logger.exception("业务准入失败，任务保留排队：run_id=%s", run.get("id"))
+            continue
+        if not admission.admitted:
+            # 未认领就没有空出的许可。只撤销本地预留，避免锁忙或满额时反复自唤醒。
+            _forget_dispatch(int(run["id"]))
+            continue
+        execution = admission.context
+        try:
+            def start(run_id, execution=execution, handler=handler):
+                return gateway.execute_admitted(execution, lambda: handler(run_id))
 
-    grouped = ManagedDispatchClaims(runs, handlers, capacity_handlers, budget)
-    try:
-        for position, run in enumerate(runs):
-            task_type = str(run.get("task_type") or "")
-            entry = handlers.get(task_type)
-            if entry is None:
-                continue
-            handler, allowed_sources = entry
-            source_system = str(run.get("source_system") or "")
-            if allowed_sources is not None and source_system not in allowed_sources:
-                continue
-            prepared = grouped.contains(run)
-            if available_slots <= 0:
-                if prepared:
-                    grouped.discard(run)
-                waiting_observations.append(run)
-                continue
-            if not prepared and budget is not None and not budget.available(run):
-                waiting_observations.append(run)
-                continue
-            if submitted >= slots:
-                continue
-            # 前一个回调或回滚可能刚关闭门禁，不能再用本轮开始时的状态领取。
+            future = selected_pool.try_submit(ScopedClaimWork(start), int(run["id"]))
+        except Exception:
+            release_dispatch(int(run["id"]))
+            gateway.rollback_admission(execution)
+            logger.exception("提交 durable operation 失败：run_id=%s", run.get("id"))
+            continue
+        if future is None:
+            release_dispatch(int(run["id"]))
+            gateway.rollback_admission(execution)
             if not scoped_claim_allowed():
                 break
-            if not prepared and not reserve_dispatch(int(run["id"])):
-                continue
-            try:
-                admission = grouped.claim(position, available_slots)
-            except BaseException as error:
-                release_dispatch(int(run["id"]))
-                if not isinstance(error, Exception):
-                    raise
-                logger.exception("业务准入失败，任务保留排队：run_id=%s", run.get("id"))
-                continue
-            if not admission.admitted:
-                # 未认领就没有空出的许可。只撤销本地预留，避免锁忙或满额时反复自唤醒。
-                _forget_dispatch(int(run["id"]))
-                continue
-            execution = admission.context
-            if budget is not None:
-                budget.admitted(execution)
-            try:
-                def start(run_id, execution=execution, handler=handler):
-                    return gateway.execute_admitted(execution, lambda: handler(run_id))
+            # 短暂拒收后继续检查候选；真正满载时只观察等待原因。
+            available_slots = min(available_slots, selected_pool.available_slots())
+            continue
+        submitted += 1
+        available_slots -= 1
+        try:
+            def completed(_completed, *, run_id=int(run["id"]), execution=execution):
+                release_dispatch(run_id)
+                if _completed is not None and _completed.cancelled():
+                    gateway.rollback_admission(execution, reason="submission_cancelled")
+                else:
+                    gateway._handoff_execution(execution, reason="future_completed")
 
-                work = (ScopedClaimWork.for_execution(start, execution)
-                        if type(execution) is ExecutionContext and execution.settlement_ticket else ScopedClaimWork(start))
-                future = selected_pool.try_submit(work, int(run["id"]))
-            except Exception:
-                release_dispatch(int(run["id"]))
-                gateway.rollback_admission(execution)
-                logger.exception("提交 durable operation 失败：run_id=%s", run.get("id"))
-                continue
-            if future is None:
-                release_dispatch(int(run["id"]))
-                gateway.rollback_admission(execution)
-                if not scoped_claim_allowed():
-                    break
-                # 短暂拒收后继续检查候选；真正满载时只观察等待原因。
-                available_slots = min(available_slots, selected_pool.available_slots())
-                continue
-            submitted += 1
-            available_slots -= 1
-            try:
-                def completed(_completed, *, run_id=int(run["id"]), execution=execution):
-                    release_dispatch(run_id)
-                    if _completed is not None and _completed.cancelled():
-                        gateway.rollback_admission(execution, reason="submission_cancelled")
-                    elif not (type(execution) is ExecutionContext and execution.settlement_ticket
-                              and getattr(execution, "_gateway_exit_handed_off", False) is True):
-                        gateway._handoff_execution(execution, reason="future_completed")
-
-                future.add_done_callback(completed)
-            except Exception:
-                release_dispatch(int(run["id"]))
-    finally:
-        grouped.close()
+            future.add_done_callback(completed)
+        except Exception:
+            release_dispatch(int(run["id"]))
     if waiting_observations:
         try:
             gateway.observe_operation_runs(waiting_observations,capacity_handlers)
@@ -204,12 +179,14 @@ def _recover_stale_runtime_runs_if_due(*, now: float | None = None) -> int:
 def _run_dispatch_loop() -> None:
     from core.operations import task_gateway as gateway
 
-    from core.runtime.execution_access import execution_allowed
+    from core.runtime.execution_access import execution_allowed, scoped_claim_allowed
     while not _RUN_DISPATCH_STOP.is_set():
         try:
-            if execution_allowed():
-                _recover_stale_runtime_runs_if_due()
-            submitted = gateway.dispatch_registered_once()
+            submitted = 0
+            if scoped_claim_allowed():
+                if execution_allowed():
+                    _recover_stale_runtime_runs_if_due()
+                submitted = gateway.dispatch_registered_once()
         except Exception:
             submitted = 0
             logger.exception("scheduler_store_unavailable：本轮暂停新准入，保留持久队列")

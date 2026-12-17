@@ -11,7 +11,6 @@ from core.runtime import assembly, readiness
 from core.runtime.context import RuntimeContext
 from core.storage import postgres, runtime_config, runtime_workers
 from tests.runtime.test_runtime_workers import Connection, db_row
-from tests.storage_support.orm_runtime import statement_session
 from webui.routes import health
 
 
@@ -19,9 +18,8 @@ def remote_worker_status(status):
     """用内存连接传递心跳的实际 JSON，再通过 Worker 读取入口投影。"""
     write = Connection({'generation': 4})
     generation = runtime_workers.WorkerGeneration('local', 'nonce-a', 4)
-    with patch.object(runtime_workers.worker_entities, '_worker_write', statement_session):
-        runtime_workers.heartbeat(generation, status, conn=write)
-    payload = json.loads(json.dumps(write.calls[0][1][0]))
+    runtime_workers.heartbeat(generation, status, conn=write)
+    payload = json.loads(write.calls[0][1][0])
     read = Connection({'relation': 'runtime_workers', 'server_epoch': 100.},
                       db_row(status=payload, heartbeat_epoch=99.))
     web = assembly.InstalledRuntime(
@@ -31,7 +29,6 @@ def remote_worker_status(status):
         owner=None, manager=None, heartbeat=None,
     )
     with patch.object(postgres, 'connect', return_value=nullcontext(read)), \
-            patch.object(runtime_workers.worker_entities, 'orm_read_session', statement_session), \
             patch.object(runtime_config, 'current_revision', return_value=9):
         return web.status()
 

@@ -27,14 +27,10 @@ class PermitRenewalResponsibilityTests(unittest.TestCase):
             "plan_check", {"id": 7}, domain_schema="offline", _domain_url="offline",
             settlement_ticket={"permit_id": "heartbeat-permit", "execution_id": "heartbeat-execution"})
         self.assertFalse(settlement._THREAD is not None and settlement._THREAD.is_alive())
-        self.assertIsNone(settlement._CLEANUP_POOL)
-        self.assertFalse(settlement._CLEANUP_FUTURES)
         self.assertTrue(all(value == 0 for value in settlement.active_counts().values()), settlement.runtime_status())
         stack = ExitStack()
 
         def restore_original_scope():
-            self.assertIsNone(settlement._CLEANUP_POOL)
-            self.assertFalse(settlement._CLEANUP_FUTURES)
             self.assertTrue(context.released, "original heartbeat responsibility remains owned")
             renewal = getattr(context, "_permit_renewal", None)
             self.assertTrue(renewal is None or (renewal.release_confirmed and not renewal.thread.is_alive()))
@@ -44,9 +40,6 @@ class PermitRenewalResponsibilityTests(unittest.TestCase):
         # This test advances its own original responsibility manually.
         # A previous clean stop must not fence this independent fixture.
         stack.enter_context(patch.object(settlement, "_THREAD", None))
-        stack.enter_context(patch.object(settlement, "_CLEANUP_POOL", None))
-        stack.enter_context(patch.object(settlement, "_CLEANUP_FUTURES", {}))
-        stack.enter_context(patch.object(settlement, "_CLEANUP_STOPPING", False))
         stack.enter_context(patch.object(settlement, "_STOP", False))
         stack.enter_context(patch.object(settlement, "_REGISTRY", {}))
         stack.enter_context(patch.object(settlement, "_EXPECTED", set()))

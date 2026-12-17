@@ -33,7 +33,6 @@ def test_dispatch_submit_and_future_boundaries_share_original_responsibility(mod
             return future
     store = SimpleNamespace(list_dispatchable_runs=lambda **kwargs:[row])
     with patch.object(gateway,"_operation",return_value=store), \
-         patch("core.operations.operation_dispatch_budget.DispatchBudget.read", return_value=None), \
          patch.object(gateway,"_executor",return_value=Executor()), \
          patch.object(gateway,"admit_operation_run",return_value=SimpleNamespace(admitted=True,context=execution)), \
          patch.object(concurrency,"order_dispatch_candidates",side_effect=lambda rows:rows), \
@@ -134,7 +133,7 @@ def test_invalid_typed_obligation_is_rejected_before_intent_freeze(identity,payl
         assert context._settlement_intent is None
 
 
-@pytest.mark.parametrize("failed_stage",["released","initial_heartbeat_exception","initial_heartbeat_false"])
+@pytest.mark.parametrize("failed_stage",["validate","initial_heartbeat_exception","initial_heartbeat_false"])
 def test_scope_entry_failure_seals_unstarted_rollback_and_recovers_without_callback(participant_registry,failed_stage):
     import time
     from core.operations import concurrency
@@ -151,7 +150,7 @@ def test_scope_entry_failure_seals_unstarted_rollback_and_recovers_without_callb
         assert intent.payload["subtype"] == "unstarted_rollback"
         if not healthy: raise OSError("synthetic persistence offline")
         return {"actual_result":{"status":"queued"},"transition_id":intent.transition_id}
-    with patch.object(permit_lifecycle,"validate_execution",side_effect=AssertionError("outer scope must use its heartbeat proof")), \
+    with patch.object(permit_lifecycle,"validate_execution",side_effect=OSError("validation unavailable") if failed_stage == "validate" else None,return_value=True), \
          patch.object(concurrency.permits,"heartbeat",side_effect=OSError("initial heartbeat ACK unavailable") if failed_stage == "initial_heartbeat_exception" else None,return_value=failed_stage != "initial_heartbeat_false"), \
          patch.object(concurrency,"release_execution",side_effect=AssertionError("early release")), \
          patch.object(settlements,"submit_intent",side_effect=submit), \
@@ -159,8 +158,7 @@ def test_scope_entry_failure_seals_unstarted_rollback_and_recovers_without_callb
          patch.object(settlements,"run_cleanup_once",return_value=None), \
          patch.object(settlements,"cleanup_blocks_permit",return_value=False), \
          patch.object(settlement,"_release_execution",side_effect=lambda item,reason,deadline:setattr(item,"released",True) or events.append("permit-release") or True):
-        # 本地拒绝仅覆盖入口；离开替身后继续核验原结算责任的持久失败与恢复。
-        with patch.object(execution,"released",failed_stage == "released"), pytest.raises(Exception):
+        with pytest.raises(Exception):
             gateway.execute_admitted(execution,lambda:events.append("business"))
         owned=settlement.responsibility(execution)
         assert owned.intent is not None

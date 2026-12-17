@@ -1,7 +1,7 @@
 """接管已有处置以及许可释放前的尾部核验。"""
 from __future__ import annotations
 import json
-from sqlalchemy import and_, delete, exists, or_, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from core.storage.orm import runtime_access as entities
 from core.storage.orm.execution_entities import ExecutionPermit as Permit
@@ -18,6 +18,8 @@ from core.storage.operations.settlement_identity import _CAPABILITIES, _RECEIPT_
 from core.storage.operations.settlement_write_fences import _lock_origin, _lock_original_managed_target, _permit_fence
 from core.storage.operations.settlement_receipts import _read_cur, read_receipt
 from core.storage.operations.settlement_disposition import _disposition_cur, _resource_confirmation_cur, _resource_snapshot, confirm_disposition_resources, read_disposition
+from core.storage.operations.settlement_resource_cleanup import _CONFIRMED_RESOURCE_RELEASE_SQL
+from core.storage.operations._settlement_route_scope import _route_index, _route_projection, _matches_snapshot
 
 
 def _superseded_proof(disposition, intent, origin):
@@ -137,17 +139,14 @@ def _account_tail_cursor(connection, *, borrowed, deadline):
         with connection.transaction():
             now = time.monotonic()
             statement_seconds, lock_seconds = (budget.total_seconds() for budget in values[2:])
-            remaining = deadline - now
-            statement_remaining = min(remaining, statement_seconds) if statement_seconds > 0 else remaining
-            lock_remaining = min(remaining, lock_seconds) if lock_seconds > 0 else remaining
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            statement_deadline = min(deadline, now + statement_seconds) if statement_seconds > 0 else deadline
+            postgres._apply_deadline(cur, statement_deadline)
+            lock_remaining = deadline - time.monotonic()
+            if lock_remaining <= 0:
                 raise TimeoutError("账号隔离取证截止时间已到")
-            # 同一条指令安装各自更短的预算，避免先设置锁预算又单独覆盖。
-            cur.execute("SELECT set_config('statement_timeout',%s,true), set_config('lock_timeout',%s,true)", (
-                str(max(1, int(min(statement_remaining, remaining) * 1000))),
-                str(max(1, int(min(lock_remaining, remaining) * 1000))),
-            ))
+            if lock_seconds > 0:
+                lock_remaining = min(lock_remaining, lock_seconds)
+            cur.execute("SELECT set_config('lock_timeout',%s,true)", (str(max(1, int(lock_remaining * 1000))),))
             yield cur
             cur.execute("SELECT set_config('statement_timeout',%s,true), set_config('lock_timeout',%s,true)",
                         values[:2])
@@ -155,12 +154,74 @@ def _account_tail_cursor(connection, *, borrowed, deadline):
 
 def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadline=None, conn=None,
                           route_proof=None) -> bool:
-    """保留单项入口；与批量认领核验使用相同身份及资源判断。"""
-    from .settlement_account_scope import account_tails_isolated
-    return account_tails_isolated(({
-        "ticket": ticket, "account_id": account_id, "resource_family": resource_family,
-        "route_proof": route_proof,
-    },), domain=domain, deadline=deadline, conn=conn)[0]
+    """按同一数据库快照核实原账号独占许可；仅允许有精确证明的在途代理归还。"""
+    if (not isinstance(ticket, Mapping) or type(account_id) is not int or account_id <= 0
+            or not isinstance(resource_family, str) or not resource_family.strip()):
+        return False
+    origin = _thaw(ticket)
+    if (origin.get('version') != _RECEIPT_VERSION or origin.get('domain_id') != domain.domain_id
+            or origin.get('operation_schema') != domain.operation_schema
+            or origin.get('permit_schema') != domain.permit_schema
+            or any(type(origin.get(key)) is not int or origin[key] <= 0 for key in ('task_id', 'run_id'))
+            or any(not origin.get(key) for key in ('task_uuid', 'run_uuid', 'ticket_id', 'permit_id',
+                                                   'execution_id', 'execution_key', 'owner'))):
+        return False
+    _verify_domain_identity(domain)
+    with _common.settlement_scope(domain, deadline=deadline):
+        permit_schema = _common._quote(domain.permit_schema)
+        connection = _common._connect() if conn is None else nullcontext(conn)
+        with connection as current, _account_tail_cursor(
+                current, borrowed=conn is not None, deadline=_common.postgres_store._SCOPED_DEADLINE.get()) as cur:
+            if route_proof is None:
+                projection, before, after = '1', (), (domain.domain_id,)
+                remaining = f'''
+                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_resources')}
+                      WHERE run_id=r.id AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL})
+                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_settlement_receipts')} receipt
+                      JOIN {_common._table('operation_settlement_cleanup')} job ON job.receipt_id=receipt.id
+                      WHERE receipt.domain_id=%s AND receipt.permit_id=p.permit_id
+                        AND receipt.execution_id=p.execution_id AND job.action_kind='resource_release'
+                        AND job.state NOT IN ('done','superseded'))'''
+            else:
+                routes = _route_index(route_proof, origin)
+                if not routes:
+                    return False
+                pooled = any('proxy_pool_child' in route['payload'] for route in routes.values())
+                projection = _route_projection(permit_schema, pooled=pooled)
+                before, after = (list(routes), origin['ticket_id'], domain.domain_id), ()
+                remaining = 'AND r.execution_id=p.execution_id'
+            cur.execute(f'''SELECT {projection} FROM {permit_schema}."operation_execution_permits" p
+                JOIN {_common._table('operation_runs')} r ON r.id=p.run_id
+                JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
+                WHERE p.permit_id=%s AND p.execution_id=%s AND p.execution_key=%s
+                  AND p.released_at IS NULL AND p.verification_state='alive'
+                  AND p.metadata->'settlement_ticket'=%s::jsonb
+                  AND r.id=%s AND r.run_uuid=%s AND t.id=%s AND t.task_uuid=%s
+                  AND r.account_id=%s AND r.resource_family=%s
+                  AND (r.execution_id=p.execution_id OR (
+                      r.execution_id IS NULL AND r.status='queued' AND EXISTS (
+                          SELECT 1 FROM {_common._table('operation_settlement_receipts')} defer
+                          WHERE defer.domain_id=%s AND defer.ticket_id=%s AND defer.permit_id=p.permit_id
+                            AND defer.execution_id=p.execution_id AND defer.task_id=t.id
+                            AND defer.run_id=r.id AND defer.run_uuid=r.run_uuid
+                            AND defer.transition_kind='defer' AND defer.actual_result->>'status'='queued')))
+                  AND EXISTS (SELECT 1 FROM {_common._table('operation_settlement_domains')}
+                      WHERE domain_id=%s AND operation_schema=%s AND permit_schema=%s
+                        AND schema_version=%s AND capabilities @> %s::jsonb)
+                  AND (SELECT count(*)=1 AND bool_and(scope_key=%s AND units=1 AND limit_snapshot=1)
+                       FROM {permit_schema}."operation_execution_permit_scopes"
+                       WHERE permit_id=p.permit_id AND scope_kind='account')
+                  {remaining}''',
+                (*before, origin['permit_id'], origin['execution_id'], origin['execution_key'], _json(origin),
+                 origin['run_id'], origin['run_uuid'], origin['task_id'], origin['task_uuid'],
+                 account_id, resource_family, domain.domain_id, origin['ticket_id'],
+                 domain.domain_id, domain.operation_schema, domain.permit_schema,
+                 _RECEIPT_VERSION, _json(_CAPABILITIES), f'{account_id}:{resource_family}', *after))
+            row = cur.fetchone()
+            if route_proof is None or row is None:
+                return row is not None
+            snapshot = row['route_snapshot'] if isinstance(row, Mapping) else row[0]
+            return _matches_snapshot(snapshot, routes, route_proof)
 
 
 def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadline=None):
@@ -169,8 +230,8 @@ def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadlin
     _verify_domain_identity(domain)
     with _common.settlement_scope(domain, deadline=deadline):
         with (_common._connect() if conn is None else nullcontext(conn)) as current, current.cursor(row_factory=dict_row) as cur:
-            entity_row = entities.first(current, _permit_cleanup_snapshot(permit_id, execution_id, domain),
-                                        permit_schema=domain.permit_schema)
+            entity_row = entities.first(current, select(Permit.metadata_payload.label('metadata')).where(
+                Permit.permit_id == str(permit_id), Permit.execution_id == str(execution_id)), permit_schema=domain.permit_schema)
             permit = entity_row
             metadata = _common._decode(permit.get('metadata')) if permit else {}
             ticket = (metadata or {}).get('settlement_ticket') or {}
@@ -178,10 +239,6 @@ def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadlin
                     or str(ticket.get('permit_id')) != str(permit_id)
                     or str(ticket.get('execution_id')) != str(execution_id)):
                 return True
-            if (isinstance(permit.get('metadata'), Mapping) and isinstance(ticket.get('run_uuid'), str)
-                    and isinstance(ticket.get('ticket_id'), str) and permit.get('receipt_id') is not None):
-                return bool(permit['cleanup_pending'] or permit['resource_pending'])
-            # 历史 JSON 字符串或非字符串身份保留原解码与 str 比较路径。
             entity_row = entities.first(current, select(Receipt.id, Receipt.run_id).where(Receipt.domain_id == domain.domain_id,
                 Receipt.permit_id == str(permit_id), Receipt.execution_id == str(execution_id), Receipt.run_uuid == str(ticket['run_uuid']),
                 Receipt.ticket_id == str(ticket['ticket_id'])))
@@ -216,24 +273,3 @@ def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadlin
                 Resource.provider == 'grizzly', Resource.state == 'completed', Resource.released_at.is_not(None)))
             entity_row = entities.first(current, select(Resource.id).where(Resource.run_id == int(receipt['run_id']), ~confirmed).limit(1))
             return entity_row is not None
-
-
-def _permit_cleanup_snapshot(permit_id, execution_id, domain):
-    """正常回执在一个快照内核验精确身份、阻断作业和物理资源。"""
-    ticket = Permit.metadata_payload['settlement_ticket']
-    cleanup_pending = exists(select(Cleanup.id).where(
-        Cleanup.receipt_id == Receipt.id, Cleanup.blocks_permit,
-        Cleanup.state.not_in(['done', 'superseded']),
-    ).correlate(Receipt))
-    confirmed = or_(Resource.state == 'released', and_(Resource.resource_type == 'sms_activation',
-        Resource.provider == 'grizzly', Resource.state == 'completed', Resource.released_at.is_not(None)))
-    resource_pending = exists(select(Resource.id).where(
-        Resource.run_id == Receipt.run_id, ~confirmed,
-    ).correlate(Receipt))
-    return select(Permit.metadata_payload.label('metadata'), Receipt.id.label('receipt_id'),
-        cleanup_pending.label('cleanup_pending'), resource_pending.label('resource_pending')) \
-        .select_from(Permit).outerjoin(Receipt, and_(
-            Receipt.domain_id == domain.domain_id, Receipt.permit_id == Permit.permit_id,
-            Receipt.execution_id == Permit.execution_id, Receipt.run_uuid == ticket['run_uuid'].astext,
-            Receipt.ticket_id == ticket['ticket_id'].astext,
-        )).where(Permit.permit_id == str(permit_id), Permit.execution_id == str(execution_id))

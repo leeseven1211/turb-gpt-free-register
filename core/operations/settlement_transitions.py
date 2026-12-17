@@ -2,68 +2,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import logging
-from . import terminal_submit_batch
 
-from .native_terminal_submit import NativeTerminalSubmit
 from .settlement_contracts import (
     OperationSettlementConflict, OperationSettlementFenced, OperationSettlementPending,
     SettlementIntent,
 )
 
-logger = logging.getLogger("core.operations.settlement")
 
-
-def _stop_terminal_renewal(owner, item):
-    """终态提交前只停止当前原执行的许可心跳线程，不改变归还责任。"""
-    from . import concurrency, permit_lifecycle
-    from .execution_context import ExecutionContext
-    from .permit_handoff import _same_ticket
-
-    execution, submit, intent = item.execution, item._submit, item.intent
-    if (type(submit) is not NativeTerminalSubmit or type(execution) is not ExecutionContext
-            or item.callback_exited or not submit.eligible(intent)
-            or submit != NativeTerminalSubmit.for_execution(execution, domain=execution.settlement_domain)):
-        return
-    if concurrency.current_execution() is not execution:
-        return
-    with owner._LOCK:
-        current = owner._find(execution)
-        if (current is not item or item.released or execution.released or not item.inflight
-                or not item.callback_active or item.callback_exited
-                or item.intent is not intent or item._submit is not submit
-                or owner._key(execution, item.ticket) not in owner._EXPECTED
-                or not _same_ticket(execution.settlement_ticket, item.ticket)):
-            return
-        handle = getattr(execution, "_permit_renewal", None)
-        expected = (str(execution._domain_url), str(execution.domain_schema),
-                    str(execution.permit_id), str(execution.execution_id))
-        registered = any(cleanup.handle is handle and cleanup.blocking
-                         and not cleanup.before_transition
-                         and cleanup.key == f"permit_heartbeat:{execution.permit_id}"
-                         for cleanup in item._cleanups)
-        if (type(handle) is not permit_lifecycle._PermitRenewal or not handle.participating
-                or handle is not getattr(execution, "_permit_renewal", None)
-                or handle.identity != expected or not registered):
-            return
-    with permit_lifecycle._RELEASE_LOCK:
-        if (permit_lifecycle._PERMIT_RENEWALS.get(expected) is not handle
-                or not handle._start_complete or handle.release_confirmed or handle.stop.is_set()):
-            return
+def _submit_once(owner, item):
     try:
-        handle.release()
-    except Exception:
-        logger.exception("终态提交前停止执行许可心跳失败，保留原清理责任")
-
-
-def _submit_once(owner, item, *, deadline=None):
-    try:
-        bounded = deadline is not None
-        with owner._operation_deadline(deadline) as effective:
-            if bounded and owner.time.monotonic() >= effective:
-                raise TimeoutError("结算提交截止时间已到")
-            _stop_terminal_renewal(owner, item)
-            receipt = terminal_submit_batch.submit(owner, item, deadline=effective)
+        with owner._operation_deadline() as deadline:
+            receipt = item._submit(item.intent, deadline)
         if not isinstance(receipt, Mapping):
             raise OperationSettlementPending("settlement_receipt_missing")
         if str(receipt.get("transition_id", "")) != item.intent.transition_id:
@@ -80,14 +29,6 @@ def _submit_once(owner, item, *, deadline=None):
         if isinstance(exc, (OperationSettlementConflict, OperationSettlementFenced)):
             raise
         raise OperationSettlementPending("operation_settlement_pending") from None
-    except BaseException:
-        # 控制信号不得留下永久在途标记；原意图和责任保留，后续只能核对原回执。
-        with owner._CONDITION:
-            item.inflight = False
-            owner._failure(item, OperationSettlementPending("operation_settlement_interrupted"))
-            owner._update_admission()
-            owner._CONDITION.notify_all()
-        raise
     with owner._CONDITION:
         item._receipt = frozen
         item._blocked_error = ""
@@ -101,13 +42,11 @@ def _submit_once(owner, item, *, deadline=None):
     return owner.thaw(frozen)
 
 
-def settle(owner, execution, intent, submit, *, deadline=None):
+def settle(owner, execution, intent, submit):
     if not isinstance(intent, SettlementIntent):
         raise TypeError("settle requires a sealed intent")
     retry_resources = False
     durable_retry = None
-    if deadline is not None:
-        deadline = min(float(deadline), owner._attempt_deadline())
     # 首次移交前核实账号范围，避免健康请求在每次正常移交时先采到一次全局关闭。
     with owner._LOCK:
         original = owner._find(execution)
@@ -116,9 +55,7 @@ def settle(owner, execution, intent, submit, *, deadline=None):
     scope_error = ""
     if scope is not None:
         try:
-            proven = (owner._scope_in_storage(original, scope) if deadline is None
-                      else owner._scope_in_storage(original, scope, deadline=deadline))
-            if not proven:
+            if not owner._scope_in_storage(original, scope):
                 scope = None
         except Exception:
             # 隔离证据读取失败时保守阻止其他准入，原任务仍应正常提交回执。
@@ -199,7 +136,7 @@ def settle(owner, execution, intent, submit, *, deadline=None):
         if item.error_code or item._receipt is None:
             raise OperationSettlementPending("operation_settlement_pending")
         return item.receipt
-    return owner._submit_once(item, deadline=deadline) if deadline is not None else owner._submit_once(item)
+    return owner._submit_once(item)
 
 
 def _reconcile_once(owner, item):

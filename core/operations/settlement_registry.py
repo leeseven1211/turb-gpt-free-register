@@ -7,7 +7,6 @@ import time
 from typing import Any, Callable
 
 from .settlement_route_scope import RouteScope
-from . import handoff_batch_runtime, settlement_reservation, settlement_workers
 
 from .settlement_contracts import (
     OperationSettlementConflict, OperationSettlementFenced, OperationSettlementPending,
@@ -41,8 +40,6 @@ class ExecutionResponsibility:
     released: bool = False
     inflight: bool = False
     _release_inflight: bool = False
-    _handoff_release_inflight: bool = False
-    _handoff_release_pending: bool = False
     error_code: str = ""
     stage: str = "callback"
     created_at: float = field(default_factory=time.monotonic)
@@ -57,7 +54,6 @@ class ExecutionResponsibility:
     _scope_error: str = ""
     _resource_generation: int = 0
     _resource_mutations: int = 0
-    _worker_requested: bool = False
 
     @property
     def receipt(self):
@@ -117,7 +113,8 @@ def register_execution(owner, execution, ticket):
         # Never evict pending in-memory results to pretend they are durable.
         for ident in [ident for ident, item in owner._REGISTRY.items() if item.released]:
             owner._REGISTRY.pop(ident)
-        reserved = settlement_reservation.has_credit(owner)
+        reservation = owner._RESERVATION.get()
+        reserved = bool(reservation is not None and not reservation[0])
         if len(owner._EXPECTED) + owner._RESERVATIONS - int(reserved) >= owner._MAX_RESPONSIBILITIES:
             if owner._ADMISSION is not None:
                 owner._ADMISSION.block("settlement")
@@ -130,7 +127,8 @@ def register_execution(owner, execution, ticket):
         owner._REGISTRY[key] = item
         owner._EXPECTED.add(key)
         if reserved:
-            settlement_reservation.consume(owner)
+            reservation[0] = True
+            owner._RESERVATIONS -= 1
         owner._update_admission()
         owner._CONDITION.notify_all()
         return item
@@ -164,8 +162,6 @@ def callback_exited(owner, execution):
             item.callback_exited = True
             owner._update_admission()
             owner._CONDITION.notify_all()
-    if item is not None:
-        settlement_workers.request_progress(owner, item)
 
 
 def register_lease(owner, execution, lease, *, scope_kind="final"):
@@ -203,7 +199,7 @@ def register_cleanup(owner, execution, cleanup, *, key, blocking=True, before_tr
         item = owner._find(execution)
         if item is None:
             raise OperationSettlementFenced("settlement_responsibility_missing")
-        if item.released or item._release_inflight or item._handoff_release_inflight:
+        if item.released or item._release_inflight:
             raise OperationSettlementConflict("settlement_release_already_started")
         for old in item._cleanups:
             if old.key == key:
@@ -237,9 +233,7 @@ def _failure(owner, item, exc):
 def _check_integrity(owner):
     """Independent bounded membership evidence never reconstructs ownership."""
     actual = {key for key, item in owner._REGISTRY.items() if not item.released}
-    from . import terminal_submit_batch
-    if (actual != owner._EXPECTED or not terminal_submit_batch.verify(owner)
-            or not handoff_batch_runtime.verify(owner)):
+    if actual != owner._EXPECTED:
         owner._REGISTRY_ERROR = "settlement_registry_missing"
     if owner._REGISTRY_ERROR and owner._ADMISSION is not None:
         owner._ADMISSION.block("settlement_registry_missing")
@@ -251,9 +245,6 @@ def _has_authority(item):
 
 
 def _local_work_idle(owner):
-    from . import terminal_submit_batch
-    return (not (owner._EXPECTED or owner._RESERVATIONS or owner._SCAN_INFLIGHT or owner._CLEANUP_FUTURES
-                 or any(terminal_submit_batch.runtime_counts(owner).values())) and handoff_batch_runtime.idle(owner)
+    return (not (owner._EXPECTED or owner._RESERVATIONS or owner._SCAN_INFLIGHT)
             and all(item.released and not item.inflight and not item._release_inflight
-                    and not item._handoff_release_inflight and not item.callback_active
-                    for item in owner._REGISTRY.values()))
+                    and not item.callback_active for item in owner._REGISTRY.values()))

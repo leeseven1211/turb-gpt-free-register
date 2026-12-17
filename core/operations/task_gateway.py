@@ -78,7 +78,6 @@ from core.operations.operation_run_admission import (
     _operation_admission_arguments,
     _participates,
     admit_operation_run,
-    admit_operation_runs,
     execute_admitted,
     observe_operation_run,
     observe_operation_runs,

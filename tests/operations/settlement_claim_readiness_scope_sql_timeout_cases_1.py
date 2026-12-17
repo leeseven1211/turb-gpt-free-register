@@ -148,17 +148,6 @@ class SettlementClaimReadinessTestsPart1:
     def test_remaining_receipt_jobs_keep_admission_open_between_cleanup_passes(self):
         has_waiting_cleanup = Event()
         cleanup_blocks = settlements.cleanup_blocks_permit
-        run_cleanup = settlements.run_cleanup_once
-        original_permit, completed_steps, resume = [None], [0], [False]
-
-        def pause_remaining_jobs(**kwargs):
-            if original_permit[0] is None:
-                original_permit[0] = kwargs.get("permit_id")
-            if kwargs.get("permit_id") == original_permit[0]:
-                if completed_steps[0] >= 1 and not resume[0]:
-                    return None
-                completed_steps[0] += 1
-            return run_cleanup(**kwargs)
 
         def observe_cleanup(*args, **kwargs):
             blocks = cleanup_blocks(*args, **kwargs)
@@ -168,18 +157,10 @@ class SettlementClaimReadinessTestsPart1:
 
         gate = settlement._ADMISSION
         with patch.object(settlements, "cleanup_blocks_permit", observe_cleanup), \
-                patch.object(settlement, "_scan_domains"), \
-                patch.object(settlements, "cleanup_receipt_blocking", return_value=None), \
-                patch.object(settlements, "run_cleanup_once", pause_remaining_jobs), \
                 patch.object(gate, "block", wraps=gate.block) as block:
-            with self.pending_settlement(settlements, "cleanup_blocks_permit", "resource_pending") as original:
-                try:
-                    self.assertTrue(observe_cleanup(original.permit_id, original.execution_id,
-                                                    domain=original.settlement_domain))
-                    self.assertTrue(has_waiting_cleanup.wait(1))
-                    self.probe(200)
-                finally:
-                    resume[0] = True
+            with self.pending_settlement(settlement, "_release_execution", "permit_pending"):
+                self.assertTrue(has_waiting_cleanup.is_set())
+                self.probe(200)
         self.assertNotIn(call("settlement"), block.call_args_list)
 
     def test_account_family_and_legacy_conflicts_remain_queued(self):

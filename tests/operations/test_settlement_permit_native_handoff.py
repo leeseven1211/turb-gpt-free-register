@@ -26,14 +26,9 @@ class NativePermitHandoffFaultTests(unittest.TestCase):
         self.stack.enter_context(patch.object(permits.postgres, "connect", side_effect=AssertionError("offline checkout forbidden")))
         self.stack.enter_context(patch.object(permits.postgres, "database_url", side_effect=AssertionError("offline config forbidden")))
         self.assertFalse(settlement._THREAD is not None and settlement._THREAD.is_alive())
-        self.assertIsNone(settlement._CLEANUP_POOL)
-        self.assertFalse(settlement._CLEANUP_FUTURES)
         self.assertTrue(all(value == 0 for value in settlement.active_counts().values()), settlement.runtime_status())
         # This fixture drives real callbacks and exact cleanup without a carrier.
         self.stack.enter_context(patch.object(settlement, "_THREAD", None))
-        self.stack.enter_context(patch.object(settlement, "_CLEANUP_POOL", None))
-        self.stack.enter_context(patch.object(settlement, "_CLEANUP_FUTURES", {}))
-        self.stack.enter_context(patch.object(settlement, "_CLEANUP_STOPPING", False))
         self.stack.enter_context(patch.object(settlement, "_STOP", False))
         self.stack.enter_context(patch.object(settlement, "_DEADLINE", None))
         self.stack.enter_context(patch.object(settlement, "_ADMISSION", None))
@@ -68,8 +63,6 @@ class NativePermitHandoffFaultTests(unittest.TestCase):
         self.addCleanup(self.close_exact_responsibility)
 
     def restore_original_scope(self):
-        self.assertIsNone(settlement._CLEANUP_POOL)
-        self.assertFalse(settlement._CLEANUP_FUTURES)
         execution = getattr(self, "execution", None)
         if execution is not None:
             self.assertTrue(execution.released, "original native responsibility remains owned")

@@ -90,14 +90,10 @@ class SettlementPermitTests(SettlementPermitFixture):
                     reserve.assert_called_once_with()
                 else:
                     reserve.assert_not_called()
-                checked_work = check.call_args.kwargs["conn"]
-                from core.storage.operations.admission_work import AdmissionWork
-                self.assertIsInstance(checked_work, AdmissionWork)
-                self.assertFalse(hasattr(checked_work, "cursor"))
                 check.assert_called_once_with(key, [
                     {"kind": "global", "key": "deployment", "limit": 3},
                     {"kind": "type", "key": kind, "limit": 2}, account_scope,
-                ], conn=checked_work)
+                ], conn=capabilities[0])
 
     def test_owner_probe_retry_detects_inflight_nonparticipating_claim(self):
         from core.runtime.context import AdmissionGate

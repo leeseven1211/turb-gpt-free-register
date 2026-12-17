@@ -1,7 +1,7 @@
 """首次结算写入和原样回执读取。"""
 from __future__ import annotations
 import json
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from core.storage.orm import runtime_access as entities
 from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease, OperationResource as Resource
@@ -12,12 +12,9 @@ import uuid
 from contextlib import nullcontext
 from core.storage.operations import common as _common
 from core.storage.operations.settlement_identity import _CLEANUP_KINDS, _RECEIPT_VERSION, _digest, _identity, _json, _protocol, _thaw, _verify_domain_cur
-from core.storage.operations.settlement_write_fences import _first_write_fence, _lock_origin, _lock_original_managed_target, _permit_fence, _try_lock_managed_origin
+from core.storage.operations.settlement_write_fences import _first_write_fence, _lock_origin, _lock_original_managed_target, _permit_fence
 from core.storage.operations.settlement_resource_cleanup import _CONFIRMED_RESOURCE_RELEASE_SQL
 from core.storage.operations.settlement_run_log import capture_team_log
-from core.storage.operations.settlement_receipt_resources import confirmed_resource_jobs
-from core.storage.operations.settlement_terminal_write import _finish_locked
-from core.storage.operations.settlement_receipt_ack import _acknowledgement
 
 
 def _read_cur(cur, intent, origin) -> dict | None:
@@ -26,7 +23,35 @@ def _read_cur(cur, intent, origin) -> dict | None:
             and_(Receipt.run_uuid == str(origin['run_uuid']), Receipt.execution_id == str(origin['execution_id'])),
             and_(Receipt.run_uuid == str(origin['run_uuid']), Receipt.transition_kind == 'terminal')),
     ).order_by(Receipt.id))
-    return _acknowledgement(list(entity_rows), intent, origin)
+    rows = list(entity_rows)
+    if not rows:
+        return None
+    exact = next((dict(row) for row in rows if str(row['transition_id']) == str(intent.transition_id)), None)
+    if exact is None:
+        raise _protocol().OperationSettlementConflict('execution already handed off or Run already terminal')
+    for field, expected in (
+        ('domain_id', origin['domain_id']), ('run_id', origin['run_id']),
+        ('run_uuid', origin['run_uuid']), ('execution_id', origin['execution_id']),
+        ('permit_id', origin['permit_id']), ('ticket_id', origin['ticket_id']),
+        ('transition_kind', intent.kind), ('request_digest', intent.request_digest),
+        ('request_version', intent.version),
+        ('receipt_version', _RECEIPT_VERSION), ('actual_version', _RECEIPT_VERSION),
+    ):
+        if str(exact.get(field)) != str(expected):
+            raise _protocol().OperationSettlementConflict('settlement request identity conflict')
+    actual = _common._decode(exact['actual_result'])
+    if not isinstance(actual, dict) or _digest(actual) != exact['actual_digest']:
+        raise _protocol().OperationSettlementConflict('settlement actual result integrity conflict')
+    # Snapshot fields are the actual original acknowledgement, never today's Run.
+    result = dict(actual)
+    result.update({key: exact.get(key) for key in (
+        'receipt_uuid', 'transition_id', 'transition_kind', 'request_digest', 'actual_digest',
+        'transition_event_id', 'transition_event_uuid', 'lease_disposition', 'task_projection_applied',
+    )})
+    result['receipt_id'] = int(exact['id'])
+    result['actual_result'] = actual
+    result['committed_at'] = _common._row({'committed_at': exact.get('committed_at')})['committed_at']
+    return result
 
 
 def read_receipt(intent, *, domain, deadline=None):
@@ -87,8 +112,7 @@ def _proxy_release_covered(resource, payload, origin, releases):
     return _digest(explicit) == _digest({**payload, 'run_id': int(origin['run_id'])})
 
 
-def _insert_cleanup(cur, receipt, obligations, *, builtin_task_type=None, completed_resources=(), count_blockers=False):
-    values = []
+def _insert_cleanup(cur, receipt, obligations, *, builtin_task_type=None):
     for kind, identity, payload, blocking in obligations:
         disposition = {}
         if (kind == 'run_log' and builtin_task_type == 'team_outbox_drain'
@@ -96,24 +120,12 @@ def _insert_cleanup(cur, receipt, obligations, *, builtin_task_type=None, comple
                 and receipt.get('transition_event_uuid') == identity == payload.get('event_uuid')):
             # 本事务的新事件尚未对清理进程可见，现有完整行均早于首次投递。
             disposition = capture_team_log(receipt, payload['log_file'])
-        completed = kind == 'resource_release' and identity in completed_resources
-        values.append(dict(receipt_id=int(receipt['id']), domain_id=receipt['domain_id'],
-            run_id=int(receipt['run_id']), run_uuid=receipt['run_uuid'], execution_id=receipt['execution_id'],
-            permit_id=receipt['permit_id'], action_kind=kind, resource_identity=identity,
-            payload=json.loads(_json(payload)), blocks_permit=blocking, disposition=json.loads(_json(disposition)),
-            state='done' if completed else 'pending', attempts=int(completed),
-            completed_at=func.now() if completed else None, claim_token=None, claim_until=None))
-    # 保留任意数量的历史输入；每块远低于 PostgreSQL 的绑定参数上限，事务不拆分。
-    blockers = 0
-    for offset in range(0, len(values), 1000):
-        statement = insert(Cleanup).values(values[offset:offset + 1000]).on_conflict_do_nothing(
-            index_elements=[Cleanup.receipt_id, Cleanup.action_kind, Cleanup.resource_identity])
-        if count_blockers:
-            rows = entities.rows(cur.connection, statement.returning(Cleanup.blocks_permit, Cleanup.state))
-            blockers += sum(row['blocks_permit'] and row['state'] not in ('done', 'superseded') for row in rows)
-        else:
-            entities.change(cur.connection, statement)
-    return blockers if count_blockers else None
+        entities.change(cur.connection, insert(Cleanup).values(receipt_id=int(receipt['id']),
+            domain_id=receipt['domain_id'], run_id=int(receipt['run_id']), run_uuid=receipt['run_uuid'],
+            execution_id=receipt['execution_id'], permit_id=receipt['permit_id'], action_kind=kind,
+            resource_identity=identity, payload=json.loads(_json(payload)), blocks_permit=blocking,
+            disposition=json.loads(_json(disposition))).on_conflict_do_nothing(
+            index_elements=[Cleanup.receipt_id, Cleanup.action_kind, Cleanup.resource_identity]))
 
 
 def submit_intent(intent, *, domain, deadline=None):
@@ -131,26 +143,18 @@ def submit_intent(intent, *, domain, deadline=None):
             # The native transition below uses emit=False. Acquire the target
             # here from immutable original ownership before account/Task/Run;
             # never mutate a process-global schema-ready cache to make it work.
-            fast_locked = _try_lock_managed_origin(conn, intent, origin)
-            if fast_locked is None:
-                managed = _lock_original_managed_target(cur, origin)
-                locked_run = _lock_origin(conn, cur, origin, managed=managed)
-            else:
-                managed, locked_run = fast_locked
+            managed = _lock_original_managed_target(cur, origin)
             with nullcontext(managed):
+                _lock_origin(conn, cur, origin, managed=managed)
                 existing = _read_cur(cur, intent, origin)
                 if existing is not None:
                     return existing
-                run = _first_write_fence(cur, intent, origin, locked_run=locked_run if managed else None)
+                run = _first_write_fence(cur, intent, origin)
                 payload = _thaw(intent.payload)
                 kwargs = dict(execution_id=str(origin['execution_id']),
                               lease_token=None if origin.get('lease_requirement') == 'step_release_unconfirmed' else origin.get('lease_token'),
                               _settlement_conn=conn)
-                result = _finish_locked(cur, intent=intent, payload=payload, origin=origin, run=run, managed=managed)
-                terminal_chain = result is not None
-                if terminal_chain:
-                    pass
-                elif intent.kind == 'terminal':
+                if intent.kind == 'terminal':
                     if 'diagnostic' in payload:
                         kwargs['diagnostic'] = payload['diagnostic']
                     result = runtime.finish_run(int(origin['run_id']),
@@ -164,8 +168,7 @@ def submit_intent(intent, *, domain, deadline=None):
                 if not result:
                     raise _protocol().OperationSettlementFenced('original defer was not applied')
                 token = str(origin.get('lease_token') or '')
-                if not terminal_chain:
-                    entities.change(conn, delete(Lease).where(Lease.run_id == int(origin['run_id']), Lease.lease_token == token))
+                entities.change(conn, delete(Lease).where(Lease.run_id == int(origin['run_id']), Lease.lease_token == token))
                 disposition = ('old_step_token_absent' if origin.get('lease_requirement') == 'step_release_unconfirmed'
                                else 'deleted_exact_token' if token else 'not_acquired')
                 actual = _common._scrub({
@@ -228,7 +231,7 @@ def submit_intent(intent, *, domain, deadline=None):
                         'child_source_system': str(result.get('source_system') or 'native_operations'),
                         'child_source_id': str(run['task_id']), 'child_status': str(result['status']),
                         'child_result': actual.get('result_summary') or {},
-                    }, False))
+                    }, True))
                 confirmed = or_(Resource.state == 'released', and_(Resource.resource_type == 'sms_activation',
                     Resource.provider == 'grizzly', Resource.state == 'completed', Resource.released_at.is_not(None)))
                 entity_rows = entities.rows(conn, select(Resource.id, Resource.resource_uuid, Resource.external_id,
@@ -244,25 +247,14 @@ def submit_intent(intent, *, domain, deadline=None):
                     if _proxy_release_covered(resource, resource_payload, origin, releases):
                         continue
                     builtins.append(('resource_release',str(resource['resource_uuid']),resource_payload,True))
-                completed = (confirmed_resource_jobs(conn, [*obligations, *builtins], origin)
-                             if intent.kind == 'terminal' else ())
-                # 显式义务在先，实际插入的首条记录决定提示值及历史幂等语义。
-                blockers = _insert_cleanup(cur, receipt, obligations, completed_resources=completed,
-                                           count_blockers=intent.kind == 'terminal')
+                # 自定义清理请求始终全量查重，不能从请求中声明内置事件身份。
+                _insert_cleanup(cur, receipt, obligations)
                 # 仅以本次原生写入返回的事件为准，旧的终态快照不得跳过历史内容。
                 new_event = (result.get('terminal_event_uuid') if intent.kind == 'terminal'
                              else result.get('transition_event_uuid'))
                 task_type = run.get('task_type') if new_event and new_event == event_uuid else None
-                builtin_blockers = _insert_cleanup(cur, receipt, builtins, builtin_task_type=task_type,
-                    completed_resources=completed, count_blockers=intent.kind == 'terminal')
+                _insert_cleanup(cur, receipt, builtins, builtin_task_type=task_type)
                 if managed:
-                    if terminal_chain:
-                        from core.storage.operations import settlement_bulk_terminal
-                        settlement_bulk_terminal._record_locked_terminal_change(conn, managed)
-                    else:
-                        from core.storage.operations import bulk
-                        bulk.record_managed_change(conn, int(managed['id']), event_kind='fact_changed')
-                acknowledgement = _read_cur(cur, intent, origin)
-                if intent.kind == 'terminal':
-                    acknowledgement['blocking_count_hint'] = blockers + builtin_blockers
-                return acknowledgement
+                    from core.storage.operations import bulk
+                    bulk.record_managed_change(conn, int(managed['id']), event_kind='fact_changed')
+                return _read_cur(cur, intent, origin)

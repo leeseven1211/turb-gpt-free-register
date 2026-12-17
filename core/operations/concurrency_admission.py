@@ -73,9 +73,6 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
     with permit_lifecycle.admission_in_progress():
         if permit_lifecycle.admission_registration_failed():
             return AdmissionResult(blocked_by=("settlement_registration",))
-        from core.operations import managed_admission_recovery as recovery
-        if recovery.status_pending():
-            return AdmissionResult(blocked_by=("managed_admission_pending",))
         if not scoped_claim_allowed():
             return AdmissionResult(blocked_by=("runtime_not_ready",))
         classification = resolve_admission_class(task_type)
@@ -90,14 +87,13 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
         def policy(conn):
             nonlocal admission_scopes
             admission_scopes, revision, blocks = read_policy(conn)
+            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn):
+                blocks.append("account_busy")
             return admission_scopes, revision, blocks
 
         def guarded_claim(conn, claim_execution_id):
             if not scoped_claim_allowed():
                 return None
-            # 容量与公平已通过后才复核尾项，满额候选不重复执行结算查询。
-            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn):
-                raise permits.ClaimUnavailable("account_busy")
             claimed = claim(conn, claim_execution_id)
             if claimed is None or not scoped_claim_allowed():
                 return None

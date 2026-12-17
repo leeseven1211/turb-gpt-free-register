@@ -33,9 +33,9 @@ def test_scope_failure_is_published_before_its_deadline_is_retired(
     operation_deadline = settlement._operation_deadline
 
     @contextmanager
-    def observe_retired_deadline(deadline=None):
+    def observe_retired_deadline():
         try:
-            with operation_deadline(deadline) as deadline:
+            with operation_deadline() as deadline:
                 yield deadline
         except Exception:
             # 截止时间刚注销、调用者尚未收到异常时，模拟另一条线程更新门禁。
@@ -62,12 +62,7 @@ def test_scope_failure_is_published_before_its_deadline_is_retired(
             settlement.claim_allowed(
                 "operation_run:8", [{"kind": "account", "key": "12:test_family", "limit": 1}], conn=None)
 
-    # 认领有外层总期限，单项期限先退出时外层仍能解释正在进行的 I/O。
-    expected_overdue = [False] if initial_transfer else [True, False]
-    assert observations == [
-        (active, ("settlement", "settlement_scope"), "settlement_storage_unavailable")
-        for active in expected_overdue
-    ]
+    assert observations == [(False, ("settlement", "settlement_scope"), "settlement_storage_unavailable")]
     assert gate.reasons() == ("settlement", "settlement_scope")
     assert not settlement.claim_scope_may_match(
         "operation_run:8", [{"kind": "account", "key": "12:test_family", "limit": 1}])

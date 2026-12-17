@@ -9,7 +9,6 @@ from core.storage.orm.operation_runtime_entities import AccountOperationLease as
 from collections.abc import Mapping
 from core.storage.operations import common as _common
 from core.storage.operations.settlement_identity import _protocol, _thaw
-from core.storage.operations.settlement_managed_lock import _try_lock_managed_origin as _try_lock_managed_origin
 
 
 def _permit_fence(cur, origin, domain):
@@ -31,11 +30,10 @@ def _permit_fence(cur, origin, domain):
     return permit
 
 
-def _first_write_fence(cur, intent, origin, *, locked_run=None):
-    run = locked_run
-    if run is None:
-        run = entities.first(cur.connection, select(*entities.columns(Run), Task.last_run_id, Task.task_type).join(
-            Task, Task.id == Run.task_id).where(Run.id == int(origin['run_id'])).with_for_update(of=Run))
+def _first_write_fence(cur, intent, origin):
+    entity_row = entities.first(cur.connection, select(*entities.columns(Run), Task.last_run_id, Task.task_type).join(
+        Task, Task.id == Run.task_id).where(Run.id == int(origin['run_id'])).with_for_update(of=Run))
+    run = entity_row
     if not run or str(run.get('run_uuid')) != str(origin['run_uuid']):
         raise _protocol().OperationSettlementFenced('original Run mismatch')
     if str(run.get('execution_id') or '') != str(origin['execution_id']):
@@ -44,10 +42,9 @@ def _first_write_fence(cur, intent, origin, *, locked_run=None):
         raise _protocol().OperationSettlementFenced('Run has no proved active settlement')
     if origin.get('task_id') and int(origin['task_id']) != int(run['task_id']):
         raise _protocol().OperationSettlementFenced('original Task mismatch')
-    statement = select(Lease.lease_token, Lease.account_id, Lease.resource_family,
-        (Lease.expires_at > func.now()).label('valid')).where(Lease.run_id == int(origin['run_id']))
-    lease_rows = entities.rows(cur.connection, statement) if locked_run is not None else None
-    lease = (lease_rows[0] if lease_rows else None) if locked_run is not None else entities.first(cur.connection, statement)
+    entity_row = entities.first(cur.connection, select(Lease.lease_token, (Lease.expires_at > func.now()).label('valid')).where(
+        Lease.run_id == int(origin['run_id'])))
+    lease = entity_row
     token = str(origin.get('lease_token') or '')
     requirement = str(origin.get('lease_requirement') or ('final' if token else 'not_acquired'))
     if requirement == 'step_release_unconfirmed':
@@ -83,12 +80,7 @@ def _first_write_fence(cur, intent, origin, *, locked_run=None):
             raise _protocol().OperationSettlementFenced('missing explicit no-lease authority')
     else:
         raise _protocol().OperationSettlementFenced('required final lease is missing')
-    result = dict(run)
-    if locked_run is not None:
-        result.update(_lease_account_id=lease.get('account_id') if lease else None,
-                      _lease_resource_family=lease.get('resource_family') if lease else None,
-                      _lease_count=len(lease_rows))
-    return result
+    return dict(run)
 
 
 def _lock_origin(conn, cur, origin, *, managed=None):
@@ -104,13 +96,7 @@ def _lock_origin(conn, cur, origin, *, managed=None):
     if identity.get('account_id'):
         _common._settlement_account(cur, int(identity['account_id']), for_update=True)
     entities.first(conn, select(Task.id).where(Task.id == int(identity['task_id'])).with_for_update())
-    if managed is None:
-        entities.first(conn, select(Run.id).where(Run.id == int(origin['run_id'])).with_for_update())
-        return None
-    return entities.first(conn, select(*entities.columns(Run), Task.last_run_id, Task.task_type,
-        Task.parent_task_id, Task.email_snapshot, Task.trigger, Task.task_uuid.label('_task_uuid'),
-        Task.data.label('_task_data')).join(
-        Task, Task.id == Run.task_id).where(Run.id == int(origin['run_id'])).with_for_update(of=Run))
+    entities.first(conn, select(Run.id).where(Run.id == int(origin['run_id'])).with_for_update())
 
 
 def _lock_original_managed_target(cur, origin):

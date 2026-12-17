@@ -37,7 +37,6 @@ def participant_registry():
     from core.storage.operations import settlements
     previous_thread = settlement._THREAD
     assert previous_thread is None or not previous_thread.is_alive()
-    assert settlement._CLEANUP_POOL is None and not settlement._CLEANUP_FUTURES
     assert all(value == 0 for value in settlement.active_counts().values()), settlement.runtime_status()
     assert not settlement._EXPECTED and not settlement._SCAN_BLOCKED
     assert settlement._RESERVATIONS == settlement._SCAN_INFLIGHT == 0
@@ -54,7 +53,6 @@ def participant_registry():
             ("_REGISTRY", {}), ("_EXPECTED", set()), ("_REGISTRY_ERROR", ""),
             ("_CARRIER_ERROR", ""), ("_DOMAINS", {}), ("_DEADLINE", None),
             ("_THREAD", None), ("_STARTED", False), ("_STOP", False),
-            ("_CLEANUP_POOL", None), ("_CLEANUP_FUTURES", {}), ("_CLEANUP_STOPPING", False),
             ("_STOP_WITH_PENDING", False), ("_ADMISSION", None),
             ("_SCAN_NEXT", {}), ("_SCAN_FAILURES", {}), ("_SCAN_ERROR", ""),
             ("_SCAN_BLOCKED", {}), ("_SCAN_INFLIGHT", 0), ("_RESERVATIONS", 0),
@@ -85,7 +83,6 @@ def participant_registry():
             assert all(value == 0 for value in settlement.active_counts().values())
             assert not settlement._EXPECTED
             assert settlement.stop_runtime(time.monotonic()+1)
-            assert settlement._CLEANUP_POOL is None and not settlement._CLEANUP_FUTURES
             assert settlement._THREAD is not None and not settlement._THREAD.is_alive()
             assert not settlement._REGISTRY_ERROR and not settlement._CARRIER_ERROR
             assert not settlement._SCAN_BLOCKED

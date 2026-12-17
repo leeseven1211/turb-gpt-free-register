@@ -52,8 +52,6 @@ def registry():
                 ("_REGISTRY", {}), ("_EXPECTED", set()), ("_REGISTRY_ERROR", ""),
                 ("_CARRIER_ERROR", ""), ("_DOMAINS", {}), ("_DEADLINE", None),
                 ("_THREAD", None), ("_STARTED", False), ("_STOP", False),
-                ("_CLEANUP_POOL", None), ("_CLEANUP_FUTURES", {}), ("_CLEANUP_STOPPING", False),
-                ("_HANDOFF_BATCH_STATE", None),
                 ("_STOP_WITH_PENDING", False), ("_ADMISSION", None),
                 ("_SCAN_NEXT", {}), ("_SCAN_FAILURES", {}), ("_SCAN_ERROR", ""),
                 ("_SCAN_BLOCKED", {}), ("_SCAN_INFLIGHT", 0), ("_RESERVATIONS", 0),
@@ -65,7 +63,6 @@ def registry():
             worker = coordinator._THREAD
             assert worker is None or not worker.is_alive() or not any(
                 row.inflight for row in coordinator._REGISTRY.values())
-            assert not coordinator._CLEANUP_FUTURES, "结算工作线程仍持有原责任"
             coordinator._REGISTRY.clear()
             coordinator._EXPECTED.clear()
             coordinator._REGISTRY_ERROR = ""

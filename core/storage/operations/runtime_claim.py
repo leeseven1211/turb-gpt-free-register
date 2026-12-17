@@ -21,7 +21,6 @@ from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 from core.storage.operations.runtime_terminal_evidence import _finish_deactivated_before_execution
 from core.storage.operations.remote_checkpoint_fence import _remote_checkpoint_fence
-from core.storage.operations.managed_claim import _lock_context, _record_claim
 
 def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> dict | None:
     """仅一个进程能把 queued attempt 原子认领为 running。"""
@@ -31,7 +30,8 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
     blocked_before_execution = False
     result: dict | None = None
     with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
-        managed = _lock_context(conn, int(run_id))
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id), claim=True)
         entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == int(run_id),
             Run.status == 'queued', Run.cancel_requested_at.is_(None),
             or_(Run.next_attempt_at.is_(None), Run.next_attempt_at <= func.now())).with_for_update())
@@ -39,10 +39,7 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
         if not run:
             return None
         account_id = int(run.get("account_id") or 0)
-        account = managed.account if managed else None
-        fast_claim = (managed is not None and not _common._account_is_deactivated(account)
-                      and managed.target["admission_state"] not in ("not_executed", "cancelled"))
-        if account_id and not fast_claim:
+        if account_id:
             # 准入事务内核验账号互斥，不能认领后才在 worker 中等待账号资源。
             occupied = exists(select(Permit.permit_id).where(Permit.run_id == Lease.run_id, Permit.released_at.is_(None)))
             entity_row = entities.first(conn, select(Lease.run_id).where(Lease.account_id == account_id,
@@ -52,28 +49,27 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
                 from core.storage.operations.permits import ClaimUnavailable
 
                 raise ClaimUnavailable("account_busy")
-        if not managed and account_id:
-            account = record_store.get_row(record_store.ACCOUNTS, account_id, conn=conn, for_update=True)
+        account = (
+            record_store.get_row(
+                record_store.ACCOUNTS,
+                account_id,
+                conn=conn,
+                for_update=True,
+            )
+            if account_id else None
+        )
         started_at = _claim_start(run) if external_connection else func.coalesce(Run.started_at, func.now())
-        if fast_claim:
-            from core.storage.operations.managed_claim_writes import _claim_running
-
-            run = _claim_running(conn, managed, run, execution_id=execution_id,
-                                 worker_pid=worker_pid, started_at=started_at)
-            if not run:
-                return None
-            result = _claimed_result(conn, run, managed)
-        elif _common._account_is_deactivated(account):
-            entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id), Run.status == 'queued').values(
+        if _common._account_is_deactivated(account):
+            entities.change(conn, update(Run).where(Run.id == int(run_id), Run.status == 'queued').values(
                 status='settling', execution_id=str(execution_id), worker_pid=int(worker_pid), next_attempt_at=None,
-                started_at=started_at, heartbeat_at=func.now(), progress_stage='preflight')
-                .returning(*entities.columns(Run)))
-            run = entity_row
+                started_at=started_at, heartbeat_at=func.now(), progress_stage='preflight'))
             entities.change(conn, update(Task).where(Task.id == int(run["task_id"])).values(
                 status='settling', current_stage='preflight', updated_at=func.now()))
             blocked_before_execution = True
             if external_connection:
-                result = _claimed_result(conn, run, managed)
+                entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot,
+                    Task.trigger, Task.parent_task_id).join(Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
+                result = _common._row(dict(entity_row)) or {}
                 result["_deactivated_before_execution"] = True
         else:
             entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id), Run.status == 'queued',
@@ -89,9 +85,10 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
             entities.change(conn, insert(Event).values(event_uuid=event_uuid, task_id=int(run["task_id"]), run_id=int(run_id),
                 source_system=str(run.get("source_system") or "native_operations"), source_id=event_uuid, level='INFO',
                 stage='queued', event_type='run.running', message='任务开始执行', detail={}))
-            result = _claimed_result(conn, run, managed)
-        if managed and not fast_claim:
-            _record_claim(conn, managed, int(run_id), str(execution_id))
+            entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot,
+                Task.trigger, Task.parent_task_id).join(Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
+            result = _common._row(dict(entity_row)) or {}
+        bulk_execution.changed(work, managed)
     if external_connection:
         return result
     if blocked_before_execution:
@@ -107,15 +104,6 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
         task_id=int(result["task_id"]), run_id=int(run_id), stage="queued", event_type="run.running",
     )
     return result
-
-
-def _claimed_result(conn, run: dict, managed) -> dict:
-    if managed:
-        return _common._row(dict(run, **(managed.task or {}))) or {}
-    row = entities.first(conn, select(*entities.columns(Run), Task.task_uuid, Task.task_type,
-        Task.email_snapshot, Task.trigger, Task.parent_task_id)
-        .join(Task, Task.id == Run.task_id).where(Run.id == int(run["id"])))
-    return _common._row(dict(row)) or {}
 
 
 def _claim_start(run):

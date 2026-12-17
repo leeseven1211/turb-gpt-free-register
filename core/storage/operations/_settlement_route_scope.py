@@ -50,11 +50,8 @@ def _route_index(proof, origin):
     return routes
 
 
-def _route_projection(permit_schema, *, pooled, batch=False):
+def _route_projection(permit_schema, *, pooled):
     """单次快照只取核对字段。普通线路不依赖代理池表。"""
-    route_ids = "i.route_ids" if batch else "%s::bigint[]"
-    ticket_id = "i.ticket->>'ticket_id'" if batch else "%s"
-    domain_id = "i.ticket->>'domain_id'" if batch else "%s"
     child = "NULL"
     if pooled:
         child = f"""(SELECT jsonb_build_object(
@@ -75,11 +72,11 @@ def _route_projection(permit_schema, *, pooled, batch=False):
             'terminal_status', x.detail->>'terminal_run_status',
             'proxy_pool_child', x.detail->'proxy_pool_child', 'lease', {child}))
             FROM {common._table('operation_resources')} x
-            WHERE x.run_id=r.id AND (x.id=ANY({route_ids}) OR NOT {_CONFIRMED_RESOURCE_RELEASE_SQL})),
+            WHERE x.run_id=r.id AND (x.id=ANY(%s::bigint[]) OR NOT {_CONFIRMED_RESOURCE_RELEASE_SQL})),
         'receipt', (SELECT jsonb_build_object(
             'transition_id', s.transition_id, 'request_digest', s.request_digest,
             'original', s.transition_kind='terminal' AND s.run_id=r.id AND s.run_uuid=r.run_uuid
-                AND s.ticket_id={ticket_id} AND s.task_id=t.id AND s.actual_result->>'status'=r.status,
+                AND s.ticket_id=%s AND s.task_id=t.id AND s.actual_result->>'status'=r.status,
             'jobs', (SELECT jsonb_agg(jsonb_build_object(
                 'action', j.action_kind, 'identity', j.resource_identity, 'state', j.state,
                 'payload', CASE WHEN j.action_kind='resource_release' THEN j.payload END,
@@ -95,7 +92,7 @@ def _route_projection(permit_schema, *, pooled, batch=False):
                 FROM {common._table('operation_settlement_cleanup')} j
                 WHERE j.receipt_id=s.id AND (j.action_kind='resource_release' OR j.blocks_permit)))
             FROM {common._table('operation_settlement_receipts')} s
-            WHERE s.domain_id={domain_id} AND s.permit_id=p.permit_id AND s.execution_id=p.execution_id)
+            WHERE s.domain_id=%s AND s.permit_id=p.permit_id AND s.execution_id=p.execution_id)
         ) AS route_snapshot"""
 
 

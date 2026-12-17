@@ -10,15 +10,37 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 
 from . import operation_run_dispatcher
-from . import settlement_reservation
 from .settlement_route_scope import RouteScope, owned_route_scope
 
 
 @contextmanager
 def reserve_admission(owner):
     """在持久认领前预留本地结算责任容量。"""
-    with settlement_reservation.reserve_admissions(owner, 1) as granted:
+    with owner._CONDITION:
+        active = len(owner._EXPECTED)
+        owner_blocked = owner._owner_blocks_claiming()
+        granted = (
+            not owner_blocked and owner._check_integrity() and owner._check_carrier_health()
+            and not (owner._THREAD is not None and owner._STOP)
+            and not owner._overdue_operation()
+            and active + owner._RESERVATIONS < owner._MAX_RESPONSIBILITIES
+        )
+        if granted:
+            owner._RESERVATIONS += 1
+        elif owner._ADMISSION is not None and not owner_blocked:
+            owner._ADMISSION.block("settlement")
+    reservation = [False]
+    token = owner._RESERVATION.set(reservation if granted else None)
+    try:
         yield granted
+    finally:
+        owner._RESERVATION.reset(token)
+        if granted:
+            with owner._CONDITION:
+                if not reservation[0]:
+                    owner._RESERVATIONS -= 1
+                owner._update_admission()
+                owner._CONDITION.notify_all()
 
 
 def _pending_tails(owner):
@@ -35,9 +57,6 @@ def resource_change(owner, run_id, *, domain):
             if not item.released and item.ticket.get("domain_id") == domain.domain_id
             and item.ticket.get("run_id") == run_id
         ]
-        if any(item._handoff_release_inflight for item in affected):
-            from .settlement_contracts import OperationSettlementConflict
-            raise OperationSettlementConflict("settlement_release_already_started")
         for item in affected:
             item._resource_mutations += 1
             item._resource_generation += 1
@@ -121,9 +140,9 @@ def _scope_is_proven(owner, item):
             and item._account_scope == owner._local_account_scope(item, item.intent))
 
 
-def _scope_in_storage(owner, item, scope, *, conn=None, deadline=None):
+def _scope_in_storage(owner, item, scope, *, conn=None):
     from core.storage.operations import admission_work
-    with owner._operation_deadline(deadline) as deadline:
+    with owner._operation_deadline() as deadline:
         try:
             # 首次移交尚未发布 item.intent，使用与本次资源代次一起截取的不可变证据。
             evidence = {"route_proof": scope.proof} if isinstance(scope, RouteScope) else {}
@@ -221,7 +240,8 @@ def claim_scope_may_match(owner, execution_key, scopes, *, claimed=None):
 
 
 def _claim_healthy(owner):
-    used = len(owner._EXPECTED) + owner._RESERVATIONS - int(settlement_reservation.has_credit(owner))
+    reserved = owner._RESERVATION.get()
+    used = len(owner._EXPECTED) + owner._RESERVATIONS - int(reserved is not None and not reserved[0])
     return (
         not owner._owner_blocks_claiming()
         and owner._check_integrity() and owner._check_carrier_health()
@@ -230,8 +250,29 @@ def _claim_healthy(owner):
     )
 
 
-def claim_allowed(owner, execution_key, scopes, *, conn: AdmissionWork | None, claimed=None, deadline=None):
-    """在同一认领事务内批量核验，并接续检查新进入结算的账号。"""
-    from . import settlement_claim
-
-    return settlement_claim.claim_allowed(owner, execution_key, scopes, conn=conn, claimed=claimed, deadline=deadline)
+def claim_allowed(owner, execution_key, scopes, *, conn: AdmissionWork | None, claimed=None):
+    """在认领事务内复核责任和物理资源；查询期间允许原任务继续收尾。"""
+    with owner._LOCK:
+        if not owner._claim_healthy():
+            owner._update_admission()
+            return False
+        tails = owner._pending_tails()
+        if not owner._candidate_fits(tails, execution_key, scopes, claimed):
+            return False
+        checks = {item: (item._account_scope, item._resource_generation) for item in tails}
+    for item, (scope, generation) in checks.items():
+        isolated = owner._scope_in_storage(item, scope, conn=conn)
+        if not isolated:
+            with owner._LOCK:
+                # 独立复核期间原执行可能已正常退出，只认协调器确认的许可归还。
+                if item.released:
+                    continue
+                if item._resource_generation == generation and item._account_scope == scope:
+                    item._account_scope = None
+                    owner._update_admission()
+            return False
+    with owner._LOCK:
+        current = owner._pending_tails()
+        return (owner._claim_healthy()
+                and all(checks.get(item) == (item._account_scope, item._resource_generation) for item in current)
+                and owner._candidate_fits(current, execution_key, scopes, claimed))
