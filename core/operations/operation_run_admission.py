@@ -104,6 +104,14 @@ def _handoff_execution(execution, *, reason="worker_exit") -> None:
         from core.operations import concurrency
         concurrency.release_execution(execution, reason=reason)
     task_gateway.notify_dispatch()
+    claimed = getattr(execution, "claimed_run", None)
+    data = claimed.get("data") if isinstance(claimed, Mapping) else None
+    if isinstance(data, Mapping) and data.get("bulk_target_round_id"):
+        try:
+            from core.bulk_operations import service as bulk_service
+            bulk_service.wake_runtime()
+        except Exception:
+            pass
 
 
 def execute_admitted(execution, callback: Callable[[], Any]):

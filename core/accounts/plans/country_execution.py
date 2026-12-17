@@ -121,8 +121,9 @@ def run_country_plan_checks(
                 any_plan_queried = True
                 reporter.stage("plan_check", "running", f"正在查询 {country} 套餐优惠")
                 owner._checkpoint(operation_context)
-                owner._wait_for_rate_slot(config_snapshot, deadline_at=progress["deadline_at"],
-                                    operation_context=operation_context)
+                if not str(trigger or "").startswith(("registration", "manual_bulk")):
+                    owner._wait_for_rate_slot(config_snapshot, deadline_at=progress["deadline_at"],
+                                              operation_context=operation_context)
                 owner._checkpoint(operation_context)
                 remaining = progress["deadline_at"] - owner.time.time()
                 if remaining < 2:

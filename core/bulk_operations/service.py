@@ -22,6 +22,7 @@ _THREADS: dict[str, threading.Thread] = {}
 _STATUS: dict[str, dict] = {}
 _OWNER = uuid.uuid4().hex
 _LAST_MAINTENANCE = 0.0
+_LAST_RUNTIME_WAKE = 0.0
 
 
 def _store():
@@ -99,6 +100,17 @@ def retry_managed_task(task_id: int, *, request_key: str | None = None) -> dict 
 
 
 def wake():
+    _WAKE.set()
+
+
+def wake_runtime(min_interval: float = 0.1) -> None:
+    """防抖唤醒批量展开与投影线程，避免高并发完结时重复争锁。"""
+    global _LAST_RUNTIME_WAKE
+    now = time.monotonic()
+    with _LOCK:
+        if now - _LAST_RUNTIME_WAKE < max(0.0, float(min_interval)):
+            return
+        _LAST_RUNTIME_WAKE = now
     _WAKE.set()
 
 
@@ -208,7 +220,7 @@ def _run_once(kind: str) -> int:
             result = store.process_batch(batch.get("batch_id", batch.get("id")), submit_chunk, limit=100)
             work += sum(int(result.get(key, 0)) for key in ("submitted", "not_executed", "materialized"))
     elif kind == "project":
-        work = store.project_pending(limit=200)
+        work = store.project_pending(limit=64)
     else:
         raise ValueError("不支持的协调任务类型")
     return work
