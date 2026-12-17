@@ -6752,7 +6752,7 @@
     {
       "path": "core/storage/operations/settlement_reconciliation.py",
       "function": "_account_tail_cursor",
-      "line": 129,
+      "line": 130,
       "kind": "raw-execution",
       "site": "body[2].body[2].value",
       "statement": "e0bee068342f2520e6877e88722168549dea1d07a4a5bc0bc3e069937d9e90c0",
@@ -6766,7 +6766,7 @@
     {
       "path": "core/storage/operations/settlement_reconciliation.py",
       "function": "_account_tail_cursor",
-      "line": 148,
+      "line": 149,
       "kind": "raw-execution",
       "site": "body[2].body[5].body[7].value",
       "statement": "da719fd2cd07c9181b6de2af310daf66cce70afcc21531c65b819a63f305fbeb",
@@ -6780,7 +6780,7 @@
     {
       "path": "core/storage/operations/settlement_reconciliation.py",
       "function": "_account_tail_cursor",
-      "line": 150,
+      "line": 151,
       "kind": "raw-execution",
       "site": "body[2].body[5].body[9].value",
       "statement": "271cc7dc43d7bf6064a9daa1b109206747d660430b6cc7d21a92eb4e1bde5979",
@@ -6794,16 +6794,16 @@
     {
       "path": "core/storage/operations/settlement_reconciliation.py",
       "function": "account_tail_isolated",
-      "line": 173,
+      "line": 193,
       "kind": "raw-execution",
-      "site": "body[5].body[2].body[0].value",
-      "statement": "3a9b2c10a7d9081f4988dde80ece99e41c62aa3e4a913c7755e04ce2818ab3d7",
-      "owner": "1966c05693c9829271844bbfe4a2b9ccea65ae6f9579c14c52757064f6b6aef7",
+      "site": "body[5].body[2].body[1].value",
+      "statement": "5439c96a2a46fd02c037a1f92261390d598d0f9ec1da430e8a403042d6017b3f",
+      "owner": "929f5c796d4f37cbe8045be6e09d4eb05ef60f643f4a2df56718902d9423236a",
       "category": "atomic-collection",
-      "reason": "previous MATERIALIZED取消winner/窗口候选冻结或结算owned_root/child/continuation及permit同快照资格围栏",
-      "tables": "operation_runs; operation_tasks; operation_settlement_receipts; operation_settlement_domains; operation_resources; operation_settlement_cleanup",
+      "reason": "跨 schema 单快照核对原许可、账号互斥和资源状态；仅原终态、精确代理及正常清理作业可在归还期间隔离准入",
+      "tables": "operation_execution_permits; operation_execution_permit_scopes; operation_runs; operation_tasks; operation_settlement_receipts; operation_settlement_domains; operation_resources; operation_settlement_cleanup; proxy_leases",
       "transaction": "原 operations/settlement_reconciliation.account_tail_isolated 调用链拥有的连接/事务；不得另取连接或提交",
-      "regression": "tests/storage/test_settlement_deadline.py"
+      "regression": "tests/operations/test_settlement_route_proof.py; tests/operations/test_settlement_account_isolation.py; tests/storage/test_settlement_deadline.py"
     },
     {
       "path": "core/storage/operations/settlement_write_fences.py",

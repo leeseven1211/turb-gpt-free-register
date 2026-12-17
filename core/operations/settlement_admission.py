@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 
 from . import operation_run_dispatcher
+from .settlement_route_scope import RouteScope, owned_route_scope
 
 
 @contextmanager
@@ -90,8 +91,7 @@ def _account_obligation(owner, item, obligation):
     kind = obligation.get("action_kind")
     if kind in {"run_log", "dependency_ready"}:
         return True
-    # 释放义务不能在首次移交时获得范围证明。只有原回调退出、原句柄已归还，
-    # 且下方数据库快照也确认全部资源和释放义务后，才允许降为账号级阻塞。
+    # 外部线路和历史义务沿用原规则，等回调退出、句柄归还并核对持久清理结果。
     if (kind != "resource_release" or item._receipt is None or not item.callback_exited
             or item.callback_active or obligation.get("blocks_permit") is not True):
         return False
@@ -115,9 +115,7 @@ def _local_account_scope(owner, item, intent):
     if (not isinstance(run, Mapping) or getattr(item.execution, "settlement_domain", None) is None
             or not run.get("id") or item.ticket.get("execution_key") != f"operation_run:{run['id']}"
             or item._disposition is not None or item._reconcile_required or item._blocked_error
-            or item.error_code or item._scope_error or item._resource_mutations or intent is None
-            or any(not owner._cleanup_account_local(item.execution, cleanup) for cleanup in item._cleanups)
-            or any(not _account_obligation(owner, item, obligation) for obligation in intent.obligations)):
+            or item.error_code or item._scope_error or item._resource_mutations or intent is None):
         return None
     account, family = run.get("account_id"), run.get("resource_family")
     if type(account) is not int or account <= 0 or not isinstance(family, str) or not family:
@@ -127,6 +125,13 @@ def _local_account_scope(owner, item, intent):
                 getattr(lease, "run_id", None) != run["id"] or getattr(lease, "account_id", None) != account
                 or getattr(lease, "resource_family", None) != family):
             return None
+    if any(job.get("action_kind") == "resource_release" for job in intent.obligations):
+        routes = owned_route_scope(owner, item, intent, account, family)
+        if routes is not None:
+            return routes
+    if (any(not owner._cleanup_account_local(item.execution, cleanup) for cleanup in item._cleanups)
+            or any(not _account_obligation(owner, item, obligation) for obligation in intent.obligations)):
+        return None
     return account, family
 
 
@@ -139,9 +144,11 @@ def _scope_in_storage(owner, item, scope, *, conn=None):
     from core.storage.operations import admission_work
     with owner._operation_deadline() as deadline:
         try:
+            # 首次移交尚未发布 item.intent，使用与本次资源代次一起截取的不可变证据。
+            evidence = {"route_proof": scope.proof} if isinstance(scope, RouteScope) else {}
             isolated = admission_work.account_tail_isolated(
                 item.ticket, domain=item.execution.settlement_domain, account_id=scope[0],
-                resource_family=scope[1], deadline=deadline, conn=conn)
+                resource_family=scope[1], deadline=deadline, conn=conn, **evidence)
             if owner.time.monotonic() >= deadline:
                 raise TimeoutError("账号隔离取证超时")
             return isolated
@@ -252,15 +259,20 @@ def claim_allowed(owner, execution_key, scopes, *, conn: AdmissionWork | None, c
         tails = owner._pending_tails()
         if not owner._candidate_fits(tails, execution_key, scopes, claimed):
             return False
-        checks = [(item, item._account_scope) for item in tails]
-    for item, scope in checks:
+        checks = {item: (item._account_scope, item._resource_generation) for item in tails}
+    for item, (scope, generation) in checks.items():
         isolated = owner._scope_in_storage(item, scope, conn=conn)
         if not isolated:
             with owner._LOCK:
-                item._account_scope = None
-                owner._update_admission()
+                # 独立复核期间原执行可能已正常退出，只认协调器确认的许可归还。
+                if item.released:
+                    continue
+                if item._resource_generation == generation and item._account_scope == scope:
+                    item._account_scope = None
+                    owner._update_admission()
             return False
     with owner._LOCK:
         current = owner._pending_tails()
-        return (owner._claim_healthy() and all(item in tails for item in current)
+        return (owner._claim_healthy()
+                and all(checks.get(item) == (item._account_scope, item._resource_generation) for item in current)
                 and owner._candidate_fits(current, execution_key, scopes, claimed))

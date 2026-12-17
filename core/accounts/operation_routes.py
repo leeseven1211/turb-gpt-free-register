@@ -17,10 +17,13 @@ from core.storage.proxy import account_route_settlement
 class AccountRouteCleanup:
     """Retain one original route and confirm its exact local release."""
 
-    def __init__(self, route, *, run_id: int, domain=None) -> None:
+    def __init__(self, route, *, run_id: int, domain=None, actor_scope="external") -> None:
         self.route = route
         self.run_id = int(run_id)
         self.domain = domain
+        self.actor_scope = actor_scope
+        self.registered_provider = ""
+        self.release_failed = False
         self.resource_identity = f"account-route:{self.run_id}:{uuid.uuid4().hex}"
         self._cleanup_facts = {}
         self.resource_id = None
@@ -112,8 +115,10 @@ class AccountRouteCleanup:
                     self.release_confirmed = True
                     return True
             except (task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
+                self.release_failed = True
                 raise
             except Exception as exc:
+                self.release_failed = True
                 raise task_gateway.OperationResourceCleanupPending(
                     cleanup=self, resource_identity=self.resource_identity, facts=self._cleanup_facts,
                 ) from exc
@@ -124,17 +129,20 @@ def own_account_route(context, route, *, purpose: str, actor_scope: str = "exter
     if context is None or isinstance(route, AccountRouteCleanup):
         return route
     cleanup = AccountRouteCleanup(
-        route, run_id=context.run_id, domain=getattr(context, "settlement_domain", None),
+        route, run_id=context.run_id, domain=getattr(context, "settlement_domain", None), actor_scope=actor_scope,
     )
     identity = cleanup.resource_identity
     context.register_cleanup(cleanup, key=identity, blocking=True)
     try:
+        cleanup.registered_provider = str(getattr(route, "provider", "") or "")
         cleanup.proxy_pool_child = capture_proxy_pool_child(route, context, actor_scope=actor_scope)
         detail = {"execution_id": str(getattr(context, "execution_id", "")), "purpose": str(purpose)}
+        if actor_scope == "owner_process":
+            detail["actor_scope"] = actor_scope
         if cleanup.proxy_pool_child is not None:
             detail["proxy_pool_child"] = dict(cleanup.proxy_pool_child)
         resource = operation_task_store.register_resource(
-            context.run_id, resource_type="proxy_lease", provider=str(getattr(route, "provider", "") or ""),
+            context.run_id, resource_type="proxy_lease", provider=cleanup.registered_provider,
             external_id=identity,
             detail=detail,
         )

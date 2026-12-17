@@ -21,7 +21,9 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 结算扫描区分清理诊断与执行阻塞：已知持久清理项明确 `blocks_permit=False` 时，失败仍保留诊断及恢复重试，但不阻断正常任务准入或健康就绪。缺少明细、扫描范围未证实、真实存储失败和占用许可的清理仍按原规则阻塞；账号 tail、执行所有权、排空及资源释放证明继续独立核验。[结算准入](../../core/operations/settlement_admission.py) · [结算状态](../../core/operations/settlement_status.py)
 
-账号代理结算只合并与原执行、资源及子租约完全一致的重复释放任务。每轮按显式释放任务数连续处理至多四项，共用同一截止时间，遇到等待、异常或排空预算缩短时让出。原回调退出、原句柄已归还且数据库确认资源及全部释放任务已结清后，剩余日志和依赖通知只限制本账号。其他账号须属于同一资源族且通过认领事务复查。资源再写入立即撤销证明。未确认的资源、无法确定账号范围或其他阻塞义务仍阻止新认领，原许可继续持有至全部阻塞项结清。[结算推进](../../core/operations/settlement_cleanup.py) · [代理范围回归](../../tests/operations/test_settlement_route_scope.py)
+账号提交终态时，若本进程持有的线路与原执行、资源、子租约和释放任务一一对应，结算期间仅限制该账号。同一资源族的其他账号可继续认领，认领事务在领取前后复核原许可和资源。已创建的批次可以继续补充持久队列，每条任务开工前仍须通过账号和额度检查。资源新增或重新占用会撤销证明。外部线路或缺少归属证据时，仍须等原回调退出、句柄归还且数据库确认释放完成。存储异常、清理失败、未知阻塞义务及排空仍阻止新认领。[线路归属](../../core/operations/settlement_route_scope.py) · [跨账号派发回归](../../tests/operations/test_settlement_account_isolation.py)
+
+原账号的许可一直保留到所有阻塞项结清。代理结算只合并与原执行、资源及子租约完全一致的重复释放任务。每轮按显式释放任务数连续处理至多四项，共用同一截止时间，遇到等待、异常或排空预算缩短时让出。[结算推进](../../core/operations/settlement_cleanup.py) · [代理范围回归](../../tests/operations/test_settlement_route_scope.py)
 
 任务网关保留提交与执行入口。任务受理保存配置快照，执行处理器使用同一个 Run 上下文写进度和结算。普通 Run 和依赖任务分别由各自的持久调度器领取，业务提交成功后唤醒相应调度器。结算放开准入或归还许可后，只要仍可认领任务就通知 Run 调度器。准入被拒时只撤销本地预留并检查下一候选，整轮无提交则等待通知或下次轮询。[任务网关](../../core/operations/task_gateway.py) · [任务受理](../../core/operations/operation_submission.py) · [运行上下文](../../core/operations/operation_context.py) · [Run 调度](../../core/operations/operation_run_dispatcher.py) · [依赖调度](../../core/operations/operation_dependency_dispatcher.py)
 

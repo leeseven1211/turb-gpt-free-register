@@ -140,10 +140,11 @@ def idle_for_owner_retry() -> bool:
 
 
 def _run_once(kind: str) -> int:
-    from core.runtime.execution_access import execution_allowed, execution_owner_valid
+    from core.runtime.execution_access import execution_allowed, execution_owner_valid, scoped_claim_allowed
     if not execution_owner_valid():
         return 0
-    if kind == "expand" and not execution_allowed():
+    # 展开仅补充持久队列，不分配执行许可。逐个 Run 的账号范围仍由认领事务校验。
+    if kind == "expand" and not scoped_claim_allowed():
         return 0
     store = _store()
     work = 0
@@ -202,7 +203,7 @@ def _run_once(kind: str) -> int:
     elif kind == "expand":
         from core.bulk_operations.adapters import submit_chunk
         for batch in store.list_active_batches(limit=20):
-            if not execution_allowed():
+            if not scoped_claim_allowed():
                 break
             result = store.process_batch(batch.get("batch_id", batch.get("id")), submit_chunk, limit=100)
             work += sum(int(result.get(key, 0)) for key in ("submitted", "not_executed", "materialized"))
