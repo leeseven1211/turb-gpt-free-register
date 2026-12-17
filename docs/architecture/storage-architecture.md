@@ -5,6 +5,7 @@ PostgreSQL 保存本实例的业务事实。Python 数据库实现只归 `core/s
 ## 连接与启动保护
 
 - `postgres.py` 保留连接门面，数据库与 schema 保护在 `postgres_guards.py`，普通连接池、借还、专用连接和截止时间包装在 `postgres_connections.py`。`require_ready()` 在缺少连接配置或数据库不可用时终止启动，生产库 `turb_console` 默认受连接保护。[连接门面](../../core/storage/postgres.py) · [连接实现](../../core/storage/postgres_connections.py) · [连接保护](../../core/storage/postgres_guards.py)
+- 等待连接达到 250 毫秒时，`db_pool_checkout_slow` 在借到时取样，归还后记录 `checkout_ms` 和含归还处理的 `borrow_ms`。超时事件 `db_pool_checkout_timeout` 在超时点取样。仅在驱动提供有效整数时记录池大小、上限、空闲数与排队数。取样不重置统计，不包含池名、连接串和语句。单次快照不能代表整个等待区间。[诊断回归](../../tests/storage/test_settlement_deadline.py)
 - Web 与 Worker 在同一实例共用数据库与 schema。用于开发和测试的隔离库与临时 schema 由[验证入口](../development/release-verification.md)约束，同一实例的运行目录和数据库身份见[部署与运维](../deployment/operations.md)。
 - 账号、注册任务、邮箱池、凭证等基础行表由 `record_tables` 定义，`record_rows` 通过显式 ORM 映射读写，版本由 `records.py` 调度。任务、Team、销售和运行配置另有领域表及映射。[行表定义](../../core/storage/record_tables/) · [基础读写](../../core/storage/record_rows/) · [版本调度](../../core/storage/records.py)
 
@@ -131,6 +132,8 @@ Run 在开工前回队期间保留原 `started_at` 和批次链的启动事实�
 诊断保存在对应 Run。日常列表和详情读取落库快照，区分已有规范诊断和旧记录。显式更正与撤销单独记录修订和清单。查询历史 Run 时按它自身的标识读取。归一化入口按运行身份核对证据，再按既有顺序裁决主因并生成响应。[运行身份](../../core/operations/diagnostics/normalization_identity.py) · [证据](../../core/operations/diagnostics/normalization_evidence.py) · [主因裁决](../../core/operations/diagnostics/normalization_arbitration.py) · [读取状态](../../core/storage/operations/diagnostic_reads.py) · [修订与清单表](../../core/storage/operations/diagnostic_schema.py) · [诊断归一与证据](../../core/operations/diagnostics/normalize.py)
 
 ### 任务中心历史归档
+
+批量管理表初始化事务创建或替换删除保护和归属校验函数。删除 Task 和 Run 时分别按 `operation_batch_run_links.task_id`、`run_id` 检查实时引用，再关联目标轮次和控制表。批次未开始清理时仍拒绝删除受管资料。外部阻塞引用或已进入清理的批次允许解除关联。两条外键级联置空先后不定，原任务和执行均已删除且快照一致时才一并清空实时引用，保留快照。触发器和索引随批量管理结构初始化生效。[保护函数](../../core/storage/operations/bulk_schema_guards.py) · [隔离回归](../../tests/operations/test_retention_delete_guard.py)
 
 历史仓储先扫描可归档的任务和空批次，排除有未合并请求的目标，再按有界分段读取快照。跨任务归属按事件主键、Run 和批次项分支双向检查，删除前分别按 Task、Run 探测残留。依赖和许可表只在最终资格复核前以 NOWAIT 加锁，整任务确有依赖待删时直接取得 SHARE ROW EXCLUSIVE，避免两个共享锁互相等待升级。归档回读校验通过后，用独立短事务重新核对行版本、运行和资源状态，并在同一事务清理通过复核的记录。[候选扫描](../../core/storage/operations/history_candidates.py) · [分段查询](../../core/storage/operations/history_sections.py) · [归档与清理事务](../../core/storage/operations/history.py)
 

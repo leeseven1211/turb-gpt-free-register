@@ -9,11 +9,22 @@ def _install_guards(cur, *, store) -> None:
     targets = store._table("operation_batch_target_rounds")
     controls = store._table("operation_batch_controls")
     cur.execute(f"""CREATE OR REPLACE FUNCTION {fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE
+      protected boolean;
     BEGIN
-      IF EXISTS(SELECT 1 FROM {links} l JOIN {targets} t ON t.id=l.target_round_id
-                JOIN {controls} c ON c.batch_id=t.batch_id
-                WHERE (CASE WHEN TG_TABLE_NAME='operation_runs' THEN l.run_id ELSE l.task_id END)=OLD.id
-                AND l.relation <> 'external_blocker' AND c.purge_started_at IS NULL) THEN
+      -- 列由触发表决定。分开编译查询，通用计划仍能按实时外键等值查找。
+      IF TG_TABLE_NAME='operation_runs' THEN
+        SELECT EXISTS(SELECT 1 FROM {links} l JOIN {targets} t ON t.id=l.target_round_id
+                      JOIN {controls} c ON c.batch_id=t.batch_id
+                      WHERE l.run_id=OLD.id AND l.relation <> 'external_blocker'
+                        AND c.purge_started_at IS NULL) INTO protected;
+      ELSE
+        SELECT EXISTS(SELECT 1 FROM {links} l JOIN {targets} t ON t.id=l.target_round_id
+                      JOIN {controls} c ON c.batch_id=t.batch_id
+                      WHERE l.task_id=OLD.id AND l.relation <> 'external_blocker'
+                        AND c.purge_started_at IS NULL) INTO protected;
+      END IF;
+      IF protected THEN
         RAISE EXCEPTION '批次仍保留执行资料，禁止物理删除' USING ERRCODE='23503';
       END IF;
       RETURN OLD;
@@ -45,6 +56,16 @@ def _install_relationships(cur, *, store) -> None:
           RAISE EXCEPTION '批量目标、轮次和根名单归属不一致' USING ERRCODE='23514';
         END IF;
       ELSE
+        -- 两条 SET NULL 外键的触发顺序不固定。仅在原任务与执行都已删除时
+        -- 同步解除遗留的实时引用，不改历史快照，普通更新仍须通过归属校验。
+        IF TG_OP='UPDATE' AND NEW.task_id IS NULL AND OLD.task_id IS NOT NULL
+           AND NEW.run_id=OLD.run_id AND OLD.run_id=NEW.run_id_snapshot
+           AND OLD.task_id=NEW.task_id_snapshot AND OLD.run_id_snapshot=NEW.run_id_snapshot
+           AND OLD.task_id_snapshot=NEW.task_id_snapshot
+           AND NOT EXISTS(SELECT 1 FROM {store._table("operation_tasks")} WHERE id=OLD.task_id)
+           AND NOT EXISTS(SELECT 1 FROM {runs} WHERE id=OLD.run_id) THEN
+          NEW.run_id := NULL;
+        END IF;
         IF NEW.run_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM {runs} r WHERE r.id=NEW.run_id
                  AND r.task_id=NEW.task_id AND r.id=NEW.run_id_snapshot AND r.task_id=NEW.task_id_snapshot) THEN
           RAISE EXCEPTION '批量执行与逻辑任务归属不一致' USING ERRCODE='23514';

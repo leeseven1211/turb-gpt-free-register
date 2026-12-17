@@ -63,3 +63,83 @@ class SettlementDeadlineTests(unittest.TestCase):
                 with postgres_contract_probes.deadline_checkout(inherited=True):
                     self.fail('nested expired SQL entered checkout')
             factory.assert_not_called()
+
+
+class PoolCheckoutDiagnosticsTests(unittest.TestCase):
+    def test_fast_checkout_does_not_sample_stats(self):
+        pool = MagicMock()
+        with patch.object(postgres, '_pool_for', return_value=pool), \
+                patch('core.storage.postgres_connections.time') as clock:
+            clock.monotonic.return_value = 1.0
+            with postgres_contract_probes.deadline_checkout():
+                pass
+        pool.get_stats.assert_not_called()
+
+    def test_samples_slow_checkout_before_use_and_reports_scope_on_return(self):
+        pool = MagicMock()
+        pool.get_stats.return_value = {
+            'pool_size': 8, 'pool_max': 12, 'pool_available': 0, 'requests_waiting': 3,
+            'dsn': 'private', 'application_name': 'private', 'requests_num': 1000,
+        }
+        with patch.object(postgres, '_pool_for', return_value=pool), \
+                patch('core.storage.postgres_connections.time') as clock, \
+                self.assertLogs('core.postgres_store', level='WARNING') as captured:
+            clock.monotonic.return_value = 2.0
+
+            def acquired():
+                clock.monotonic.return_value += 0.25
+                return MagicMock()
+
+            pool.connection.return_value.__enter__.side_effect = acquired
+            with postgres_contract_probes.deadline_checkout():
+                pool.get_stats.assert_called_once_with()
+                pool.get_stats.return_value['pool_available'] = 5
+                clock.monotonic.return_value += 0.125
+        self.assertEqual(len(captured.records), 1)
+        message = captured.records[0].getMessage()
+        self.assertIn('code=db_pool_checkout_slow checkout_ms=250.0', message)
+        self.assertIn('pool_sample=acquired', message)
+        self.assertIn('borrow_ms=125.0', message)
+        self.assertIn('pool_size=8 pool_max=12 pool_available=0 requests_waiting=3', message)
+        self.assertNotIn('private', message)
+        self.assertNotIn('requests_num', message)
+        pool.get_stats.assert_called_once_with()
+        pool.pop_stats.assert_not_called()
+
+    def test_timeout_whitelists_present_counts_and_keeps_driver_error(self):
+        from psycopg_pool import PoolTimeout
+
+        pool = MagicMock()
+        original = PoolTimeout('private')
+        pool.connection.return_value.__enter__.side_effect = original
+        pool.get_stats.return_value = {
+            'pool_max': 'private', 'pool_available': -1, 'pool_size': True, 'requests_waiting': 4,
+        }
+        with patch.object(postgres, '_pool_for', return_value=pool), \
+                self.assertLogs('core.postgres_store', level='WARNING') as captured, \
+                self.assertRaises(PoolTimeout) as result:
+            with postgres_contract_probes.deadline_checkout():
+                self.fail('借用超时后仍进入连接上下文')
+        self.assertIs(result.exception, original)
+        message = captured.records[0].getMessage()
+        self.assertIn('code=db_pool_checkout_timeout checkout_ms=', message)
+        self.assertIn('pool_sample=timeout requests_waiting=4', message)
+        for excluded in ('private', 'pool_max=', 'pool_available=', 'pool_size=', 'borrow_ms='):
+            self.assertNotIn(excluded, message)
+
+    def test_unavailable_stats_preserve_original_error_and_timeout_log(self):
+        from psycopg_pool import PoolTimeout
+
+        pool = MagicMock()
+        original = PoolTimeout('private failure')
+        pool.connection.return_value.__enter__.side_effect = original
+        pool.get_stats.side_effect = RuntimeError('private statistics error')
+        with patch.object(postgres, '_pool_for', return_value=pool), \
+                self.assertLogs('core.postgres_store', level='WARNING') as captured, \
+                self.assertRaises(PoolTimeout) as result:
+            with postgres_contract_probes.deadline_checkout():
+                self.fail('借用超时后仍进入连接上下文')
+        self.assertIs(result.exception, original)
+        message = captured.records[0].getMessage()
+        self.assertIn('code=db_pool_checkout_timeout checkout_ms=', message)
+        self.assertNotIn('private', message)

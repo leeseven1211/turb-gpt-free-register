@@ -41,6 +41,28 @@ def _log_connection_delay(message: str, *args) -> None:
         pass
 
 
+def _pool_snapshot(pool) -> str:
+    """只取当前池的瞬时计数，不清空统计，不输出连接参数或池名。"""
+    try:
+        stats = pool.get_stats()
+        fields = []
+        for key in ("pool_size", "pool_max", "pool_available", "requests_waiting"):
+            value = stats.get(key)
+            if type(value) is int and value >= 0:
+                fields.append(f" {key}={value}")
+        return "".join(fields)
+    except Exception:
+        return ""
+
+
+def _borrow_duration(checked_out: float) -> str:
+    """包含归还处理的借用时长。诊断时钟故障不能替换业务异常。"""
+    try:
+        return f" borrow_ms={(time.monotonic() - checked_out) * 1000:.1f}"
+    except Exception:
+        return ""
+
+
 @contextmanager
 def _observed_pool_connection(pool, **kwargs):
     from psycopg import Error
@@ -49,19 +71,24 @@ def _observed_pool_connection(pool, **kwargs):
     started = time.monotonic()
     request_timing = current_request_timing.get()
     checked_out = None
+    snapshot = None
     try:
         with pool.connection(**kwargs) as conn:
             checked_out = time.monotonic()
             if request_timing is not None:
                 request_timing.pool_seconds += checked_out - started
+            if checked_out - started >= owner._SLOW_CHECKOUT_SECONDS:
+                # 归还后可用数和排队数可能已变化，在借到时取样，归还后再记日志。
+                snapshot = _pool_snapshot(pool)
             yield conn
     except PoolTimeout:
         if checked_out is None:
             elapsed = time.monotonic() - started
             if request_timing is not None:
                 request_timing.pool_seconds += elapsed
-            owner._log_connection_delay("数据库连接池等待超时：code=db_pool_checkout_timeout checkout_ms=%.1f",
-                                  elapsed * 1000)
+            owner._log_connection_delay(
+                "数据库连接池等待超时：code=db_pool_checkout_timeout checkout_ms=%.1f pool_sample=timeout%s",
+                elapsed * 1000, _pool_snapshot(pool))
         raise
     except Error as exc:
         diagnostic = owner._SQL_WAIT_ERRORS.get(exc.sqlstate)
@@ -72,9 +99,10 @@ def _observed_pool_connection(pool, **kwargs):
                 (time.monotonic() - checked_out) * 1000)
         raise
     finally:
-        if checked_out is not None and checked_out - started >= owner._SLOW_CHECKOUT_SECONDS:
-            owner._log_connection_delay("数据库连接池等待较长：code=db_pool_checkout_slow checkout_ms=%.1f",
-                                  (checked_out - started) * 1000)
+        if snapshot is not None:
+            owner._log_connection_delay(
+                "数据库连接池等待较长：code=db_pool_checkout_slow checkout_ms=%.1f pool_sample=acquired%s%s",
+                (checked_out - started) * 1000, snapshot, _borrow_duration(checked_out))
 
 
 @contextmanager
