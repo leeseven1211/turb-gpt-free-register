@@ -81,6 +81,9 @@ def _run_codex_retry_job(
             task_id=account_task_id,
             task_trigger="registration_job_retry",
         )
+        from core.registration.progress_async import flush_job_progress
+
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         now_iso = _now_iso()
         proxy_fields = {}
         if result.get("proxy_provider"):
@@ -93,7 +96,7 @@ def _run_codex_retry_job(
             db.finish_job_progress(job_id, success=False, detail=str(result.get("message") or "用户手动停止")[:300], failure_state="stopped")
             db.update_job(job_id, status="stopped", email=email, account_id=account_id, error=str(result.get("message") or "用户手动停止")[:500], completed_at=now_iso, **proxy_fields)
         elif result.get("ok"):
-            service._persist_job_progress(job_id, "codex", state="success", detail="Codex 补跑已确认完成")
+            service._persist_job_progress(job_id, "codex", state="success", detail="Codex 补跑已确认完成", sync=True)
             db.finish_job_progress(job_id, success=True)
             db.update_job(
                 job_id,
@@ -115,6 +118,9 @@ def _run_codex_retry_job(
                 **proxy_fields,
             )
     except Exception as exc:
+        from core.registration.progress_async import flush_job_progress
+
+        flush_job_progress(job_id, drop_running=True, timeout=3.0)
         db.finish_job_progress(job_id, success=False, detail=f"{type(exc).__name__}: {exc}"[:300])
         db.update_job(
             job_id,

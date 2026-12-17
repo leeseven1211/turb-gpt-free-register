@@ -13,7 +13,7 @@ from core.registration import progress_async, service
 
 class RegistrationProgressAsyncTests(unittest.TestCase):
     def tearDown(self):
-        for jid in (9001, 9002, 9003, 9004):
+        for jid in (9001, 9002, 9003, 9004, 9005):
             progress_async.deactivate_async_progress(jid, timeout=2.0)
 
     def test_report_job_progress_is_nonblocking_when_async_activated(self):
@@ -171,3 +171,27 @@ class RegistrationProgressAsyncTests(unittest.TestCase):
             [("email", "running", 1), ("email", "running", 2)],
             events,
         )
+
+    def test_async_workers_and_sync_projection_flags(self):
+        self.assertEqual(10, progress_async._MAX_PROGRESS_WORKERS)
+        calls: list[tuple[str, str, dict]] = []
+
+        def capture(job_id, stage, state="running", detail=None, **kwargs):
+            calls.append((stage, state, dict(kwargs)))
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(db, "update_job_progress", side_effect=capture))
+            stack.enter_context(patch("core.registration.debug.update_current_stage"))
+            stack.enter_context(patch.object(service._THREAD_CTX, "job_id", 9005, create=True))
+            stack.enter_context(patch.object(service._THREAD_CTX, "attempt_id", None, create=True))
+            stack.enter_context(patch.object(service._THREAD_CTX, "step_instances", {}, create=True))
+            service._bind_progress_route_context(1)
+            progress_async.activate_async_progress(9005)
+            service.report_job_progress("email", "running", "异步中间进度")
+            self.assertTrue(progress_async.flush_job_progress(9005, timeout=3.0))
+            service._persist_job_progress(9005, "email", state="success", detail="同步直调", sync=True)
+            self.assertTrue(progress_async.deactivate_async_progress(9005, timeout=3.0))
+
+        self.assertEqual(2, len(calls))
+        self.assertIs(False, calls[0][2].get("sync_projection"))
+        self.assertNotIn("sync_projection", calls[1][2])

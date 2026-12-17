@@ -30,6 +30,10 @@ JOB_PROGRESS_STAGES = (
 )
 _JOB_PROGRESS_KEYS = tuple(key for key, _label in JOB_PROGRESS_STAGES)
 _JOB_PROGRESS_STATES = {"pending", "running", "success", "failed", "skipped", "stopped"}
+_TERMINAL_JOB_STATUSES = frozenset({
+    "success", "failed", "partial_success", "stopped", "cancelled",
+    "interrupted", "request_unknown", "manual_reconcile",
+})
 
 
 def update_job_progress(
@@ -41,6 +45,7 @@ def update_job_progress(
     route_attempt_no: int | None = None,
     step_instance_id: str | None = None,
     operation_run_id: int | None = None,
+    sync_projection: bool = True,
 ) -> None:
     """记录明确的阶段转换；后续步骤开始不能代替前置步骤的成功证据。"""
     stage = str(stage or "").strip()
@@ -54,7 +59,7 @@ def update_job_progress(
     log_event = None
     set_stage = False
     wait_started = time.perf_counter()
-    with mutate_job(job_id) as mutation:
+    with mutate_job(job_id, sync_projection=sync_projection) as mutation:
         lock_acquired = time.perf_counter()
         row = mutation.row
         if row is None:
@@ -67,10 +72,26 @@ def update_job_progress(
 
         current_route_no = max(1, int(row.get("route_attempt_no") or 1))
         event_route_no = max(1, int(route_attempt_no or current_route_no))
-        # 回调若明确携带旧线路上下文，只记录事实，不得把旧阶段写回
-        # 当前 progress_steps。这样晚到回调不会覆盖当前线路卡片。
-        if route_attempt_no is not None and event_route_no != current_route_no:
+        job_closed = (
+            str(row.get("status") or "").strip().lower() in _TERMINAL_JOB_STATUSES
+            or row.get("completed_at") is not None
+            or (
+                isinstance(steps.get("complete"), dict)
+                and steps["complete"].get("evidence") == "run_status"
+            )
+        )
+        # 回调若明确携带旧线路上下文或任务已经终态收口，只记录事实，不得把旧阶段写回
+        # 当前 progress_steps / progress_stage，避免晚到回调覆盖当前线路卡片或终态阶段。
+        if (route_attempt_no is not None and event_route_no != current_route_no) or job_closed:
             transition_id = uuid.uuid4().hex
+            fields = {
+                "step_state": state,
+                "route_attempt_no": event_route_no,
+                "step_instance_id": str(step_instance_id or transition_id),
+                "operation_run_id": operation_run_id,
+            }
+            if job_closed:
+                fields["late_after_close"] = True
             log_event = {
                 "level": "ERROR" if state == "failed" else "INFO",
                 "message": detail or f"任务阶段：{stage} · {state}",
@@ -79,11 +100,7 @@ def update_job_progress(
                 "event_type": f"stage.{state}",
                 "event_uuid": transition_id,
                 "source_system": "registration_progress_events",
-                "fields": {
-                    "step_state": state, "route_attempt_no": event_route_no,
-                    "step_instance_id": str(step_instance_id or transition_id),
-                    "operation_run_id": operation_run_id,
-                },
+                "fields": fields,
                 "created_at": now,
             }
         else:

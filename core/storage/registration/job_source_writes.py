@@ -14,10 +14,10 @@ def transition_payload(stage: str, item: dict) -> dict:
     return {"stage": stage, "transition": item}
 
 
-def queue_job(conn, job_id: int, payload: dict | None = None) -> int:
+def queue_job(conn, job_id: int, payload: dict | None = None, *, available_now: bool = False) -> int:
     from core.storage.registration import projection_pending
 
-    return projection_pending.enqueue(conn, "job", int(job_id), payload or {})
+    return projection_pending.enqueue(conn, "job", int(job_id), payload or {}, available_now=available_now)
 
 
 def queue_jobs(conn, job_ids) -> list[int]:
@@ -48,7 +48,7 @@ class _Mutation:
 
 
 @contextmanager
-def mutate_job(job_id: int):
+def mutate_job(job_id: int, *, sync_projection: bool = True):
     """先在行锁内读到最新快照，再合并当前转换，避免另一进程覆盖步骤。"""
     registration.init()
     with job_lock(int(job_id)), records.transaction() as conn:
@@ -58,5 +58,6 @@ def mutate_job(job_id: int):
             return
         if not records.patch_row(records.JOBS, int(job_id), mutation.changes, conn=conn):
             raise LookupError("任务不存在")
-        queue_job(conn, job_id, mutation.payload)
-    _sync_operation_job(job_id)
+        queue_job(conn, job_id, mutation.payload, available_now=not sync_projection)
+    if sync_projection:
+        _sync_operation_job(job_id)

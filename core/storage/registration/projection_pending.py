@@ -53,14 +53,17 @@ def _payload(kind, payload):
     return {'metadata': True} if payload.get('metadata') is True else {}
 
 
-def _available(kind):
-    return func.now() if kind == 'fact' else func.now() + timedelta(seconds=5)
+def _available(kind, *, available_now: bool = False):
+    return func.now() if available_now or kind == 'fact' else func.now() + timedelta(seconds=5)
 
 
-def enqueue(conn, kind: str, source_id: int, payload: dict | None = None) -> int:
+def enqueue(conn, kind: str, source_id: int, payload: dict | None = None, *, available_now: bool = False) -> int:
     """在已有事务内追加一条来源变更，返回不可复用的版本。"""
     statement = insert(Pending).values(
-        kind=kind, source_id=int(source_id), payload=_payload(kind, payload), available_at=_available(kind),
+        kind=kind,
+        source_id=int(source_id),
+        payload=_payload(kind, payload),
+        available_at=_available(kind, available_now=available_now),
     ).returning(Pending.id)
     with _session(conn) as session:
         return int(session.scalar(statement))

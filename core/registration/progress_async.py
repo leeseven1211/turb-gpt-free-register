@@ -12,7 +12,7 @@ logger = logging.getLogger("core.registration_service")
 
 _TERMINAL_STATES = frozenset({"success", "failed", "skipped", "stopped"})
 _SKIP_NON_FAILED_STAGES = frozenset({"bootstrap", "authenticate"})
-_MAX_PROGRESS_WORKERS = 4
+_MAX_PROGRESS_WORKERS = 10
 
 
 @dataclass(slots=True)
@@ -101,7 +101,7 @@ def _drain_job_queue(job_id: int) -> None:
             try:
                 from core.registration.job_progress import _execute_progress_write
 
-                _execute_progress_write(item)
+                _execute_progress_write(item, sync_projection=False)
             except Exception:
                 logger.exception(
                     "[Job %s] 异步写入注册进度失败: stage=%s state=%s",

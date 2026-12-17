@@ -158,16 +158,16 @@ def _advance_checkpoint_fields(
         logger.exception("[Job %s] 写入 Registration checkpoint 失败: %s/%s", job_id, stage, state)
 
 
-def _execute_progress_write(item) -> None:
+def _execute_progress_write(item, *, sync_projection: bool = True) -> None:
     """执行单条进度落库及可选检查点推进，供同步与异步队列共用。"""
-    if item.route_attempt_no is None:
-        db.update_job_progress(int(item.job_id), item.stage, state=item.state, detail=item.detail)
-    else:
-        db.update_job_progress(
-            int(item.job_id), item.stage, state=item.state, detail=item.detail,
-            route_attempt_no=int(item.route_attempt_no), step_instance_id=item.step_instance_id,
+    kwargs = {} if sync_projection else {"sync_projection": False}
+    if item.route_attempt_no is not None:
+        kwargs.update(
+            route_attempt_no=int(item.route_attempt_no),
+            step_instance_id=item.step_instance_id,
             operation_run_id=item.operation_run_id,
         )
+    db.update_job_progress(int(item.job_id), item.stage, state=item.state, detail=item.detail, **kwargs)
     _advance_checkpoint_fields(
         item.attempt_id, item.checkpoint,
         run_id=item.run_id, job_id=int(item.job_id), execution_id=item.execution_id,
