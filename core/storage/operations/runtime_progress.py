@@ -54,8 +54,8 @@ def append_runtime_event(
     if state_value is not None:
         clean_detail["step_state"] = state_value
     with _common._connect() as conn:
-        work = bulk_fact_work(conn) if state_value is not None else None
-        managed = bulk_execution.lock_run(work, int(run_id)) if work is not None else None
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id))
         entity_row = entities.first(conn, select(Run.task_id, Run.log_file, Run.source_system, Run.progress_stage, Task.task_type).join(
             Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
         found = entity_row
@@ -103,8 +103,8 @@ def mark_run_settling(run_id: int) -> bool:
     """Callback 已交给远端后进入有界对账阶段；保留 cancel_requested_at。"""
     _schema.init_operation_schema()
     with _common._connect() as conn:
-        work = bulk_fact_work(conn) if state_value is not None else None
-        managed = bulk_execution.lock_run(work, int(run_id)) if work is not None else None
+        work = bulk_fact_work(conn)
+        managed = bulk_execution.lock_run(work, int(run_id))
         entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id),
             Run.status.in_(['running', 'cancelling'])).values(status='settling',
             settling_at=func.coalesce(Run.settling_at, func.now()), progress_stage='credential_confirm',

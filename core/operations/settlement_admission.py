@@ -252,7 +252,9 @@ def _claim_healthy(owner):
 
 def claim_allowed(owner, execution_key, scopes, *, conn: AdmissionWork | None, claimed=None, verified=None):
     """在认领事务内复核责任和物理资源；查询期间允许原任务继续收尾。"""
-    checked = verified if verified is not None else {}
+    tail_ctx = getattr(owner, "_VERIFIED_TAILS", None)
+    cache = verified if verified is not None else (tail_ctx.get() if tail_ctx is not None else None)
+    checked = cache if cache is not None else {}
     for _ in range(3):
         with owner._LOCK:
             if not owner._claim_healthy():
@@ -261,34 +263,29 @@ def claim_allowed(owner, execution_key, scopes, *, conn: AdmissionWork | None, c
             tails = owner._pending_tails()
             if not owner._candidate_fits(tails, execution_key, scopes, claimed):
                 return False
-            if verified is not None:
-                active = set(tails)
-                for stale in [item for item in checked if item not in active]:
+            if cache is not None:
+                active = {id(item) for item in tails}
+                for stale in [key for key in checked if key not in active]:
                     checked.pop(stale, None)
-            checks = {
-                item: (item._account_scope, item._resource_generation)
-                for item in tails
-                if checked.get(item) != (item._account_scope, item._resource_generation)
-            }
+            checks = [(item, item._account_scope, item._resource_generation) for item in tails
+                      if checked.get(id(item)) != (item, item._account_scope, item._resource_generation)]
             if not checks:
                 return True
-        for item, (scope, generation) in checks.items():
-            isolated = owner._scope_in_storage(item, scope, conn=conn)
-            if not isolated:
-                checked.pop(item, None)
+        for item, scope, generation in checks:
+            if not owner._scope_in_storage(item, scope, conn=conn):
+                checked.pop(id(item), None)
                 with owner._LOCK:
-                    # 独立复核期间原执行可能已正常退出，只认协调器确认的许可归还。
                     if item.released:
                         continue
                     if item._resource_generation == generation and item._account_scope == scope:
                         item._account_scope = None
                         owner._update_admission()
                 return False
-            checked[item] = (scope, generation)
+            checked[id(item)] = (item, scope, generation)
         with owner._LOCK:
             current = owner._pending_tails()
             if not owner._claim_healthy() or not owner._candidate_fits(current, execution_key, scopes, claimed):
                 return False
-            if all(checked.get(item) == (item._account_scope, item._resource_generation) for item in current):
+            if all(checked.get(id(item)) == (item, item._account_scope, item._resource_generation) for item in current):
                 return True
     return False

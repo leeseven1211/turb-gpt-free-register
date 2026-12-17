@@ -70,6 +70,7 @@ _ATTEMPT_SECONDS = 5.0
 _OPERATION_DEADLINES: dict[object, float] = {}
 _RESERVATIONS = 0
 _RESERVATION: ContextVar[list | None] = ContextVar("settlement_admission_reservation", default=None)
+_VERIFIED_TAILS: ContextVar[dict | None] = ContextVar("settlement_verified_tails", default=None)
 
 
 _PERMANENT_CODES = frozenset({
@@ -270,6 +271,16 @@ def claim_scope_may_match(execution_key, scopes, *, claimed=None):
     return settlement_admission.claim_scope_may_match(_OWNER, execution_key, scopes, claimed=claimed)
 
 
-def claim_allowed(execution_key, scopes, *, conn: AdmissionWork | None, claimed=None, verified=None):
+@contextmanager
+def admission_tail_cache():
+    """在单次准入事务内复用已验证的结算尾部范围结果。"""
+    token = _VERIFIED_TAILS.set({})
+    try:
+        yield
+    finally:
+        _VERIFIED_TAILS.reset(token)
+
+
+def claim_allowed(execution_key, scopes, *, conn: AdmissionWork | None, claimed=None):
     """在认领事务内复核责任和物理资源；查询期间允许原任务继续收尾。"""
-    return settlement_admission.claim_allowed(_OWNER, execution_key, scopes, conn=conn, claimed=claimed, verified=verified)
+    return settlement_admission.claim_allowed(_OWNER, execution_key, scopes, conn=conn, claimed=claimed)

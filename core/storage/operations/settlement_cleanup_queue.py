@@ -10,7 +10,7 @@ from core.storage.orm.settlement_entities import SettlementReceipt as Receipt, S
 import uuid
 import threading
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from psycopg import OperationalError
 from core.storage.operations import common as _common
 from core.storage.operations.settlement_identity import _json, _protocol, _thaw, _verify_domain_identity
@@ -109,8 +109,11 @@ def _claim_cleanup(*, domain, deadline=None, permit_id=None, execution_id=None):
     with _CLEANUP_SCAN_LOCK:
         after_id=_CLEANUP_SCAN_CURSORS.get(str(domain.domain_id),0) if permit_id is None else 0
     with _common.settlement_scope(domain, deadline=deadline):
-        with _common._connect() as conn:
+        stack = ExitStack()
+        try:
             with _cleanup_read():
+                conn = stack.enter_context(_common._connect())
+                stack.enter_context(conn.cursor())
                 entity_rows = entities.rows(conn, select(*entities.columns(Cleanup), Receipt.origin,
                     Receipt.actual_result.label('settlement_actual_result'), Handoff.receipt_id.label('handoff_receipt_id')).join(
                     Receipt, Receipt.id == Cleanup.receipt_id).outerjoin(Handoff, Handoff.receipt_id == Receipt.id).where(
@@ -135,6 +138,8 @@ def _claim_cleanup(*, domain, deadline=None, permit_id=None, execution_id=None):
                         return {**dict(entity_row), 'settlement_actual_result': candidate['settlement_actual_result']}
                 else:
                     candidates = []
+        finally:
+            stack.close()
         if permit_id is None:
             with _CLEANUP_SCAN_LOCK:
                 # Keyset scan wraps after the high-water mark; otherwise a

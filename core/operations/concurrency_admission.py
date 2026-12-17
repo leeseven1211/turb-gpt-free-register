@@ -83,12 +83,11 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
         read_policy = _scope_policy(classification, batch_key=batch_key, batch_limit=batch_limit,
                                     extra_scopes=extra_scopes)
         admission_scopes = []
-        verified_tails: dict = {}
 
         def policy(conn):
             nonlocal admission_scopes
             admission_scopes, revision, blocks = read_policy(conn)
-            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn, verified=verified_tails):
+            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn):
                 blocks.append("account_busy")
             return admission_scopes, revision, blocks
 
@@ -99,7 +98,7 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
             if claimed is None or not scoped_claim_allowed():
                 return None
             # 领取结果可能确定新的账号或任务，保存点内再次核对才能回滚本次领取。
-            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn, claimed=claimed, verified=verified_tails):
+            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn, claimed=claimed):
                 raise permits.ClaimUnavailable("account_busy")
             return claimed
 
@@ -110,14 +109,16 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
                 return AdmissionResult(blocked_by=("settlement_capacity",))
             if not scoped_claim_allowed():
                 return AdmissionResult(blocked_by=("runtime_not_ready",))
-            try:
-                result = admission_work.try_admit(execution_key=str(execution_key), task_type=classification.key,
-                                           execution_id=execution_id, run_id=run_id, batch_key=str(batch_key or ""),
-                                           owner=owner, metadata=dict(metadata or {}), policy=policy, claim=guarded_claim)
-            except ConcurrencyPolicyError:
-                raise
-            except Exception as exc:
-                raise ConcurrencyStoreUnavailable("并发存储不可用，暂停新准入") from exc
+            tail_cache = getattr(settlement, "admission_tail_cache", None)
+            with tail_cache() if callable(tail_cache) else nullcontext():
+                try:
+                    result = admission_work.try_admit(execution_key=str(execution_key), task_type=classification.key,
+                                               execution_id=execution_id, run_id=run_id, batch_key=str(batch_key or ""),
+                                               owner=owner, metadata=dict(metadata or {}), policy=policy, claim=guarded_claim)
+                except ConcurrencyPolicyError:
+                    raise
+                except Exception as exc:
+                    raise ConcurrencyStoreUnavailable("并发存储不可用，暂停新准入") from exc
             if not result.get("permit_id"):
                 return AdmissionResult(blocked_by=tuple(result.get("blocked_by") or ()))
             runtime = get_runtime_context()
