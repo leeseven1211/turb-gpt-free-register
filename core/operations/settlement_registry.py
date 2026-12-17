@@ -7,6 +7,7 @@ import time
 from typing import Any, Callable
 
 from .settlement_route_scope import RouteScope
+from . import settlement_pool
 
 from .settlement_contracts import (
     OperationSettlementConflict, OperationSettlementFenced, OperationSettlementPending,
@@ -48,6 +49,7 @@ class ExecutionResponsibility:
     reason: str = "worker_exit"
     _durable_pending: bool = False
     _reconcile_required: bool = False
+    _handoff_confirmed: bool = False
     _blocked_error: str = ""
     _blocked_cleanup: Any = field(default=None, repr=False)
     _account_scope: tuple[int, str] | RouteScope | None = field(default=None, repr=False)
@@ -246,5 +248,6 @@ def _has_authority(item):
 
 def _local_work_idle(owner):
     return (not (owner._EXPECTED or owner._RESERVATIONS or owner._SCAN_INFLIGHT)
+            and settlement_pool.in_flight_count() == 0
             and all(item.released and not item.inflight and not item._release_inflight
                     and not item.callback_active for item in owner._REGISTRY.values()))

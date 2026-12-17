@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+from . import settlement_pool
+
 
 def _attempt_deadline(owner):
     candidate = owner.time.monotonic() + owner._ATTEMPT_SECONDS
@@ -119,15 +121,15 @@ def _run(owner):
             if owner._STOP:
                 return
             owner._check_integrity()
-            items = list(owner._REGISTRY.values())
-        for item in items:
-            with owner._LOCK:
-                if owner._STOP:
-                    return
-            owner._progress(item)
+            ready, wait_seconds = settlement_pool.select_ready(owner)
+        if ready:
+            settlement_pool.dispatch(owner, ready)
         owner._scan_domains()
         with owner._CONDITION:
-            owner._CONDITION.wait(0.05)
+            if owner._STOP:
+                return
+            if not ready and not settlement_pool.has_ready(owner):
+                owner._CONDITION.wait(wait_seconds)
 
 
 def _domain_rearm_allowed(owner, domain, admission):
@@ -282,8 +284,9 @@ def stop_runtime(owner, deadline):
         thread = owner._THREAD
     if thread is not None and thread is not owner.threading.current_thread():
         thread.join(max(0.0, effective - owner.time.monotonic()))
+    pool_joined = settlement_pool.shutdown(effective)
     with owner._LOCK:
-        joined = thread is None or not thread.is_alive()
+        joined = (thread is None or not thread.is_alive()) and pool_joined
         if joined:
             owner._STARTED = False
         return (joined and valid and owner._check_integrity() and owner._local_work_idle()

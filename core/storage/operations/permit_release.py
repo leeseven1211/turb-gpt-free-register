@@ -84,15 +84,13 @@ def release(permit_id: str, execution_id: str, *, reason: str = "worker_exit",
     target_schema = schema or repository.postgres.schema_name()
     checkout_options = {"deadline": deadline} if deadline is not None else {}
     with repository.postgres.connect(target_url, **checkout_options) as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                    (f"operation-execution-admission:{target_schema}",))
         cur.execute("SELECT to_regclass(%s) AS relation", (repository._permit_table(target_schema),))
         relation = cur.fetchone()
         if (relation.get("relation") if isinstance(relation, Mapping) else relation[0]) is None:
             return False
         entity_row = entities.first(conn, select(Permit.permit_id, Permit.execution_id, Permit.owner,
             Permit.metadata_payload.label('metadata'), Permit.released_at).where(Permit.permit_id == permit_id,
-            Permit.execution_id == execution_id), permit_schema=target_schema)
+            Permit.execution_id == execution_id).with_for_update(), permit_schema=target_schema)
         row = entity_row
         if row is None:
             return False

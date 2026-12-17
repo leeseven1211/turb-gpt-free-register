@@ -201,13 +201,20 @@ def _progress(owner, item):
                 if isinstance(refreshed, Mapping) and refreshed.get("disposition_kind") == "live_superseded":
                     with owner._LOCK:
                         item._disposition = owner._freeze(refreshed)
+            proven = False
             if item._receipt is not None:
-                with owner._operation_deadline() as deadline:
-                    handoff = settlements.mark_cleanup_handoff(item.ticket, domain=domain, deadline=deadline)
-                if not handoff:
-                    raise OperationSettlementPending("settlement_cleanup_handoff_unconfirmed")
+                if not getattr(item, "_handoff_confirmed", False):
+                    with owner._operation_deadline() as deadline:
+                        handoff = settlements.mark_cleanup_handoff(item.ticket, domain=domain, deadline=deadline)
+                    if not handoff:
+                        raise OperationSettlementPending("settlement_cleanup_handoff_unconfirmed")
+                    with owner._LOCK:
+                        item._handoff_confirmed = True
+                with owner._LOCK:
+                    proven = owner._scope_is_proven(item)
                 releases = sum(job.get("action_kind") == "resource_release" for job in item.intent.obligations)
-                cleanup_outcome = _cleanup_receipt(owner, item, domain, releases)
+                job_budget = releases + 2 if (releases and proven and item.intent.kind == "terminal") else releases
+                cleanup_outcome = _cleanup_receipt(owner, item, domain, job_budget)
                 with owner._LOCK:
                     cleanup_result = owner._cleanup_failure_result(cleanup_outcome)
                     if (owner._record_cleanup_result(domain, cleanup_result, scoped=True)
@@ -234,7 +241,8 @@ def _progress(owner, item):
                             owner._clear_scan_diagnostic(domain)
                 if releases:
                     made_progress = bool(cleanup_outcome and cleanup_outcome.get("state") in {"done", "superseded"})
-                    settlement_admission.refresh_resource_scope(owner, item)
+                    if not proven:
+                        settlement_admission.refresh_resource_scope(owner, item)
             with owner._operation_deadline() as deadline:
                 blocks = settlements.cleanup_blocks_permit(item.execution.permit_id, item.execution.execution_id,
                                                           domain=domain, deadline=deadline)

@@ -109,16 +109,32 @@ def _claim_cleanup(*, domain, deadline=None, permit_id=None, execution_id=None):
     with _CLEANUP_SCAN_LOCK:
         after_id=_CLEANUP_SCAN_CURSORS.get(str(domain.domain_id),0) if permit_id is None else 0
     with _common.settlement_scope(domain, deadline=deadline):
-        with _cleanup_read(), _common._connect() as conn, conn.cursor() as cur:
-            entity_rows = entities.rows(conn, select(*entities.columns(Cleanup), Receipt.origin,
-                Receipt.actual_result.label('settlement_actual_result'), Handoff.receipt_id.label('handoff_receipt_id')).join(
-                Receipt, Receipt.id == Cleanup.receipt_id).outerjoin(Handoff, Handoff.receipt_id == Receipt.id).where(
-                Cleanup.domain_id == domain.domain_id, Cleanup.next_attempt_at <= func.now(), Cleanup.id > after_id,
-                or_(permit_id is None, Cleanup.permit_id == permit_id),
-                or_(execution_id is None, Cleanup.execution_id == execution_id),
-                or_(Cleanup.state == 'pending', and_(Cleanup.state == 'claimed', Cleanup.claim_until <= func.now())),
-            ).order_by(Cleanup.id).limit(32))
-            candidates = [dict(row) for row in entity_rows]
+        with _common._connect() as conn:
+            with _cleanup_read():
+                entity_rows = entities.rows(conn, select(*entities.columns(Cleanup), Receipt.origin,
+                    Receipt.actual_result.label('settlement_actual_result'), Handoff.receipt_id.label('handoff_receipt_id')).join(
+                    Receipt, Receipt.id == Cleanup.receipt_id).outerjoin(Handoff, Handoff.receipt_id == Receipt.id).where(
+                    Cleanup.domain_id == domain.domain_id, Cleanup.next_attempt_at <= func.now(), Cleanup.id > after_id,
+                    or_(permit_id is None, Cleanup.permit_id == permit_id),
+                    or_(execution_id is None, Cleanup.execution_id == execution_id),
+                    or_(Cleanup.state == 'pending', and_(Cleanup.state == 'claimed', Cleanup.claim_until <= func.now())),
+                ).order_by(Cleanup.id).limit(32))
+                candidates = [dict(row) for row in entity_rows]
+            if permit_id is not None:
+                for idx, candidate in enumerate(candidates):
+                    if not candidate.get('handoff_receipt_id'):
+                        candidates = candidates[idx:]
+                        break
+                    token = uuid.uuid4().hex
+                    entity_row = entities.first(conn, update(Cleanup).where(Cleanup.id == int(candidate['id']),
+                        Cleanup.domain_id == domain.domain_id, Cleanup.next_attempt_at <= func.now(),
+                        or_(Cleanup.state == 'pending', and_(Cleanup.state == 'claimed', Cleanup.claim_until <= func.now())),
+                    ).values(state='claimed', claim_token=token, claim_until=func.now() + timedelta(seconds=30),
+                        attempts=Cleanup.attempts + 1).returning(*entities.columns(Cleanup)))
+                    if entity_row:
+                        return {**dict(entity_row), 'settlement_actual_result': candidate['settlement_actual_result']}
+                else:
+                    candidates = []
         if permit_id is None:
             with _CLEANUP_SCAN_LOCK:
                 # Keyset scan wraps after the high-water mark; otherwise a

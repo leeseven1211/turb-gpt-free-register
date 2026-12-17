@@ -83,11 +83,12 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
         read_policy = _scope_policy(classification, batch_key=batch_key, batch_limit=batch_limit,
                                     extra_scopes=extra_scopes)
         admission_scopes = []
+        verified_tails: dict = {}
 
         def policy(conn):
             nonlocal admission_scopes
             admission_scopes, revision, blocks = read_policy(conn)
-            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn):
+            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn, verified=verified_tails):
                 blocks.append("account_busy")
             return admission_scopes, revision, blocks
 
@@ -98,7 +99,7 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
             if claimed is None or not scoped_claim_allowed():
                 return None
             # 领取结果可能确定新的账号或任务，保存点内再次核对才能回滚本次领取。
-            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn, claimed=claimed):
+            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn, claimed=claimed, verified=verified_tails):
                 raise permits.ClaimUnavailable("account_busy")
             return claimed
 

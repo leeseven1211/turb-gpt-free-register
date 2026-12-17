@@ -89,6 +89,8 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
     runs = order_dispatch_candidates(runs)
     submitted = 0
     waiting_observations = []
+    blocked_types: set[str] = set()
+    blocked_batches = set()
     for run in runs:
         task_type = str(run.get("task_type") or "")
         entry = handlers.get(task_type)
@@ -102,6 +104,9 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
             waiting_observations.append(run)
             continue
         if submitted >= slots:
+            continue
+        batch_id = run.get("batch_id")
+        if task_type in blocked_types or (batch_id is not None and (task_type, batch_id) in blocked_batches):
             continue
         # 前一个回调或回滚可能刚关闭门禁，不能再用本轮开始时的状态领取。
         if not scoped_claim_allowed():
@@ -117,6 +122,13 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
         if not admission.admitted:
             # 未认领就没有空出的许可。只撤销本地预留，避免锁忙或满额时反复自唤醒。
             _forget_dispatch(int(run["id"]))
+            reasons = set(admission.blocked_by)
+            if reasons & {"global_capacity", "settlement_capacity", "runtime_not_ready", "settlement_registration"}:
+                break
+            if "type_capacity" in reasons:
+                blocked_types.add(task_type)
+            if "batch_capacity" in reasons and batch_id is not None:
+                blocked_batches.add((task_type, batch_id))
             continue
         execution = admission.context
         try:
