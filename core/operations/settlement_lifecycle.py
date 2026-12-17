@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from . import handoff_batch_runtime, settlement_workers
 
 
 def _attempt_deadline(owner):
@@ -14,8 +15,8 @@ def _operation_deadline(owner, deadline=None):
     """按实际调用登记截止时间，允许其他线程在 I/O 未返回时观察。"""
     token = object()
     with owner._LOCK:
-        if deadline is None:
-            deadline = owner._attempt_deadline()
+        deadline = owner._attempt_deadline() if deadline is None else min(
+            owner._attempt_deadline(), float(deadline))
         owner._OPERATION_DEADLINES[token] = deadline
     try:
         yield deadline
@@ -32,7 +33,8 @@ def _overdue_operation(owner):
 
 def _check_carrier_health(owner):
     """Retain a managed carrier's lost verification without adopting its work."""
-    alive = owner._THREAD is not None and owner._THREAD.is_alive()
+    alive = (owner._THREAD is not None and owner._THREAD.is_alive()) or (
+        owner._STOP and settlement_workers.alive(owner))
     if ((owner._STARTED or owner._STOP_WITH_PENDING) and not alive
             and (not owner._STOP or not owner._local_work_idle() or owner._shutdown_blocking_scans())):
         owner._CARRIER_ERROR = "settlement_carrier_unavailable"
@@ -51,8 +53,11 @@ def active_counts(owner):
             resources_pending=owner._resources_pending,
         )
         counts["compensation_inflight"] += owner._SCAN_INFLIGHT
+        counts["compensation_inflight"] += settlement_workers.queued(owner)
+        handoffs = handoff_batch_runtime.pending(owner)
+        counts["compensation_inflight"] = max(counts["compensation_inflight"], handoffs)
         counts["unverified_scan_pending"] = owner._blocking_scans()
-        counts["registered"] = max(len(owned), len(owner._EXPECTED), int(not valid), int(not carrier_valid))
+        counts["registered"] = max(len(owned), len(owner._EXPECTED), handoffs, int(not valid), int(not carrier_valid))
         return counts
 
 
@@ -124,7 +129,8 @@ def _run(owner):
             with owner._LOCK:
                 if owner._STOP:
                     return
-            owner._progress(item)
+            if not settlement_workers.dispatch(owner, item):
+                owner._progress(item)
         owner._scan_domains()
         with owner._CONDITION:
             owner._CONDITION.wait(0.05)
@@ -192,6 +198,8 @@ def start_runtime(owner, *, domain=None, admission=None):
             # Restarting an incomplete stop would silently grant a new budget
             # and revive a carrier whose lifecycle owner is shutting down.
             return False
+        if not handoff_batch_runtime.initialize(owner) or not settlement_workers.start(owner):
+            return False
         owner._STOP = False
         owner._STARTED = True
         owner._DEADLINE = None
@@ -203,16 +211,12 @@ def start_runtime(owner, *, domain=None, admission=None):
 
 
 def _install_deadline(owner, deadline):
-    owner._DEADLINE = float(deadline) if owner._DEADLINE is None else min(owner._DEADLINE, float(deadline))
-    return owner._DEADLINE
+    return handoff_batch_runtime.install_deadline(owner, deadline)
 
 
 def begin_shutdown(owner, deadline):
     """Publish the original shared budget without waiting for ongoing I/O."""
-    with owner._CONDITION:
-        effective = owner._install_deadline(deadline)
-        owner._CONDITION.notify_all()
-        return effective
+    return handoff_batch_runtime.begin_shutdown(owner, deadline)
 
 
 def end_shutdown(owner, deadline):
@@ -223,13 +227,7 @@ def end_shutdown(owner, deadline):
     stop call a fresh budget; it lets still-owned exact compensation continue
     after the caller truthfully returned stop_incomplete.
     """
-    with owner._CONDITION:
-        if (owner._DEADLINE != float(deadline) or owner._STOP
-                or owner._THREAD is None or not owner._THREAD.is_alive()):
-            return False
-        owner._DEADLINE = None
-        owner._CONDITION.notify_all()
-        return True
+    return handoff_batch_runtime.end_shutdown(owner, deadline)
 
 
 def begin_finalization(owner, deadline):
@@ -239,10 +237,7 @@ def begin_finalization(owner, deadline):
     operation. A stopped carrier remains stopped: a fresh budget can join its
     actual thread, but cannot revive it or admit business.
     """
-    with owner._CONDITION:
-        owner._DEADLINE = float(deadline)
-        owner._CONDITION.notify_all()
-        return owner._DEADLINE
+    return handoff_batch_runtime.begin_finalization(owner, deadline)
 
 
 def drain_runtime(owner, deadline):
@@ -275,6 +270,7 @@ def stop_runtime(owner, deadline):
         owner._check_carrier_health()
         effective = owner._install_deadline(deadline)
         owner._STOP = True
+        handoff_batch_runtime.stop(owner, effective)
         valid = owner._check_integrity()
         owner._STOP_WITH_PENDING = bool(not valid or owner._shutdown_blocking_scans()
                                   or not owner._local_work_idle())
@@ -282,8 +278,9 @@ def stop_runtime(owner, deadline):
         thread = owner._THREAD
     if thread is not None and thread is not owner.threading.current_thread():
         thread.join(max(0.0, effective - owner.time.monotonic()))
+    workers_joined = settlement_workers.stop(owner, effective)
     with owner._LOCK:
-        joined = thread is None or not thread.is_alive()
+        joined = (thread is None or not thread.is_alive()) and workers_joined
         if joined:
             owner._STARTED = False
         return (joined and valid and owner._check_integrity() and owner._local_work_idle()

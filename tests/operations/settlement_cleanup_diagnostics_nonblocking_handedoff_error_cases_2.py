@@ -163,7 +163,8 @@ class CleanupScannerDiagnosticTestsPart3:
             self.assertFalse(self._claim_for_account(1))
             self.assertFalse(self._claim_for_account(2, "other_family"))
             self.assertTrue(self._claim_for_account())
-        verify.assert_called_once_with(item, item._account_scope, conn=None)
+        verify.assert_called_once_with(item, item._account_scope, conn=None,
+                                       deadline=self.clock.value + settlement._ATTEMPT_SECONDS)
         with patch.object(settlement, "_scope_in_storage", return_value=False):
             self.assertFalse(self._claim_for_account())
         self.assertIsNone(item._account_scope)

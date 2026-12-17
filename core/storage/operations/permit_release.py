@@ -76,23 +76,27 @@ def heartbeat(permit_id: str, execution_id: str, *, state: str | None = None, th
 
 def release(permit_id: str, execution_id: str, *, reason: str = "worker_exit",
             schema: str | None = None, database_url: str | None = None,
-            settlement_verified: bool = False, deadline: float | None = None) -> bool:
+            settlement_verified: bool = False, deadline: float | None = None, handoff_ticket=None) -> bool:
     from core.storage.operations import permits as repository
+
+    if handoff_ticket is not None:
+        from .settlement_permit_handoff import _release_handoff
+        return _release_handoff(permit_id, execution_id, ticket=handoff_ticket, reason=reason,
+            schema=schema, database_url=database_url, deadline=deadline)
 
     from core.storage.database_identity import resolve_database
     target_url = resolve_database(database_url) if database_url is not None else repository.postgres.database_url()
     target_schema = schema or repository.postgres.schema_name()
     checkout_options = {"deadline": deadline} if deadline is not None else {}
     with repository.postgres.connect(target_url, **checkout_options) as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                    (f"operation-execution-admission:{target_schema}",))
+        # 归还只减少占用。新准入仍由公共锁裁决，归还仅锁原许可避免等待无关认领。
         cur.execute("SELECT to_regclass(%s) AS relation", (repository._permit_table(target_schema),))
         relation = cur.fetchone()
         if (relation.get("relation") if isinstance(relation, Mapping) else relation[0]) is None:
             return False
         entity_row = entities.first(conn, select(Permit.permit_id, Permit.execution_id, Permit.owner,
             Permit.metadata_payload.label('metadata'), Permit.released_at).where(Permit.permit_id == permit_id,
-            Permit.execution_id == execution_id), permit_schema=target_schema)
+            Permit.execution_id == execution_id).with_for_update(), permit_schema=target_schema)
         row = entity_row
         if row is None:
             return False

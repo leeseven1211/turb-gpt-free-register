@@ -727,13 +727,16 @@
     "core.storage.operations.admission_work": [
       "AdmissionWork",
       "account_tail_isolated",
+      "account_tails_isolated",
       "admission_scope",
       "admission_work",
       "dispatch_snapshot",
       "observe_waiting_many",
       "operation_batch_worker_limit",
       "policy_snapshot",
-      "try_admit"
+      "resolve_managed_admission_outcome",
+      "try_admit",
+      "try_admit_managed_many"
     ],
     "core.storage.operations.bulk": [
       "BulkError",
@@ -904,6 +907,9 @@
       "recover_interrupted",
       "start_task"
     ],
+    "core.storage.operations.managed_terminal_batch": [
+      "submit_managed_terminals"
+    ],
     "core.storage.operations.observations": [
       "record_legacy_observation",
       "record_native_observation"
@@ -922,6 +928,7 @@
       "owner_liveness",
       "recover_execution_permits",
       "release",
+      "release_handoffs",
       "status_rows",
       "validate"
     ],
@@ -1038,6 +1045,9 @@
     "core.storage.operations.settlement_cleanup_queue": [
       "retry_cleanup"
     ],
+    "core.storage.operations.settlement_permit_handoff_batch": [
+      "release_handoffs"
+    ],
     "core.storage.operations.settlement_receipts": [
       "submit_intent"
     ],
@@ -1048,8 +1058,10 @@
     ],
     "core.storage.operations.settlements": [
       "account_tail_isolated",
+      "account_tails_isolated",
       "cleanup_blocks_permit",
       "cleanup_diagnostics",
+      "cleanup_receipt_blocking",
       "confirm_disposition_resources",
       "has_unfinished_blocking_cleanup",
       "mark_cleanup_handoff",
@@ -1060,6 +1072,7 @@
       "retry_cleanup",
       "run_cleanup_once",
       "submit_intent",
+      "submit_managed_terminals",
       "verify_domain"
     ],
     "core.storage.operations.store": [

@@ -33,6 +33,7 @@ from core.storage.operations.permit_release import (
     recover_execution_permits as recover_execution_permits,
     release as release,
 )
+from core.storage.operations.settlement_permit_handoff_batch import release_handoffs as release_handoffs
 from core.storage.operations.permit_reads import (
     active_execution_ids as active_execution_ids,
     active_execution_keys as active_execution_keys,
@@ -44,7 +45,7 @@ from core.storage.operations.permit_reads import (
     wait_details as wait_details,
 )
 
-_READY: set[str] = set()
+_READY: set[tuple[int, str, str]] = set()
 _READY_LOCK = threading.RLock()
 _OWNER_CACHE: dict[int, dict[str, Any]] = {}
 _OWNER_CACHE_PID = os.getpid()
@@ -111,10 +112,24 @@ def admission_lock(conn, *, schema: str | None = None) -> None:
                     (f"operation-execution-admission:{schema or postgres.schema_name()}",))
 
 
-def ensure_tables() -> None:
-    key = f"{postgres.database_url()}::{postgres.schema_name()}"
+def _readiness_key():
+    return os.getpid(), postgres.database_url(), postgres.schema_name()
+
+
+def _reset_ready() -> None:
+    """同名 schema 重建须显式重置；只失效当前进程、数据库及许可域。"""
     with _READY_LOCK:
-        # 测试会截断、重建同名 schema；用实际关系核验，不能只依赖进程标志。
+        _READY.discard(_readiness_key())
+
+
+def ensure_tables() -> None:
+    key = _readiness_key()
+    if key in _READY:
+        return
+    with _READY_LOCK:
+        if key in _READY:
+            return
+        # 冷启动保留关系核验；同进程重建同名 schema 经统一 reset 失效缓存。
         postgres.ensure_schema()
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT to_regclass(%s)", (postgres.qualified("operation_execution_permits"),))

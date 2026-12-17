@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from core.operations import concurrency, operation_run_dispatcher, task_gateway
+from core.operations.operation_dispatch_budget import DispatchBudget
 from core.runtime import execution_access
 from core.storage import postgres
 
@@ -55,6 +56,9 @@ def dispatch_state():
         return SimpleNamespace(admitted=True, context=execution)
 
     with ExitStack() as stack:
+        stack.enter_context(patch.object(DispatchBudget, "read", return_value=SimpleNamespace(
+            available=lambda run: True, admitted=lambda execution: None,
+        )))
         stack.enter_context(patch.object(postgres, "connect", side_effect=AssertionError("离线测试禁止连接数据库")))
         stack.enter_context(patch.object(postgres, "database_url", side_effect=AssertionError("离线测试禁止读取配置")))
         stack.enter_context(patch.object(execution_access, "scoped_claim_allowed", side_effect=lambda: state.allowed))
@@ -160,3 +164,18 @@ def test_busy_scan_keeps_external_wake_and_checks_next_candidate(dispatch_state)
             assert wake.is_set()
         finally:
             pool.finish()
+
+
+def test_full_permit_budget_observes_candidates_without_claims(dispatch_state):
+    from config.concurrency import policy_values
+
+    values = policy_values({})
+    values["GLOBAL_TASK_WORKERS"] = 50
+    budget = DispatchBudget(values, {("global", "deployment"): 50})
+    pool = DispatchCarrier(50)
+    with patch.object(DispatchBudget, "read", return_value=budget), patch.object(
+            task_gateway, "observe_operation_runs") as observe:
+        assert dispatch(pool) == 0
+        assert dispatch_state.claimed == []
+        assert pool.attempted == []
+        observe.assert_called_once_with(dispatch_state.rows, {})

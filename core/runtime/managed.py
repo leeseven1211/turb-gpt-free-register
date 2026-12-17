@@ -14,6 +14,7 @@ class ManagedRuntime:
                  close_connections: Callable[[float], bool] | None = None,
                  settlement=None, settlement_component: str | None = None,
                  close_releases: Callable[[float], bool] | None = None,
+                 drain_admissions: Callable[[float], bool] | None = None,
                  clock: Callable[[], float] = time.monotonic):
         self.controller = controller
         self._heartbeat = heartbeat
@@ -27,6 +28,7 @@ class ManagedRuntime:
         self._settlement = settlement
         self._settlement_component = settlement_component
         self._close_releases = close_releases or (lambda _deadline: True)
+        self._drain_admissions = drain_admissions or (lambda _deadline: True)
         self._clock = clock
         self._lock = threading.Lock()
         self._deadline_lock = threading.RLock()
@@ -166,6 +168,8 @@ class ManagedRuntime:
                 return self._incomplete('runtime_producers_still_running')
             if not self.controller.stop_selected(self._claims, remaining()):
                 return self._incomplete('runtime_claimers_still_running')
+            if self._drain_admissions(deadline) is not True:
+                return self._incomplete('runtime_admission_recovery_pending')
             # The projection, proxy, reports and heartbeat remain alive here.
             # Announce the original deadline before waiting for pending work.
             if not self._drain_settlement(deadline):

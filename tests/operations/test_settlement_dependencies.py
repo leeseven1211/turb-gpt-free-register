@@ -54,12 +54,15 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                 previous_thread.join(timeout=0)
                 self.assertFalse(previous_thread.is_alive(), settlement.runtime_status())
             counts = settlement.active_counts()
+            self.assertIsNone(settlement._CLEANUP_POOL)
+            self.assertFalse(settlement._CLEANUP_FUTURES)
             self.assertTrue(all(value == 0 for value in counts.values()), settlement.runtime_status())
             self.assertFalse(settlement._EXPECTED)
             self.assertEqual(0, settlement._RESERVATIONS)
             self.patches = [patch.object(settlement,name,value) for name,value in (
                 ("_REGISTRY",{}),("_EXPECTED",set()),("_REGISTRY_ERROR",""),("_DOMAINS",{}),
                 ("_THREAD",None),("_STOP",False),("_STOP_WITH_PENDING",False),("_STARTED",False),
+                ("_CLEANUP_POOL",None),("_CLEANUP_FUTURES",{}),("_CLEANUP_STOPPING",False),
                 ("_ADMISSION",None),("_DEADLINE",None),("_SCAN_ERROR",""),("_SCAN_NEXT",{}),
                 ("_SCAN_FAILURES",{}))]
             for item in self.patches:
@@ -84,6 +87,8 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             self.assertTrue(settlement.start_runtime())
             self.assertTrue(settlement.drain_runtime(time.monotonic()+5),settlement.runtime_status())
             self.assertTrue(settlement.stop_runtime(time.monotonic()+1),settlement.runtime_status())
+            self.assertIsNone(settlement._CLEANUP_POOL)
+            self.assertFalse(settlement._CLEANUP_FUTURES)
             self.assertEqual(0,settlement.active_counts()["registered"])
             self.assertFalse(settlement._EXPECTED)
             self._assert_permit_ledger("native_teardown_released")

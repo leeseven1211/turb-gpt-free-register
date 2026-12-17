@@ -16,6 +16,7 @@ from types import SimpleNamespace as SimpleNamespace
 
 from . import settlement_admission, settlement_cleanup, settlement_lifecycle
 from . import settlement_registry, settlement_scan, settlement_transitions
+from . import handoff_batch_runtime, settlement_reservation
 from .settlement_contracts import (
     CleanupDiagnosticReadUnavailable as CleanupDiagnosticReadUnavailable,
     OperationSettlementConflict as OperationSettlementConflict,
@@ -60,6 +61,10 @@ _MAX_DOMAINS = 64
 _LOCK = threading.RLock()
 _CONDITION = threading.Condition(_LOCK)
 _THREAD: threading.Thread | None = None
+_CLEANUP_POOL = None
+_CLEANUP_FUTURES = {}
+_CLEANUP_STOPPING = False
+_HANDOFF_BATCH_STATE = None
 _STOP = False
 _STOP_WITH_PENDING = False
 _STARTED = False
@@ -69,7 +74,8 @@ _MAX_RESPONSIBILITIES = 4096
 _ATTEMPT_SECONDS = 5.0
 _OPERATION_DEADLINES: dict[object, float] = {}
 _RESERVATIONS = 0
-_RESERVATION: ContextVar[list | None] = ContextVar("settlement_admission_reservation", default=None)
+_RESERVATION: ContextVar[settlement_reservation._Reservation | None] = ContextVar(
+    "settlement_admission_reservation", default=None)
 
 
 _PERMANENT_CODES = frozenset({
@@ -158,8 +164,8 @@ def _operation_deadline(deadline=None):
         yield result
 
 
-def settle(execution, intent, submit):
-    return settlement_transitions.settle(_OWNER, execution, intent, submit)
+def settle(execution, intent, submit, *, deadline=None):
+    return settlement_transitions.settle(_OWNER, execution, intent, submit, deadline=deadline)
 
 
 def cleanup_handoff_ready(ticket):
@@ -180,10 +186,10 @@ def request_release(execution, *, reason='worker_exit'):
     return settlement_cleanup.request_release(_OWNER, execution, reason=reason)
 
 
-def _release_execution(execution, reason, deadline):
+def _release_execution(execution, reason, deadline, *, handoff=False):
     # This adapter invokes only the gated local permit repository path.
     from .concurrency import release_execution
-    return release_execution(execution, reason=reason, deadline=deadline)
+    return release_execution(execution, reason=reason, deadline=deadline, **({'handoff': True} if handoff else {}))
 
 
 def active_counts():
@@ -259,6 +265,13 @@ def reserve_admission():
 
 
 @contextmanager
+def reserve_admissions(count):
+    """为内部有界组的持久认领全额预留本地结算责任。"""
+    with settlement_reservation.reserve_admissions(_OWNER, count) as result:
+        yield result
+
+
+@contextmanager
 def resource_change(run_id, *, domain):
     """资源写入及提交期间撤销旧的账号隔离证据。"""
     with settlement_admission.resource_change(_OWNER, run_id, domain=domain) as result:
@@ -270,6 +283,7 @@ def claim_scope_may_match(execution_key, scopes, *, claimed=None):
     return settlement_admission.claim_scope_may_match(_OWNER, execution_key, scopes, claimed=claimed)
 
 
-def claim_allowed(execution_key, scopes, *, conn: AdmissionWork | None, claimed=None):
+def claim_allowed(execution_key, scopes, *, conn: AdmissionWork | None, claimed=None, deadline=None):
     """在认领事务内复核责任和物理资源；查询期间允许原任务继续收尾。"""
-    return settlement_admission.claim_allowed(_OWNER, execution_key, scopes, conn=conn, claimed=claimed)
+    return settlement_admission.claim_allowed(
+        _OWNER, execution_key, scopes, conn=conn, claimed=claimed, deadline=deadline)

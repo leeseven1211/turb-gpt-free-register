@@ -4,6 +4,15 @@ from tests.storage_support import settlement_borrowed_scope as probes
 
 
 class BorrowedScopeCursorTestsPart1:
+    def test_budget_configuration_uses_one_command_and_preserves_native_lock_budget(self):
+        with probes.borrowed_scope() as probe:
+            result = probe.combined_budget_configuration()
+            self.assertEqual(2, result["configuration_commands"])
+            self.assertGreater(result["active_statement_ms"], 100)
+            self.assertLessEqual(result["active_statement_ms"], 500)
+            self.assertEqual(100, result["active_lock_ms"])
+            self.assertTrue(result["restored"])
+
     def test_short_lock_timeout_does_not_shorten_unlocked_statement(self):
         with probes.borrowed_scope() as probe:
             probe.set_short_lock_timeout()
