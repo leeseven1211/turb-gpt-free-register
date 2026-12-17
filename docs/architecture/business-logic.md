@@ -34,9 +34,11 @@ ChatGPT AT 的当前状态绑定 `token_revision`。Token 实际替换、清空�
 
 Token 更新后，单条同步与巡检集合入队仅在目标权限已核实、稳定凭据 ID 和邮箱一致、当前工作区与成员身份完整时，接续缺少 `credential_scope` 的旧补传行并补齐绑定。已有身份冲突、其他凭据行以及删除或取消的目标仍沿用原保护，不凭同名文件继承关联。[接续规则](../../core/storage/sub2api_repair_ownership.py) · [隔离库回归](../../tests/storage/test_sub2api_legacy_binding_continuation.py)
 
-手动选择凭证重跑会固定凭证 ID、工作区、成员与类型，执行前在账号租约内复核，最终 Token 还须匹配目标身份。[受理](../../core/codex/bulk_submission.py) · [目标核验](../../core/codex/reauthorization_target.py)
+已有 Sub2API 账号的凭据更新保留远端当前分组，不把上传配置重写到原账号。只有远端明确无分组或新建导入时，才使用 `SUB2API_UPLOAD_GROUP_IDS`；配置留空不指定分组。缺失或格式不明的分组信息不足以证明无分组，此时保留远端现状。巡检范围仍由独立的 `SUB2API_MONITOR_GROUP_IDS` 控制。[更新载荷](../../core/integrations/sub2api/upload_payloads.py) · [分组回归](../../tests/integrations/test_sub2api_group_preservation.py)
 
-当前自动巡检的 OAuth 子任务仍使用账号级工作区解析，未沿用手动重跑的精确凭证目标。同邮箱存在多个空间时可能授权失败，或被后续同步的身份校验拒绝；这一路径需要另行设计和验证。[巡检子任务](../../core/integrations/sub2api/monitor_collections.py) · [目标回退](../../core/codex/reauthorization_target.py)
+手动选择凭证与巡检确认原凭据后的重授权均固定凭据 ID、工作区、成员与类型；执行前在账号租约内复核，最终 Token 还须匹配目标身份。历史未保存精确来源的账号级任务保留原输入兼容；已有来源无法核验时停止，不静默回退到另一个空间。[手动受理](../../core/codex/bulk_submission.py) · [巡检目标](../../core/integrations/sub2api/monitor_reauthorization.py) · [执行核验](../../core/codex/reauthorization_target.py)
+
+同邮箱的旧无身份绑定记录指向同一远端目标时，巡检只在远端完整邮箱、工作区和成员身份唯一匹配本地凭据后消解遗留歧义，并保存完整来源供 Token 换代后接续。已有非空身份绑定或完整来源与当前身份冲突时仍停止。无法继续的账号在巡检诊断中保留有界的账号及远端目标编号样本，不把扫描完成当作逐账号修复成功。[凭据选择](../../core/integrations/sub2api/monitor_ownership.py) · [诊断样本](../../core/operations/diagnostics/adapters/scan_subjects.py)
 
 ## Team 成员与邀请
 

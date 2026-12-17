@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from . import monitor
+from .monitor_reauthorization import selected_target
+from core.codex.workspace_policy import CodexWorkspaceError
 
 
 def _automatic_login_ready(account: dict) -> bool:
@@ -112,15 +114,27 @@ def _start_reauth(backend: str, account: dict, state: dict, generation: str, sum
     if not ready:
         monitor._cool(backend, account_id, state, "automatic_login_material_missing")
         monitor._reason(summary, "automatic_login_material_missing")
+        if (observer := monitor.diagnostics.current_scan.get()) is not None:
+            observer.account("automatic_login_material_missing", account_id=account_id, remote_ids=state.get("remote_account_ids") or [])
         return
     scan = monitor._SCAN.get()
     if scan is not None:
         scan.start_reauth(account, state, generation)
         return
+    try:
+        reference = selected_target(account, state)
+    except CodexWorkspaceError:
+        code = "sub2api_credential_identity_mismatch"
+        monitor._cool(backend, account_id, state, code, stage="waiting_manual")
+        monitor._reason(summary, code, stage="reauth_submit")
+        if (observer := monitor.diagnostics.current_scan.get()) is not None:
+            observer.account(code, account_id=account_id, remote_ids=state.get("remote_account_ids") or [])
+        return
     state = monitor._save(backend, account_id, state, stage="reauth_submitting", source_generation=generation,
                   run_id=None, task_id=None, last_code="reauth_submitting", next_attempt_at=monitor._now() + monitor._cooldown())
     result = monitor.operation_service.enqueue_oauth(account_id, trigger=monitor._TASK,
-                                             remote_account_ids=state["remote_account_ids"], backend_identity=backend)
+        remote_account_ids=state["remote_account_ids"], backend_identity=backend,
+        **({"selected_credential_target": reference} if reference is not None else {}))
     if result.get("accepted") or result.get("busy"):
         monitor._save(backend, account_id, state, stage="reauth_wait", run_id=result.get("run_id"), task_id=result.get("task_id"), last_code="reauth_pending")
         summary["reauth_queued"] += int(bool(result.get("accepted")))
@@ -170,6 +184,8 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
         # 同邮箱新增远端账号也需要同步；已成功的旧目标由补传队列幂等保留。
         changes["last_sync_generation"] = ""
     def skip(code):
+        if (observer := monitor.diagnostics.current_scan.get()) is not None:
+            observer.account(code, account_id=account_id, remote_ids=targets)
         if stage in monitor._CONTINUATION_STAGES and code in {
             "remote_account_id_missing", "account_deactivated", "codex_credential_archived", "local_credential_missing",
         }:

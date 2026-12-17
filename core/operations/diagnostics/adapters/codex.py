@@ -11,6 +11,7 @@ from .codex_facts import (
 from .codex_oauth import (
     OAuthObservation, current_oauth, oauth_attempt, oauth_fact, oauth_failure, oauth_phase, observe_oauth,
 )
+from .scan_subjects import ScanSubjects
 
 
 def _public_id(value):
@@ -43,6 +44,11 @@ class ScanObservation:
         self.problems = {}
         self.scan_action = None
         self.in_repair = False
+        self.subjects = ScanSubjects()
+
+    def account(self, code, *, account_id, remote_ids):
+        if self.subjects.add(code, account_id=account_id, remote_ids=remote_ids):
+            self.record(code, stage=f"{self.provider}_repair")
 
     def scan_response(self, *, confirmed, exception=None):
         http_status = getattr(exception, "diagnostic_http_status", None)
@@ -116,8 +122,9 @@ class ScanObservation:
                 counts[get_reason(identifier(distinct) or "task_failure_diagnostics_missing").reason_code] += count
         groups = []
         for code, count in counts.most_common(20):
-            samples = [ref["evidence_ref"] for ref in self.related.values() if ref["reason_code"] == code][:5]
-            groups.append({"reason_code": code, "count": count, "samples": samples})
+            samples = self.subjects.for_reason(code) + [
+                ref["evidence_ref"] for ref in self.related.values() if ref["reason_code"] == code]
+            groups.append({"reason_code": code, "count": count, "samples": samples[:5]})
         primary = None
         if failed:
             primary = self.problems.get(failure_code) or self.problem(failure_code, stage=stage)

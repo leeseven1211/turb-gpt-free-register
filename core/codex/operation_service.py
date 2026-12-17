@@ -201,6 +201,7 @@ def submit(
     idempotency_key: str | None = None,
     completion_auth: bool = False,
     sub2api_targets: Mapping[str, Any] | None = None,
+    selected_credential_target: Mapping[str, Any] | None = None,
     config_snapshot: Mapping[str, Any] | None = None,
     source_job_id: int | None = None,
 ) -> dict:
@@ -211,6 +212,7 @@ def submit(
         completion_auth=completion_auth, sub2api_targets=sub2api_targets, config_snapshot=config_snapshot,
         source_job_id=source_job_id, load_snapshot=_config_snapshot, deployment_unavailable=_deployment_unavailable,
         feature_ready=_feature_ready, notify_run=_dispatch,
+        **({"selected_credential_target": selected_credential_target} if selected_credential_target is not None else {}),
     )
 
 
@@ -220,8 +222,9 @@ def enqueue_oauth(
     trigger: str = "sub2api_monitor",
     remote_account_ids: list[int] | None = None,
     backend_identity: str | None = None,
+    selected_credential_target: Mapping[str, Any] | None = None,
 ) -> dict:
-    """异常巡检复用既有 OAuth 任务，仅附加原远端账号同步目标。"""
+    """异常巡检复用既有 OAuth，保留原远端同步目标及已确认的凭据身份。"""
     from core.integrations.sub2api import client
 
     account = db.get_account(int(account_id)) or {}
@@ -236,6 +239,7 @@ def enqueue_oauth(
     return submit(
         str(account.get("email") or ""), trigger=trigger,
         completion_auth=False, sub2api_targets=targets,
+        **({"selected_credential_target": selected_credential_target} if selected_credential_target is not None else {}),
     )
 
 

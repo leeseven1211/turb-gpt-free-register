@@ -171,9 +171,27 @@ def repair_owners(backend, repair, credentials, jobs, *, allow_legacy=False):
     if not isinstance(snapshot, dict) and len(targets) == 1 and generation:
         legacy = {row["id"] for row in credentials if identities[row["id"]]
                   and sub2api.credential_generation(row["content"]) == generation}
+    from core.storage.sub2api_associations import job_target
     result = {}
     for target in targets:
         if target in exact and direct.get(target) and direct[target] != exact[target]:
+            # 完整来源快照只消解旧的无 scope 双重归属；任何已保存的其他 scope 都是新冲突。
+            owner = next(iter(exact[target]))
+            if not isinstance(snapshot, dict) or snapshot.get("credential_id") != owner:
+                continue
+            owner_scope = credential_scope(next((row for row in credentials if row["id"] == owner), {}))
+            if not owner_scope or not all(owner_scope.get(key) for key in ("email", "account_id", "user_id")):
+                continue
+            related = [row for row in jobs
+                       if row.get("backend") == backend and job_target(row) == target]
+            if (any(row.get("status") in {
+                        "cancelled", "disconnected", "superseded", "blocked_archived",
+                        "blocked_credential_identity", "blocked_missing_credential",
+                    } for row in related)
+                    or any(row.get("credential_scope") is not None and row.get("credential_scope") != owner_scope
+                           for row in related)):
+                continue
+            result[target] = owner
             continue
         candidates = exact.get(target) or direct.get(target) or legacy
         if len(candidates) == 1:

@@ -195,8 +195,8 @@ class Sub2ApiClientTests(unittest.TestCase):
                 client.update_and_enable_configured_account(self.auth, 41)
         self.assertEqual(options, {"group_ids": [4, 7], "proxy_id": 3, "concurrency": 6, "priority": 0, "load_factor": 125, "model_whitelist": ["gpt-a", "gpt-b"]})
         payload = put.call_args.kwargs["json"]
-        self.assertEqual(payload["group_ids"], [4, 7])
-        self.assertTrue(payload["confirm_mixed_channel_risk"])
+        self.assertNotIn("group_ids", payload)
+        self.assertNotIn("confirm_mixed_channel_risk", payload)
         self.assertEqual(payload["priority"], 0)
         self.assertEqual(payload["credentials"]["model_mapping"], {"gpt-a": "gpt-a", "gpt-b": "gpt-b"})
 

@@ -37,6 +37,7 @@ def submit(
     idempotency_key: str | None = None,
     completion_auth: bool = False,
     sub2api_targets: Mapping[str, Any] | None = None,
+    selected_credential_target: Mapping[str, Any] | None = None,
     config_snapshot: Mapping[str, Any] | None = None,
     source_job_id: int | None = None,
     load_snapshot,
@@ -74,6 +75,8 @@ def submit(
                 "config_snapshot": snapshot,
                 **({"completion_auth": True} if completion_auth else {}),
                 **({"sub2api_targets": dict(sub2api_targets)} if sub2api_targets else {}),
+                **({"selected_credential_target": dict(selected_credential_target)}
+                   if selected_credential_target is not None else {}),
                 **({"source_job_id": int(source_job_id)} if source_job_id is not None else {}),
             },
             idempotency_key=idempotency_key,
